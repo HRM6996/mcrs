@@ -9,19 +9,31 @@ use bevy_ecs::system::SystemState;
 use bevy_tasks::ComputeTaskPool;
 use bevy_tasks::TaskPool;
 use glam::DVec3;
+use mcrs_minecraft_attribute_key::ModifierOperation;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_damage::HitRecord;
 use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeConfig};
+use mcrs_minecraft_engine_entity::Player;
+use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionKind;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
+use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
+use mcrs_minecraft_engine_mob_attributes::MobAttributesPlugin;
+use mcrs_minecraft_engine_physics::mob_body;
+use mcrs_minecraft_engine_physics::mob_row;
+use mcrs_minecraft_engine_physics::mob_vitals;
 use mcrs_minecraft_engine_section::{SectionIndex, SectionStates, Ticking, WorldViewMut};
 use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 use mcrs_minecraft_entity::EntityTypeData;
+use mcrs_minecraft_entity_attribute::InstanceEdit;
+use mcrs_minecraft_entity_attribute::InstanceModifier;
+use mcrs_minecraft_entity_attribute::ModifierKind;
 use mcrs_minecraft_entity_key::{EntityId, EntityUuid, TileKey};
 use mcrs_minecraft_entity_tick::EntityState;
 use mcrs_minecraft_motion_state::Body;
@@ -31,8 +43,12 @@ use mcrs_minecraft_motion_state::MoveInput;
 use mcrs_minecraft_motion_state::Steering;
 use mcrs_minecraft_physics_fixtures::TestBlocks;
 use mcrs_minecraft_physics_fixtures::TestRng;
+use mcrs_minecraft_pose::Pose;
 use mcrs_minecraft_protocol_field::entity::MobLooks;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
+use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_registry_fixtures::test_registries;
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_volume::BlockVolumeMut;
 use mcrs_minecraft_volume::Denied;
 use mcrs_minecraft_volume::SectionBlocksMut;
@@ -49,24 +65,15 @@ const HEIGHT: u32 = 4096;
 pub struct TestScene {
     pub app: App,
     pub tick: u64,
-    dimension: Entity,
+    pub(crate) dimension: Entity,
+    pub(crate) steered: Vec<Entity>,
 }
 
 impl TestScene {
     #[must_use]
     pub fn new(half: i32, walkers: u32, items: u32, seed: u64) -> Self {
-        let test_blocks = TestBlocks::new();
-        let mut scene = Self::empty(Tables::new(test_blocks.table));
+        let mut scene = Self::flat(half);
         let edge = half * 32;
-        let sections = (-edge / 16)..(edge / 16);
-        for z in sections.clone() {
-            for x in sections.clone() {
-                scene.load_section(SectionPos::new(x, -1, z), test_blocks.stone);
-                scene.load_section(SectionPos::new(x, 0, z), BlockStateId::AIR);
-                scene.load_section(SectionPos::new(x, 1, z), BlockStateId::AIR);
-            }
-        }
-        scene.lay_floor(sections, test_blocks.stone);
         let mut rng = TestRng(seed);
         let range = f64::from(edge) - 1.0;
         let mut spawns = Vec::new();
@@ -112,6 +119,22 @@ impl TestScene {
         scene
     }
 
+    pub(crate) fn flat(half: i32) -> Self {
+        let test_blocks = TestBlocks::new();
+        let mut scene = Self::empty(Tables::new(test_blocks.table));
+        let edge = half * 32;
+        let sections = (-edge / 16)..(edge / 16);
+        for z in sections.clone() {
+            for x in sections.clone() {
+                scene.load_section(SectionPos::new(x, -1, z), test_blocks.stone);
+                scene.load_section(SectionPos::new(x, 0, z), BlockStateId::AIR);
+                scene.load_section(SectionPos::new(x, 1, z), BlockStateId::AIR);
+            }
+        }
+        scene.lay_floor(sections, test_blocks.stone);
+        scene
+    }
+
     #[must_use]
     pub fn empty(tables: Tables) -> Self {
         ComputeTaskPool::get_or_init(TaskPool::default);
@@ -148,6 +171,7 @@ impl TestScene {
             app,
             tick: 0,
             dimension,
+            steered: Vec::new(),
         }
     }
 
@@ -261,6 +285,183 @@ impl TestScene {
                 if let Ok(mut section) = blocks.section_mut(SectionPos::new(x, 0, z)) {
                     section.fill_box(LocalPos::new(0, 0, 0), LocalPos::new(15, top, 15), stone);
                 }
+            }
+        }
+    }
+}
+
+const PLAYERS: u32 = 100;
+const PEN_MOBS: u32 = 30;
+const PEN_PERIOD: i32 = 2;
+const PEN_INSIDE: f64 = 1.0;
+const PIG_HALF_WIDTH: f64 = 0.45;
+const WALL_HEIGHT: i32 = 2;
+const TURN_DEGREES: u32 = 6;
+
+impl TestScene {
+    #[must_use]
+    pub fn spread(half: i32, mobs: u32, seed: u64) -> Self {
+        let mut scene = Self::flat(half);
+        scene.app.add_plugins(MobAttributesPlugin);
+        let range = f64::from(half * 32) - 1.0;
+        let mut rng = TestRng(seed);
+        let positions: Vec<DVec3> = (0..mobs)
+            .map(|_| {
+                let x = rng.range(-range, range);
+                let z = rng.range(-range, range);
+                DVec3::new(x, f64::from(FLOOR), z)
+            })
+            .collect();
+        let pigs = scene.spawn_pigs(&positions);
+        scene.steered = pigs.iter().step_by(2).copied().collect();
+        let world = scene.app.world_mut();
+        for index in 0..PLAYERS {
+            let x = rng.range(-range, range);
+            let z = rng.range(-range, range);
+            world.spawn((
+                Player,
+                EntityUuid::from_u128(u128::MAX - u128::from(index)),
+                Transform {
+                    translation: DVec3::new(x, f64::from(FLOOR), z),
+                    ..Transform::IDENTITY
+                },
+                Pose::Standing,
+            ));
+        }
+        scene.modify(&pigs);
+        scene
+    }
+
+    #[must_use]
+    pub fn pens(mobs: u32, seed: u64) -> Self {
+        let pens = mobs / PEN_MOBS + u32::from(!mobs.is_multiple_of(PEN_MOBS));
+        let side = (1..).find(|side| side * side >= pens).unwrap_or(1);
+        let side = i32::try_from(side).unwrap_or(i32::MAX);
+        let width = side * PEN_PERIOD + 1;
+        let half = (width / 2 + 31) / 32;
+        let mut scene = Self::flat(half);
+        scene.app.add_plugins(MobAttributesPlugin);
+        scene
+            .app
+            .insert_resource(CurrentRegistries::new(test_registries().clone()));
+        let origin = -width / 2;
+        scene.lay_walls(origin, side);
+        let mut rng = TestRng(seed);
+        let positions: Vec<DVec3> = (0..mobs)
+            .map(|index| {
+                let pen = i32::try_from(index / PEN_MOBS).unwrap_or(i32::MAX);
+                let low = |cell: i32| f64::from(origin + cell * PEN_PERIOD + 1) + PIG_HALF_WIDTH;
+                let high = |cell: i32| low(cell) + PEN_INSIDE - 2.0 * PIG_HALF_WIDTH;
+                let (column, row) = (pen % side, pen / side);
+                let x = rng.range(low(column), high(column));
+                let z = rng.range(low(row), high(row));
+                DVec3::new(x, f64::from(FLOOR), z)
+            })
+            .collect();
+        let pigs = scene.spawn_pigs(&positions);
+        scene.modify(&pigs);
+        scene
+    }
+
+    pub fn steer(&mut self) {
+        let turn = (self.tick % u64::from(360 / TURN_DEGREES)) as u32 * TURN_DEGREES;
+        let world = self.app.world_mut();
+        for &entity in &self.steered {
+            let Some(state) = world.get::<MotionState>(entity).map(|state| state.0) else {
+                continue;
+            };
+            let Some(living) = state.living else {
+                continue;
+            };
+            let Some(mut intent) = world.get_mut::<MobIntent>(entity) else {
+                continue;
+            };
+            let yaw = (state.key.as_u128() % 360) as u32 + turn;
+            intent.set_if_neq(MobIntent {
+                steering: Some(Steering {
+                    input: MoveInput {
+                        forward: 1.0,
+                        ..MoveInput::default()
+                    },
+                    jump: false,
+                    speed: living.attributes.movement_speed as f32,
+                }),
+                yaw: Some((yaw % 360) as f32),
+                ..MobIntent::default()
+            });
+        }
+    }
+
+    fn spawn_pigs(&mut self, positions: &[DVec3]) -> Vec<Entity> {
+        let kind = &EntityTypeData::PIG;
+        let row = mob_row(kind);
+        let mut spawns: Vec<(u32, DVec3)> = (0..).zip(positions.iter().copied()).collect();
+        spawns.sort_by_key(|&(index, position)| (TileKey::at(position), index));
+        let mut pigs: Vec<(u32, Entity)> = spawns
+            .into_iter()
+            .map(|(index, position)| {
+                let key = EntityUuid::from_u128(u128::from(index));
+                let state = mob_body(kind, &row, key, position);
+                let id = EntityId(u64::from(index));
+                (
+                    index,
+                    self.spawn_with_vitals(id, state, row, mob_vitals(kind)),
+                )
+            })
+            .collect();
+        pigs.sort_by_key(|&(index, _)| index);
+        pigs.into_iter().map(|(_, entity)| entity).collect()
+    }
+
+    fn modify(&mut self, pigs: &[Entity]) {
+        let modifiers = [
+            ("quick", 0.2, ModifierOperation::AddMultipliedTotal),
+            ("brisk", 0.01, ModifierOperation::AddValue),
+        ];
+        let edits: Vec<InstanceEdit> = modifiers
+            .into_iter()
+            .filter_map(|(path, amount, operation)| {
+                let id = ResourceLocationBuf::new("test", path).ok()?;
+                let modifier =
+                    InstanceModifier::new(id, amount, operation, ModifierKind::Transient);
+                Some(InstanceEdit::Put(modifier))
+            })
+            .collect();
+        let world = self.app.world_mut();
+        for &target in pigs {
+            for edit in &edits {
+                world.write_message(AttributeEdit {
+                    target,
+                    attribute: Attribute::MovementSpeed,
+                    edit: edit.clone(),
+                });
+            }
+        }
+        self.step();
+    }
+
+    fn lay_walls(&mut self, origin: i32, side: i32) {
+        let stone = TestBlocks::new().stone;
+        let dimension = self.dimension;
+        let world = self.app.world_mut();
+        let mut system: SystemState<WorldViewMut> = SystemState::new(world);
+        let Ok(mut view) = system.get_mut(world) else {
+            return;
+        };
+        let Some(mut blocks) = view.get_mut(dimension) else {
+            return;
+        };
+        let end = origin + side * PEN_PERIOD;
+        let walls = (0..=side).flat_map(|line| {
+            let at = origin + line * PEN_PERIOD;
+            (origin..=end).flat_map(move |along| {
+                (FLOOR..FLOOR + WALL_HEIGHT)
+                    .flat_map(move |y| [BlockPos::new(at, y, along), BlockPos::new(along, y, at)])
+            })
+        });
+        for block in walls {
+            if blocks.set_block(block, stone).is_err() {
+                return;
             }
         }
     }
