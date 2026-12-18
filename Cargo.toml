@@ -415,6 +415,7 @@ mcrs_minecraft_gui_menu = { path = "crates/render/gui/mcrs_minecraft_gui_menu" }
 mcrs_minecraft_gui_menu_draw = { path = "crates/render/gui/mcrs_minecraft_gui_menu_draw" }
 mcrs_minecraft_block_entity_oracle = { path = "tools/mcrs_minecraft_block_entity_oracle" }
 mcrs_minecraft_render = { path = "crates/render/world/mcrs_minecraft_render" }
+mcrs_minecraft_render_overlay = { path = "crates/render/world/mcrs_minecraft_render_overlay" }
 mcrs_minecraft_render_format = { path = "crates/render/world/mcrs_minecraft_render_format" }
 mcrs_minecraft_render_frame = { path = "crates/render/world/mcrs_minecraft_render_frame" }
 mcrs_minecraft_render_layout = { path = "crates/render/world/mcrs_minecraft_render_layout" }

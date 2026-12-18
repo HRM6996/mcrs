@@ -5278,6 +5278,7 @@ dependencies = [
  "mcrs_minecraft_attribute_key",
  "mcrs_minecraft_block",
  "mcrs_minecraft_block_key",
+ "mcrs_minecraft_chunk",
  "mcrs_minecraft_client_column",
  "mcrs_minecraft_client_column_cache",
  "mcrs_minecraft_client_connection",
@@ -5300,6 +5301,7 @@ dependencies = [
  "mcrs_minecraft_entity_visual",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_inventory_input",
+ "mcrs_minecraft_item_component_key",
  "mcrs_minecraft_item_equipment",
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_stack",
@@ -5312,7 +5314,9 @@ dependencies = [
  "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_protocol_field",
  "mcrs_minecraft_protocol_serverbound",
+ "mcrs_minecraft_registries",
  "mcrs_minecraft_registry_fixtures",
+ "mcrs_minecraft_resource_id",
  "mcrs_minecraft_volume",
  "mcrs_voxel",
 ]
@@ -10503,6 +10507,27 @@ dependencies = [
  "mcrs_minecraft_render_format",
  "naga",
  "wesl",
+ "wgpu",
+]
+
+[[package]]
+name = "mcrs_minecraft_render_overlay"
+version = "0.5.8"
+dependencies = [
+ "bevy",
+ "bytemuck",
+ "glam",
+ "mcrs_minecraft_block",
+ "mcrs_minecraft_game_mode",
+ "mcrs_minecraft_mesh_format",
+ "mcrs_minecraft_render_deferred",
+ "mcrs_minecraft_render_format",
+ "mcrs_minecraft_render_frame",
+ "mcrs_minecraft_render_layout",
+ "mcrs_minecraft_resource_set",
+ "mcrs_minecraft_voxel_shape",
+ "mcrs_voxel",
+ "naga",
  "wgpu",
 ]
 
