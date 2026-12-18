@@ -508,6 +508,8 @@ impl Attack {
         if input.down && !broke_at_once {
             if self.miss_cooldown == 0 {
                 self.hold(target, mode, world);
+            } else {
+                self.abort(world);
             }
         } else {
             self.miss_cooldown = 0;
@@ -525,9 +527,11 @@ impl Attack {
         world: &mut W,
     ) -> bool {
         if self.miss_cooldown > 0 || mode == GameMode::Spectator || world.uses_item() {
+            self.abort(world);
             return false;
         }
         if world.holds_piercing_weapon() {
+            self.abort(world);
             world.send(Outgoing::Stab);
             return false;
         }
@@ -543,14 +547,21 @@ impl Attack {
             }
             Some(Target::Block(hit)) if !world.is_air(hit.pos) => {
                 if creative {
+                    self.abort(world);
                     self.start_creative(hit, world);
                 } else if mode != GameMode::Adventure || world.can_break_in_adventure(hit.pos) {
                     self.start_survival(hit, world);
+                } else {
+                    self.abort(world);
                 }
                 broke_at_once = world.is_air(hit.pos);
             }
-            _ if !creative => self.miss_cooldown = MISS_COOLDOWN,
-            _ => {}
+            _ => {
+                self.abort(world);
+                if !creative {
+                    self.miss_cooldown = MISS_COOLDOWN;
+                }
+            }
         }
         world.send(Outgoing::Punch);
         broke_at_once
@@ -558,6 +569,7 @@ impl Attack {
 
     fn hold<W: BreakWorld>(&mut self, target: Option<Target>, mode: GameMode, world: &mut W) {
         if world.uses_item() || world.holds_piercing_weapon() || mode == GameMode::Spectator {
+            self.abort(world);
             return;
         }
         let Some(Target::Block(hit)) = target else {
@@ -565,9 +577,11 @@ impl Attack {
             return;
         };
         if world.is_air(hit.pos) {
+            self.abort(world);
             return;
         }
         if world.is_creative_flag(mode) {
+            self.abort(world);
             if self.break_delay > 0 {
                 self.break_delay -= 1;
             } else {
@@ -577,6 +591,7 @@ impl Attack {
             return;
         }
         if mode == GameMode::Adventure && !world.can_break_in_adventure(hit.pos) {
+            self.abort(world);
             return;
         }
         self.continue_survival(hit, world);
@@ -1708,6 +1723,76 @@ mod tests {
                 face: Direction::Down,
             }]
         );
+        assert_eq!(world.crack, None);
+    }
+
+    #[test]
+    fn mid_break_transitions_abort_and_clear_crack() {
+        let start_mid_break = || {
+            let mut world = Fake::with(&[STONE], false);
+            world.rate = 0.25;
+            let mut attack = Attack::default();
+            attack.tick(press(), hit(STONE), GameMode::Survival, &mut world);
+            world.take();
+            assert_eq!(world.crack, Some((STONE, 2)));
+            (attack, world)
+        };
+
+        let abort_down = Outgoing::Abort {
+            pos: STONE,
+            face: Direction::Down,
+        };
+
+        let (mut attack, mut world) = start_mid_break();
+        world.piercing = true;
+        attack.tick(hold(), hit(STONE), GameMode::Survival, &mut world);
+        assert_eq!(world.take(), [abort_down]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        world.using_item = true;
+        attack.tick(hold(), hit(STONE), GameMode::Survival, &mut world);
+        assert_eq!(world.take(), [abort_down]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        attack.tick(hold(), hit(STONE), GameMode::Spectator, &mut world);
+        assert_eq!(world.take(), [abort_down]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        attack.tick(hold(), hit(STONE), GameMode::Creative, &mut world);
+        assert_eq!(world.take(), [abort_down, start(STONE, 2), Outgoing::Punch]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        attack.tick(hold(), hit(STONE), GameMode::Adventure, &mut world);
+        assert_eq!(world.take(), [abort_down]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        world.piercing = true;
+        attack.tick(press(), hit(STONE), GameMode::Survival, &mut world);
+        assert_eq!(world.take(), [abort_down, Outgoing::Stab]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        attack.tick(press(), None, GameMode::Survival, &mut world);
+        assert_eq!(world.take(), [abort_down, Outgoing::Punch]);
+        assert_eq!(attack.active_pos(), None);
+        assert_eq!(world.crack, None);
+
+        let (mut attack, mut world) = start_mid_break();
+        attack.miss_cooldown = 3;
+        attack.tick(hold(), hit(STONE), GameMode::Survival, &mut world);
+        assert_eq!(world.take(), [abort_down]);
+        assert_eq!(attack.active_pos(), None);
         assert_eq!(world.crack, None);
     }
 

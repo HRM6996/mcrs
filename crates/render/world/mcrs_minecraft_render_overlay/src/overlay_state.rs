@@ -1,4 +1,4 @@
-use bevy::asset::AssetPath;
+use bevy::asset::{AssetPath, LoadState};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::extract_resource::ExtractResource;
@@ -121,9 +121,16 @@ pub fn load_destroy_stages(mut overlay: ResMut<BlockOverlay>, asset_server: Res<
         .iter_mut()
         .zip(DESTROY_STAGE_PATHS.iter())
     {
-        let handle = asset_server.load(AssetPath::from(*path).with_source(vanilla_source::SOURCE));
-        if slot.as_ref() != Some(&handle) {
-            *slot = Some(handle);
+        let asset_path = AssetPath::from(*path).with_source(vanilla_source::SOURCE);
+        let ready = slot.as_ref().is_some_and(|existing| {
+            existing.path() == Some(&asset_path)
+                && matches!(
+                    asset_server.load_state(existing.id()),
+                    LoadState::Loaded | LoadState::Loading
+                )
+        });
+        if !ready {
+            *slot = Some(asset_server.load(asset_path));
             changed = true;
         }
     }
