@@ -7,6 +7,7 @@ use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use glam::DVec3;
+use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_collision_query::GridRow;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_damage::Defence;
@@ -14,7 +15,6 @@ use mcrs_minecraft_damage::HitOutcome;
 use mcrs_minecraft_damage::HitRecord;
 use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_entity::Transform;
-use mcrs_minecraft_engine_entity_motion_state::GridSlot;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_entity_motion_state::StepOutcome;
 use mcrs_minecraft_engine_tick::BirthClock;
@@ -44,7 +44,6 @@ type Targets<'w, 's> = Query<
         &'static mut Vitals,
         &'static mut HitRecord,
         Option<&'static Defence>,
-        Option<&'static GridSlot>,
         Option<&'static StepOutcome>,
     ),
     Or<(With<MotionState>, (With<EntityUuid>, With<Transform>))>,
@@ -89,6 +88,7 @@ pub(crate) fn apply_hits(
     mut pending: ResMut<PendingHits>,
     types: Res<DamageTypeRules>,
     clock: Option<Res<BirthClock>>,
+    grid: Option<Res<BodyGrid>>,
     mut targets: Targets,
     damaged: MessageWriter<Damaged>,
     died: MessageWriter<Died>,
@@ -118,6 +118,7 @@ pub(crate) fn apply_hits(
     if *apply_order == ApplyOrder::Target {
         order.sort_unstable();
     }
+    let grid = grid.as_deref();
     let mut reports = Reports {
         damaged,
         died,
@@ -129,6 +130,7 @@ pub(crate) fn apply_hits(
             &pending.requests,
             &types,
             tick,
+            grid,
             targets.reborrow(),
             dead,
             &mut reports,
@@ -145,6 +147,7 @@ fn apply_group(
     requests: &[DamageRequest],
     types: &DamageTypeRules,
     tick: Option<u64>,
+    grid: Option<&BodyGrid>,
     mut targets: Targets<'_, '_>,
     dead: &mut Vec<GridRow>,
     reports: &mut Reports<'_, '_, '_>,
@@ -160,8 +163,7 @@ fn apply_group(
         if request.crowd.is_some_and(|crowd| !crowd.overcrowded(dead)) {
             continue;
         }
-        let Ok((place, mut vitals, mut record, defence, slot, outcome)) =
-            targets.get_mut(request.target)
+        let Ok((place, mut vitals, mut record, defence, outcome)) = targets.get_mut(request.target)
         else {
             continue;
         };
@@ -195,7 +197,8 @@ fn apply_group(
                 position,
                 source,
             });
-            if let Some(row) = crowd_row.or_else(|| counted_row(slot, outcome, tick)) {
+            let counted = || counted_row(grid?, key(place)?, position, outcome, tick);
+            if let Some(row) = crowd_row.or_else(counted) {
                 dead.push(row);
             }
         }
@@ -206,16 +209,15 @@ fn apply_group(
 }
 
 fn counted_row(
-    slot: Option<&GridSlot>,
+    grid: &BodyGrid,
+    key: EntityUuid,
+    position: DVec3,
     outcome: Option<&StepOutcome>,
     tick: Option<u64>,
 ) -> Option<GridRow> {
-    let row = slot?.0?;
-    Some(match outcome {
-        Some(outcome) if tick.is_some_and(|tick| outcome.is_of(tick)) => GridRow {
-            position: outcome.start,
-            ..row
-        },
-        _ => row,
-    })
+    let at = match outcome {
+        Some(outcome) if tick.is_some_and(|tick| outcome.is_of(tick)) => outcome.start,
+        _ => position,
+    };
+    grid.row(at, key).copied()
 }

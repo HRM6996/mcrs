@@ -103,11 +103,6 @@
     },
     {
       "rule": "dependency-for-one-item",
-      "key": "mcrs_minecraft_engine_damage -> mcrs_minecraft_body_grid",
-      "fingerprint": "752a4a6c9ddb2a71"
-    },
-    {
-      "rule": "dependency-for-one-item",
       "key": "mcrs_minecraft_engine_edge -> mcrs_minecraft_engine_column_lifecycle",
       "fingerprint": "13bcc695069c421a"
     },

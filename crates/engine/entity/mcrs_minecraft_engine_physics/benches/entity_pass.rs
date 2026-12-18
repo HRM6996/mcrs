@@ -38,16 +38,16 @@ fn warm(mut scene: TestScene) -> TestScene {
 }
 
 #[derive(Resource, Default)]
-struct UpkeepClock {
+struct RebuildClock {
     start: Option<Instant>,
     spent: Duration,
 }
 
-fn start_upkeep(mut clock: ResMut<UpkeepClock>) {
+fn start_rebuild(mut clock: ResMut<RebuildClock>) {
     clock.start = Some(Instant::now());
 }
 
-fn end_upkeep(mut clock: ResMut<UpkeepClock>) {
+fn end_rebuild(mut clock: ResMut<RebuildClock>) {
     if let Some(start) = clock.start.take() {
         clock.spent += start.elapsed();
     }
@@ -91,32 +91,32 @@ fn pens(criterion: &mut Criterion) {
     );
 }
 
-fn upkeep(criterion: &mut Criterion) {
+fn rebuild(criterion: &mut Criterion) {
     let threads = threads();
     let mut scene = TestScene::spread(SPREAD_HALF, MOBS, SEED);
-    scene.app.init_resource::<UpkeepClock>();
+    scene.app.init_resource::<RebuildClock>();
     scene.app.add_systems(
         FixedUpdate,
         (
-            start_upkeep.in_set(MotionRelease),
-            end_upkeep.in_set(MotionSteps),
+            start_rebuild.in_set(MotionRelease),
+            end_rebuild.in_set(MotionSteps),
         ),
     );
     let mut scene = warm(scene);
     criterion.bench_function(
-        &format!("upkeep alone of the spread tick, {threads} threads"),
+        &format!("rebuild alone of 100k rows of the spread tick, {threads} threads"),
         |bencher| {
             bencher.iter_custom(|iterations| {
-                scene.app.world_mut().resource_mut::<UpkeepClock>().spent = Duration::ZERO;
+                scene.app.world_mut().resource_mut::<RebuildClock>().spent = Duration::ZERO;
                 for _ in 0..iterations {
                     scene.steer();
                     scene.step();
                 }
-                scene.app.world().resource::<UpkeepClock>().spent
+                scene.app.world().resource::<RebuildClock>().spent
             });
         },
     );
 }
 
-criterion_group!(benches, entity_pass, spread, pens, upkeep);
+criterion_group!(benches, entity_pass, spread, pens, rebuild);
 criterion_main!(benches);

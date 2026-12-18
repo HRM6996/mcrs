@@ -1,5 +1,6 @@
 use bevy_app::App;
 use bevy_app::FixedUpdate;
+use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
@@ -32,6 +33,7 @@ use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionKind;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
+use mcrs_minecraft_engine_entity_motion_state::Movers;
 use mcrs_minecraft_entity_key::EntityId;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_key::TileKey;
@@ -303,4 +305,23 @@ fn crowd_candidates_come_out_in_uuid_order() {
         most = most.max(keys.len());
     }
     assert!(most >= 2, "a crowded tick has two candidates or more");
+}
+
+#[test]
+fn the_mover_collection_stays_off_once_its_queue_is_empty() {
+    let mut app = app(Crowding::default());
+    let mobs =
+        [(1, 0.5), (2, 0.7)].map(|(index, x)| mob(&mut app, index, DVec3::new(x, 64.0, 0.5)));
+    tick(&mut app);
+    tick(&mut app);
+    assert!(!app.world().resource::<Movers>().entities().is_empty());
+    for entity in mobs {
+        app.world_mut().despawn(entity);
+    }
+    tick(&mut app);
+    tick(&mut app);
+    let changed = |app: &App| app.world().resource_ref::<Movers>().last_changed();
+    let before = changed(&app);
+    tick(&mut app);
+    assert_eq!(changed(&app), before);
 }

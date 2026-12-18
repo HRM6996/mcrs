@@ -63,6 +63,11 @@ impl TileBodies {
             .fold(0.0, f32::max)
     }
 
+    pub(crate) fn clear(&mut self) {
+        self.rows.clear();
+        self.starts.clear();
+    }
+
     #[must_use]
     pub fn rows(&self) -> &[GridRow] {
         &self.rows

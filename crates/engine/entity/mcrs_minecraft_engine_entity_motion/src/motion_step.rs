@@ -7,7 +7,6 @@ use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
-use bevy_ecs::system::SystemChangeTick;
 use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::Mut;
 use bevy_utils::Parallel;
@@ -29,7 +28,6 @@ use mcrs_minecraft_collision_world::SectionMasks;
 use mcrs_minecraft_collision_world::WorldBorder;
 use mcrs_minecraft_collision_world::block_at;
 use mcrs_minecraft_damage::Vitals;
-use mcrs_minecraft_engine_entity_motion_state::GridSlot;
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
@@ -62,9 +60,7 @@ use crate::ExpiryCause;
 use crate::StirredTiles;
 use crate::living_flags::living_flags;
 use crate::motion_collection::MoverQueues;
-use crate::regrids::Regrids;
-use crate::tile_edits::SlotChange;
-use crate::tile_edits::TileEdits;
+use crate::pass_queue::PassQueue;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Crowding {
@@ -81,7 +77,6 @@ type Moving<'a> = (
     Mut<'a, StepOutcome>,
     Option<Mut<'a, MobIntent>>,
     Option<&'a MotionId>,
-    Option<Mut<'a, GridSlot>>,
     Option<&'a Vitals>,
     bool,
 );
@@ -96,11 +91,9 @@ pub(crate) struct StepBuffers {
 pub struct MotionStep<'w, 's> {
     stirred: Res<'w, StirredTiles>,
     grid: Res<'w, BodyGrid>,
-    movers: Res<'w, MoverQueues>,
+    movers: ResMut<'w, MoverQueues>,
     crowds: ResMut<'w, CrowdCandidates>,
     expired: ResMut<'w, Expired>,
-    regrids: ResMut<'w, Regrids>,
-    ticks: SystemChangeTick,
     buffers: Local<'s, Parallel<StepBuffers>>,
     entities: Query<
         'w,
@@ -112,7 +105,6 @@ pub struct MotionStep<'w, 's> {
             &'static mut StepOutcome,
             Option<&'static mut MobIntent>,
             Option<&'static MotionId>,
-            Option<&'static mut GridSlot>,
             Option<&'static Vitals>,
             Has<MotionHold>,
         ),
@@ -128,25 +120,29 @@ impl MotionStep<'_, '_> {
         tick: u64,
         crowding: &Crowding,
     ) {
-        let this_run = self.ticks.this_run();
-        if self.regrids.stepped != this_run {
-            self.regrids.stepped = this_run;
-        }
+        let Self {
+            stirred,
+            grid,
+            movers,
+            crowds,
+            expired,
+            buffers,
+            entities,
+        } = self;
         let pass = &PassInput {
             world,
             tables,
             side,
             tick,
             crowding,
-            stirred: &self.stirred,
-            grid: &self.grid,
-            movers: &self.movers.0,
-            crowds: &self.crowds.queues,
-            expired: &self.expired.queues,
-            regrids: &self.regrids.queues,
+            stirred,
+            grid,
+            movers: &movers.0,
+            crowds: &crowds.queues,
+            expired: &expired.queues,
         };
-        let buffers = &*self.buffers;
-        self.entities
+        let buffers = &**buffers;
+        entities
             .par_iter_mut()
             .batching_strategy(BatchingStrategy::new().batches_per_thread(4))
             .for_each_init(
@@ -156,6 +152,9 @@ impl MotionStep<'_, '_> {
                     step(moving, pass, scratch, actions);
                 },
             );
+        movers.0.count();
+        crowds.queues.count();
+        expired.queues.count();
     }
 }
 
@@ -167,15 +166,14 @@ struct PassInput<'a, W> {
     crowding: &'a Crowding,
     stirred: &'a StirredTiles,
     grid: &'a BodyGrid,
-    movers: &'a Parallel<Vec<Entity>>,
-    crowds: &'a Parallel<Vec<CrowdCandidate>>,
-    expired: &'a Parallel<Vec<Expiry>>,
-    regrids: &'a Parallel<TileEdits>,
+    movers: &'a PassQueue<Entity>,
+    crowds: &'a PassQueue<CrowdCandidate>,
+    expired: &'a PassQueue<Expiry>,
 }
 
 impl<W> PassInput<'_, W> {
     fn moved(&self, entity: Entity) {
-        self.movers.scope(|queue| queue.push(entity));
+        self.movers.push(entity);
     }
 }
 
@@ -191,13 +189,12 @@ struct Stepping<'a> {
 }
 
 fn step<W: CollisionWorld>(
-    (entity, mut state, kind, mut outcome, intent, id, slot, vitals, held): Moving<'_>,
+    (entity, mut state, kind, mut outcome, intent, id, vitals, held): Moving<'_>,
     pass: &PassInput<'_, W>,
     scratch: &mut Scratch,
     actions: &mut Vec<BlockAction>,
 ) {
-    let outside_grid = slot.as_ref().is_none_or(|slot| slot.0.is_none());
-    if intent.is_none() && outside_grid && state.0.living.is_none() {
+    if intent.is_none() && state.0.living.is_none() {
         let drifting = Drifting {
             entity,
             state,
@@ -242,7 +239,7 @@ fn step<W: CollisionWorld>(
             actions,
         );
         if let Some(expiry) = expire(&at, motion, vitals) {
-            pass.expired.scope(|queue| queue.push(expiry));
+            pass.expired.push(expiry);
         }
         changed
     } else {
@@ -262,16 +259,6 @@ fn step<W: CollisionWorld>(
         };
         grid_row(motion, &kind.0, own.id, flags)
     });
-    if let Some(mut slot) = slot
-        && row != slot.0
-    {
-        let change = SlotChange {
-            old: slot.0,
-            new: row,
-        };
-        pass.regrids.scope(|edits| edits.push(change));
-        slot.bypass_change_detection().0 = row;
-    }
     if changed || at.own.is_some() && row != at.own {
         state.set_changed();
     }
@@ -332,7 +319,7 @@ fn drift<W: CollisionWorld>(
             key: motion.key,
             cause: ExpiryCause::Lifetime,
         };
-        pass.expired.scope(|queue| queue.push(expiry));
+        pass.expired.push(expiry);
     }
     if same_bits(&start, &motion.body) {
         if external {
@@ -364,7 +351,7 @@ fn simulate<W: CollisionWorld>(
     if let Some(own) = at.own
         && let Some(crowd) = push(pass, at, &own, motion, scratch)
     {
-        pass.crowds.scope(|queue| queue.push(crowd));
+        pass.crowds.push(crowd);
     }
     let view = View::new(cache, pass.grid, pass.tables);
     let kernel = tick_entity(view, pass.side, at.kind, motion, at.wake, actions, scratch);

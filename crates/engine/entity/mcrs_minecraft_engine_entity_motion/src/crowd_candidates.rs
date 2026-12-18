@@ -1,8 +1,9 @@
 use core::fmt;
 
+use crate::pass_queue::PassQueue;
+
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
-use bevy_utils::Parallel;
 use mcrs_minecraft_collision_query::GridRow;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,7 +16,7 @@ pub struct CrowdCandidate {
 
 #[derive(Resource, Default)]
 pub struct CrowdCandidates {
-    pub(crate) queues: Parallel<Vec<CrowdCandidate>>,
+    pub(crate) queues: PassQueue<CrowdCandidate>,
     sorted: Vec<CrowdCandidate>,
 }
 
@@ -28,7 +29,7 @@ impl CrowdCandidates {
     pub(crate) fn collect(&mut self) {
         let Self { queues, sorted } = self;
         sorted.clear();
-        queues.drain_into(sorted);
+        sorted.extend(queues.drain());
         sorted.sort_unstable_by_key(|candidate| candidate.own.key);
     }
 }
