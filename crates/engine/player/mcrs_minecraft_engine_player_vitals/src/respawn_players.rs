@@ -4,7 +4,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::{Has, With};
 use bevy_ecs::system::{Commands, Query, Res};
-use mcrs_minecraft_damage::{HitRecord, Vitals};
+use mcrs_minecraft_damage::{AirSupply, HitRecord, Vitals};
 use mcrs_minecraft_engine_bus::{GameTime, OutboundPlayerPacket, PacketPayload};
 use mcrs_minecraft_engine_damage::RespawnRequest;
 use mcrs_minecraft_engine_dimension::DimensionLabel;
@@ -15,6 +15,7 @@ use mcrs_minecraft_engine_player_flow::Arrival;
 use mcrs_minecraft_engine_player_flow::max_health;
 use mcrs_minecraft_engine_player_state::PlayerFileState;
 use mcrs_minecraft_engine_player_state::PlayerSprinting;
+use mcrs_minecraft_engine_player_state::PlayerSwimming;
 use mcrs_minecraft_engine_player_state::ShiftKey;
 use mcrs_minecraft_engine_player_state::TeleportState;
 use mcrs_minecraft_engine_player_state::UnloadedClient;
@@ -33,6 +34,7 @@ pub(crate) struct HiddenForRespawn;
 
 type RespawnedPlayer<'a> = (
     &'a mut Vitals,
+    Option<&'a mut AirSupply>,
     &'a mut HitRecord,
     &'a mut PlayerFileState,
     &'a mut Transform,
@@ -42,6 +44,7 @@ type RespawnedPlayer<'a> = (
     Option<&'a AttributeInstances>,
     Option<&'a mut UnloadedClient>,
     Option<&'a mut PlayerSprinting>,
+    Option<&'a mut PlayerSwimming>,
     Option<&'a mut ShiftKey>,
     Has<HiddenPlayer>,
 );
@@ -66,6 +69,7 @@ pub(crate) fn respawn_players(
     for request in requests.read() {
         let Ok((
             mut vitals,
+            air_supply,
             mut hits,
             mut file_state,
             mut transform,
@@ -75,6 +79,7 @@ pub(crate) fn respawn_players(
             attributes,
             unloaded,
             sprinting,
+            swimming,
             shift,
             hidden,
         )) = players.get_mut(request.player)
@@ -97,10 +102,16 @@ pub(crate) fn respawn_players(
             continue;
         };
         vitals.set_if_neq(Vitals::new(max_health(attributes)));
+        if let Some(mut air_supply) = air_supply {
+            air_supply.set_if_neq(AirSupply::default());
+        }
         hits.set_if_neq(HitRecord::default());
         reset_file_state(&mut file_state);
         if let Some(mut sprinting) = sprinting {
             sprinting.set_if_neq(PlayerSprinting(false));
+        }
+        if let Some(mut swimming) = swimming {
+            swimming.set_if_neq(PlayerSwimming(false));
         }
         if let Some(mut shift) = shift {
             shift.set_if_neq(ShiftKey(false));
