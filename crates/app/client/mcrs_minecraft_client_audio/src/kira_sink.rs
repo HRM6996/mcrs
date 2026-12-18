@@ -167,16 +167,33 @@ impl KiraAudioSink {
         }
     }
 
-    fn request_decode(&mut self, asset_path: &str) {
+    fn request_decode(&mut self, asset_path: &str) -> bool {
         if self.in_flight.contains(asset_path) {
-            return;
+            return true;
         }
         let Some(tx) = &self.decode_tx else {
-            return;
+            return false;
         };
         if tx.try_send(asset_path.to_owned()).is_ok() {
             self.in_flight.insert(asset_path.to_owned());
+            return true;
         }
+        false
+    }
+
+    fn enqueue_pending_play(&mut self, asset_path: String, gain: f32, pan: f32, pitch: f32) {
+        if !self.request_decode(&asset_path) {
+            return;
+        }
+        if self.pending_plays.len() >= MAX_PENDING_PLAYS {
+            self.pending_plays.pop_front();
+        }
+        self.pending_plays.push_back(PendingPlay {
+            asset_path,
+            gain,
+            pan,
+            pitch,
+        });
     }
 
     fn play_decoded(&mut self, data: &StaticSoundData, gain: f32, pan: f32, pitch: f32) {
@@ -208,7 +225,7 @@ impl KiraAudioSink {
             Some(CachedClip::Ready(data)) => Some((**data).clone()),
             Some(CachedClip::Missing) => None,
             None => {
-                self.request_decode(&asset_path);
+                let _ = self.request_decode(&asset_path);
                 return;
             }
         };
@@ -280,18 +297,7 @@ impl AudioSink for KiraAudioSink {
         match cached {
             Some(Some(data)) => self.play_decoded(&data, gain, pan, pitch),
             Some(None) => {}
-            None => {
-                if self.pending_plays.len() >= MAX_PENDING_PLAYS {
-                    self.pending_plays.pop_front();
-                }
-                self.pending_plays.push_back(PendingPlay {
-                    asset_path: resolved.asset_path.clone(),
-                    gain,
-                    pan,
-                    pitch,
-                });
-                self.request_decode(&resolved.asset_path);
-            }
+            None => self.enqueue_pending_play(resolved.asset_path, gain, pan, pitch),
         }
     }
 
@@ -450,5 +456,54 @@ fn spawn_decode_worker(
     match spawned {
         Ok(_) => (Some(req_tx), Some(res_rx)),
         Err(_) => (None, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_play_drops_when_decode_channel_missing_or_full() {
+        let mut without_worker = KiraAudioSink::headless(None);
+        without_worker.enqueue_pending_play("minecraft/sounds/a.ogg".to_owned(), 1.0, 0.0, 1.0);
+        assert!(without_worker.pending_plays.is_empty());
+        assert!(without_worker.in_flight.is_empty());
+
+        let (tx, _rx) = flume::bounded::<String>(1);
+        let mut with_bounded_worker = KiraAudioSink::headless(None);
+        with_bounded_worker.decode_tx = Some(tx);
+
+        with_bounded_worker.enqueue_pending_play(
+            "minecraft/sounds/a.ogg".to_owned(),
+            1.0,
+            0.0,
+            1.0,
+        );
+        assert_eq!(with_bounded_worker.in_flight.len(), 1);
+        assert_eq!(with_bounded_worker.pending_plays.len(), 1);
+
+        with_bounded_worker.enqueue_pending_play(
+            "minecraft/sounds/a.ogg".to_owned(),
+            0.8,
+            0.0,
+            1.0,
+        );
+        assert_eq!(with_bounded_worker.in_flight.len(), 1);
+        assert_eq!(with_bounded_worker.pending_plays.len(), 2);
+
+        with_bounded_worker.enqueue_pending_play(
+            "minecraft/sounds/b.ogg".to_owned(),
+            1.0,
+            0.0,
+            1.0,
+        );
+        assert_eq!(with_bounded_worker.in_flight.len(), 1);
+        assert_eq!(with_bounded_worker.pending_plays.len(), 2);
+        assert!(
+            !with_bounded_worker
+                .in_flight
+                .contains("minecraft/sounds/b.ogg")
+        );
     }
 }
