@@ -530,28 +530,36 @@ from the save and a `gamerule` command are hooks.
 entity from the count of each later entity of its crowd in the same tick. This rule states that
 effect without the order of the reference:
 
-1. In one tick, the entities of one crowd do their crowd step in the order of their order keys
+1. The count reads each entity in its state at the start of the tick (PHY-CMP-012). The box of
+   the counting entity and the box of each candidate are the boxes of that state. The count never
+   reads a position from later in the tick. It also does not read the position after the own move.
+2. An entity that is in the dying state at the start of the tick is a candidate of no entity. Its
+   order key has no effect. Such a death comes from an earlier tick, from a hit of a client packet
+   (ATK-ORD-002) or from a hit of a command (DMG-ORD-004).
+3. In one tick, the entities of one crowd do their crowd step in the order of their order keys
    (PHY-CMP-013). The lowest key is first.
-2. The count of PHY-PSH-007 steps 2 and 4 leaves out each candidate with a lower order key that
-   died in this tick. The death can come from each hit of the tick: its fall action, its step
-   action, its crowd hit or a hit from another entity.
-3. A candidate with a higher order key stays in the count, also when it dies later in the tick.
+4. The count of PHY-PSH-007 steps 2 and 4 leaves out each candidate with a lower order key that
+   died in the pass or in the apply step of this tick. The death can come from a hit of its base
+   entity tick, its step action, its fall action, its crowd hit or a hit from another entity.
+5. A candidate with a higher order key stays in the count, also when it dies later in the tick.
 
-Only the count leaves out these deaths. The pushes use the values at the start of the tick
-(PHY-CMP-012). Thus a death reaches the flag `pushable` of the push in the next tick.
+Only the count leaves out the deaths of step 4. The pushes use the values at the start of
+the tick (PHY-CMP-012). Thus such a death reaches the flag `pushable` of the push in the next tick.
 
 The pass applies the rule through the sorted queue (DMG-ORD-002):
 
-1. The tick of each entity keeps the counts of PHY-PSH-007 steps 2 and 4, its neighbour list and
-   its draw of step 3. It does not apply a crowd hit.
+1. The tick of each entity keeps the counts of PHY-PSH-007 steps 2 and 4, its candidate list and
+   its draw of step 3. The candidate list holds each entity that the step 2 count counts, with
+   its order key and its passenger state. The tick does not apply a crowd hit.
 2. When the step 2 count is more than `n - 1` and the draw is 0, the entity adds a crowd hit to
-   the sorted queue. The crowd hit holds both counts and the neighbour list.
+   the sorted queue. The crowd hit holds both counts and the candidate list.
 3. The apply step takes the crowd hit at its place in the sorted queue. It finds each entity of
-   the neighbour list that died in this tick and has a lower order key. An entity counts only when
-   it was a candidate: `pushes(own, dead)`, and the boxes intersect. The apply step subtracts each
-   such entity from the step 2 count. It subtracts it from the step 4 count only when that count
-   contains it, thus only when the entity was not a passenger.
-   The apply step does no second query of the entities.
+   the candidate list that died in the pass or in the apply step of this tick and has a lower
+   order key. The apply step subtracts each such entity from the step 2 count. It subtracts it from the
+   step 4 count only when that count contains it, thus only when the entity was not a passenger.
+   The apply step does no second query of the entities, and it reads no position and no box.
+   The target of the crowd hit can be at another position in the apply step. That position does
+   not change the counts.
 4. When the step 4 count is still more than `n - 1`, the apply step applies the crowd hit. A death
    from that hit joins the deaths that step 3 subtracts for the later entities.
 
@@ -569,9 +577,10 @@ Thus a crowd of `n + 1` loses at most one entity to crowd damage in one tick. Wh
 
 Without this rule, each of the 25 entities with 5 health dies with the chance 1 in 4 in the first
 tick. The crowd then loses about 6 entities, not 1. Section 13 records the difference in the order
-as DMG-DEV-001.
+as DMG-DEV-001. Experiment D15 shows step 2: a crowd of 25 with one entity that a command
+killed before the first step takes no crowd hit while the dead entity stays in the world.
 
-Provenance: `black_box_confirmed`. Kind: deviation (DMG-DEV-001). Confidence: high.
+Provenance: `black_box_confirmed` (D6, D7, D15). Kind: deviation (DMG-DEV-001). Confidence: high.
 
 **DMG-CRW-003** (`black_box_confirmed`, semantic, confidence: high). The rate of crowd hits follows
 from PHY-PSH-007 step 3 and from the cooldown. While the count stays more than `n - 1`:
@@ -606,21 +615,44 @@ other systems can read. It has the entity, its type, its position, the damage so
 and the last player hit (`player-attack.md`). The game event `entity_die` occurs at the position of
 the entity. Game events are out of scope.
 
-**DMG-DTH-003** In each tick in the dying state, the base entity tick increases the death time
-by 1, after the decreases of DMG-HIT-006.
-When the death time reaches 20, the server sends the entity event 60 to the tracking players and
-removes the entity. Thus the entity stays in the world for 20 ticks after the tick of its death.
-It is not in the world in the 20th tick after its death.
+**DMG-DTH-003** The death time counts the base entity ticks that the entity does in the dying
+state. Each such base entity tick increases the death time by 1, after the decreases of
+DMG-HIT-006. In the base entity tick in which the death time reaches 20, the server sends the
+entity event 60 to the tracking players and removes the entity. Thus the server removes the
+entity in its 20th base entity tick in the dying state. A tick in which the entity does no base
+entity tick, for example a frozen tick, does not count.
+
+Let `D` be the tick in which the hit that kills the entity applies. Let the entity do a base
+entity tick in each tick from `D` on. The place of the hit in tick `D` then sets the tick of the
+removal:
+
+| Place of the hit in tick `D` | First base entity tick in the dying state | Removal | Death time at the end of tick `D` |
+|------------------------------|-------------------------------------------|---------|-----------------------------------|
+| before the base entity tick of the target: a hit of a client packet (ATK-ORD-002), a hit of a command (DMG-ORD-004) | `D` | `D + 19` | 1 |
+| in the base entity tick of the target, before its death time step (ENV-ORD-001 step 1) | `D` | `D + 19` | 1 |
+| in the apply step after the pass (DMG-ORD-001, DMG-ORD-002): an own hit of step 8 or later, a crowd hit, a hit from another entity | `D + 1` | `D + 20` | 0 |
+
+In the reference, a hit from an entity that ticks before the target in tick `D` gives the removal
+in `D + 19`. In mcrs, that hit applies in the apply step and gives `D + 20` (PHY-DEV-005).
+
+A player does its base entity tick in its server part (PHY-ORD-010 step 6). The server part of
+each player comes after the apply step of the pass. In the reference, it comes after the tick of
+each entity of the dimension. Thus each hit of tick `D` that kills a player gives the removal in
+`D + 19`. A hit of the entity pass on a player is also
+such a hit. `player-death.md`, PLD-DTH-002, states the rest of the removal of a player.
 
 The removal occurs in the same tick, on the same path as the removal of an item that reached its
 lifetime. The removal is not a request of the life cycle and not a claim. The tracker sends
 `remove_entities` in the same tick (TRK-LIFE-004).
 
 An entity whose hurt time or damage cooldown is more than 0, or that is in the dying state, does
-not rest. Thus these counters run in each tick (PHY-SKIP-004). A death changes no body. The pushes
-of the next tick read the flag `pushable` of the dead entity as false (PHY-CMP-012).
+not rest. Thus these counters run in each tick (PHY-SKIP-004). A death changes no body. An entity
+that is in the dying state at the start of the tick is not pushable in the pushes of that tick.
+After a death in the apply step, the pushes of the next tick read the flag `pushable` of the dead
+entity as false (PHY-CMP-012).
 
-Provenance: `black_box_confirmed`. Kind: semantic. Confidence: high.
+Provenance: `black_box_confirmed` (D4, D14); `source_suggested` for a player. Kind: semantic;
+deviation (PHY-DEV-005). Confidence: high; medium for a player.
 
 **DMG-DTH-004** An entity in the dying state:
 
@@ -679,7 +711,7 @@ events:
 | Event | When | Client effect |
 |-------|------|---------------|
 | 3 | the death (DMG-DTH-001 step 5) | the death sound; a mob starts the death animation |
-| 60 | the removal after 20 ticks (DMG-DTH-003) | the smoke particles of the death |
+| 60 | the removal in the 20th base entity tick in the dying state (DMG-DTH-003) | the smoke particles of the death |
 | 54 | each fall action on `honey_block` (DMG-FALL-004) | the particles of the honey |
 
 The server sends `remove_entities` (play clientbound 79) in the update of the tick of the
@@ -1038,7 +1070,7 @@ Confidence: medium.
 
 ## 15. Experiments
 
-The experiments ran on a vanilla dedicated server through its console. The rules cite them as D1 to D13.
+The experiments ran on a vanilla dedicated server through its console. The rules cite them as D1 to D15.
 
 | Id | Steps | Rules |
 |----|-------|-------|
@@ -1055,3 +1087,5 @@ The experiments ran on a vanilla dedicated server through its console. The rules
 | D11 | Hit the player of D9 with `/damage Probe 1 minecraft:mob_attack by <piglin>`. Record the packets. | DMG-NET-001, DMG-NET-006 |
 | D12 | Drop a zombified piglin 10 and 24 blocks onto a bed, `slime_block`, `powder_snow`, `pointed_dripstone` and `icicle` with the tip up, and `shelf_mushroom`. Read `Health` after 6 seconds. | DMG-FALL-004, DMG-FALL-005 |
 | D13 | With the client of D9, hit a zombified piglin with `cramming` 6, then kill it with `cramming` 100. Decode each `sound` packet by the registry `minecraft:sound_event`. | DMG-NET-003, DMG-NET-007 |
+| D14 | Freeze the tick. Kill a pig with `/damage … 100 minecraft:generic`. Put a pig with `Health:1f` on `magma_block` in a cell of 1 × 1 blocks, and summon a pig with `Health:1f` inside `stone`. Step one tick at a time. Read `Health` and `DeathTime` by UUID. The pig of the command has the death time 1 after the first step and is gone after the 20th step. The pig on magma dies in the second step with the death time 0, has 1 after the third step and is gone after the 22nd step. The pig in the stone dies in the first step with the death time 1. | DMG-DTH-003 |
+| D15 | Freeze the tick. Summon 25 pigs into each of two cells of 1 × 1 blocks on `honey_block`, with `max_entity_cramming` 24. Kill one pig of the first cell with `/damage … 100 minecraft:generic`. Step 18 ticks. Read `Health` of each pig. In the first cell, each of the 24 live pigs keeps 10 health. In the second cell, each pig took at least one crowd hit. | DMG-CRW-002 |

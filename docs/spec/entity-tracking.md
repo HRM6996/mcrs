@@ -916,7 +916,7 @@ can put more ids in one packet; the client removes each id of the list.
 ends, the viewer receives `remove_entities` with the network id of the subject. A pairing ends
 when TRK-RNG-002 or TRK-RNG-003 ends it, when the subject leaves the world (TRK-LIFE-004), or when
 the subject leaves the dimension. The removal of a killed
-zombified piglin comes 20 ticks after its death, after `entity_event` 60.
+zombified piglin comes in the tick of DMG-DTH-003, after `entity_event` 60.
 
 ## 10. Client behaviour
 

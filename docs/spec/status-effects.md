@@ -233,9 +233,9 @@ sends one packet of EFX-NET-004 for each removed effect.
 
 **EFX-REM-003** (`source_suggested`, semantic, confidence: medium). When a living entity is
 removed with the reason "killed" or "discarded", the server clears its active effects. It makes no
-attribute change and sends no packet. The removal of a mob follows its death after 20 ticks
-(`entity-damage.md`, DMG-DTH-003). The death of a living entity does not remove its effects before
-that removal. A dead player is also removed 20 ticks after its death, with the reason "killed"
+attribute change and sends no packet. The removal of a mob follows its death in the tick of
+`entity-damage.md`, DMG-DTH-003. The death of a living entity does not remove its effects before
+that removal. A dead player is also removed by the count of DMG-DTH-003, with the reason "killed"
 (`player-death.md`, PLD-DTH-002). That removal clears its effects. The respawn of a player after a death gives
 the new player no effects (EFX-NET-007). A player that leaves the server keeps its effects in the
 player file (EFX-SAV-001). The effects do not tick while the player is away.

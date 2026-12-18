@@ -80,8 +80,8 @@ each item of the list.
   - The amount is more than each possible last amount, so the damage cooldown never rejects the
     hit. Inside the cooldown, the hit is a partial hit. The applied damage is more than the
     health and the absorption, so the health becomes 0.
-  - The victim dies (DMG-DTH-001). It stays in the world in the dying state for 20 ticks, and
-    then the server removes it (DMG-DTH-003). In the dying state, it has no AI step
+  - The victim dies (DMG-DTH-001). It stays in the world in the dying state. The server removes
+    it in its 20th base entity tick in the dying state (DMG-DTH-003). In the dying state, it has no AI step
     (`mob-goals.md`, GOAL-FRM-009). It still pushes other entities (DMG-DTH-004).
   - A full hit sends `damage_event` with the type `generic_kill` and plays the death sound. The
     death sends the entity event 3 and the pose `dying` (`entity-damage.md`, section 9).

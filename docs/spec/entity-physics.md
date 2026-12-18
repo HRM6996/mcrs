@@ -3113,6 +3113,10 @@ between server-simulated entities. An implementation can compute the push in thi
 
 1. Each entity `E` finds its neighbours. A neighbour is an entity whose box intersects the box of
    `E`. Both boxes are the boxes at the start of the tick.
+
+   In this rule, the start of the tick is the state before the first entity of the pass ticks. It
+   comes after the packet phase and after each command of the tick (`entity-damage.md`,
+   DMG-ORD-004). For a player, it is the state of PHY-CMP-021.
 2. For each neighbour `O`, count the directions that apply: `O` pushes `E`, and `E` pushes `O`. Each
    direction uses the conditions of PHY-PSH-002 to PHY-PSH-004 with the values at the start of the
    tick.
