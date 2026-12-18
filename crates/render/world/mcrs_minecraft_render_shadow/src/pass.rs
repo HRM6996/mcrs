@@ -15,11 +15,12 @@ use mcrs_minecraft_render_frame::{WorldFrameView, descriptor};
 use mcrs_minecraft_render_layout::{TEXT_FRAME_SIZE, TextFrame};
 
 use crate::bindings::{ShadowTextureEntries, ShadowViewEntries};
-use crate::shadow::{EntityShadows, ShadowSettings, ShadowVertex};
+use crate::shadow::{EntityShadows, MAX_SHADOW_VERTICES, ShadowSettings, ShadowVertex};
 
 const _: () = assert!(SECTION_SIZE == 16);
 
 const SHADOW_VERTEX_BYTES: u64 = size_of::<ShadowVertex>() as u64;
+const MAX_SHADOW_BUFFER_BYTES: u64 = MAX_SHADOW_VERTICES as u64 * SHADOW_VERTEX_BYTES;
 
 #[derive(Resource)]
 pub(crate) struct ShadowPass {
@@ -131,6 +132,10 @@ pub(crate) fn init_shadow_pass(
     });
 }
 
+fn clamped_vertex_count(len: usize) -> usize {
+    len.min(MAX_SHADOW_VERTICES)
+}
+
 fn upload_vertex_buffer(
     bytes: &[u8],
     buffer: &mut Option<Buffer>,
@@ -141,9 +146,12 @@ fn upload_vertex_buffer(
     if bytes.is_empty() {
         return;
     }
-    let needed = bytes.len() as u64;
+    let needed = (bytes.len() as u64).min(MAX_SHADOW_BUFFER_BYTES);
     if buffer.is_none() || *capacity < needed {
-        let next_capacity = needed.saturating_mul(2).next_power_of_two().max(64);
+        let next_capacity = needed
+            .saturating_mul(2)
+            .next_power_of_two()
+            .clamp(64, MAX_SHADOW_BUFFER_BYTES);
         *buffer = Some(device.create_buffer(&BufferDescriptor {
             label: Some("entity shadow vertices"),
             size: next_capacity,
@@ -152,8 +160,8 @@ fn upload_vertex_buffer(
         }));
         *capacity = next_capacity;
     }
-    if let Some(gpu_buffer) = buffer.as_ref() {
-        queue.write_buffer(gpu_buffer, 0, bytes);
+    if let (Some(gpu_buffer), Some(slice)) = (buffer.as_ref(), bytes.get(..needed as usize)) {
+        queue.write_buffer(gpu_buffer, 0, slice);
     }
 }
 
@@ -190,9 +198,11 @@ pub(crate) fn prepare_shadows(
     }
     pass.revision = Some(shadows.revision);
     let pass = pass.as_mut();
-    pass.vertex_count = u32::try_from(shadows.vertices.len()).unwrap_or(u32::MAX);
+    let count = clamped_vertex_count(shadows.vertices.len());
+    pass.vertex_count = u32::try_from(count).unwrap_or(u32::MAX);
+    let vertices = shadows.vertices.get(..count).unwrap_or(&[]);
     upload_vertex_buffer(
-        bytemuck::cast_slice(&shadows.vertices),
+        bytemuck::cast_slice(vertices),
         &mut pass.vertex_buffer,
         &mut pass.vertex_capacity,
         &device,
@@ -338,6 +348,10 @@ mod tests {
         ];
         expected.sort_unstable();
         assert_eq!(actual, expected, "entity_shadow resource bindings mismatch");
+        assert_eq!(
+            crate::pass::clamped_vertex_count(crate::shadow::MAX_SHADOW_VERTICES + 1024),
+            crate::shadow::MAX_SHADOW_VERTICES
+        );
 
         let options = glsl::Options {
             version: glsl::Version::Embedded {

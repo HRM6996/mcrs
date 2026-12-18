@@ -289,14 +289,24 @@ pub fn block_chip_sprite_from_info(
     face: Option<Direction>,
     biome_tint: impl Fn(Tint) -> [f32; 3],
 ) -> Option<BlockChipSprite> {
+    let preferred = face.unwrap_or(Direction::Up);
     let picked = if let Some(cube) = info.cube.as_ref() {
-        let preferred = face.map_or(1, direction_face_index);
-        let cube_face = cube.get(preferred).or_else(|| cube.first())?;
+        let cube_face = cube
+            .get(direction_face_index(preferred))
+            .or_else(|| cube.first())?;
         Some((cube_face.sprite, cube_face.tint))
     } else if !info.quads.is_empty() {
-        let quad = face
-            .and_then(|dir| info.quads.iter().find(|quad| quad.facing == dir))
+        let quad = info
+            .quads
+            .iter()
+            .find(|quad| quad.facing == preferred)
             .or_else(|| info.quads.first())?;
+        Some((quad.sprite, quad.tint))
+    } else if let Some(quad) = info
+        .quads_of(0)
+        .find(|quad| quad.facing == preferred)
+        .or_else(|| info.quads_of(0).next())
+    {
         Some((quad.sprite, quad.tint))
     } else {
         info.fluid.map(|fluid| {
@@ -794,5 +804,95 @@ mod tests {
             pool.step_ticks(1.0);
         }
         assert!(pool.is_empty(), "sweep should expire after 4 ticks");
+    }
+
+    #[test]
+    fn block_chip_sprite_prefers_up_on_quads_and_falls_back_to_multipart_variants() {
+        use mcrs_minecraft_mesh_block::model_quad::ModelQuad;
+        use mcrs_minecraft_mesh_block::state_variants::{StateVariants, VariantShapes};
+        use mcrs_minecraft_mesh_block::variant_pick::{PartSource, VariantPick};
+        use mcrs_minecraft_mesh_format::face_shade::FaceShade;
+        use mcrs_minecraft_mesh_format::pass::Pass;
+        use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+
+        const TINY_PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0xf8, 0xff, 0xff, 0xff, 0x7f, 0x00, 0x09, 0xfb, 0x03, 0xfd, 0x2a, 0x86,
+            0xe3, 0x8a, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+
+        let mut pack = ResourceSet::default();
+        for name in ["side_tex", "top_tex", "part_tex"] {
+            pack.add_file(
+                &format!("minecraft/textures/block/{name}.png"),
+                TINY_PNG.to_vec(),
+            )
+            .unwrap();
+        }
+        let mut registry = SpriteRegistry::default();
+        let north_id = registry.intern(&pack, "minecraft:block/side_tex").unwrap();
+        let up_id = registry.intern(&pack, "minecraft:block/top_tex").unwrap();
+        let part_id = registry.intern(&pack, "minecraft:block/part_tex").unwrap();
+        let north_sprite = registry.sprite(north_id).unwrap();
+        let up_sprite = registry.sprite(up_id).unwrap();
+        let part_sprite = registry.sprite(part_id).unwrap();
+
+        let make_quad = |facing: Direction, sprite: u16, tint: Tint| ModelQuad {
+            positions: [Vec3::ZERO; 4],
+            uvs: [[0.0; 2]; 4],
+            cull: None,
+            facing,
+            face: None,
+            sprite,
+            pass: Pass::Solid,
+            shade: FaceShade::Factor(1.0),
+            tint,
+            emission: 0,
+        };
+
+        let grass_rgb = [0.42, 0.76, 0.24];
+        let quads_only = BlockInfo {
+            quads: vec![
+                make_quad(Direction::North, north_id, Tint::None),
+                make_quad(Direction::Up, up_id, Tint::Grass),
+            ],
+            ..BlockInfo::default()
+        };
+        let picked_default =
+            block_chip_sprite_from_info(&quads_only, &registry, None, |_| grass_rgb).unwrap();
+        assert_eq!(picked_default.atlas_array, up_sprite.array);
+        assert_eq!(picked_default.atlas_layer, up_sprite.layer);
+        assert_eq!(picked_default.tint, grass_rgb);
+
+        let picked_north =
+            block_chip_sprite_from_info(&quads_only, &registry, Some(Direction::North), |_| {
+                grass_rgb
+            })
+            .unwrap();
+        assert_eq!(picked_north.atlas_layer, north_sprite.layer);
+        assert_eq!(picked_north.tint, [1.0, 1.0, 1.0]);
+
+        let multipart = BlockInfo {
+            variants: Some(Box::new(StateVariants {
+                pick: VariantPick {
+                    seed_offset: [0, 0, 0],
+                    source: PartSource::Multipart,
+                    weights: vec![vec![1], vec![1]],
+                },
+                shapes: VariantShapes::Parts(vec![
+                    vec![vec![make_quad(Direction::East, north_id, Tint::None)]],
+                    vec![vec![make_quad(Direction::Up, part_id, Tint::Foliage)]],
+                ]),
+            })),
+            ..BlockInfo::default()
+        };
+        let foliage_rgb = [0.28, 0.65, 0.2];
+        let picked_part =
+            block_chip_sprite_from_info(&multipart, &registry, None, |_| foliage_rgb).unwrap();
+        assert_eq!(picked_part.atlas_array, part_sprite.array);
+        assert_eq!(picked_part.atlas_layer, part_sprite.layer);
+        assert_eq!(picked_part.tint, foliage_rgb);
     }
 }

@@ -10567,7 +10567,6 @@ dependencies = [
  "mcrs_minecraft_resource_set",
  "mcrs_voxel",
  "naga",
- "wgpu",
 ]
 
 [[package]]
@@ -10598,7 +10597,6 @@ dependencies = [
  "mcrs_minecraft_resource_set",
  "mcrs_voxel",
  "naga",
- "wgpu",
 ]
 
 [[package]]

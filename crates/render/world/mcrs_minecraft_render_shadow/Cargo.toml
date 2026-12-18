@@ -29,7 +29,6 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ] }
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
-wgpu = { version = "30", default-features = false }
 
 [dev-dependencies]
 naga = { workspace = true, features = ["wgsl-in", "glsl-out"] }

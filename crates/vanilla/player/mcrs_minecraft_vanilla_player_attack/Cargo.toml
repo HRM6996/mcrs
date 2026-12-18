@@ -49,6 +49,5 @@ mcrs_minecraft_engine_session.workspace = true
 
 [dev-dependencies]
 bytes.workspace = true
-mcrs_minecraft_engine_damage.workspace = true
 mcrs_minecraft_entity.workspace = true
 mcrs_minecraft_pose.workspace = true

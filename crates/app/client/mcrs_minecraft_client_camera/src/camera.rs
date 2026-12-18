@@ -159,7 +159,11 @@ impl DamageTiltState {
     pub fn trigger(&mut self, hurt_yaw_degrees: f32) {
         self.hurt_ticks = HURT_DURATION_TICKS;
         self.previous_hurt_ticks = HURT_DURATION_TICKS;
-        self.hurt_yaw = hurt_yaw_degrees;
+        self.hurt_yaw = if hurt_yaw_degrees.is_finite() {
+            hurt_yaw_degrees
+        } else {
+            0.0
+        };
     }
 
     fn observe_health(&mut self, health: Option<f32>) {
@@ -178,10 +182,13 @@ impl DamageTiltState {
 
     #[must_use]
     fn rotation(&self, partial_tick: f32, scale: f32) -> Quat {
-        let scale = scale.clamp(0.0, 1.0);
-        if scale <= 0.0 || (self.hurt_ticks == 0 && self.previous_hurt_ticks == 0) {
+        if !scale.is_finite()
+            || scale <= 0.0
+            || (self.hurt_ticks == 0 && self.previous_hurt_ticks == 0)
+        {
             return Quat::IDENTITY;
         }
+        let scale = scale.clamp(0.0, 1.0);
         let prev = self.previous_hurt_ticks as f32;
         let curr = self.hurt_ticks as f32;
         let remaining = (prev + (curr - prev) * partial_tick).max(0.0);
@@ -192,7 +199,12 @@ impl DamageTiltState {
         if angle.abs() <= 1e-6 {
             return Quat::IDENTITY;
         }
-        let yaw = self.hurt_yaw.to_radians();
+        let safe_yaw = if self.hurt_yaw.is_finite() {
+            self.hurt_yaw
+        } else {
+            0.0
+        };
+        let yaw = safe_yaw.to_radians();
         Quat::from_rotation_y(-yaw) * Quat::from_rotation_z(-angle) * Quat::from_rotation_y(yaw)
     }
 }
@@ -208,6 +220,9 @@ struct ViewBob {
 
 impl ViewBob {
     fn tick(&mut self, translation: DVec3, grounded: bool) {
+        if !translation.is_finite() {
+            return;
+        }
         let xz = DVec2::new(translation.x, translation.z);
         let step = self
             .last_xz
@@ -960,5 +975,36 @@ mod tests {
             app.world().resource::<CameraWorldPosition>().0.y,
             feet.y + standing_eye
         );
+    }
+
+    #[test]
+    fn non_finite_damage_tilt_and_bob_inputs_stay_finite() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut tilt = DamageTiltState::default();
+            tilt.trigger(bad);
+            assert!(tilt.hurt_yaw.is_finite());
+            tilt.tick();
+            tilt.tick();
+            assert!(tilt.rotation(0.25, 1.0).is_finite());
+            assert_eq!(tilt.rotation(0.25, bad), Quat::IDENTITY);
+            tilt.hurt_yaw = bad;
+            assert!(tilt.rotation(0.25, 1.0).is_finite());
+        }
+
+        let mut bob = ViewBob::default();
+        bob.tick(DVec3::new(0.0, 64.0, 0.0), true);
+        bob.tick(DVec3::new(0.2, 64.0, 0.0), true);
+        let before = bob;
+        for bad_pos in [
+            DVec3::NAN,
+            DVec3::INFINITY,
+            DVec3::new(f64::NEG_INFINITY, 64.0, 0.0),
+        ] {
+            bob.tick(bad_pos, true);
+            assert_eq!(bob, before);
+            let (offset, rot) = bob.local_effect(0.5, true);
+            assert!(offset.is_finite());
+            assert!(rot.is_finite());
+        }
     }
 }

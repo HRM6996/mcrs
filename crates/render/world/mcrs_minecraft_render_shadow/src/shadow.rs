@@ -10,6 +10,7 @@ pub const SHADOW_TEXTURE_PATH: &str = "minecraft/textures/misc/shadow.png";
 pub const SHADOW_MAX_DISTANCE: f64 = 32.0;
 pub const SHADOW_MAX_HEIGHT: f32 = 4.0;
 pub const SHADOW_SURFACE_OFFSET: f32 = 0.015;
+pub const MAX_SHADOW_VERTICES: usize = 4096 * 6;
 
 const SHADOW_BASE_ALPHA: f32 = 0.5;
 const SHADOW_MIN_ALPHA: f32 = 0.004;
@@ -50,12 +51,37 @@ pub struct ShadowVertex {
     pub alpha: f32,
 }
 
-#[derive(Resource, Clone, Default, PartialEq, ExtractResource)]
-#[extract_app(RenderApp)]
+#[derive(Resource, Clone, Default)]
 pub struct EntityShadows {
     pub vertices: Vec<ShadowVertex>,
     pub shadow_texture: Option<Handle<Image>>,
     pub revision: u64,
+    scratch: Vec<ShadowVertex>,
+}
+
+impl PartialEq for EntityShadows {
+    fn eq(&self, other: &Self) -> bool {
+        self.vertices == other.vertices
+            && self.shadow_texture == other.shadow_texture
+            && self.revision == other.revision
+    }
+}
+
+impl ExtractResource<RenderApp> for EntityShadows {
+    type Source = Self;
+
+    fn extract_resource(source: &Self::Source) -> Self {
+        let count = source.vertices.len().min(MAX_SHADOW_VERTICES);
+        Self {
+            vertices: source
+                .vertices
+                .get(..count)
+                .map_or_else(Vec::new, ToOwned::to_owned),
+            shadow_texture: source.shadow_texture.clone(),
+            revision: source.revision,
+            scratch: Vec::new(),
+        }
+    }
 }
 
 impl EntityShadows {
@@ -66,10 +92,10 @@ impl EntityShadows {
         casters: &[ShadowCaster],
         surface_at: impl Fn(BlockPos) -> Option<ShadowSurface>,
     ) {
-        let mut next = Vec::new();
-        build_shadow_vertices(camera_pos, settings, casters, surface_at, &mut next);
-        if self.vertices != next {
-            self.vertices = next;
+        self.scratch.clear();
+        build_shadow_vertices(camera_pos, settings, casters, surface_at, &mut self.scratch);
+        if self.vertices != self.scratch {
+            core::mem::swap(&mut self.vertices, &mut self.scratch);
             self.revision = self.revision.wrapping_add(1);
         }
     }
@@ -100,6 +126,9 @@ fn append_clipped_quad(
     alpha: f32,
     out: &mut Vec<ShadowVertex>,
 ) {
+    if out.len().saturating_add(6) > MAX_SHADOW_VERTICES {
+        return;
+    }
     let radius = f64::from(caster.radius);
     let bx = f64::from(surface.pos.x);
     let bz = f64::from(surface.pos.z);
@@ -160,6 +189,9 @@ pub fn build_shadow_vertices(
         return;
     }
     for &caster in casters {
+        if out.len().saturating_add(6) > MAX_SHADOW_VERTICES {
+            break;
+        }
         if !caster.position.is_finite()
             || !caster.radius.is_finite()
             || !caster.alpha_scale.is_finite()
@@ -325,5 +357,58 @@ mod tests {
             &mut disabled_verts,
         );
         assert!(disabled_verts.is_empty());
+    }
+
+    #[test]
+    fn entity_shadow_reuses_scratch_without_reallocating_and_enforces_vertex_cap() {
+        let camera = DVec3::new(0.5, 66.0, 4.0);
+        let floor = |pos: BlockPos| {
+            (pos.y == 63).then_some(ShadowSurface {
+                pos,
+                top_y: 64.0,
+                light: 1.0,
+            })
+        };
+        let casters_a = [ShadowCaster {
+            position: DVec3::new(0.5, 64.0, 0.5),
+            radius: 0.4,
+            alpha_scale: 1.0,
+        }];
+        let casters_b = [ShadowCaster {
+            position: DVec3::new(1.5, 64.0, 0.5),
+            radius: 0.4,
+            alpha_scale: 1.0,
+        }];
+
+        let mut shadows = EntityShadows::default();
+        shadows.update(camera, ShadowSettings { enabled: true }, &casters_a, floor);
+        shadows.update(camera, ShadowSettings { enabled: true }, &casters_b, floor);
+        let verts_cap = shadows.vertices.capacity();
+        let scratch_cap = shadows.scratch.capacity();
+        let verts_ptr_before = shadows.vertices.as_ptr();
+        let scratch_ptr_before = shadows.scratch.as_ptr();
+
+        for _ in 0..8 {
+            shadows.update(camera, ShadowSettings { enabled: true }, &casters_b, floor);
+            assert_eq!(shadows.vertices.capacity(), verts_cap);
+            assert_eq!(shadows.scratch.capacity(), scratch_cap);
+            assert_eq!(shadows.vertices.as_ptr(), verts_ptr_before);
+            assert_eq!(shadows.scratch.as_ptr(), scratch_ptr_before);
+        }
+
+        let many: Vec<ShadowCaster> = (0..5000)
+            .map(|i| ShadowCaster {
+                position: DVec3::new(
+                    f64::from(i % 20) * 0.5,
+                    64.0,
+                    f64::from((i / 20) % 20) * 0.5,
+                ),
+                radius: 0.4,
+                alpha_scale: 1.0,
+            })
+            .collect();
+        shadows.update(camera, ShadowSettings { enabled: true }, &many, floor);
+        assert_eq!(shadows.vertices.len(), MAX_SHADOW_VERTICES);
+        assert!(shadows.vertices.len() <= MAX_SHADOW_VERTICES);
     }
 }
