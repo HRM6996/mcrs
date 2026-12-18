@@ -62,6 +62,29 @@ fn prism_launcher_jar(base: &Path, id: &str) -> PathBuf {
 }
 
 #[cfg(target_os = "macos")]
+fn prism_launcher_base() -> Option<PathBuf> {
+    home().map(|home| home.join("Library/Application Support"))
+}
+
+#[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the launcher directory is an operating-system location, not configuration"
+)]
+fn prism_launcher_base() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn prism_launcher_base() -> Option<PathBuf> {
+    home().map(|home| home.join(".local/share"))
+}
+
+pub(crate) fn prism_launcher_dir() -> Option<PathBuf> {
+    prism_launcher_base().map(|base| base.join("PrismLauncher"))
+}
+
+#[cfg(target_os = "macos")]
 fn third_party_launcher_jars(id: &str, installed: &str) -> Vec<PathBuf> {
     let Some(home) = home() else {
         return Vec::new();
@@ -81,22 +104,10 @@ fn third_party_launcher_jars(id: &str, installed: &str) -> Vec<PathBuf> {
     paths
 }
 
-#[cfg(windows)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the launcher directory is an operating-system location, not configuration"
-)]
+#[cfg(not(target_os = "macos"))]
 fn third_party_launcher_jars(id: &str, _installed: &str) -> Vec<PathBuf> {
-    std::env::var_os("APPDATA")
-        .map(|data| prism_launcher_jar(Path::new(&data), id))
-        .into_iter()
-        .collect()
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn third_party_launcher_jars(id: &str, _installed: &str) -> Vec<PathBuf> {
-    home()
-        .map(|home| prism_launcher_jar(&home.join(".local/share"), id))
+    prism_launcher_base()
+        .map(|base| prism_launcher_jar(&base, id))
         .into_iter()
         .collect()
 }
@@ -1310,11 +1321,15 @@ mod tests {
             let base = Path::new("/launcher-root");
             assert_eq!(
                 prism_launcher_jar(base, "26.4"),
-                base.join("PrismLauncher/libraries/com/mojang/minecraft/26.4/minecraft-26.4-client.jar")
+                base.join(
+                    "PrismLauncher/libraries/com/mojang/minecraft/26.4/minecraft-26.4-client.jar"
+                )
             );
             #[cfg(windows)]
             if let Some(appdata) = std::env::var_os("APPDATA") {
-                assert!(candidates().contains(&prism_launcher_jar(Path::new(&appdata), RELEASE.id)));
+                assert!(
+                    candidates().contains(&prism_launcher_jar(Path::new(&appdata), RELEASE.id))
+                );
             }
         }
 

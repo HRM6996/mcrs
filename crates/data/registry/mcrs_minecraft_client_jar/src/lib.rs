@@ -17,6 +17,7 @@ use std::sync::{MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
+mod asset_index;
 mod asset_object;
 #[cfg(not(target_family = "wasm"))]
 mod data;
@@ -37,6 +38,7 @@ mod vanilla_round_trip;
 #[cfg(target_family = "wasm")]
 mod web;
 
+pub use asset_index::LocalAssetIndex;
 pub use asset_object::{AssetObject, INDEX_OBJECTS, OBJECTS};
 #[cfg(not(target_family = "wasm"))]
 pub use data::{ClientJar, vanilla_data};
