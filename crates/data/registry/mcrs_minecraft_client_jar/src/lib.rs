@@ -26,6 +26,7 @@ mod index_layer;
 mod jar_error;
 #[cfg(not(target_family = "wasm"))]
 mod native;
+mod resource;
 mod schedule;
 #[cfg(all(feature = "test-support", not(target_family = "wasm")))]
 mod test_data_error;
@@ -47,6 +48,7 @@ pub use index_layer::{IndexLayer, ObjectFailure};
 pub use jar_error::JarError;
 #[cfg(not(target_family = "wasm"))]
 pub use native::*;
+pub use resource::{is_resource, is_web_resource};
 pub use schedule::Stepped;
 #[cfg(all(feature = "test-support", not(target_family = "wasm")))]
 pub use test_data_error::TestDataError;
@@ -120,6 +122,7 @@ pub fn directory_digest(jar: &[u8]) -> Result<(String, u64), JarError> {
 
 const CENTRAL_HEADER: u32 = 0x0201_4b50;
 const LOCAL_HEADER: u32 = 0x0403_4b50;
+const MAX_PREALLOCATED: usize = 64 << 20;
 const END_OF_DIRECTORY: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
@@ -183,6 +186,17 @@ impl Directory {
 
     pub(crate) fn entry(&self, name: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.name == name)
+    }
+
+    pub(crate) fn assets(
+        &self,
+        mut pick: impl FnMut(&str) -> bool,
+    ) -> impl Iterator<Item = (&str, &Entry)> {
+        self.entries.iter().filter_map(move |entry| {
+            asset_name(&entry.name)
+                .filter(|name| pick(name))
+                .map(|name| (name, entry))
+        })
     }
 
     pub(crate) fn extent(&self, entry: &Entry) -> Range<u64> {
@@ -322,12 +336,17 @@ fn inflate(entry: &Entry, local: &[u8]) -> Result<Vec<u8>, JarError> {
         });
     };
     let data = 30 + name_len as usize + extra_len as usize;
-    let data = local
-        .get(data..data + entry.compressed as usize)
-        .ok_or_else(|| JarError::EntryTruncated {
-            name: entry.name.clone(),
-        })?;
-    let mut bytes = Vec::with_capacity(entry.size as usize);
+    let truncated = || JarError::EntryTruncated {
+        name: entry.name.clone(),
+    };
+    let data = usize::try_from(entry.compressed)
+        .ok()
+        .and_then(|compressed| local.get(data..data.checked_add(compressed)?))
+        .ok_or_else(truncated)?;
+    let size = usize::try_from(entry.size).map_err(|_| JarError::BadChecksum {
+        name: entry.name.clone(),
+    })?;
+    let mut bytes = Vec::with_capacity(size.min(MAX_PREALLOCATED));
     match entry.method {
         0 => bytes.extend_from_slice(data),
         8 => {

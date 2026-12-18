@@ -192,6 +192,105 @@ impl ClientOptions {
         }
         Ok(())
     }
+
+    pub fn take_changes(&mut self, before: &Self, after: &Self) -> bool {
+        let Self {
+            fov,
+            fov_effect_scale,
+            smooth_light,
+            clouds,
+            brightness,
+            view_distance,
+            gui_scale,
+            sensitivity,
+            vsync,
+            fullscreen,
+            max_framerate,
+            improved_transparency,
+            improved_fog,
+            simulation_distance,
+            menu_background_blur,
+            operator_items_tab,
+            view_bobbing,
+            entity_shadows,
+            particles,
+            cloud_distance,
+            damage_tilt,
+            attack_indicator,
+            language,
+            sound_volumes,
+            toggle_sneak,
+            toggle_sprint,
+            key_binds,
+        } = *after;
+        let kept = *self;
+        take_change(&mut self.fov, before.fov, fov);
+        take_change(
+            &mut self.fov_effect_scale,
+            before.fov_effect_scale,
+            fov_effect_scale,
+        );
+        take_change(&mut self.smooth_light, before.smooth_light, smooth_light);
+        take_change(&mut self.clouds, before.clouds, clouds);
+        take_change(&mut self.brightness, before.brightness, brightness);
+        take_change(&mut self.view_distance, before.view_distance, view_distance);
+        take_change(&mut self.gui_scale, before.gui_scale, gui_scale);
+        take_change(&mut self.sensitivity, before.sensitivity, sensitivity);
+        take_change(&mut self.vsync, before.vsync, vsync);
+        take_change(&mut self.fullscreen, before.fullscreen, fullscreen);
+        take_change(&mut self.max_framerate, before.max_framerate, max_framerate);
+        take_change(
+            &mut self.improved_transparency,
+            before.improved_transparency,
+            improved_transparency,
+        );
+        take_change(&mut self.improved_fog, before.improved_fog, improved_fog);
+        take_change(
+            &mut self.simulation_distance,
+            before.simulation_distance,
+            simulation_distance,
+        );
+        take_change(
+            &mut self.menu_background_blur,
+            before.menu_background_blur,
+            menu_background_blur,
+        );
+        take_change(
+            &mut self.operator_items_tab,
+            before.operator_items_tab,
+            operator_items_tab,
+        );
+        take_change(&mut self.view_bobbing, before.view_bobbing, view_bobbing);
+        take_change(
+            &mut self.entity_shadows,
+            before.entity_shadows,
+            entity_shadows,
+        );
+        take_change(&mut self.particles, before.particles, particles);
+        take_change(
+            &mut self.cloud_distance,
+            before.cloud_distance,
+            cloud_distance,
+        );
+        take_change(&mut self.damage_tilt, before.damage_tilt, damage_tilt);
+        take_change(
+            &mut self.attack_indicator,
+            before.attack_indicator,
+            attack_indicator,
+        );
+        take_change(&mut self.language, before.language, language);
+        take_change(&mut self.sound_volumes, before.sound_volumes, sound_volumes);
+        take_change(&mut self.toggle_sneak, before.toggle_sneak, toggle_sneak);
+        take_change(&mut self.toggle_sprint, before.toggle_sprint, toggle_sprint);
+        take_change(&mut self.key_binds, before.key_binds, key_binds);
+        *self != kept
+    }
+}
+
+fn take_change<T: PartialEq>(kept: &mut T, before: T, after: T) {
+    if before != after {
+        *kept = after;
+    }
 }
 
 #[cfg(test)]

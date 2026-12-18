@@ -23,6 +23,7 @@ use mcrs_minecraft_client_terrain::stream::LightOptions;
 
 pub struct ClientOptionsPlugin {
     pub options: ClientOptions,
+    pub stored: ClientOptions,
     pub file: Option<PathBuf>,
     pub gui_scale: Option<u32>,
 }
@@ -83,6 +84,7 @@ impl Plugin for ClientOptionsPlugin {
         if let Some(path) = &self.file {
             app.add_plugins(mcrs_minecraft_client_options_file::OptionsFilePlugin {
                 path: path.clone(),
+                stored: self.stored,
             });
         }
     }
@@ -279,6 +281,7 @@ mod tests {
             .add_message::<WindowResized>()
             .add_plugins(ClientOptionsPlugin {
                 options,
+                stored: options,
                 file: None,
                 gui_scale,
             });
@@ -533,6 +536,7 @@ mod tests {
             .add_plugins((
                 ClientOptionsPlugin {
                     options,
+                    stored: options,
                     file: None,
                     gui_scale: None,
                 },

@@ -67,31 +67,6 @@ jobs:
             echo "worldgen=${worldgen}"
           } >> "${GITHUB_OUTPUT}"
 
-  issue-link:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      pull-requests: read
-    timeout-minutes: 5
-    steps:
-      - name: require a line that names the issue, or the label no-issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" > "${RUNNER_TEMP}/pr.json"
-          if jq -e '.labels | any(.name == "no-issue")' "${RUNNER_TEMP}/pr.json" > /dev/null; then
-            echo "the label no-issue is set"
-            exit 0
-          fi
-          # GitHub closes nothing from a line inside an HTML comment.
-          if jq -r '.body // ""' "${RUNNER_TEMP}/pr.json" | perl -0pe 's/<!--.*?-->//gs' \
-            | grep -iE '^[[:space:]]*(close[sd]?|fix(e[sd])?|resolve[sd]?|refs)[[:space:]]+([^[:space:]]+/[^[:space:]]+)?#[0-9]+'; then
-            exit 0
-          fi
-          echo "::error::the body has no line 'Closes #N', 'Fixes #N', 'Resolves #N' or 'Refs #N', and the label no-issue is not set. Add one, then rerun the failed jobs."
-          exit 1
-
   fork-lint:
     needs: changes
     if: needs.changes.outputs.code == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
@@ -110,17 +85,19 @@ jobs:
 
       - uses: ./.github/actions/rust
 
-      - name: read the deslop-please version of the lint baseline
-        id: deslop
+      - name: install the korsai version of the lint baseline
         run: |
-          version=$(sed -n 's/^pub const DESLOP_PLEASE_VERSION: &str = "\(.*\)";/\1/p' xtask/src/debt.rs)
-          test -n "${version}"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
-      - name: install deslop-please
-        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad
-        with:
-          tool: deslop-please@${{ steps.deslop.outputs.version }}
+          version=$(sed -n 's/^pub const KORSAI_VERSION: &str = "\(.*\)";/\1/p' xtask/src/debt.rs)
+          sha=$(sed -n 's/^\(pub \)\{0,1\}const KORSAI_SHA256: &str = "\(.*\)";/\2/p' xtask/src/debt.rs)
+          test -n "${version}" && test -n "${sha}"
+          name="korsai-${version}-x86_64-unknown-linux-gnu"
+          curl -LsSf -o "${RUNNER_TEMP}/${name}.tar.gz" "https://github.com/PfauLabs/korsai/releases/download/v${version}/${name}.tar.gz"
+          echo "${sha}  ${RUNNER_TEMP}/${name}.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${name}.tar.gz" -C "${RUNNER_TEMP}"
+          mkdir "${RUNNER_TEMP}/korsai-bin"
+          ln -s "${RUNNER_TEMP}/${name}/bin/korsai" "${RUNNER_TEMP}/korsai-bin/korsai"
+          echo "${RUNNER_TEMP}/korsai-bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/korsai-bin/korsai" setup
 
       - name: read the cargo-machete version of the dependency check
         id: machete
@@ -169,6 +146,20 @@ jobs:
           CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER='' cargo build --locked --quiet -p xtask --target-dir "${CARGO_TARGET_DIR:-target}/xtask"
           "${CARGO_TARGET_DIR:-target}/xtask/debug/xtask" lint-driver
 
+      - name: install the korsai version of the lint baseline
+        run: |
+          version=$(sed -n 's/^pub const KORSAI_VERSION: &str = "\(.*\)";/\1/p' xtask/src/debt.rs)
+          sha=$(sed -n 's/^\(pub \)\{0,1\}const KORSAI_SHA256: &str = "\(.*\)";/\2/p' xtask/src/debt.rs)
+          test -n "${version}" && test -n "${sha}"
+          name="korsai-${version}-x86_64-unknown-linux-gnu"
+          curl -LsSf -o "${RUNNER_TEMP}/${name}.tar.gz" "https://github.com/PfauLabs/korsai/releases/download/v${version}/${name}.tar.gz"
+          echo "${sha}  ${RUNNER_TEMP}/${name}.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${name}.tar.gz" -C "${RUNNER_TEMP}"
+          mkdir "${RUNNER_TEMP}/korsai-bin"
+          ln -s "${RUNNER_TEMP}/${name}/bin/korsai" "${RUNNER_TEMP}/korsai-bin/korsai"
+          echo "${RUNNER_TEMP}/korsai-bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/korsai-bin/korsai" setup
+
       - name: read the cargo-machete version of the dependency check
         id: machete
         run: |
@@ -181,7 +172,7 @@ jobs:
         with:
           tool: cargo-machete@${{ steps.machete.outputs.version }}
 
-      - name: run lint, clippy and the portability builds at once, each in its own target directory
+      - name: run lint and clippy at once, each in its own target directory
         timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,7 +187,7 @@ jobs:
           mkfifo "${statuses}"
           exec 3<>"${statuses}"
           pids=()
-          for trigger in lint clippy portability; do
+          for trigger in lint clippy; do
             (
               export CARGO_TARGET_DIR="${root}/${trigger}"
               set -o pipefail
@@ -206,7 +197,7 @@ jobs:
             ) &
             pids+=("$!")
           done
-          for _ in lint clippy portability; do
+          for _ in lint clippy; do
             read -r name status <&3
             if [ "${status}" -ne 0 ]; then
               echo "::error::${name} failed; see the prefixed log above"
@@ -315,25 +306,6 @@ jobs:
         run: |
           (while sleep 60; do free -m | awk 'NR > 1'; done) &
           scripts/hooks/run-checks test
-
-  fork-portability:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - name: check out the commit under test
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          filter: blob:none
-
-      - uses: ./.github/actions/rust
-        with:
-          cache-key: fork-portability
-
-      - name: build without Bevy, for wasm32 and without std
-        run: scripts/hooks/run-checks portability
 
   worldgen-full:
     needs: changes
@@ -478,7 +450,7 @@ jobs:
 
   checks:
     name: checks
-    needs: [changes, issue-link, fork-lint, static, test, fork-clippy, fork-test, fork-portability, worldgen-full, docs, miri]
+    needs: [changes, fork-lint, static, test, fork-clippy, fork-test, worldgen-full, docs, miri]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -146,6 +146,8 @@ enum MovementKind {
     AcceptTeleport {
         id: i32,
         position: DVec3,
+        yaw: f32,
+        pitch: f32,
     },
 }
 
@@ -174,22 +176,32 @@ pub fn process_movement(
             continue;
         };
         match movement.kind {
-            MovementKind::AcceptTeleport { id, position } => match state.accept(id, position) {
-                AcceptOutcome::Mismatch { destination } => {
-                    let id = state.sent(destination, *time);
-                    packets.write(correction(owner, id, destination));
+            MovementKind::AcceptTeleport {
+                id,
+                position,
+                yaw,
+                pitch,
+            } => {
+                let newest_pending = state.pending().is_some_and(|pending| pending.id == id);
+                if newest_pending && (position.is_nan() || !yaw.is_finite() || !pitch.is_finite()) {
+                    packets.write(invalid_movement(owner));
+                    continue;
                 }
-                AcceptOutcome::Invalid => {
-                    packets.write(to(
-                        owner.0,
-                        PacketPayload::Disconnect(Text::translate(
-                            "multiplayer.disconnect.invalid_player_movement",
-                            vec![],
-                        )),
-                    ));
+                let rotation = Rotation::new(yaw, pitch);
+                match state.accept(id, position, rotation) {
+                    AcceptOutcome::Mismatch { destination } => {
+                        let id = state.sent(destination, *time);
+                        packets.write(correction(owner, id, destination));
+                    }
+                    AcceptOutcome::Invalid => {
+                        packets.write(invalid_movement(owner));
+                    }
+                    AcceptOutcome::Confirmed => {
+                        transform.set_if_neq(transform.with_rotation(rotation));
+                    }
+                    AcceptOutcome::Ignored => {}
                 }
-                AcceptOutcome::Confirmed | AcceptOutcome::Ignored => {}
-            },
+            }
             MovementKind::Move {
                 position,
                 look,
@@ -199,7 +211,15 @@ pub fn process_movement(
                     continue;
                 }
                 if state.pending().is_some() {
+                    if let Some(look) = look {
+                        let in_sync = state.diverged_from(*transform).is_none();
+                        transform.set_if_neq(transform.with_rotation(look));
+                        if in_sync {
+                            state.client_moved_to(*transform);
+                        }
+                    }
                     if let Some(destination) = state.resend_due(*time) {
+                        let destination = destination.with_rotation(transform.rotation);
                         let id = state.sent(destination, *time);
                         packets.write(resend(owner, id, destination, transform.rotation));
                     }
@@ -214,7 +234,7 @@ pub fn process_movement(
                 if let (Some(mut on_ground), Some(reported)) = (on_ground, reported_ground) {
                     on_ground.set_if_neq(reported);
                 }
-                state.sync(*transform);
+                state.client_moved_to(*transform);
             }
         }
     }
@@ -261,10 +281,9 @@ fn teleport(
     mut packet_writer: MessageWriter<OutboundPlayerPacket>,
 ) {
     for (owner, mut state, transform) in &mut clients {
-        let known = state.synced_transform();
-        if *transform == known {
+        let Some(known) = state.diverged_from(*transform) else {
             continue;
-        }
+        };
         let teleport = teleport_to(known, *transform);
         let destination = landing(known, &teleport);
         let teleport_id = state.sent(destination, *time);
@@ -273,6 +292,16 @@ fn teleport(
             PacketPayload::PlayerPosition(position_packet(teleport_id, &teleport)),
         ));
     }
+}
+
+fn invalid_movement(owner: &Owner) -> OutboundPlayerPacket {
+    to(
+        owner.0,
+        PacketPayload::Disconnect(Text::translate(
+            "multiplayer.disconnect.invalid_player_movement",
+            vec![],
+        )),
+    )
 }
 
 fn handle_accept_teleportation(
@@ -287,6 +316,8 @@ fn handle_accept_teleportation(
         kind: MovementKind::AcceptTeleport {
             id: accept.teleport_id.0,
             position: accept.position.into(),
+            yaw: accept.look.yaw,
+            pitch: accept.look.pitch,
         },
     });
 }
@@ -381,6 +412,44 @@ mod tests {
     }
 
     #[test]
+    fn a_move_while_a_teleport_is_pending_turns_the_player_without_a_new_teleport() {
+        for (now, sent) in [(GameTime(0), vec![]), (GameTime(21), vec![2])] {
+            let mut world = movement_world();
+            world.insert_resource(now);
+            let destination = Transform::default().with_translation(DVec3::new(3.0, 64.0, 0.0));
+            let mut state = TeleportState::default();
+            state.sent(destination, GameTime(0));
+            let player = world
+                .spawn((
+                    Owner(PlayerSession(1)),
+                    destination,
+                    state,
+                    ClientOnGround::default(),
+                ))
+                .id();
+            let look = Rotation::new(90.0, -30.0);
+            world.write_message(PlayerMovement {
+                entity: player,
+                kind: MovementKind::Move {
+                    position: Some(DVec3::new(9.0, 64.0, 0.0)),
+                    look: Some(look),
+                    on_ground: None,
+                },
+            });
+
+            world.run_system_once(process_movement).unwrap();
+            world.run_system_once(teleport).unwrap();
+
+            assert_eq!(
+                *world.get::<Transform>(player).unwrap(),
+                destination.with_rotation(look),
+                "TP-CONFIRM-MOV-001 at {now:?}"
+            );
+            assert_eq!(sent_ids(&mut world), sent, "TP-CONFIRM-RES-002 at {now:?}");
+        }
+    }
+
+    #[test]
     fn a_client_move_applies_only_once_the_teleport_is_confirmed() {
         let mut world = movement_world();
         let mut unconfirmed = TeleportState::default();
@@ -417,50 +486,165 @@ mod tests {
         );
     }
 
-    #[test]
-    fn accept_away_from_destination_gets_a_correction_without_moving() {
-        use mcrs_minecraft_core::Look;
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum AcceptResult {
+        Confirmed,
+        ConfirmedThenCorrected,
+        Corrected,
+        Disconnected,
+        Unexpected,
+    }
+
+    struct AcceptCase {
+        rule: &'static str,
+        server_rotation: Rotation,
+        moved_to: Option<DVec3>,
+        position: DVec3,
+        look: Look,
+        result: AcceptResult,
+    }
+
+    fn run_accept(case: &AcceptCase, at: DVec3) -> AcceptResult {
         use mcrs_minecraft_protocol::Encode;
 
-        let destination = Transform::default().with_translation(DVec3::new(3.0, 64.0, 0.0));
+        let destination = Transform::default()
+            .with_translation(at)
+            .with_rotation(case.server_rotation);
         let mut world = movement_world();
         world.add_observer(handle_accept_teleportation);
         let mut state = TeleportState::default();
         let id = state.sent(destination, GameTime(0));
-        let player = world
-            .spawn((Owner(PlayerSession(1)), destination, state))
-            .id();
+        let start = case
+            .moved_to
+            .map_or(destination, |to| destination.with_translation(to));
+        let player = world.spawn((Owner(PlayerSession(1)), start, state)).id();
         let mut body = Vec::new();
         ServerboundAcceptTeleportation {
             teleport_id: id.into(),
-            position: DVec3::new(8.0, 64.0, 0.0).into(),
-            look: Look {
-                yaw: 90.0,
-                pitch: 10.0,
-            },
+            position: case.position.into(),
+            look: case.look,
         }
         .encode(&mut body)
         .unwrap();
-
         world.trigger(Received::<ServerboundAcceptTeleportation>::new(
             player,
             body.into(),
         ));
         world.run_system_once(process_movement).unwrap();
 
-        assert_eq!(
-            world.get::<Transform>(player),
-            Some(&destination),
-            "MVC-LAT-008"
-        );
-        let pending = world.get::<TeleportState>(player).unwrap().pending();
-        assert!(pending.is_some());
-        assert_eq!(sent_ids(&mut world).len(), 1);
+        let sent: Vec<_> = world
+            .resource_mut::<Messages<OutboundPlayerPacket>>()
+            .drain()
+            .collect();
+        let transform = *world.get::<Transform>(player).unwrap();
+        let state = world.get::<TeleportState>(player).unwrap();
+        let look = Rotation::new(case.look.yaw, case.look.pitch);
+        if sent.is_empty() {
+            let confirmed = transform == start.with_rotation(look)
+                && state.pending().is_none()
+                && state
+                    .diverged_from(destination.with_rotation(look))
+                    .is_none();
+            if !confirmed {
+                return AcceptResult::Unexpected;
+            }
+            world.run_system_once(teleport).unwrap();
+            return match sent_ids(&mut world).len() {
+                0 => AcceptResult::Confirmed,
+                1 => AcceptResult::ConfirmedThenCorrected,
+                _ => AcceptResult::Unexpected,
+            };
+        }
+        if transform != start || state.pending().is_none() {
+            return AcceptResult::Unexpected;
+        }
+        match sent.as_slice() {
+            [packet] => match packet.data {
+                PacketPayload::PlayerPosition(_) => AcceptResult::Corrected,
+                PacketPayload::Disconnect(_) => AcceptResult::Disconnected,
+                _ => AcceptResult::Unexpected,
+            },
+            _ => AcceptResult::Unexpected,
+        }
+    }
+
+    #[test]
+    fn an_accept_is_confirmed_corrected_or_disconnected() {
+        let at = DVec3::new(3.0, 64.0, 0.0);
+        let look = |yaw, pitch| Look { yaw, pitch };
+        let table = [
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-009",
+                server_rotation: Rotation::new(10.0, 5.0),
+                moved_to: None,
+                position: at,
+                look: look(90.0, -20.0),
+                result: AcceptResult::Confirmed,
+            },
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-009",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: None,
+                position: at,
+                look: look(720.0, 45.0),
+                result: AcceptResult::Confirmed,
+            },
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-009, MVC-LAT-008",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: Some(DVec3::new(7.0, 64.0, 0.0)),
+                position: at,
+                look: look(90.0, 10.0),
+                result: AcceptResult::ConfirmedThenCorrected,
+            },
+            AcceptCase {
+                rule: "MVC-LAT-008",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: None,
+                position: DVec3::new(8.0, 64.0, 0.0),
+                look: look(90.0, 10.0),
+                result: AcceptResult::Corrected,
+            },
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-011",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: None,
+                position: DVec3::new(f64::INFINITY, 64.0, 0.0),
+                look: look(0.0, 0.0),
+                result: AcceptResult::Corrected,
+            },
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-011",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: None,
+                position: at,
+                look: look(f32::NAN, 0.0),
+                result: AcceptResult::Disconnected,
+            },
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-011",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: None,
+                position: at,
+                look: look(0.0, f32::INFINITY),
+                result: AcceptResult::Disconnected,
+            },
+            AcceptCase {
+                rule: "TP-CONFIRM-ACC-011",
+                server_rotation: Rotation::new(0.0, 0.0),
+                moved_to: None,
+                position: DVec3::new(f64::NAN, 64.0, 0.0),
+                look: look(0.0, 0.0),
+                result: AcceptResult::Disconnected,
+            },
+        ];
+        for case in table {
+            assert_eq!(run_accept(&case, at), case.result, "{}", case.rule);
+        }
     }
 
     #[test]
     fn pre_teleport_move_in_same_tick_as_accept_does_not_overwrite_teleport_destination() {
-        use mcrs_minecraft_core::Look;
         use mcrs_minecraft_protocol::Encode;
         use mcrs_minecraft_protocol_serverbound::MoveFlags;
 

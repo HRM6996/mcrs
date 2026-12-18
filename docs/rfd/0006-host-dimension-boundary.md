@@ -21,8 +21,7 @@ note, and it replaces the `Arc` snapshot with a copy by version, as #566 require
 ## Terms
 
 - **Host**: the main app. It owns the server-wide data, the sessions and the network.
-- **Cell**: one world that ticks a dimension, or a part of a dimension. `docs/cells.md`
-  describes it. A cell can run on a thread of its own.
+- **Cell**: the one world that ticks a dimension. A cell can run on a thread of its own.
 - **Boundary**: the input that the host moves into a cell, and the output that the cell
   returns. Nothing else crosses.
 - **Datum**: one server-wide value, such as the world clocks, the game rules or a scoreboard.
@@ -257,8 +256,7 @@ One parcel type serves each case in which an entity leaves a cell:
 
 | Case | Where the parcel goes |
 |---|---|
-| A change of dimension (DIM-CHG-001 to DIM-CHG-009) | To the host, then to a cell of the destination |
-| A crossing between two cells of one dimension | To the neighbour cell |
+| A change of dimension (DIM-CHG-001 to DIM-CHG-009) | To the host, then to the cell of the destination |
 | A chunk that unloads | Into the entity part of the stored column |
 | A player that leaves | Into the player save |
 | A player in no dimension | It stays in the host |
@@ -473,15 +471,15 @@ discussion.
 5. Resolved: RFD 7, determination 5, sets the names and the places of the two shared crates.
    The name of the vanilla player crate stays open.
 6. Which crate owns the plugin point for the login gate after step 3?
-7. Does an entity keep its network id when it crosses between two cells of one dimension? The
-   specification of entity transfer must state it.
+7. Resolved: each dimension has one cell, so no entity crosses between two cells of one
+   dimension.
 
 ## References
 
 - [RFD 1: Requests for Discussion](0001-requests-for-discussion.md).
 - [RFD 2: Mission, principles and values](0002-mission-principles-values.md).
 - `CLAUDE.md`: Layers, ECS, Crossing a boundary, Ownership, locks, dispatch and allocation.
-- `docs/cells.md`: cells, the order of a merge and the delay of a crossing.
+- `docs/cells.md`: the stages and the simplest server.
 - `docs/spec/dimension-change.md`: DIM-CHG-001 to DIM-CHG-009.
 - `docs/spec/argument-entity.md`: ARG-ENT-019.
 - `docs/spec/persistence.md`: the saved form of a player.

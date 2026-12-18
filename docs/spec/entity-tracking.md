@@ -252,7 +252,7 @@ pass of its dimension world. The row has:
 - the motion row of the type: the category, the dimensions and the step height of TRK-TYPE-001;
 - the living state with the default attributes of TRK-TYPE-003;
 - the UUID of PHY-CMP-013, which is also its order key;
-- a network id from the ids of the cell;
+- a network id from the ids of the dimension world;
 - the yaw of `Living`, as raw f32 degrees.
 
 The cold state of the mob holds only its entity type. In G1 each entity data value of a mob is a
@@ -385,7 +385,7 @@ of the key `PersistenceRequired:1b` on a farm animal:
 Thus a pig with `PersistenceRequired:1b` stops its strolls after AI step 99 when no non-spectator
 player is near, as a pig without the key does. A benchmark summons each pig with the compound `{}`.
 The compound skips the first spawn setup, so the pig is an adult of the default variant.
-`mob-goals.md`, GOAL-WAKE-019 and GOAL-WAKE-020, state the motion and the reset of the idle time.
+`mob-goals.md`, GOAL-STR-005 and GOAL-STR-006, state the motion and the reset of the idle time.
 
 **TRK-SUM-004** (`source_suggested`, semantic, confidence: high). The success message is
 `commands.summon.success`, with the display name of the new entity, as a success message with the
