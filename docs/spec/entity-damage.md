@@ -627,7 +627,8 @@ Provenance: `black_box_confirmed`. Kind: semantic. Confidence: high.
 - rejects each hit (DMG-HIT-001 step 6);
 - is not pushable (PHY-ORD-012), so it is not a candidate of a push or of a crowd count;
 - is not selected by an entity selector of a command, for example `@e`;
-- has an AI step with no input: no input vector, no jump input and no AI decision;
+- has an AI step with no AI decision: the sideways input, the forward input and the jump input
+  are 0. The vertical input keeps its value (`entity-physics.md`, PHY-ORD-019);
 - still does its travel step and its block effects step, so it can fall and move. A dead player
   does no block effects step (`player-death.md`, PLD-DTH-006);
 - still pushes the other entities in its push step (PHY-PSH-001). A dead player pushes no entity
