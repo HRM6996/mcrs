@@ -27,8 +27,8 @@ use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_render_viewmodel::{
     ArmModel, EQUIP_RATE_PER_TICK, HandSide, HeldItemRender, HeldMapMode, ItemUsePose, ItemVertex,
-    SWING_TICKS, SpecialVertex, ViewmodelState, append_baked_item_vertices,
-    append_special_vertices, build_special_model_quads, should_show_viewmodel,
+    SWING_TICKS, SpecialQuad, SpecialVertex, ViewmodelState, append_baked_item_vertices,
+    append_special_model_quads, append_special_vertices, should_show_viewmodel,
 };
 use mcrs_minecraft_volume::LightVolume;
 use mcrs_voxel::BlockPos;
@@ -253,6 +253,18 @@ fn item_use_pose(kind: Kind, using: bool) -> ItemUsePose {
     }
 }
 
+pub const CROSSBOW_CHARGE_TICKS: u32 = 25;
+pub const DEFAULT_USE_DURATION_TICKS: u32 = 72000;
+
+#[must_use]
+pub fn item_use_duration(kind: Kind) -> u32 {
+    if kind.0 == Item::Crossbow.id().number() {
+        CROSSBOW_CHARGE_TICKS
+    } else {
+        DEFAULT_USE_DURATION_TICKS
+    }
+}
+
 fn is_filled_map(stack: Option<&ItemStack>) -> bool {
     stack.is_some_and(|stack| stack.kind().0 == Item::FilledMap.id().number())
 }
@@ -271,7 +283,11 @@ fn bake_viewmodel_hand(
     let view = StackWithTable::new(stack, table);
     let context = ItemModelContext::new(display_context)
         .with_main_hand(main_hand)
-        .with_using(using_item, use_ticks.max(0.0) as u32, 72000);
+        .with_using(
+            using_item,
+            use_ticks.max(0.0) as u32,
+            item_use_duration(stack.kind()),
+        );
     let resolved = item_models.resolve_stack(
         view,
         registries.map(|registries| &**registries),
@@ -280,6 +296,7 @@ fn bake_viewmodel_hand(
     );
     let mut items: Vec<ItemVertex> = Vec::new();
     let mut specials: Vec<SpecialVertex> = Vec::new();
+    let mut special_quads: Vec<SpecialQuad> = Vec::new();
     let full_light = [240.0, 240.0];
     for layer in &resolved.layers {
         let Some(baked) = item_models.model(layer.model) else {
@@ -300,9 +317,10 @@ fn bake_viewmodel_hand(
             .map_or(Mat4::IDENTITY, |props| {
                 props.context_matrix(display_context)
             });
-        let quads = build_special_model_quads(&special.model);
+        special_quads.clear();
+        append_special_model_quads(&special.model, &mut special_quads);
         let transform = display_xform * special.transform;
-        append_special_vertices(&quads, transform, full_light, &mut specials);
+        append_special_vertices(&special_quads, transform, full_light, &mut specials);
     }
     HeldItemRender::Baked { items, specials }
 }
@@ -318,11 +336,72 @@ fn sample_eye_light(columns: Option<&ColumnStore>, position: DVec3, eye: f32) ->
     (packed >> 4, packed & 0x0f)
 }
 
+#[derive(Clone, PartialEq)]
+struct HandCacheKey {
+    kind: Kind,
+    count: Count,
+    patch: Patch,
+    using: bool,
+    use_tick: u32,
+}
+
+impl HandCacheKey {
+    fn from_parts(kind: Kind, count: Count, patch: &Patch, using: bool, use_tick: u32) -> Self {
+        Self {
+            kind,
+            count,
+            patch: patch.clone(),
+            using,
+            use_tick,
+        }
+    }
+
+    fn matches(&self, kind: Kind, count: Count, patch: &Patch, using: bool, use_tick: u32) -> bool {
+        self.kind == kind
+            && self.count == count
+            && self.using == using
+            && self.use_tick == use_tick
+            && self.patch == *patch
+    }
+}
+
+fn slot_parts<'a>(
+    slot_entity: Option<Entity>,
+    stacks: &'a Query<(&Kind, &Count, &Patch)>,
+) -> Option<(Kind, Count, &'a Patch)> {
+    let entity = slot_entity?;
+    let (kind, count, patch) = stacks.get(entity).ok()?;
+    Some((*kind, *count, patch))
+}
+
+fn active_use_tick(kind: Option<Kind>, using: bool, use_ticks: f32) -> u32 {
+    if !using {
+        return 0;
+    }
+    let cap = kind.map_or(30, |kind| item_use_duration(kind).min(30));
+    (use_ticks.max(0.0) as u32).min(cap)
+}
+
+fn cache_entry_matches(
+    cached: Option<&HandCacheKey>,
+    parts: Option<(Kind, Count, &Patch)>,
+    using: bool,
+    use_tick: u32,
+) -> bool {
+    match (cached, parts) {
+        (None, None) => true,
+        (Some(cached), Some((kind, count, patch))) => {
+            cached.matches(kind, count, patch, using, use_tick)
+        }
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct CachedHands {
     initialized: bool,
-    main_key: Option<(Kind, u8, bool, u32)>,
-    off_key: Option<(Kind, u8, bool, u32)>,
+    main_key: Option<HandCacheKey>,
+    off_key: Option<HandCacheKey>,
     models_ready: bool,
     skin_set: bool,
 }
@@ -572,20 +651,22 @@ fn sync_viewmodel_state(
     let use_ticks =
         motion.prev_use_ticks + (motion.use_ticks - motion.prev_use_ticks) * partial_tick;
 
-    let (main_stack, off_stack) = match (table.as_deref(), slots, selected) {
-        (Some(table), Some(slots), Some(selected)) => (
-            stack_from_entity(slots.get(usize::from(selected.0)), &stacks, table),
-            stack_from_entity(slots.get(usize::from(OFF_HAND)), &stacks, table),
+    let (main_slot, off_slot) = match (slots, selected) {
+        (Some(slots), Some(selected)) => (
+            slots.get(usize::from(selected.0)),
+            slots.get(usize::from(OFF_HAND)),
         ),
         _ => (None, None),
     };
+    let main_parts = slot_parts(main_slot, &stacks);
+    let off_parts = slot_parts(off_slot, &stacks);
 
     let use_state = HandUseState {
-        main_pose: main_stack.as_ref().map_or(ItemUsePose::None, |stack| {
-            item_use_pose(stack.kind(), main_using)
+        main_pose: main_parts.map_or(ItemUsePose::None, |(kind, _, _)| {
+            item_use_pose(kind, main_using)
         }),
-        off_pose: off_stack.as_ref().map_or(ItemUsePose::None, |stack| {
-            item_use_pose(stack.kind(), off_using)
+        off_pose: off_parts.map_or(ItemUsePose::None, |(kind, _, _)| {
+            item_use_pose(kind, off_using)
         }),
         main_using,
         off_using,
@@ -593,33 +674,34 @@ fn sync_viewmodel_state(
     };
     update_animation_state(&mut state, &motion, partial_tick, view_bobbing, &use_state);
 
-    let use_stage = if using { (use_ticks as u32) / 3 } else { 0 };
-    let main_key = main_stack.as_ref().map(|stack| {
-        (
-            stack.kind(),
-            stack.patch().len() as u8,
-            main_using,
-            if main_using { use_stage } else { 0 },
-        )
-    });
-    let off_key = off_stack.as_ref().map(|stack| {
-        (
-            stack.kind(),
-            stack.patch().len() as u8,
-            off_using,
-            if off_using { use_stage } else { 0 },
-        )
-    });
+    let main_use_tick = active_use_tick(main_parts.map(|(k, _, _)| k), main_using, use_ticks);
+    let off_use_tick = active_use_tick(off_parts.map(|(k, _, _)| k), off_using, use_ticks);
     let models_ready = item_models.is_some();
     if !cache.initialized
-        || cache.main_key != main_key
-        || cache.off_key != off_key
         || cache.models_ready != models_ready
+        || !cache_entry_matches(
+            cache.main_key.as_ref(),
+            main_parts,
+            main_using,
+            main_use_tick,
+        )
+        || !cache_entry_matches(cache.off_key.as_ref(), off_parts, off_using, off_use_tick)
     {
         cache.initialized = true;
-        cache.main_key = main_key;
-        cache.off_key = off_key;
         cache.models_ready = models_ready;
+        cache.main_key = main_parts.map(|(kind, count, patch)| {
+            HandCacheKey::from_parts(kind, count, patch, main_using, main_use_tick)
+        });
+        cache.off_key = off_parts.map(|(kind, count, patch)| {
+            HandCacheKey::from_parts(kind, count, patch, off_using, off_use_tick)
+        });
+        let (main_stack, off_stack) = match table.as_deref() {
+            Some(table) => (
+                stack_from_entity(main_slot, &stacks, table),
+                stack_from_entity(off_slot, &stacks, table),
+            ),
+            None => (None, None),
+        };
         rebuild_hand_meshes(
             &mut state,
             main_stack.as_ref(),

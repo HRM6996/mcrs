@@ -29,7 +29,7 @@ use crate::mesh::{
     ArmVertex, ItemVertex, SpecialVertex, WorldItemVertex, WorldSpecialVertex,
     append_special_vertices,
 };
-use crate::special_models::build_held_map_quads;
+use crate::special_models::{SpecialQuad, append_held_map_quads};
 use crate::state::{HeldItemRender, HeldMapMode, ItemUsePose, ViewmodelState, WorldHeldItems};
 
 const SKIN_SIDE: u32 = 64;
@@ -107,6 +107,7 @@ pub(crate) struct ViewmodelPass {
     arm_scratch: Vec<ArmVertex>,
     item_scratch: Vec<ItemVertex>,
     special_scratch: Vec<SpecialVertex>,
+    map_quads_scratch: Vec<SpecialQuad>,
     world_revision: Option<u64>,
 }
 
@@ -445,6 +446,7 @@ pub(crate) fn init_viewmodel_pass(
         arm_scratch: Vec::new(),
         item_scratch: Vec::new(),
         special_scratch: Vec::new(),
+        map_quads_scratch: Vec::new(),
         world_revision: None,
     });
 }
@@ -506,6 +508,13 @@ fn transform_special_vertices(
     }
 }
 
+struct HandScratch<'a> {
+    arm: &'a mut Vec<ArmVertex>,
+    item: &'a mut Vec<ItemVertex>,
+    special: &'a mut Vec<SpecialVertex>,
+    map_quads: &'a mut Vec<SpecialQuad>,
+}
+
 fn append_hand_geometry(
     render: &HeldItemRender,
     side: HandSide,
@@ -516,9 +525,7 @@ fn append_hand_geometry(
     use_pose: ItemUsePose,
     use_ticks: f32,
     light: [f32; 2],
-    arm_out: &mut Vec<ArmVertex>,
-    item_out: &mut Vec<ItemVertex>,
-    special_out: &mut Vec<SpecialVertex>,
+    out: &mut HandScratch<'_>,
 ) {
     let equip_shift = Mat4::from_translation(equip_offset(equip));
     match render {
@@ -534,8 +541,8 @@ fn append_hand_geometry(
                 transform,
                 include_sleeve: true,
             });
-            arm_out.extend_from_slice(&mesh.inner_vertices);
-            arm_out.extend_from_slice(&mesh.sleeve_vertices);
+            out.arm.extend_from_slice(&mesh.inner_vertices);
+            out.arm.extend_from_slice(&mesh.sleeve_vertices);
         }
         HeldItemRender::Baked { items, specials } => {
             let base_pos = Vec3::new(side.sign() * 0.56, -0.52, -0.72);
@@ -545,14 +552,15 @@ fn append_hand_geometry(
                 * item_swing_transform(swing, side)
                 * use_item_transform(use_pose, use_ticks, side)
                 * Mat4::from_rotation_y(core::f32::consts::PI);
-            transform_item_vertices(items, hand_xform, light, item_out);
-            transform_special_vertices(specials, hand_xform, light, special_out);
+            transform_item_vertices(items, hand_xform, light, out.item);
+            transform_special_vertices(specials, hand_xform, light, out.special);
         }
         HeldItemRender::Map { mode } => match mode {
             HeldMapMode::TwoHanded => {
                 let map_xform = bob * equip_shift * map_two_hand_transform();
-                let quads = build_held_map_quads(HeldMapMode::TwoHanded);
-                append_special_vertices(&quads, map_xform, light, special_out);
+                out.map_quads.clear();
+                append_held_map_quads(HeldMapMode::TwoHanded, out.map_quads);
+                append_special_vertices(out.map_quads, map_xform, light, out.special);
                 for arm_side in [HandSide::Left, HandSide::Right] {
                     let mesh = build_arm_mesh(ArmBuildInput {
                         model: arm_model,
@@ -560,8 +568,8 @@ fn append_hand_geometry(
                         transform: bob * equip_shift * map_arm_transform(arm_side),
                         include_sleeve: true,
                     });
-                    arm_out.extend_from_slice(&mesh.inner_vertices);
-                    arm_out.extend_from_slice(&mesh.sleeve_vertices);
+                    out.arm.extend_from_slice(&mesh.inner_vertices);
+                    out.arm.extend_from_slice(&mesh.sleeve_vertices);
                 }
             }
             HeldMapMode::SingleHanded(map_side) => {
@@ -569,8 +577,9 @@ fn append_hand_geometry(
                     * equip_shift
                     * item_swing_transform(swing, *map_side)
                     * map_single_hand_transform(*map_side);
-                let quads = build_held_map_quads(HeldMapMode::SingleHanded(*map_side));
-                append_special_vertices(&quads, map_xform, light, special_out);
+                out.map_quads.clear();
+                append_held_map_quads(HeldMapMode::SingleHanded(*map_side), out.map_quads);
+                append_special_vertices(out.map_quads, map_xform, light, out.special);
                 let mesh = build_arm_mesh(ArmBuildInput {
                     model: arm_model,
                     side: *map_side,
@@ -580,8 +589,8 @@ fn append_hand_geometry(
                         * map_arm_transform(*map_side),
                     include_sleeve: true,
                 });
-                arm_out.extend_from_slice(&mesh.inner_vertices);
-                arm_out.extend_from_slice(&mesh.sleeve_vertices);
+                out.arm.extend_from_slice(&mesh.inner_vertices);
+                out.arm.extend_from_slice(&mesh.sleeve_vertices);
             }
         },
     }
@@ -668,6 +677,12 @@ fn update_viewmodel_buffers(
                 mode: HeldMapMode::TwoHanded
             }
         );
+        let mut scratch = HandScratch {
+            arm: &mut pass.arm_scratch,
+            item: &mut pass.item_scratch,
+            special: &mut pass.special_scratch,
+            map_quads: &mut pass.map_quads_scratch,
+        };
         append_hand_geometry(
             &state.main_hand.render,
             state.main_side,
@@ -678,9 +693,7 @@ fn update_viewmodel_buffers(
             anim.main_use_pose,
             anim.main_use_ticks,
             light,
-            &mut pass.arm_scratch,
-            &mut pass.item_scratch,
-            &mut pass.special_scratch,
+            &mut scratch,
         );
         if !two_handed_map {
             append_hand_geometry(
@@ -693,9 +706,7 @@ fn update_viewmodel_buffers(
                 anim.off_use_pose,
                 anim.off_use_ticks,
                 light,
-                &mut pass.arm_scratch,
-                &mut pass.item_scratch,
-                &mut pass.special_scratch,
+                &mut scratch,
             );
         }
     }

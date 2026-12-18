@@ -20,9 +20,12 @@ pub use mesh::{
     append_world_special_vertices,
 };
 pub use plugin::ViewmodelPlugin;
-pub use special_models::{SpecialQuad, build_held_map_quads, build_special_model_quads};
+pub use special_models::{
+    SpecialQuad, append_held_map_quads, append_special_model_quads, build_held_map_quads,
+    build_special_model_quads,
+};
 pub use state::{
     DEFAULT_SLIM_SKIN_PATH, DEFAULT_WIDE_SKIN_PATH, HeldItemRender, HeldMapMode, ItemUsePose,
     ViewmodelHandState, ViewmodelState, WorldHeldItems, load_default_viewmodel_skins,
-    should_show_viewmodel,
+    should_show_viewmodel, sync_extracted_viewmodel_state, sync_extracted_world_held_items,
 };

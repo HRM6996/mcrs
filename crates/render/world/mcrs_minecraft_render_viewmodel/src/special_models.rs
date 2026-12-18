@@ -80,39 +80,35 @@ fn push_box(out: &mut Vec<SpecialQuad>, min_px: [f32; 3], max_px: [f32; 3], colo
     }
 }
 
-fn shield_quads() -> Vec<SpecialQuad> {
-    let mut out = Vec::with_capacity(48);
+fn push_shield_quads(out: &mut Vec<SpecialQuad>) {
     let wood = [0.62, 0.45, 0.25, 1.0];
     let plank = [0.54, 0.38, 0.20, 1.0];
     let iron = [0.74, 0.76, 0.79, 1.0];
     let handle = [0.48, 0.33, 0.18, 1.0];
 
-    push_box(&mut out, [2.0, -3.0, 7.5], [14.0, 19.0, 8.5], wood);
-    push_box(&mut out, [5.5, -2.5, 7.42], [6.2, 18.5, 8.58], plank);
-    push_box(&mut out, [9.8, -2.5, 7.42], [10.5, 18.5, 8.58], plank);
+    push_box(out, [2.0, -3.0, 7.5], [14.0, 19.0, 8.5], wood);
+    push_box(out, [5.5, -2.5, 7.42], [6.2, 18.5, 8.58], plank);
+    push_box(out, [9.8, -2.5, 7.42], [10.5, 18.5, 8.58], plank);
 
-    push_box(&mut out, [1.5, 17.5, 7.35], [14.5, 19.5, 8.65], iron);
-    push_box(&mut out, [1.5, -3.5, 7.35], [14.5, -1.5, 8.65], iron);
-    push_box(&mut out, [1.5, -1.5, 7.35], [3.2, 17.5, 8.65], iron);
-    push_box(&mut out, [12.8, -1.5, 7.35], [14.5, 17.5, 8.65], iron);
+    push_box(out, [1.5, 17.5, 7.35], [14.5, 19.5, 8.65], iron);
+    push_box(out, [1.5, -3.5, 7.35], [14.5, -1.5, 8.65], iron);
+    push_box(out, [1.5, -1.5, 7.35], [3.2, 17.5, 8.65], iron);
+    push_box(out, [12.8, -1.5, 7.35], [14.5, 17.5, 8.65], iron);
 
-    push_box(&mut out, [6.5, 6.5, 7.25], [9.5, 9.5, 7.5], iron);
-    push_box(&mut out, [7.0, 5.0, 8.5], [9.0, 11.0, 13.5], handle);
-    out
+    push_box(out, [6.5, 6.5, 7.25], [9.5, 9.5, 7.5], iron);
+    push_box(out, [7.0, 5.0, 8.5], [9.0, 11.0, 13.5], handle);
 }
 
-fn trident_quads() -> Vec<SpecialQuad> {
-    let mut out = Vec::with_capacity(36);
+fn push_trident_quads(out: &mut Vec<SpecialQuad>) {
     let pole = [0.30, 0.66, 0.60, 1.0];
     let guard = [0.21, 0.49, 0.45, 1.0];
     let tip = [0.46, 0.85, 0.78, 1.0];
 
-    push_box(&mut out, [7.5, -6.0, 7.5], [8.5, 18.0, 8.5], pole);
-    push_box(&mut out, [5.5, 17.0, 7.3], [10.5, 19.0, 8.7], guard);
-    push_box(&mut out, [7.5, 19.0, 7.5], [8.5, 25.0, 8.5], tip);
-    push_box(&mut out, [5.5, 19.0, 7.5], [6.5, 23.0, 8.5], tip);
-    push_box(&mut out, [9.5, 19.0, 7.5], [10.5, 23.0, 8.5], tip);
-    out
+    push_box(out, [7.5, -6.0, 7.5], [8.5, 18.0, 8.5], pole);
+    push_box(out, [5.5, 17.0, 7.3], [10.5, 19.0, 8.7], guard);
+    push_box(out, [7.5, 19.0, 7.5], [8.5, 25.0, 8.5], tip);
+    push_box(out, [5.5, 19.0, 7.5], [6.5, 23.0, 8.5], tip);
+    push_box(out, [9.5, 19.0, 7.5], [10.5, 23.0, 8.5], tip);
 }
 
 fn chest_palette(texture: &str) -> ([f32; 4], [f32; 4], [f32; 4]) {
@@ -143,24 +139,17 @@ fn chest_palette(texture: &str) -> ([f32; 4], [f32; 4], [f32; 4]) {
     }
 }
 
-fn chest_quads(texture: &str, openness: f32) -> Vec<SpecialQuad> {
-    let mut out = Vec::with_capacity(24);
+fn push_chest_quads(texture: &str, openness: f32, out: &mut Vec<SpecialQuad>) {
     let (body, lid, latch) = chest_palette(texture);
     let lift = openness.clamp(0.0, 1.0) * 3.0;
-    push_box(&mut out, [1.0, 0.0, 1.0], [15.0, 10.0, 15.0], body);
+    push_box(out, [1.0, 0.0, 1.0], [15.0, 10.0, 15.0], body);
+    push_box(out, [1.0, 9.5 + lift, 1.0], [15.0, 14.0 + lift, 15.0], lid);
     push_box(
-        &mut out,
-        [1.0, 9.5 + lift, 1.0],
-        [15.0, 14.0 + lift, 15.0],
-        lid,
-    );
-    push_box(
-        &mut out,
+        out,
         [7.0, 7.0 + lift * 0.5, 0.0],
         [9.0, 11.0 + lift * 0.5, 1.2],
         latch,
     );
-    out
 }
 
 fn shulker_color(texture: &str) -> [f32; 4] {
@@ -190,23 +179,20 @@ fn shulker_color(texture: &str) -> [f32; 4] {
     [0.58, 0.40, 0.58, 1.0]
 }
 
-fn shulker_quads(texture: &str, openness: f32) -> Vec<SpecialQuad> {
-    let mut out = Vec::with_capacity(18);
+fn push_shulker_quads(texture: &str, openness: f32, out: &mut Vec<SpecialQuad>) {
     let shell = shulker_color(texture);
     let trim = [shell[0] * 0.82, shell[1] * 0.82, shell[2] * 0.82, 1.0];
     let lift = openness.clamp(0.0, 1.0) * 4.0;
-    push_box(&mut out, [0.0, 0.0, 0.0], [16.0, 8.0, 16.0], trim);
+    push_box(out, [0.0, 0.0, 0.0], [16.0, 8.0, 16.0], trim);
     push_box(
-        &mut out,
+        out,
         [0.0, 4.0 + lift, 0.0],
         [16.0, 16.0 + lift, 16.0],
         shell,
     );
-    out
 }
 
-fn head_quads(kind: HeadKind) -> Vec<SpecialQuad> {
-    let mut out = Vec::with_capacity(24);
+fn push_head_quads(kind: HeadKind, out: &mut Vec<SpecialQuad>) {
     let (base, detail) = match kind {
         HeadKind::Skeleton => ([0.84, 0.84, 0.82, 1.0], [0.25, 0.25, 0.25, 1.0]),
         HeadKind::WitherSkeleton => ([0.24, 0.24, 0.26, 1.0], [0.08, 0.08, 0.09, 1.0]),
@@ -216,133 +202,128 @@ fn head_quads(kind: HeadKind) -> Vec<SpecialQuad> {
         HeadKind::Piglin => ([0.88, 0.63, 0.52, 1.0], [0.55, 0.30, 0.26, 1.0]),
         HeadKind::Dragon => ([0.14, 0.13, 0.17, 1.0], [0.76, 0.26, 0.84, 1.0]),
     };
-    push_box(&mut out, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0], base);
-    push_box(&mut out, [5.2, 4.2, 3.85], [6.8, 5.6, 4.05], detail);
-    push_box(&mut out, [9.2, 4.2, 3.85], [10.8, 5.6, 4.05], detail);
-    push_box(&mut out, [6.5, 1.8, 3.85], [9.5, 3.0, 4.05], detail);
+    push_box(out, [4.0, 0.0, 4.0], [12.0, 8.0, 12.0], base);
+    push_box(out, [5.2, 4.2, 3.85], [6.8, 5.6, 4.05], detail);
+    push_box(out, [9.2, 4.2, 3.85], [10.8, 5.6, 4.05], detail);
+    push_box(out, [6.5, 1.8, 3.85], [9.5, 3.0, 4.05], detail);
     if kind == HeadKind::Dragon {
-        push_box(&mut out, [5.5, 0.5, 0.5], [10.5, 4.5, 4.0], base);
+        push_box(out, [5.5, 0.5, 0.5], [10.5, 4.5, 4.0], base);
     }
-    out
 }
 
-#[must_use]
-pub fn build_special_model_quads(model: &SpecialModel) -> Vec<SpecialQuad> {
+pub fn append_special_model_quads(model: &SpecialModel, out: &mut Vec<SpecialQuad>) {
     match model {
-        SpecialModel::Shield => shield_quads(),
-        SpecialModel::Trident => trident_quads(),
+        SpecialModel::Shield => push_shield_quads(out),
+        SpecialModel::Trident => push_trident_quads(out),
         SpecialModel::Chest {
             texture, openness, ..
-        } => chest_quads(texture.as_str(), *openness),
+        } => push_chest_quads(texture.as_str(), *openness, out),
         SpecialModel::ShulkerBox { texture, openness } => {
-            shulker_quads(texture.as_str(), *openness)
+            push_shulker_quads(texture.as_str(), *openness, out);
         }
-        SpecialModel::Head { kind, .. } => head_quads(*kind),
-        SpecialModel::PlayerHead => head_quads(HeadKind::Player),
+        SpecialModel::Head { kind, .. } => push_head_quads(*kind, out),
+        SpecialModel::PlayerHead => push_head_quads(HeadKind::Player, out),
         SpecialModel::DecoratedPot => {
-            let mut out = Vec::with_capacity(18);
             push_box(
-                &mut out,
+                out,
                 [1.0, 0.0, 1.0],
                 [15.0, 14.0, 15.0],
                 [0.62, 0.35, 0.24, 1.0],
             );
             push_box(
-                &mut out,
+                out,
                 [4.0, 14.0, 4.0],
                 [12.0, 16.0, 12.0],
                 [0.54, 0.29, 0.20, 1.0],
             );
-            out
         }
         SpecialModel::Banner { .. } => {
-            let mut out = Vec::with_capacity(18);
             push_box(
-                &mut out,
+                out,
                 [7.0, 0.0, 7.0],
                 [9.0, 22.0, 9.0],
                 [0.58, 0.42, 0.24, 1.0],
             );
             push_box(
-                &mut out,
+                out,
                 [2.0, 4.0, 6.2],
                 [14.0, 21.0, 7.0],
                 [0.92, 0.90, 0.86, 1.0],
             );
-            out
         }
         SpecialModel::Conduit => {
-            let mut out = Vec::with_capacity(6);
             push_box(
-                &mut out,
+                out,
                 [5.0, 5.0, 5.0],
                 [11.0, 11.0, 11.0],
                 [0.36, 0.78, 0.82, 1.0],
             );
-            out
         }
         SpecialModel::Bell => {
-            let mut out = Vec::with_capacity(12);
             push_box(
-                &mut out,
+                out,
                 [4.0, 2.0, 4.0],
                 [12.0, 12.0, 12.0],
                 [0.88, 0.74, 0.22, 1.0],
             );
-            out
         }
         SpecialModel::Book { .. } => {
-            let mut out = Vec::with_capacity(12);
             push_box(
-                &mut out,
+                out,
                 [3.0, 5.0, 2.0],
                 [13.0, 9.0, 14.0],
                 [0.52, 0.24, 0.16, 1.0],
             );
             push_box(
-                &mut out,
+                out,
                 [3.5, 5.5, 2.5],
                 [12.5, 8.5, 13.5],
                 [0.94, 0.90, 0.80, 1.0],
             );
-            out
         }
         SpecialModel::CopperGolemStatue { .. } => {
-            let mut out = Vec::with_capacity(12);
             push_box(
-                &mut out,
+                out,
                 [4.0, 0.0, 4.0],
                 [12.0, 14.0, 12.0],
                 [0.72, 0.44, 0.30, 1.0],
             );
-            out
         }
         SpecialModel::EndCube { .. } => {
-            let mut out = Vec::with_capacity(6);
             push_box(
-                &mut out,
+                out,
                 [2.0, 2.0, 2.0],
                 [14.0, 14.0, 14.0],
                 [0.08, 0.12, 0.18, 1.0],
             );
-            out
         }
     }
 }
 
 #[must_use]
-pub fn build_held_map_quads(_mode: HeldMapMode) -> Vec<SpecialQuad> {
-    let mut out = Vec::with_capacity(30);
+pub fn build_special_model_quads(model: &SpecialModel) -> Vec<SpecialQuad> {
+    let mut out = Vec::new();
+    append_special_model_quads(model, &mut out);
+    out
+}
+
+pub fn append_held_map_quads(_mode: HeldMapMode, out: &mut Vec<SpecialQuad>) {
     let border = [0.70, 0.58, 0.40, 1.0];
     let parchment = [0.85, 0.78, 0.62, 1.0];
     let plains = [0.56, 0.71, 0.36, 1.0];
     let water = [0.30, 0.48, 0.74, 1.0];
     let trail = [0.74, 0.64, 0.44, 1.0];
 
-    push_box(&mut out, [0.5, 0.5, 7.6], [15.5, 15.5, 8.4], border);
-    push_box(&mut out, [1.5, 1.5, 8.35], [14.5, 14.5, 8.52], parchment);
-    push_box(&mut out, [2.5, 5.5, 8.50], [9.5, 13.0, 8.60], plains);
-    push_box(&mut out, [9.5, 2.5, 8.50], [13.5, 10.5, 8.60], water);
-    push_box(&mut out, [3.0, 2.5, 8.50], [9.5, 5.5, 8.60], trail);
+    push_box(out, [0.5, 0.5, 7.6], [15.5, 15.5, 8.4], border);
+    push_box(out, [1.5, 1.5, 8.35], [14.5, 14.5, 8.52], parchment);
+    push_box(out, [2.5, 5.5, 8.50], [9.5, 13.0, 8.60], plains);
+    push_box(out, [9.5, 2.5, 8.50], [13.5, 10.5, 8.60], water);
+    push_box(out, [3.0, 2.5, 8.50], [9.5, 5.5, 8.60], trail);
+}
+
+#[must_use]
+pub fn build_held_map_quads(mode: HeldMapMode) -> Vec<SpecialQuad> {
+    let mut out = Vec::with_capacity(30);
+    append_held_map_quads(mode, &mut out);
     out
 }

@@ -19,4 +19,6 @@ pub use name_tag::{NameTagPlugin, NameTagVisibility};
 pub use player_skins::{PlayerSkinsPlugin, ProfileSkins};
 pub use sign_text::SignTextPlugin;
 pub use third_person_items::{ThirdPersonItemsPlugin, posed_hand_item_transform};
-pub use viewmodel_sync::ViewmodelSyncPlugin;
+pub use viewmodel_sync::{
+    CROSSBOW_CHARGE_TICKS, DEFAULT_USE_DURATION_TICKS, ViewmodelSyncPlugin, item_use_duration,
+};

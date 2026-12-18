@@ -1,12 +1,12 @@
 use core::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::prelude::*;
-use glam::{DVec3, Mat3, Mat4, Vec3};
+use glam::{Affine3A, DVec3, Mat3, Mat4, Vec3};
 use mcrs_minecraft_client_player::LocalPlayerBody;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
-use mcrs_minecraft_entity_animation::{Pose, PoseBinding};
-use mcrs_minecraft_entity_model::BakedGeometry;
+use mcrs_minecraft_entity_animation::{Pose, PoseBinding, PoseBone, Rig};
+use mcrs_minecraft_entity_model::{BakedGeometry, BonePose};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_view::{
     CpuAnimation, EntityAssets, EntityClock, EntitySlot, EntitySlotSystems, EntityViews,
@@ -24,8 +24,8 @@ use mcrs_minecraft_item_stack::{Count, ItemStack, ItemTemplate, Kind, Patch};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_render_viewmodel::{
-    HandSide, WorldHeldItems, WorldItemVertex, WorldSpecialVertex, append_world_item_vertices,
-    append_world_special_vertices, build_special_model_quads,
+    HandSide, SpecialQuad, WorldHeldItems, WorldItemVertex, WorldSpecialVertex,
+    append_special_model_quads, append_world_item_vertices, append_world_special_vertices,
 };
 use mcrs_minecraft_trig as trig;
 use mcrs_molang_vm::ScalarVm;
@@ -41,27 +41,28 @@ impl Plugin for ThirdPersonItemsPlugin {
     }
 }
 
-#[must_use]
-pub fn posed_hand_item_transform(
+fn hand_bone_index(geometry: &BakedGeometry, side: HandSide) -> Option<usize> {
+    let (primary, fallback) = match side {
+        HandSide::Right => ("right_item", "right_arm"),
+        HandSide::Left => ("left_item", "left_arm"),
+    };
+    geometry
+        .bones
+        .iter()
+        .position(|bone| bone.name == primary)
+        .or_else(|| geometry.bones.iter().position(|bone| bone.name == fallback))
+}
+
+fn hand_transform_from_bones(
     geometry: &BakedGeometry,
-    binding: &PoseBinding,
-    pose: &Pose,
+    transforms: &[Affine3A],
     side: HandSide,
     entity_position: DVec3,
     body_yaw_deg: f32,
     entity_scale: f32,
 ) -> Option<([i32; 3], Mat4)> {
-    let (primary, fallback) = match side {
-        HandSide::Right => ("right_item", "right_arm"),
-        HandSide::Left => ("left_item", "left_arm"),
-    };
-    let bone_index = geometry
-        .bones
-        .iter()
-        .position(|bone| bone.name == primary)
-        .or_else(|| geometry.bones.iter().position(|bone| bone.name == fallback))?;
+    let bone_index = hand_bone_index(geometry, side)?;
     let bone = geometry.bones.get(bone_index)?;
-    let transforms = binding.model_transforms(geometry, pose);
     let bone_affine = *transforms.get(bone_index)?;
 
     let block_ivec = entity_position.floor().as_ivec3();
@@ -82,10 +83,31 @@ pub fn posed_hand_item_transform(
     ))
 }
 
+#[must_use]
+pub fn posed_hand_item_transform(
+    geometry: &BakedGeometry,
+    binding: &PoseBinding,
+    pose: &Pose,
+    side: HandSide,
+    entity_position: DVec3,
+    body_yaw_deg: f32,
+    entity_scale: f32,
+) -> Option<([i32; 3], Mat4)> {
+    let transforms = binding.model_transforms(geometry, pose);
+    hand_transform_from_bones(
+        geometry,
+        &transforms,
+        side,
+        entity_position,
+        body_yaw_deg,
+        entity_scale,
+    )
+}
+
 fn select_player_geometry<'a>(
     geometries: &'a [Option<BakedGeometry>],
     model: Option<&PlayerModel>,
-) -> Option<&'a BakedGeometry> {
+) -> Option<(bool, &'a BakedGeometry)> {
     let want_slim = matches!(model, Some(PlayerModel::Slim));
     if want_slim
         && let Some(found) = geometries
@@ -93,13 +115,20 @@ fn select_player_geometry<'a>(
             .flatten()
             .find(|geo| geo.identifier.contains("slim"))
     {
-        return Some(found);
+        return Some((true, found));
     }
     geometries
         .iter()
         .flatten()
         .find(|geo| !geo.identifier.contains("slim"))
-        .or_else(|| geometries.iter().flatten().next())
+        .map(|geo| (false, geo))
+        .or_else(|| {
+            geometries
+                .iter()
+                .flatten()
+                .next()
+                .map(|geo| (want_slim, geo))
+        })
 }
 
 fn stack_from_entity(
@@ -166,10 +195,11 @@ fn append_hand_item(
             .map_or(Mat4::IDENTITY, |props| {
                 props.context_matrix(placement.display_context)
             });
-        let quads = build_special_model_quads(&special.model);
+        scratch.special_quads.clear();
+        append_special_model_quads(&special.model, &mut scratch.special_quads);
         let transform = placement.hand_matrix * display_xform * special.transform;
         append_world_special_vertices(
-            &quads,
+            &scratch.special_quads,
             placement.block,
             transform,
             placement.light,
@@ -178,11 +208,85 @@ fn append_hand_item(
     }
 }
 
-#[derive(Default)]
+struct CachedBinding {
+    definition: u16,
+    slim: bool,
+    binding: PoseBinding,
+}
+
 struct PoseScratch {
     vm: ScalarVm,
+    pose: Pose,
+    bone_poses: Vec<BonePose>,
+    bone_transforms: Vec<Affine3A>,
+    bindings: Vec<CachedBinding>,
+    special_quads: Vec<SpecialQuad>,
     items: Vec<WorldItemVertex>,
     specials: Vec<WorldSpecialVertex>,
+}
+
+impl Default for PoseScratch {
+    fn default() -> Self {
+        Self {
+            vm: ScalarVm::new(),
+            pose: Pose { bones: Vec::new() },
+            bone_poses: Vec::new(),
+            bone_transforms: Vec::new(),
+            bindings: Vec::new(),
+            special_quads: Vec::new(),
+            items: Vec::new(),
+            specials: Vec::new(),
+        }
+    }
+}
+
+impl PoseScratch {
+    fn binding_index(
+        &mut self,
+        definition: u16,
+        slim: bool,
+        rig: &Rig,
+        geometry: &BakedGeometry,
+    ) -> usize {
+        if let Some(index) = self
+            .bindings
+            .iter()
+            .position(|entry| entry.definition == definition && entry.slim == slim)
+        {
+            return index;
+        }
+        let index = self.bindings.len();
+        self.bindings.push(CachedBinding {
+            definition,
+            slim,
+            binding: PoseBinding::new(rig, geometry),
+        });
+        index
+    }
+
+    fn evaluate_bones(
+        &mut self,
+        definition: u16,
+        slim: bool,
+        rig: &Rig,
+        geometry: &BakedGeometry,
+        animation: &mut CpuAnimation,
+    ) {
+        let index = self.binding_index(definition, slim, rig, geometry);
+        self.pose.bones.clear();
+        self.pose.bones.resize(rig.bones.len(), PoseBone::REST);
+        if let Some(entry) = self.bindings.get(index) {
+            animation
+                .0
+                .pose(rig, &mut self.vm, &entry.binding, &mut self.pose);
+            entry.binding.model_transforms_into(
+                geometry,
+                &self.pose,
+                &mut self.bone_poses,
+                &mut self.bone_transforms,
+            );
+        }
+    }
 }
 
 type PlayerBodyQuery<'w, 's> = Query<
@@ -234,8 +338,6 @@ fn equipment_hands(
 
 struct PosedPlayer<'a> {
     geometry: &'a BakedGeometry,
-    binding: &'a PoseBinding,
-    pose: &'a Pose,
     position: DVec3,
     body_yaw: f32,
     scale: f32,
@@ -268,10 +370,9 @@ fn append_player_hands(
         let Some(stack) = stack else {
             continue;
         };
-        let Some((block, hand_matrix)) = posed_hand_item_transform(
+        let Some((block, hand_matrix)) = hand_transform_from_bones(
             player.geometry,
-            player.binding,
-            player.pose,
+            &scratch.bone_transforms,
             side,
             player.position,
             player.body_yaw,
@@ -301,8 +402,10 @@ type WorldItemResources<'w> = (
 
 fn flush_held_items(held: &mut WorldHeldItems, scratch: &PoseScratch) {
     if held.item_vertices != scratch.items || held.special_vertices != scratch.specials {
-        held.item_vertices.clone_from(&scratch.items);
-        held.special_vertices.clone_from(&scratch.specials);
+        held.item_vertices.clear();
+        held.item_vertices.extend_from_slice(&scratch.items);
+        held.special_vertices.clear();
+        held.special_vertices.extend_from_slice(&scratch.specials);
         held.revision = held.revision.wrapping_add(1);
     }
 }
@@ -361,10 +464,17 @@ fn sync_third_person_held_items(
         {
             continue;
         }
+        let remote_hands = (!is_local).then(|| equipment_hands(equipment, table));
         let (main_stack, off_stack) = if is_local {
-            local_hands.clone().unwrap_or((None, None))
+            match local_hands.as_ref() {
+                Some((main, off)) => (main.as_ref(), off.as_ref()),
+                None => (None, None),
+            }
         } else {
-            equipment_hands(equipment, table)
+            match remote_hands.as_ref() {
+                Some((main, off)) => (main.as_ref(), off.as_ref()),
+                None => (None, None),
+            }
         };
         if main_stack.is_none() && off_stack.is_none() {
             continue;
@@ -379,24 +489,21 @@ fn sync_third_person_held_items(
         else {
             continue;
         };
-        let Some(geometry) = select_player_geometry(&pack_entity.geometries, model) else {
+        let Some((slim, geometry)) = select_player_geometry(&pack_entity.geometries, model) else {
             continue;
         };
 
-        let binding = PoseBinding::new(&pack_entity.rig, geometry);
-        let mut pose = Pose::new(&pack_entity.rig);
-        animation.bypass_change_detection().0.pose(
+        scratch.evaluate_bones(
+            slot.definition,
+            slim,
             &pack_entity.rig,
-            &mut scratch.vm,
-            &binding,
-            &mut pose,
+            geometry,
+            animation.bypass_change_detection(),
         );
 
         let sampled = entity_light.copied().unwrap_or(EntityLight::OPEN_SKY);
         let posed = PosedPlayer {
             geometry,
-            binding: &binding,
-            pose: &pose,
             position: motion.frame_position(partial_tick),
             body_yaw: player_body_yaw(living, motion, partial_tick),
             scale: (data.scale as f32).max(0.01),
@@ -407,13 +514,7 @@ fn sync_third_person_held_items(
             using: data.is_using_item(),
             active_offhand: (data.living_flags & (1 << 1)) != 0,
         };
-        append_player_hands(
-            &posed,
-            main_stack.as_ref(),
-            off_stack.as_ref(),
-            sources,
-            &mut scratch,
-        );
+        append_player_hands(&posed, main_stack, off_stack, sources, &mut scratch);
     }
 
     flush_held_items(&mut held, &scratch);

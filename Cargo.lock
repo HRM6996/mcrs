@@ -5184,6 +5184,7 @@ dependencies = [
  "mcrs_minecraft_gui_scene",
  "mcrs_minecraft_inventory_player",
  "mcrs_minecraft_item",
+ "mcrs_minecraft_item_component_key",
  "mcrs_minecraft_item_equipment",
  "mcrs_minecraft_item_key",
  "mcrs_minecraft_item_model",

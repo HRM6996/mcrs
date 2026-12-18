@@ -1,7 +1,6 @@
 use bevy::asset::{AssetPath, LoadState};
 use bevy::prelude::*;
-use bevy::render::RenderApp;
-use bevy::render::extract_resource::ExtractResource;
+use bevy::render::Extract;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_resource_set::vanilla_source;
 
@@ -49,8 +48,7 @@ pub struct ViewmodelHandState {
     pub render: HeldItemRender,
 }
 
-#[derive(Resource, Clone, PartialEq, ExtractResource)]
-#[extract_app(RenderApp)]
+#[derive(Resource, Clone, PartialEq)]
 pub struct ViewmodelState {
     pub visible: bool,
     pub arm_model: ArmModel,
@@ -91,12 +89,96 @@ impl Default for ViewmodelState {
     }
 }
 
-#[derive(Resource, Clone, Default, PartialEq, ExtractResource)]
-#[extract_app(RenderApp)]
+#[derive(Resource, Clone, Default, PartialEq)]
 pub struct WorldHeldItems {
     pub item_vertices: Vec<WorldItemVertex>,
     pub special_vertices: Vec<WorldSpecialVertex>,
     pub revision: u64,
+}
+
+fn copy_hand_render(dst: &mut HeldItemRender, src: &HeldItemRender) {
+    match (dst, src) {
+        (
+            HeldItemRender::Baked {
+                items: dst_items,
+                specials: dst_specials,
+            },
+            HeldItemRender::Baked {
+                items: src_items,
+                specials: src_specials,
+            },
+        ) => {
+            dst_items.clear();
+            dst_items.extend_from_slice(src_items);
+            dst_specials.clear();
+            dst_specials.extend_from_slice(src_specials);
+        }
+        (dst, src) => *dst = src.clone(),
+    }
+}
+
+pub fn sync_extracted_viewmodel_state(target: &mut ViewmodelState, source: &ViewmodelState) {
+    target.visible = source.visible;
+    target.arm_model = source.arm_model;
+    target.main_side = source.main_side;
+    target.animation = source.animation;
+    target.block_light = source.block_light;
+    target.sky_light = source.sky_light;
+    if target.revision != source.revision {
+        copy_hand_render(&mut target.main_hand.render, &source.main_hand.render);
+        copy_hand_render(&mut target.off_hand.render, &source.off_hand.render);
+        if target.default_wide_skin != source.default_wide_skin {
+            target.default_wide_skin = source.default_wide_skin.clone();
+        }
+        if target.default_slim_skin != source.default_slim_skin {
+            target.default_slim_skin = source.default_slim_skin.clone();
+        }
+        target.revision = source.revision;
+    }
+    if target.skin_revision != source.skin_revision {
+        match (&mut target.skin_rgba, &source.skin_rgba) {
+            (Some(dst), Some(src)) => {
+                dst.clear();
+                dst.extend_from_slice(src);
+            }
+            (dst, Some(src)) => *dst = Some(src.clone()),
+            (dst, None) => *dst = None,
+        }
+        target.skin_revision = source.skin_revision;
+    }
+}
+
+pub fn sync_extracted_world_held_items(target: &mut WorldHeldItems, source: &WorldHeldItems) {
+    if target.revision == source.revision {
+        return;
+    }
+    target.item_vertices.clear();
+    target
+        .item_vertices
+        .extend_from_slice(&source.item_vertices);
+    target.special_vertices.clear();
+    target
+        .special_vertices
+        .extend_from_slice(&source.special_vertices);
+    target.revision = source.revision;
+}
+
+pub(crate) fn extract_viewmodel_state(
+    source: Extract<Option<Res<ViewmodelState>>>,
+    mut target: ResMut<ViewmodelState>,
+) {
+    if let Some(source) = source.as_deref() {
+        sync_extracted_viewmodel_state(&mut target, source);
+    }
+}
+
+pub(crate) fn extract_world_held_items(
+    source: Extract<Option<Res<WorldHeldItems>>>,
+    mut target: ResMut<WorldHeldItems>,
+) {
+    if let Some(source) = source.as_deref() {
+        sync_extracted_world_held_items(&mut target, source);
+    }
 }
 
 #[must_use]

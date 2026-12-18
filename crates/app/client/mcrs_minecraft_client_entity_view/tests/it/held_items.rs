@@ -1,12 +1,14 @@
 use bevy::prelude::*;
 use glam::{DVec3, Vec3};
 use mcrs_minecraft_client_entity_view::{
-    LocalPlayerBodyPlugin, ViewmodelSyncPlugin, posed_hand_item_transform,
+    CROSSBOW_CHARGE_TICKS, DEFAULT_USE_DURATION_TICKS, LocalPlayerBodyPlugin, ViewmodelSyncPlugin,
+    item_use_duration, posed_hand_item_transform,
 };
 use mcrs_minecraft_client_local_player::SwingTrigger;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::{LocalPlayerBody, player_at};
 use mcrs_minecraft_engine_entity_visual::{CameraMode, host_living_entity};
+use mcrs_minecraft_engine_slots::{InSlot, Slots};
 use mcrs_minecraft_entity_animation::{
     EntityAnimation, EntityQuery, Pose, PoseBinding, QuerySource,
 };
@@ -16,6 +18,13 @@ use mcrs_minecraft_entity_view::EntityViews;
 use mcrs_minecraft_entity_visual::{Living, Placement, SyncedData};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_hud::HudVisibility;
+use mcrs_minecraft_item_component_key::component_type::ComponentType;
+use mcrs_minecraft_item_key::item_keys::Item;
+use mcrs_minecraft_item_model::item_model_asset::{DisplayContext, RangeProperty};
+use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
+use mcrs_minecraft_item_model::item_model_eval::Evaluator;
+use mcrs_minecraft_item_stack::{Count, ItemStack, Kind, Patch, PatchEntry, UndecodedWireValue};
+use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_render_viewmodel::{HandSide, HeldItemRender, ViewmodelState, WorldHeldItems};
@@ -215,5 +224,115 @@ fn viewmodel_sync_gates_visibility_and_drives_swing_and_bobbing() {
             .animation
             .bob_strength,
         0.0
+    );
+}
+
+#[test]
+fn crossbow_pull_progresses_across_charge_ticks() {
+    let crossbow = Kind(Item::Crossbow.id().number());
+    let bow = Kind(Item::Bow.id().number());
+    assert_eq!(item_use_duration(crossbow), CROSSBOW_CHARGE_TICKS);
+    assert_eq!(item_use_duration(bow), DEFAULT_USE_DURATION_TICKS);
+
+    let table = ItemTable::leak(Vec::new());
+    let stack = ItemStack::new(crossbow, Count::ONE);
+    let eval_pull = |using: bool, ticks: u32| -> f32 {
+        let context = ItemModelContext::new(DisplayContext::FirstpersonRighthand).with_using(
+            using,
+            ticks,
+            item_use_duration(crossbow),
+        );
+        let evaluator = Evaluator {
+            stack: StackWithTable::new(&stack, &table),
+            registries: None,
+            links: None,
+            grass_colormap: None,
+            context,
+        };
+        evaluator.range(&RangeProperty::CrossbowPull)
+    };
+
+    assert_eq!(eval_pull(false, 15), 0.0);
+    assert_eq!(eval_pull(true, 0), 0.0);
+    let mid = eval_pull(true, 12);
+    assert!((mid - 12.0 / 25.0).abs() < 1e-4, "mid pull={mid}");
+    let past_stage = eval_pull(true, 15);
+    assert!(
+        past_stage > 0.58 && past_stage < 1.0,
+        "tick 15 should exceed stage-1 threshold: {past_stage}"
+    );
+    assert_eq!(eval_pull(true, 25), 1.0);
+    assert_eq!(eval_pull(true, 40), 1.0);
+}
+
+#[test]
+fn viewmodel_cache_rebuilds_on_same_length_component_patch_edit() {
+    let mut app = App::new();
+    app.init_resource::<Time<Fixed>>()
+        .init_resource::<CameraMode>()
+        .init_resource::<HudVisibility>()
+        .init_resource::<ClientOptions>()
+        .init_resource::<ViewmodelState>()
+        .init_resource::<WorldHeldItems>()
+        .insert_resource(ItemTable::leak(Vec::new()))
+        .add_plugins((LocalPlayerBodyPlugin, ViewmodelSyncPlugin));
+
+    let player = app
+        .world_mut()
+        .spawn((
+            player_at(DVec3::new(0.0, 64.0, 0.0), 0.0, 0.0),
+            SyncedData::default(),
+            PlayerGameMode(GameMode::Survival),
+            Slots::new(41),
+        ))
+        .id();
+
+    let mut patch_a = Patch::default();
+    patch_a.put_entry(PatchEntry::Value(UndecodedWireValue::new(
+        ComponentType(3),
+        vec![10],
+    )));
+    assert_eq!(patch_a.len(), 1);
+
+    let stack_entity = app
+        .world_mut()
+        .spawn((
+            Kind(Item::DiamondSword.id().number()),
+            Count::ONE,
+            patch_a,
+            InSlot::new_raw(player, 0),
+        ))
+        .id();
+
+    app.update();
+    let rev_initial = app.world().resource::<ViewmodelState>().revision;
+
+    app.update();
+    assert_eq!(
+        app.world().resource::<ViewmodelState>().revision,
+        rev_initial,
+        "steady state with identical patch must not rebuild hand meshes"
+    );
+
+    let mut patch_b = Patch::default();
+    patch_b.put_entry(PatchEntry::Value(UndecodedWireValue::new(
+        ComponentType(3),
+        vec![99],
+    )));
+    assert_eq!(patch_b.len(), 1);
+    *app.world_mut().get_mut::<Patch>(stack_entity).unwrap() = patch_b;
+
+    app.update();
+    let rev_after_edit = app.world().resource::<ViewmodelState>().revision;
+    assert!(
+        rev_after_edit > rev_initial,
+        "same-length component patch mutation must invalidate hand cache: {rev_initial} -> {rev_after_edit}"
+    );
+
+    app.update();
+    assert_eq!(
+        app.world().resource::<ViewmodelState>().revision,
+        rev_after_edit,
+        "steady state after patch mutation must stabilize again"
     );
 }

@@ -11,11 +11,14 @@ use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_item_model::item_model_asset::{ChestType, HeadKind, SpecialModel};
 use mcrs_minecraft_render_fixtures::{ShaderPackage, ShaderSources};
 use mcrs_minecraft_render_viewmodel::{
-    ArmBuildInput, ArmModel, DEFAULT_SLIM_SKIN_PATH, DEFAULT_WIDE_SKIN_PATH, HandSide, HeldMapMode,
-    ItemUsePose, ViewmodelPlugin, ViewmodelState, bare_arm_base_transform,
+    ArmBuildInput, ArmModel, DEFAULT_SLIM_SKIN_PATH, DEFAULT_WIDE_SKIN_PATH, HandSide,
+    HeldItemRender, HeldMapMode, ItemUsePose, ItemVertex, SpecialQuad, SpecialVertex,
+    ViewmodelPlugin, ViewmodelState, WorldHeldItems, WorldItemVertex, WorldSpecialVertex,
+    append_held_map_quads, append_special_model_quads, bare_arm_base_transform,
     bare_arm_swing_transform, build_arm_mesh, build_held_map_quads, build_special_model_quads,
     equip_offset, item_swing_transform, load_default_viewmodel_skins, should_show_viewmodel,
-    use_item_transform, viewmodel_projection, walk_bob_transform,
+    sync_extracted_viewmodel_state, sync_extracted_world_held_items, use_item_transform,
+    viewmodel_projection, walk_bob_transform,
 };
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_resource_set::vanilla_source;
@@ -408,4 +411,91 @@ fn startup_does_not_load_viewmodel_skins_until_requested() {
                 .as_ref()
                 .is_some_and(|h| matches!(server.load_state(h.id()), LoadState::Loaded))
     });
+}
+
+#[test]
+fn extract_viewmodel_and_world_held_items_reuse_buffers_across_revisions() {
+    let mut source = ViewmodelState {
+        visible: true,
+        revision: 1,
+        skin_revision: 1,
+        skin_rgba: Some(vec![200u8; 64 * 64 * 4]),
+        ..ViewmodelState::default()
+    };
+    source.main_hand.render = HeldItemRender::Baked {
+        items: vec![ItemVertex::default(); 24],
+        specials: vec![SpecialVertex::default(); 12],
+    };
+
+    let mut target = ViewmodelState::default();
+    sync_extracted_viewmodel_state(&mut target, &source);
+    assert_eq!(target.revision, 1);
+    assert_eq!(target.skin_revision, 1);
+
+    let (items_ptr, items_cap) = match &target.main_hand.render {
+        HeldItemRender::Baked { items, .. } => (items.as_ptr(), items.capacity()),
+        other => panic!("expected baked hand, got {other:?}"),
+    };
+    let skin_ptr = target.skin_rgba.as_ref().unwrap().as_ptr();
+
+    source.animation.main_swing_progress = 0.5;
+    sync_extracted_viewmodel_state(&mut target, &source);
+    assert_eq!(target.animation.main_swing_progress, 0.5);
+    let HeldItemRender::Baked { items, .. } = &target.main_hand.render else {
+        panic!("expected baked hand");
+    };
+    assert_eq!(items.as_ptr(), items_ptr);
+    assert_eq!(target.skin_rgba.as_ref().unwrap().as_ptr(), skin_ptr);
+
+    source.revision = 2;
+    source.skin_revision = 2;
+    source.main_hand.render = HeldItemRender::Baked {
+        items: vec![ItemVertex::default(); 12],
+        specials: vec![SpecialVertex::default(); 6],
+    };
+    source.skin_rgba = Some(vec![128u8; 64 * 64 * 4]);
+    sync_extracted_viewmodel_state(&mut target, &source);
+    assert_eq!(target.revision, 2);
+    assert_eq!(target.skin_revision, 2);
+    let HeldItemRender::Baked { items, specials } = &target.main_hand.render else {
+        panic!("expected baked hand");
+    };
+    assert_eq!(items.len(), 12);
+    assert_eq!(specials.len(), 6);
+    assert_eq!(items.as_ptr(), items_ptr);
+    assert_eq!(items.capacity(), items_cap);
+    assert_eq!(target.skin_rgba.as_ref().unwrap().as_ptr(), skin_ptr);
+    assert_eq!(target.skin_rgba.as_ref().unwrap()[0], 128);
+
+    let mut world_source = WorldHeldItems {
+        item_vertices: vec![WorldItemVertex::default(); 18],
+        special_vertices: vec![WorldSpecialVertex::default(); 12],
+        revision: 1,
+    };
+    let mut world_target = WorldHeldItems::default();
+    sync_extracted_world_held_items(&mut world_target, &world_source);
+    let world_items_ptr = world_target.item_vertices.as_ptr();
+    let world_specials_ptr = world_target.special_vertices.as_ptr();
+
+    sync_extracted_world_held_items(&mut world_target, &world_source);
+    assert_eq!(world_target.item_vertices.as_ptr(), world_items_ptr);
+
+    world_source.revision = 2;
+    world_source.item_vertices.truncate(6);
+    world_source.special_vertices.truncate(6);
+    sync_extracted_world_held_items(&mut world_target, &world_source);
+    assert_eq!(world_target.revision, 2);
+    assert_eq!(world_target.item_vertices.len(), 6);
+    assert_eq!(world_target.special_vertices.len(), 6);
+    assert_eq!(world_target.item_vertices.as_ptr(), world_items_ptr);
+    assert_eq!(world_target.special_vertices.as_ptr(), world_specials_ptr);
+
+    let mut quad_scratch: Vec<SpecialQuad> = Vec::with_capacity(64);
+    let quad_ptr = quad_scratch.as_ptr();
+    append_special_model_quads(&SpecialModel::Shield, &mut quad_scratch);
+    assert!(!quad_scratch.is_empty());
+    quad_scratch.clear();
+    append_held_map_quads(HeldMapMode::TwoHanded, &mut quad_scratch);
+    assert!(!quad_scratch.is_empty());
+    assert_eq!(quad_scratch.as_ptr(), quad_ptr);
 }
