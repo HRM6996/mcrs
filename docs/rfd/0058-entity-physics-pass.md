@@ -107,17 +107,19 @@ Each value has one class from the skill `bevy-ecs`. This table is a proposal of 
 
 | Value | Class | Owner | Cost |
 |---|---|---|---|
-| `Body`, `Steering`, `Gait`, `Age`, `NoGravity`, `Travel`, `Orientation` | authoritative | see "Components and writers" | none |
-| `AttributeInstances` of a mob and of a player: bases and modifiers | authoritative | the attribute systems; packets on the client | none |
+| `Body`, `Gait`, `Orientation`, `Age`, `NoGravity`, `Travel` | authoritative | the pass | none |
+| `Steering`: the command of the AI | authoritative | the AI | none |
+| `AttributeInstances` of a mob and of a player: bases and modifiers | authoritative | `apply_attribute_edits`; the receive system on the client | none |
 | `MotionAttributes`: the values of the movement attributes | derived, not stored for a mob | each reader computes it from the instances at its step | see "Attributes and effects" |
 | `MotionEffects`: the effects that the motion reads | derived, not stored for a mob | the pass computes it from the active effects of the entity | `O(1)` per stepped body |
-| `MotionAttributes` and `MotionEffects` in `PlayerState` | temporal fact: the values at one input of the prediction log | the client, from packets | one value of each per log entry |
+| the attribute and effect values in `LocalMotion` of the local player | materialized derived state of `AttributeInstances`, `Sprint` and `Abilities` | `write_motion_inputs`, when one of them changes | the walk step and the prediction log need a value at each input; a log cannot borrow a component |
+| `MoveRules` of the local player | authoritative | a system of the host | none |
 | the grid row of a body, the living flags | derived, not stored | computed by the rebuild from the components and from the attribute `scale` | `O(1)` per body |
 | `BodyGrid` | materialized derived state of the bodies; a `GridRow` copies position, previous position, size and key, because the neighbours write their `Body` in parallel during the pass, so a query cannot read them | the rebuild system | see "Cost of the rebuild" |
 | `Rest`: the skip of a fixed point (PHY-SKIP-001) | materialized derived state | the pass | one `Body` per entity; it pays back when a body is at rest |
 | `StepOutcome`: start, end and kernel result of the last step | temporal fact of the last step | the pass | two vectors and three flags per entity |
 | crowd hit, removal | temporal facts of one tick | the pass appends to the outbox | capacity is kept between ticks |
-| hit, impulse | writes to an entity | the write queue | capacity is kept between ticks |
+| hit, body entry | requests to the owner of a component | the write queue | capacity is kept between ticks |
 | `Movers` | materialized work queue for replication | the pass | unchanged |
 
 `StepOutcome` stays a component, because its readers read it for each stepped body in each tick.
@@ -131,19 +133,19 @@ are pending, so it does not run in each tick.
 
 The phases are those of `TickSet`. The sync points are the ends of the phases.
 
-1. **`DomainInput`**: spawns, commands, block-place wake (`StirredTiles`). A command writes the
-   own components of its target at once, for example `Body` for a teleport.
+1. **`DomainInput`**: spawns, commands, block-place wake (`StirredTiles`). A command appends a
+   body entry to the write queue, for example for a teleport. The pass of this tick applies it.
 2. **`ClientInput`**: the accepted moves of the players, then the hits of the attack packets.
    They go into the write queue, and the apply step applies them in the order of the packets
    (ATK-ORD-002). This apply point stays outside `GameTickSystems`: a packet hit applies also when
    the tick command freezes the tick.
-3. **AI**, after `ClientInput` and before `Simulate`: each mob writes its own `Steering` and
-   `Orientation`. The move control of a `ghast` also adds to its own `Body.velocity`
-   (PHY-ATT-002). It reads blocks in place, as the pass does. The effect tick of a later domain
-   runs before the AI (PHY-ATT-004).
+3. **AI**, after `ClientInput` and before `Simulate`: each mob writes its own `Steering`. It
+   reads blocks in place, as the pass does. The effect tick of a later domain runs before the AI
+   (PHY-ATT-004).
 4. **`Simulate`, rebuild**: one system computes `BodyGrid` from every body, players included.
-5. **`Simulate`, pass**: `par_iter_mut` over the bodies. Each entity reads the grid and the
-   blocks, writes only its own components, and appends to the outbox.
+5. **`Simulate`, pass**: `par_iter_mut` over the bodies. Each entity applies its own body
+   entries of the write queue, reads the grid and the blocks, writes only its own components,
+   and appends to the outbox.
 6. **`Simulate`, drain**: one system appends the outbox to the write queue, and despawns the
    removed entities in one batched structural change. It does not sort.
 7. **`WorldWrite`, block phases**: `BlockSimulationSet`, as today. It runs before the apply step.
@@ -161,7 +163,8 @@ passes, and places the rebuild at the start of `Simulate`: after the pass of the
 after the inputs of this tick. Three reasons make this place necessary:
 
 - PHY-CMP-021: the pass reads a player after the moves that the server accepted in this tick.
-- A spawn or a teleport of this tick is in the grid of this tick.
+- A spawn of this tick is in the grid of this tick. A teleport of a mob is a body entry, so its
+  row moves in the next rebuild.
 - The apply step reads the grid that the pass read, as DMG-CRW-002 needs.
 
 The pass reads the block storage in place, and no copy is made. A block write of the tick is a
@@ -174,71 +177,123 @@ state that PHY-CMP-009 names. The AI and the pass read the same blocks, as AIT-L
 This table is a proposal of the author. The types without "new" exist today. A `bevy` feature of
 the rules crate derives `Component` on its type, as AGENTS.md permits. No wrapper type exists.
 
-| Component | Crate (layer) | Holds | Writers, by phase |
+The maintainer ruled that each component has exactly one system that writes it, in every phase.
+The spawn of an entity inserts its components; that is creation, not a second writer. A fact with
+more than one source uses one of three forms, and no other:
+
+- **Request.** The sources append entries to the write queue, and the one owner applies them in a
+  stated order.
+- **Command and current value.** The source writes its command in its own component. The owner
+  of the current value takes the command and keeps the value.
+- **Aspect.** Two facts that had one type get two components.
+
+| Component | Crate (layer) | Holds | The one writer |
 |---|---|---|---|
-| `MotionKind` | `engine_entity_motion_state` (5) | the type data, set at spawn; no step height of a living type | spawn |
-| `EntityUuid` | `entity_key` (4) | the order key (PHY-CMP-013) | spawn |
-| `Body` | `motion_state` (4) | position, velocity, flags, support, fall distance, stuck | input: spawn, command, the packet apply point (knockback before the AI). AI: a move control that adds to the velocity (PHY-ATT-002 step 4). `Simulate`: the pass. `WorldWrite`: the apply step |
-| `Steering` | `motion_state` (4) | the outputs of the AI that the travel step reads: sideways, vertical and forward input, jump input, mob speed, and `hover` with the flying move control | AI: the AI or a controller of the host, only on a change. `Simulate`: the pass, for the decay and the dying state |
-| `Gait` (new) | `motion_state` (4) | jump delay, the powder snow flag of the last step, the stable head yaw and the stable count of the body turn | the pass |
-| `Orientation` | `motion_state` (4) | yaw, pitch, head yaw, body yaw | AI: the look control. `Simulate`: the pass, for the body turn. Packets on the client |
-| `Age` (new) | `entity_tick` (4) | age and item phase | the pass; spawn sets the phase |
-| `NoGravity` (new) | `motion_state` (4) | the flag of the command and the save | spawn, command |
-| `Travel` | `motion_state` (4) | the travel gate: open, or closed for `NoAI` (PHY-ORD-016) | spawn, command |
-| `StepOutcome` | `engine_entity_motion_state` (5) | start, end and kernel result of the last step | the pass |
+| `MotionKind` | `engine_entity_motion_state` (5) | the type data; no step height of a living type | none after spawn |
+| `EntityUuid` | `entity_key` (4) | the order key (PHY-CMP-013) | none after spawn |
+| `Body` | `motion_state` (4) | position, velocity, flags, support, fall distance, stuck | the pass |
+| `Gait` (new) | `motion_state` (4) | the current input, jump input and mob speed; jump delay; the powder snow flag; the stable head yaw and count of the body turn | the pass |
+| `Orientation` | `motion_state` (4) | the current yaw, pitch, head yaw and body yaw | the pass |
+| `NoGravity` (new) | `motion_state` (4) | the flag of the save | the pass |
+| `Travel` | `motion_state` (4) | the travel gate: open, or closed for `NoAI` (PHY-ORD-016) | the pass |
+| `Age` (new) | `entity_tick` (4) | age and item phase | the pass |
 | `Rest` | `entity_tick` (4) | awake, candidate or at rest, with a body | the pass |
-| `Vitals` | `damage` (4) | health and death time | `tick_vitals`, the apply step |
-| `AttributeInstances` | `entity_attribute` (4) | the bases of the type and the instances with their modifiers | `apply_attribute_edits`; packets on the client |
+| `StepOutcome` | `engine_entity_motion_state` (5) | start, end and kernel result of the last step | the pass |
+| `Steering` | `motion_state` (4) | the command of the AI: input, jump input, mob speed, yaw, pitch and head yaw | the AI system of the mob |
+| `AttributeInstances` | `entity_attribute` (4) | the bases of the type and the instances with their modifiers | `apply_attribute_edits`, from `AttributeEdit` messages |
+| `Vitals` | `damage` (4) | health and the times of damage and death | the apply step; see below |
+| `BodyGrid` (resource) | `body_grid` (4) | the rows of the push | the rebuild |
 
-A living body is a body with `Steering`. `Steering` requires `Gait`, `Orientation` and `Travel`.
+The pass is thus the one writer of each motion component of a body. Every other system sends a
+request or writes its own command:
 
-"One writer" means one writer in each phase. No value has two stores. `Body`, `Steering` and
-`Orientation` each have a writer before the pass and a writer in `Simulate`. This reading is the
-author's. The old text said that only the pass writes the gait. The specification says otherwise:
-the AI writes the input, the jump input and the mob speed, and they stay until the next write
-(PHY-ATT-002). So `Steering` is the truth, and the pass holds no second copy of it. `Living.input`
-beside `Living.steering` was two stores of one fact, as `MobIntent` was.
+| Source | Form | Applied |
+|---|---|---|
+| a knockback, an impulse | a body entry of the write queue | by the pass, at the start of the step of the target, in the order `(writer_key, sequence)` |
+| a command that sets the position, the velocity, `NoGravity` or `NoAI` | a body entry | the same |
+| the AI: input, jump input, mob speed, rotations | `Steering` | by the pass, in each step after a write of `Steering` |
+| the flying move control: set, clear or keep the flag `NoGravity` (PHY-ATT-002) | a field of `Steering` with three values, with that move control | by the pass, after the body entries. This is the order of the game: a command, then the tick of the mob |
+| the move control of a `ghast`: the added velocity | a body entry of its own kind, because it is an event and not a state | by the kernel, after the cutoff of PHY-ORD-002 step 3 |
 
-The order of PHY-ORD-002 is: decay, AI, jump, travel. In mcrs the AI runs before the pass. So the
-pass does the decay of PHY-INP-003 at the end of its step, after the travel step:
+A living body is a body with `Gait`. A mob with an AI also has `Steering`. A host that moves a
+mob by its own system removes the AI of that mob, and its system is then the one writer of
+`Steering`.
+
+**`Steering` and `Gait`.** The command of the AI and the current input are two facts: the current
+input decays, and the command does not. The pass reads `Ref<Steering>`. In a step after a write
+of `Steering`, the pass copies the command to `Gait` and `Orientation`. In each step it decays the
+sideways input and the forward input of `Gait` at the end, after the travel step (PHY-INP-003).
+The order of PHY-ORD-002 is: decay, AI, jump, travel. In mcrs the AI runs before the pass, so the
+decay at the end of a step gives the same values:
 
 | Tick | The game | mcrs |
 |---|---|---|
-| `n`, the AI writes `s` | decay, write `s`, travel with `s` | write `s`, travel with `s`, decay to `0.98 × s` |
+| `n`, the AI writes `s` | decay, write `s`, travel with `s` | take `s`, travel with `s`, decay to `0.98 × s` |
 | `n + 1`, no write | decay to `0.98 × s`, travel with it | travel with `0.98 × s`, decay |
-| `n + 1`, the AI reads the sideways input | `0.98 × s` | `0.98 × s` |
+| `n + 1`, the AI reads the sideways input | `0.98 × s` | `0.98 × s`, from `Gait` |
 
-The pass does these writes of `Steering` and no other:
+The AI makes its command from the current values of `Gait`, `Orientation` and `NoGravity`, and
+replaces only the values that its operation sets. It writes `Steering` when the command differs
+from the current values, not when it differs from its last command. Thus:
 
-- the decay of the sideways input and the forward input, at the end of the step;
-- for a body in the dying state: `Steering` gets its default before the travel step. Section
-  "Hover and the dying state" gives the reason.
+- a mob that moves gets a write in each tick, because the forward input decayed;
+- the operation `wait` sets only the forward input to 0 (PHY-ATT-002). The sideways input and the
+  mob speed keep their current values, and the sideways input decays on, as in the game. After
+  one write the command equals the current values, and the AI writes no more;
+- a `parrot` that waits commands "clear" for `NoGravity`. When a command set the flag, the
+  command of the AI differs from the current flag, so the AI writes and the pass clears the
+  flag, as in the game (U16).
 
-The AI does not run for a mob in the dying state or with `Travel` closed. A mob that moves gets a
-write in each tick, because the AI compares its value with the value after the decay. A mob that
-waits gets one write of the forward input 0, and then it can come to rest.
+When the squared length of the current input is less than `1.0E-7` and the jump input is false,
+the pass sets the sideways input and the forward input to 0. The travel step adds nothing for
+such an input (PHY-INP-002), so no result changes, and the value is a fixed point. Section "The
+state hash" needs this.
 
-A body whose death time is 20 or more does no step. The pass appends its removal before the kernel
-runs (PHY-ORD-019 step 1). Today such a body does one more step.
+**The dying state.** The pass does not read `Steering` for a body in the dying state. It sets the
+input, the jump input and the mob speed of `Gait` to 0. Section "The dying state and `NoGravity`"
+states the travel step.
 
-The body turn (GOAL-CTL-006 of `mob-goals.md`) is a step of the pass, after the kernel. It is a
-function of `mcrs_minecraft_mob_control`, and it runs for each living body whose type has a head
+**The body turn** (GOAL-CTL-006 of `mob-goals.md`) is a step of the pass, after the kernel. It is
+a function of `mcrs_minecraft_mob_control`. It runs for each living body whose type has a head
 yaw limit, also in the dying state or with `Travel` closed. The limit is type data of
-`MotionKind`. The stable head yaw and the stable count are fields of `Gait`. The count stops at
-20, where the result does not change, so a body can come to rest. The pass thus sees the turn
-when it decides `Movers`, and no second system visits each mob. Today the body turn runs in the
-next AI step, and never for a dead mob.
+`MotionKind`. The count stops at 20, where the result does not change. A body is a fixed point
+only when the body turn also changed nothing, so a body with a lower count does not come to
+rest. The pass thus sees the turn when it decides `Movers`. Today the body turn runs in the next
+AI step, and never for a dead mob.
 
-The pass wakes a body at rest when `Body`, `Steering`, `Orientation`, `Vitals`, `NoGravity`,
-`Travel` or `AttributeInstances` changed since its last run, when its death time counts, when a push
-or the crowd rule moves it before the kernel runs, or when a section of its read zone loads or
-unloads (PHY-SKIP-002). Bevy change detection gives the first fact without a stamp: a system does
-not see its own writes of its previous run as changes. Thus only the pass writes `Rest`. The stamp
-`Regrids.stepped` and the pairs of `bypass_change_detection` and `set_changed` on `MotionState` go.
-The write of `StepOutcome::stepped_at` through `bypass_change_detection` stays.
+**The removal.** A body whose death time is 20 or more does no step. The pass appends its removal
+before the kernel runs (PHY-ORD-019 step 1). Today such a body does one more step.
 
-On the client the same components hold the same facts. The client writes `Body` and `Orientation`
-from packets, as AGENTS.md asks for a fact that both sides hold.
+**`Vitals`.** Today `tick_vitals` counts the times down, and the apply step sets them. The author
+proposes the end tick of each time in place of a counter. The hurt time and the death time are
+then functions of the tick, the apply step is the one writer, and `tick_vitals` and `VitalsWork`
+go. This is a change of the damage domain with its own pull request, after step 3. Until then
+`Vitals` has two writers for a mob. For a player, `respawn_players` is one more.
+
+**Wake.** The pass wakes a body at rest when a body entry names it, when `Steering`, `Vitals` or
+`AttributeInstances` changed since its last run, when its death time counts, when a push or the
+crowd rule moves it before the kernel runs, or when a section of its read zone loads or unloads
+(PHY-SKIP-002). No other system writes `Body`, so the pass needs no test of a foreign write. The
+stamp `Regrids.stepped` and the pairs of `bypass_change_detection` and `set_changed` on
+`MotionState` go. The write of `StepOutcome::stepped_at` through `bypass_change_detection` stays:
+it is a write of the pass to its own component.
+
+**Where a request costs time.** The game writes the state of the target at once. A request waits
+for the next step of the target:
+
+| Request | The motion | What reads the old value |
+|---|---|---|
+| a knockback from a packet, before the AI | the pass of the same tick, as in the game (ATK-ORD-002) | the AI of that tick reads the velocity before the knockback. AIT-RFX-006 says that the reflex sees the hit in the same tick. It sees the health and the hurt time, not the velocity |
+| a knockback or an impulse from the apply step in `WorldWrite` | the pass of the next tick, as in the first text of this RFD | the velocity packet, a save and `/data get` between the two ticks. The first text wrote `Body.velocity` in `WorldWrite`. A mob with `NoAI` shows its new velocity one tick later (PHY-ORD-016) |
+| a command that sets `NoGravity`, `NoAI`, the position or the velocity | the pass of the same tick | a command of the same tick that reads the value after its own write. The AI and the rebuild of that tick read the old position, so the body pushes from its old row for one tick |
+
+The rows of the last column are results that differ from the game. They go to the maintainer as
+open question 1.
+
+The client runs the same pass for the entities that it simulates (`simulated_step`). Today its
+receive systems and `orb_interpolation` also write `MotionState`. After step 3 they append body
+entries: the position, the velocity and the rotation of a packet. The pass of the client is then
+the one writer there too, and a packet acts in the next step of the client.
 
 A player is a body with its own components: `Transform` and the player state. The pass does not
 step a player. The rebuild reads the player components and writes a player row. The server does
@@ -246,60 +301,28 @@ not push a player: the pass queues a push only for a mob, and a player row exist
 player pushes mobs. One position component for every entity is its own change, step 6 of the
 migration.
 
-### Hover and the dying state
+### The dying state and `NoGravity`
 
-This section is a proposal of the author. It follows the feedback of the maintainer that a dead
-body falls. The maintainer rules on it after the design review. The specification leaves both
-points open, as U15 and U16 of `docs/spec/entity-physics.md`.
+The maintainer ruled on U15 and U16 of `docs/spec/entity-physics.md`.
 
-In the game, one `NoGravity` flag has two writers. A command or the save sets it. The flying move
-control of `allay`, `bee`, `parrot`, `wither` and `happy_ghast` sets it when it moves, and for
-`parrot` and `wither` it clears the flag when it does not (PHY-ATT-002). Two results follow:
+- **U16, as the game.** `NoGravity` is one flag. A command, the save and the flying move control
+  set it, and the last request wins. A `parrot` from a summon with `NoGravity` true falls after
+  its first step that is not a move. A save and `/data get` show the value of the game.
+- **U15, a deviation: a dead body falls.** A living body in the dying state does the travel step
+  of a walker, with the gravity of its attribute and with no input. It does not read `NoGravity`,
+  and it does not use the travel step of the flier category. The flag keeps its value for the
+  save.
 
-- a `parrot` from a summon with `NoGravity` true falls after its first step that is not a move;
-- a dead `bee` keeps the flag and the vertical input of its last AI step, so it floats and
-  drifts for 20 ticks (PHY-ORD-019).
+So one rule covers each type. A dead `bee`, `parrot` or `wither` falls, and so does a dead
+`allay`, `ghast`, `phantom` or `happy_ghast`. In the game the first three float and drift with
+their last vertical input for 20 ticks, and the flier category does not fall (PHY-ORD-019). Two
+more results follow from the one rule:
 
-mcrs keeps the two facts apart, and each has one writer:
+- a dead mob that a command gave `NoGravity` also falls. In the game it floats;
+- a dead mob with `NoAI` does not fall, as in the game, because its travel gate is closed.
 
-- `NoGravity` is the flag of the command and the save. Only spawn and a command write it.
-- `Steering.hover` is the output of the flying move control: "this step has no gravity". Only the
-  AI writes it, as it writes the input. The kernel uses no gravity when `NoGravity` or `hover` is
-  true.
-- The move control gives `hover` in each of its steps, from the type and the operation alone. It
-  is true in a move. In each other operation it is false for `parrot` and `wither`, and true for
-  the other three types. So `hover` has no memory, and a load cannot change the result.
-- The dying state has one rule: the pass sets `Steering` to its default. So the input, the jump
-  input, the mob speed and `hover` are those of a mob with no AI. A dead `bee` in the air falls as
-  a dead `cow` falls. A dead mob with `NoGravity` true does not fall, as in the game.
-
-A player, a command or a save observes these differences from the game:
-
-| Case | The game | mcrs |
-|---|---|---|
-| a `parrot` or a `wither` from a summon with `NoGravity` true | falls after its first step that is not a move | does not fall |
-| `/data get` of `NoGravity`, or a selector on it, for a flier that flew | true | false, unless a command set it |
-| a dead `bee`, `parrot` or `wither` in the air | floats and drifts for 20 ticks | falls; the removal occurs lower |
-| a `bee`, an `allay` or a `happy_ghast` before its first move | has gravity | has no gravity from its first AI step |
-| a dead `allay`, `ghast`, `phantom` or `happy_ghast` | does not fall | does not fall: the travel step of the flier category has no gravity |
-
-The save field `NoGravity` holds only the flag of the command. `hover` is not in the save: the move
-control gives it again in its first step after the load, before the pass. Thus a `bee` that waits in
-the air at the save does not fall after the load. A world of mcrs keeps the flag exactly. A world of
-the game has the field true for each flier that flew before the save. After a load in mcrs:
-
-- a `bee`, an `allay` or a `happy_ghast` behaves as in the game, where the move control never
-  clears the flag;
-- a `parrot` or a `wither` that the game saved in flight keeps the flag, and does not fall when
-  it stops. A command clears it.
-
-The cost is one field, one "or" in the kernel, two deviations and the last case of the load. The
-last row of the table is not a result of this model: a dead body of the flier category falls
-only when the dying state also changes the travel step. That change belongs to the pull request
-that builds the flier category.
-
-No type with the flying move control is built. Thus step 3 adds `hover` to no code. Step 3 only
-gives `NoGravity` its one writer and the dying state its one rule.
+The rule costs one test of the dying state in the kernel, where the gravity and the travel step
+are selected. It needs no field and no rule for the save.
 
 ### Attributes and effects
 
@@ -332,23 +355,30 @@ impl MotionAttributes {
   (ATR-BASE-003), so no mob reads a default in place of a base. 19 types have another base of
   `step_height`, and 7 types have another base of `jump_strength`. `MotionRow::step_height` goes
   for a living type.
-- The client calls the same function for its player when `AttributeInstances` changes, as
-  `write_motion_inputs` does today. Then it sets `movement_speed` to the walking value of its
-  sprint prediction. The function replaces `motion_attributes` of `mcrs_minecraft_client_player`.
-  `PlayerState` keeps the value, because an entry of the prediction log is the state at one
-  input, and a log cannot borrow a component.
+- The player kernel takes the same value. `movement_speed` and `sneaking_speed` have no reader
+  in the mob kernel: the AI reads the first, and only a player has the second. They leave
+  `MotionAttributes` and become fields of `PlayerState`, beside `sprint_speed`. So the function
+  builds only what each kernel reads: `gravity`, `step_height`, `jump_strength`, `scale`,
+  `movement_efficiency`, `bounciness`, `friction_modifier` and `air_drag_modifier`.
+- On the client, `write_motion_inputs` stays the one owner of the values in `LocalMotion`. It
+  calls the same function when `AttributeInstances` changes. The function replaces
+  `motion_attributes` of `mcrs_minecraft_client_player`. This is a materialized value with one
+  owner, not a second truth: the prediction log needs the value at each input.
 - The AI reads `step_height`, `movement_speed` and `flying_speed` from `AttributeInstances` at its
   own step, not from a copy. The rebuild reads `scale` the same way, for each living body.
 - A field has a reader in the kernel. `flying_speed`, `safe_fall_distance` and
   `fall_damage_multiplier` come with their first reader.
 
-The cost of one call is 10 reads of a value. Each read is a mask test, a scan of the static slice
-of the type, which has a few entries, and a binary search in the sorted instances of the entity.
-The instances are an empty `Vec` for a mob with no modifier, so most mobs touch no heap. There is
-no `HashMap` and no string. The bench scenes give each mob two modifiers, so the bench pays the
-search and the cache miss. If the bench misses the budget, the type keeps its `MotionAttributes`
-of bases as a constant, and the call walks the instances once. That change is a constant, not a
-new mechanism.
+The cost is not measured. One call is 8 reads of a value. Each read is a mask test, a linear
+find in the static slice of the type, and a find in the sorted instances of the entity. An
+instance with modifiers is folded in three passes over its modifiers, one for each operation. A
+mob with no modifier touches no heap. There is no `HashMap` and no string. The rebuild adds one
+read of `scale` for each living body.
+
+The measurement comes first. The bench scenes put their modifiers on `gravity`, `scale` and
+`step_height`, which the mob kernel reads. A modifier of `movement_speed` costs the pass nothing.
+The pull request states the tick with and without modifiers. If the tick misses the budget, the
+result goes to the maintainer with the numbers. This RFD does not choose a cache before that.
 
 Options not chosen:
 
@@ -380,28 +410,52 @@ which is `project_motion` again.
 
 ### Levers of a host
 
-A host changes the motion through the data of the game, not through a parallel mechanism.
+A host changes the motion of a mob through the data of the game, not through a parallel
+mechanism:
 
-| Lever | Entity | How |
-|---|---|---|
-| speed, step height, gravity, scale, jump strength | mob, player | a modifier or a base of the attribute on the server (`AttributeEdit`); `update_attributes` tells the client |
-| no jump | mob, player | a `jump_strength` of 0: the jump power is not more than `1.0E-5F` (PHY-INP-005) |
-| the move of a mob | mob | a write of `Steering` in the AI phase, in place of the AI |
-| no gravity, no travel | mob | `NoGravity`, `Travel`; the AI never writes them |
+| Lever | How |
+|---|---|
+| speed, step height, gravity, scale, jump strength | an `AttributeEdit` for a modifier or a base |
+| the move of a mob | its own system writes `Steering`, in place of the AI |
+| no gravity, no travel, an impulse | a body entry of the write queue |
 
-Issue #1295 asks for four levers of the local player. The speed factor and "no jump" are
-attribute modifiers, which are a lever of the server in the game (PHY-INP-025). The server and a
-vanilla client then agree with no new packet, and the server replays the same value. This lever
-belongs to the server: `update_attributes` replaces the modifiers of an instance on the client,
-so a modifier that only the client adds does not last. Thus #1295 adds no speed multiplier beside
-the attribute, and the item-use multiplier stays for an item use. A host with no control of the
-server needs a prediction of a modifier, as the client has for the sprint modifier. #1295 decides
-whether to make that mechanism public.
+This RFD decides issue #1295, the levers of the local player. They are one component, `MoveRules`
+(new), a value type of `mcrs_minecraft_player_motion_state`:
 
-A sprint permission and a forced pose are not attributes. The game has no clean lever for them:
-the food level and `blindness` have other results, and a pose entry lasts one tick
-(PHY-INP-025). They are inputs of the player step, and #1295 designs them there. A forced jump is
-an input, and belongs to #1294. Issues #1293 and #1294 touch no component of this RFD.
+```rust
+pub struct MoveRules {
+    pub speed_factor: f32,
+    pub may_sprint: bool,
+    pub may_jump: bool,
+    pub pose: Option<Pose>,
+}
+```
+
+- The default is `1.0`, true, true and `None`, which is the game.
+- `speed_factor` multiplies the sideways and the forward input, where the item multiplier of
+  PHY-INP-001 does. With `may_sprint` false, the start conditions of PHY-INP-008 are false and
+  the sprint state stops (PHY-INP-009). With `may_jump` false, the jump input of the step is
+  false. A `pose` replaces the pose that PHY-BOX-006 selects.
+- The one writer is a system of the host. The component is on the player entity.
+- `MoveRules` is a field of `PlayerInput`. The walk step copies the component into the input of
+  the tick. The prediction log holds the inputs, so a replay uses the rules of each past tick.
+- It is not a part of `AttributeInstances`. `update_attributes` replaces the modifiers of an
+  instance on the client, so a modifier that only the client adds does not last. A
+  `jump_strength` of 0 does not stop a jump with `jump_boost` (PHY-INP-005).
+
+The server has the same component on its player entity, and the server code that checks or
+replays a move of the player reads it there. No second type exists. The game has no packet for
+it. So a host that sets it on the server also sends it to its own client, through a channel of
+the host, and the host system of the client writes the component. For a vanilla client, the
+server keeps the default and uses the levers of the game (PHY-INP-025): an attribute, an effect,
+the food level.
+
+A bot on a vanilla server sets the component only on its side. A rule that restricts is a legal
+input for that server: no sprint, no jump, a `speed_factor` below 1. A `speed_factor` above 1, or
+a pose that the server does not select, can fail the move checks of the server.
+
+A forced jump is an input, and belongs to #1294. Issues #1293 and #1294 touch no component of
+this RFD.
 
 ### Kernel outline
 
@@ -419,9 +473,9 @@ pub struct Moving<'a> {
 }
 
 pub struct LivingMoving<'a> {
-    pub steering: &'a mut Steering,
+    pub command: Option<&'a Steering>,
     pub gait: &'a mut Gait,
-    pub orientation: &'a Orientation,
+    pub orientation: &'a mut Orientation,
     pub attributes: MotionAttributes,
     pub effects: MotionEffects,
     pub travel: Travel,
@@ -450,6 +504,8 @@ pub fn push_entity<B: BodyView>(
 
 - `Moving` holds borrows of one query item. It copies no component. `attributes` and `effects` are
   values that the pass computes for this step; no component holds them.
+- `command` is the `Steering` of the mob in a step after a write of it, else `None`.
+- The pass applies the body entries of the target before it calls the kernel.
 - `walks_on_powder_snow` has no writer today. It is an input that the pass passes as false, until
   the equipment domain computes it from the boots.
 - `BodyView`, `CollisionWorld` and `push_entity` stay as they are. The pass gives `BodyGrid` to
@@ -460,23 +516,36 @@ pub fn push_entity<B: BodyView>(
 
 This section is a proposal of the author.
 
-The write queue is the one queue of writes to entities. `PendingHits` becomes it; its name can
-change in review. An entry is a hit or an impulse:
+The write queue is the one place of requests to an entity. It has two lists, one for each owner
+that applies them:
+
+- **Hits.** `PendingHits` becomes this list; its name can change in review. The apply step
+  applies it, and is the writer of `Vitals`.
+- **Body entries.** `EntityWrites` becomes this list. The pass applies it, and is the writer of
+  the motion components.
 
 ```rust
-pub struct EntityWriteEntry {
+pub struct EntityWriteEntry<W> {
     pub target: Entity,
     pub target_key: EntityUuid,
     pub writer_key: WriterKey,
     pub sequence: u32,
-    pub write: EntityWriteKind,
+    pub write: W,
 }
 
-pub enum EntityWriteKind {
-    Hit { hit: Hit, crowd: Option<CrowdCount>, knockback: Option<Knockback> },
+pub struct HitWrite {
+    pub hit: Hit,
+    pub crowd: Option<CrowdCount>,
+    pub knockback: Option<Knockback>,
+}
+
+pub enum BodyWrite {
     Impulse(DVec3),
+    Knockback(Knockback),
 }
 ```
+
+The rest of this section, up to the body entries, is about the hits.
 
 One apply function serves both apply points, and it has no order mode. It applies the entries in
 the order of the queue. A sort system in `WorldWrite` replaces `ApplyOrder`:
@@ -505,9 +574,19 @@ For each entry the apply step does this:
   `mcrs_minecraft_engine_damage`: the strength and the yaw of the attack, and the position of the
   attacker. The default knockback moves the target away from that position (DMG-KB-001 step 2).
   The extra knockback uses the strength and the yaw (ATK-KB-002). The vanilla attack crate fills it.
-- An impulse adds to `Body.velocity` of the target.
+- An accepted hit with a knockback appends a body entry for the target. The apply step does not
+  write `Body`.
 
-So `ApplyOrder`, `EntityWrites`, `EntityWrite` and `apply_entity_writes` go.
+A body entry is a request to the pass: an impulse, a knockback, or a value that a command sets.
+A kind comes with its first source. Step 3 has the impulse of `EntityWrites`, and step 5 adds the
+knockback. One
+system sorts the body entries by `(target_key, writer_key, sequence)` before the pass. The pass
+is parallel, so each body finds its own entries by its key in the sorted list, and applies them
+in that order before its step. An empty list costs one test for each body. The drain clears the
+list. The pass computes a knockback against the velocity at that time, so a knockback builds on
+the earlier knockbacks of the same batch (DMG-KB-001).
+
+So `ApplyOrder` and `apply_entity_writes` go. `EntityWrites` becomes the list of body entries.
 
 The outbox is one `Parallel<Vec<PassEntry>>`. A `PassEntry` is a crowd hit, an own hit of
 DMG-ORD-002 (step, inside, fall, freezing), or a removal. It replaces `CrowdCandidates` and
@@ -547,8 +626,8 @@ The bench extends `TestScene` of `mcrs_minecraft_engine_physics_fixtures` and th
 - **Rebuild alone**: the rebuild of 100,000 rows, as a separate bench function.
 - **Upkeep alone**: `own_body_grid` of today on the spread scene. It is the baseline of criterion 2.
 
-Each mob has real attribute instances with modifiers, so the bench pays the cost of the attribute
-read. Today
+Each mob has real attribute instances with modifiers of `gravity`, `scale` and `step_height`, so
+the bench pays the cost of the attribute read. Today
 `TestScene` builds `Living::of` with default values. The measured tick is the rebuild, the pass,
 the drain and the apply step. It excludes the AI, which has its own bench. The reference machine
 is the machine of the baseline row: Apple M4 Max. Each run reports 8 and 16 threads.
@@ -567,24 +646,37 @@ The criteria:
 ### The state hash
 
 The thread-count tests of step 1 hash the debug text of `MotionState`. That text has the
-attribute copy, `Living.steering`, `Rest` and the last path, which the split removes or which are
-not truth. The hash of step 3 has only the truth, so it is the same before and after the split.
-The bodies are in the order of `EntityUuid`. Each `f32` and `f64` goes in as its bits. The fields:
+attribute copy, `Rest` and the last path, which the split removes or which are not truth. The
+hash of step 3 has only the truth, so it is the same before and after the split. The bodies are
+in the order of `EntityUuid`. Each `f32` and `f64` goes in as its bits. The fields:
 
 - `EntityUuid`;
 - `Body`: position, velocity, each flag, the supporting block, the fall distance, the stuck
   multiplier;
-- `Steering`: sideways, vertical and forward input, jump input, mob speed;
-- `Gait`: jump delay, the powder snow flag. The fields of the body turn come with pull request 5;
+- `Gait`: the current input, jump input and mob speed, the jump delay, the powder snow flag. The
+  fields of the body turn come with the commit of the body turn;
+- `Steering`, when the body has one;
 - `Orientation`: yaw, pitch, head yaw, body yaw;
 - `NoGravity`, `Travel`;
 - `Age`: age and item phase;
 - `Vitals`: each field, when the body has one.
 
 `Rest`, `StepOutcome` and the attribute values are not in the hash. They are derived, or facts of
-one step. Steps 1 and 2 of the migration need no other change for the new rules: the scenes
-already give each mob real attribute instances with two modifiers, and the rebuild reads `scale`
-from `AttributeInstances` after step 3.
+one step.
+
+`Rest` must not change a field of the hash. A body at rest does no step, so its input does not
+decay. Without the rule of the fixed point in section "Components and writers", an input below
+the threshold decays on in a run without `Rest` and stops in a run with it, and step 8 moves the
+goldens for no visible reason. With that rule the input at rest is 0 in both runs. Thus step 8
+deletes `Rest` with the goldens unchanged, and a golden that moves there shows a defect of
+`Rest`. The fields of the body turn follow the same rule: a body with a count below 20 is not at
+rest.
+
+Step 2 of the migration needs no change for the new rules. Step 1 needs two: the hash, and the
+modifiers of the scenes. The `scale` modifier makes the body smaller, because a pig in a pen has
+0.1 blocks of room. The baseline "Upkeep alone" of criterion 2 was measured on the old scene, and
+step 2 deleted the upkeep. So the author measures it again at the commit of step 1 with the new
+scene, and the pull request body has both numbers.
 
 ### Crates
 
@@ -592,15 +684,17 @@ This RFD adds no crate. The layers are those of AGENTS.md.
 
 | Crate | Layer | Change |
 |---|---|---|
-| `mcrs_minecraft_motion_state` | 4 rules | `Gait`, `NoGravity`, `MotionAttributes::of`; `bevy` derives; `Living` and `MotionRow::step_height` of a living type go. It depends on `mcrs_minecraft_entity_attribute` |
+| `mcrs_minecraft_motion_state` | 4 rules | `Gait`, `NoGravity`, `MotionAttributes::of`; `Steering` gets the rotations; `bevy` derives; `Living` and `MotionRow::step_height` of a living type go. It depends on `mcrs_minecraft_entity_attribute` |
 | `mcrs_minecraft_entity_tick` | 4 rules | `Moving`, `Age`; the new `tick_entity`; `EntityState` goes |
 | `mcrs_minecraft_body_grid` | 4 rules | the rebuild function; `ColliderEnds` goes |
 | `mcrs_minecraft_engine_entity_motion_state` | 5 engine | `MotionState`, `MobIntent`, `GridSlot` go |
 | `mcrs_minecraft_engine_entity_motion` | 5 engine | the rebuild system, the pass with the body turn, the outbox, the drain; the upkeep goes. It depends on `mcrs_minecraft_mob_control` |
 | `mcrs_minecraft_engine_physics` | 5 engine | the plugins, the bench |
 | `mcrs_minecraft_engine_damage` | 5 engine | the write queue and the apply step; `ApplyOrder` goes |
-| `mcrs_minecraft_engine_mob` | 5 engine | `EntityWrites` goes; `MobIndex` stays |
-| `mcrs_minecraft_engine_mob_ai` | 5 engine | writes `Steering` and `Orientation`; reads `AttributeInstances`; its body turn goes to the pass |
+| `mcrs_minecraft_engine_mob` | 5 engine | `apply_entity_writes` goes; `EntityWrites` holds the body entries; `MobIndex` stays |
+| `mcrs_minecraft_player_motion_state`, `mcrs_minecraft_player_tick` | 4 rules | `MoveRules`, a field of `PlayerInput`; `movement_speed` and `sneaking_speed` are fields of `PlayerState` |
+| `mcrs_minecraft_client_local_player` | 5 engine | the walk step copies `MoveRules` into the input |
+| `mcrs_minecraft_engine_mob_ai` | 5 engine | writes `Steering`; reads `AttributeInstances`; its body turn goes to the pass |
 | `mcrs_minecraft_engine_mob_attributes` | 5 engine | `MobAttributes`, `project_motion` and `motion_field` go |
 | `mcrs_minecraft_client_player` | 5 engine | `motion_attributes` goes; it calls `MotionAttributes::of` |
 | `mcrs_minecraft_engine_entity_motion_replication` | 5 engine | reads the split components |
@@ -621,45 +715,44 @@ passes its tests. A step deletes the types it names.
    of the damage apply comes from the grid. Today `GridSlot` selects `drift`. A body with no
    living part has no row, so after this step the pass selects `drift` when the body has no
    living part and no `MobIntent`. After step 3, the test is only the living part.
-3. **Split `MotionState` by writer; the AI writes its own components.** This step comes after the
-   same-tick AI change merges. It is five pull requests, in this order. Each one builds, and a
-   pull request of the kind `refactor` changes no behaviour.
-   1. **Hash and behaviour** (`test`, then one `fix` commit for each item; about 15 files). The
-      thread-count tests hash the fields of section "The state hash", not the debug text. This
-      changes each golden once, for the reason "hash function". Then:
-      - spawn gives each movement attribute the base of the entity type. A table test covers the
-        types of PHY-STP-001 and the `jump_strength` row of PHY-ATT-001. The scenes have only
-        pigs, whose bases are the defaults, so the goldens stay;
-      - the write of the AI sets the input, the jump input and the mob speed, and the kernel
-        decays at the end of the step. `Living.steering` goes;
-      - a body with a death time of 20 does no step;
-      - a body in the dying state has the default input. This commit waits for the ruling on
-        open question 1.
-
-      A commit that changes a golden names the rule in its message. The pens scene has deaths.
-   2. **One attribute component** (`refactor`; about 12 files). A server mob holds
-      `AttributeInstances`. Deletes `MobAttributes` and the second branch of
-      `apply_attribute_edits`. The goldens do not change.
-   3. **The kernel takes borrows** (`refactor`; about 45 files). Add `Steering` as the one store,
-      `Gait`, `Age`, `Moving`, the new `tick_entity` and `MotionAttributes::of`. `EntityState`
-      holds the new parts as fields, and gives a `Moving` of itself. Deletes `Living`, the
-      attribute copy, `project_motion`, `motion_field`, `motion_attributes` of the client and
-      `MotionRow::step_height` of a living type. The goldens do not change.
-   4. **The components** (`refactor`; about 60 files). Each part of `EntityState` becomes the
-      component of section "Components and writers". The AI writes `Steering` and `Orientation`.
+3. **Split `MotionState` by writer; the AI writes its own command.** This step comes after the
+   same-tick AI change merges. Steps 1 to 3 are one pull request, as the maintainer ruled. The
+   commits of step 3 are in this order. Each one builds. A `refactor` commit changes no golden,
+   and a commit that changes a golden names its rule in its message.
+   1. `test`: the thread-count tests hash the fields of section "The state hash". The bench
+      scenes put their modifiers on `gravity`, `scale` and `step_height`. The goldens and the
+      baseline numbers change once, for the reason "hash and scene".
+   2. `fix`: spawn gives each movement attribute the base of the entity type. A table test covers
+      the types of PHY-STP-001 and the `jump_strength` row of PHY-ATT-001. The scenes have only
+      pigs, whose bases are the defaults, so no golden changes.
+   3. `fix`: the pass takes the command of the AI only after a write, decays at the end of the
+      step and sets an input below the threshold to 0.
+   4. `fix`: the dying state: no input, the travel step of a walker with gravity, and no step at
+      a death time of 20. The pens scene has deaths.
+   5. `fix`: the pass applies the entries of `EntityWrites` to its own bodies. Deletes
+      `apply_entity_writes`. An impulse of `WorldWrite` then shows in `Body.velocity` one tick
+      later.
+   6. `refactor`: a server mob holds `AttributeInstances`. Deletes `MobAttributes` and the second
+      branch of `apply_attribute_edits`.
+   7. `refactor`: the kernel takes borrows. Add `Gait`, `Age`, `Moving`, the new `tick_entity`
+      and `MotionAttributes::of`. `EntityState` holds the new parts as fields. Deletes `Living`,
+      the attribute copy, `project_motion`, `motion_field`, `motion_attributes` of the client and
+      `MotionRow::step_height` of a living type.
+   8. `refactor`: each part of `EntityState` becomes the component of section "Components and
+      writers". The AI writes `Steering`. The receive systems of the client append body entries.
       Deletes `MotionState`, `EntityState`, `MobIntent`, `apply_intent` and `steer`, with each
-      `bypass_change_detection` and `set_changed` pair on `MotionState`. `StepOutcome::stepped_at`
-      stays. The goldens do not change. The pull request body has the bench of the split.
-   5. **The body turn** (`fix`; three crates). The body turn is a step of the pass, also for a
-      mob in the dying state or with `Travel` closed.
+      `bypass_change_detection` and `set_changed` pair on `MotionState`.
+      `StepOutcome::stepped_at` stays.
+   9. `fix`: the body turn is a step of the pass.
 
-   The file counts are estimates from the imports of today. The cut costs a second edit of about
-   20 files that read a field of `Living`. One pull request of about 100 files is the
-   alternative. The review bot skips it, so the author did not choose it.
+   The pull request body has the bench of the split. The review bot skips a pull request of more
+   than 100 files. The merge of this one thus needs the word of the maintainer.
+
+   `MoveRules` (#1295) is its own pull request after this one, and it closes that issue.
 4. **One step path.** Deletes `Drifting` and `drift`.
-5. **One write queue.** Add the outbox, the drain, the impulse entry and the knockback field of
-   the hit entry. Deletes `CrowdCandidates`, `CrowdCandidate`, `Expired`, `Expiry`,
-   `collect_step_effects`, `ApplyOrder`, `EntityWrites`, `EntityWrite` and `apply_entity_writes`.
+5. **One write queue.** Add the outbox, the drain and the knockback field of the hit entry. The
+   body entries of step 3 become a part of the queue. Deletes `CrowdCandidates`,
+   `CrowdCandidate`, `Expired`, `Expiry`, `collect_step_effects` and `ApplyOrder`.
    `MoverQueues`, `collect_movers` and `MobIndex` stay.
 6. **One position component.** One position for every entity, players included, as its own
    change.
@@ -707,11 +800,14 @@ issue for them.
   goes from its sort key: each write of the queue has the tick of the apply step.
 - PHY-CMP-021 loses the text about the copy of each cell and the alternative that reads each
   player in each cell.
-- After the ruling on section "Hover and the dying state", the author of the specification adds
-  two deviations and closes U15 and U16. PHY-DEV-016: the flying move control does not write
-  `NoGravity`; the game writes the one flag. PHY-DEV-017: a mob in the dying state has the
-  default input and no hover; the game keeps the vertical input, the mob speed and the flag.
-  PHY-ATT-002, PHY-ORD-019 and DMG-DTH-004 name the deviations.
+- The author of the specification closes U15 and U16. U16: as the game. U15: a new deviation,
+  PHY-DEV-016, "A dead body falls": a living entity in the dying state does the travel step of a
+  walker with gravity and no input, and does not read `NoGravity`. The game keeps the vertical
+  input, the mob speed, the flag and the travel step of the category. PHY-ORD-019, PHY-ATT-002
+  and DMG-DTH-004 name the deviation, and the postcondition of a dead `allay` changes.
+- PHY-SKIP-002 gets the fixed point of an input below the threshold of PHY-INP-002.
+- AIT-RFX-006 says which values of a hit the reflex sees in the same tick, after the ruling on
+  open question 1.
 
 ## Options not chosen
 
@@ -726,10 +822,18 @@ issue for them.
   The outbox is the plain form.
 - **`StepOutcome` as a message.** Its readers need it for each stepped body in each tick, so a
   message would carry 100,000 entries in each tick.
-- **One `NoGravity` flag for the command and the AI, as in the game.** It needs no new field and
-  no deviation, and a world of the game loads exactly. But the flag has two writers, a flag of a
-  command does not last on a `parrot`, and a dead `bee` floats. A dead body that falls then needs
-  a third writer, which clears the flag at death.
+- **A `hover` output of the flying move control, apart from `NoGravity`.** A flag of a command
+  then lasts on a `parrot`. But a save and `/data get` differ from the game, a world of the game
+  loads with a wrong flag for a `parrot` saved in flight, and a dead body of the flier category
+  still does not fall. The maintainer ruled for the one flag of the game.
+- **A dead body as in the game.** It needs no deviation. The maintainer ruled that a dead body
+  falls.
+- **One writer in each phase.** The first text of this amendment let two systems write `Body`,
+  `Steering`, `Orientation` and `NoGravity` in different phases. The maintainer rejected it: the
+  owner of a value is then a fact of the schedule, not of the type.
+- **Movement levers of the player as attribute modifiers** (#1295). `update_attributes` removes a
+  modifier that only the client adds, and `jump_strength` 0 does not stop a jump with
+  `jump_boost`.
 - **Packet hits after the pass.** A hit from a packet then applies one tick of motion later than
   ATK-ORD-002 states.
 
@@ -737,27 +841,27 @@ issue for them.
 
 - The split adds query columns to the pass. More columns can cost cache misses. The bench of step
   3 shows it.
-- A writer outside the pass that writes through `bypass_change_detection` does not wake a body at
-  rest. A review rule covers it: a writer of `Body` outside the pass never bypasses change
-  detection.
+- A body entry costs each body one test when the list is not empty, and a search when it is. A
+  tick with many entries, for example a large explosion, pays a search for each body.
+- A request shows its result one step later to a reader that is not the pass. Open question 1
+  lists the cases.
 - The bucket index costs `O(t × 1025)`. A spread of few bodies over many tiles makes the index
   larger than the rows.
 
 ## Open questions
 
-The maintainer rules on these after the design review.
-
-1. **Hover and the dying state.** Section "Hover and the dying state" is the proposal. It makes
-   two deviations from the game. The ruling closes U15 and U16 of the specification.
-2. **A `parrot` of a game world that was saved in flight.** After a load it keeps `NoGravity`.
-   The alternative is a load that drops the field for `parrot` and `wither`. In the game a flag
-   of a command does not last on these two types, so the load of a game world loses nothing. But
-   a world of mcrs then loses a flag that a command set on them. The author recommends no such
-   rule: it is a list of types in code, and the case needs a world from the game.
-3. **A dead body of the flier category.** It does not fall, in the game and in this proposal.
-   The author proposes to decide it with the flier category, not here.
-4. **One attribute component.** Pull request 2 of step 3 gives a server mob
-   `AttributeInstances`, at about 40 bytes for each mob. The alternative keeps `MobAttributes`.
+1. **The cost of one writer.** The table "Where a request costs time" has three results that
+   differ from the game or from the first text. The author asks the maintainer to accept each
+   row, or to name the row that needs the value in the same tick.
+2. **Determination 5.** It says that one serial system applies the write queue after the pass.
+   With one writer of `Body`, the pass applies the body entries, each body its own, in sorted
+   order. The apply step keeps the hits. The author asks the maintainer to amend the
+   determination.
+3. **`Vitals`.** The end ticks of section "Components and writers", as a pull request of the
+   damage domain after step 3. Until it merges, `Vitals` has two writers.
+4. **A dead mob with `NoGravity` from a command falls.** It follows from the one rule of the
+   dying state. The alternative reads the flag in the dying state, and then a dead `bee` floats
+   again, because the flag is one.
 
 ## Resolved questions
 
@@ -771,7 +875,7 @@ The maintainer rules on these after the design review.
 5. **One position.** It is its own change, step 6, after the merged step 3.
 6. **`Rest`.** Delete it, unless the spread bench shows a gain above the noise.
 7. **Two apply points.** Accepted: one apply function at two places in the schedule, as
-   ATK-ORD-002 requires.
+   ATK-ORD-002 requires. With the amendment of step 3 this is the apply function of the hits.
 8. **Budget.** 100,000 mobs run in 10 ms of the 50 ms tick on 8 threads, in the spread scene and
    in the pens scene. This is a pass criterion of the bench.
 9. **Players and the push.** The server does not push a player. Only the own client of the player
@@ -790,8 +894,10 @@ The maintainer rules on these after the design review.
 ## Objections
 
 The pass of a second agent ran on the first text. That text applies its verified findings, and
-the maintainer answered its open questions. No review pass read the amendment of step 3 yet. Its
-open questions wait for the maintainer.
+the maintainer answered its open questions. A review pass of the skill `the-fool` read the first
+amendment of step 3. The maintainer ruled on its findings: one flag `NoGravity`, a dead body that
+falls, exactly one writer for each component, `MoveRules` for #1295 and one pull request. This
+text applies those rulings. Its open questions wait for the maintainer.
 
 ## References
 
