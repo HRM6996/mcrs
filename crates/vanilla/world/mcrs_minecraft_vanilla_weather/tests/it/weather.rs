@@ -166,7 +166,7 @@ fn decode_removed_entity_ids(packets: &[OutboundPlayerPacket]) -> Vec<i32> {
     out
 }
 
-fn forward_host_weather(source_dim: &mut App, host: &mut World, target_dim: &mut App) {
+fn flush_server_edits(source_dim: &mut App, host: &mut World) {
     let edits = source_dim
         .world_mut()
         .get_resource_mut::<DimMail>()
@@ -175,9 +175,17 @@ fn forward_host_weather(source_dim: &mut App, host: &mut World, target_dim: &mut
     for edit in edits {
         apply_edit(host, edit);
     }
+}
+
+fn mirror_host_weather(host: &World, target_dim: &mut App) {
     if let Some(weather) = host.get_resource::<Weather>().copied() {
         target_dim.insert_resource(weather);
     }
+}
+
+fn forward_host_weather(source_dim: &mut App, host: &mut World, target_dim: &mut App) {
+    flush_server_edits(source_dim, host);
+    mirror_host_weather(host, target_dim);
 }
 
 #[test]
@@ -240,6 +248,16 @@ fn server_weather_command_emits_game_events_and_lightning_bolt() {
         join_events
             .iter()
             .any(|ev| matches!(ev, GameEventKind::BeginRaining))
+    );
+    assert!(
+        join_events
+            .iter()
+            .any(|ev| matches!(ev, GameEventKind::RainLevelChange(v) if *v > 0.0))
+    );
+    assert!(
+        join_events
+            .iter()
+            .any(|ev| matches!(ev, GameEventKind::ThunderLevelChange(v) if *v > 0.0))
     );
 
     dim.world_mut()
@@ -334,5 +352,67 @@ fn weather_command_from_nether_targets_weather_bearing_overworld() {
         clear_events
             .iter()
             .any(|ev| matches!(ev, GameEventKind::EndRaining))
+    );
+}
+
+#[test]
+fn overworld_local_weather_command_does_not_block_later_nether_command_with_same_duration() {
+    let mut nether = build_dimension_app_for(THE_NETHER.into(), "minecraft:the_nether", false)
+        .expect("nether app");
+    let mut overworld = build_dimension_app_for(OVERWORLD.into(), "minecraft:overworld", true)
+        .expect("overworld app");
+    nether.insert_resource(Weather::default());
+    overworld.insert_resource(Weather::default());
+
+    let mut host = World::new();
+    host.init_resource::<Weather>();
+
+    let nether_op = spawn_operator(&mut nether, 1);
+    let overworld_op = spawn_operator(&mut overworld, 2);
+
+    assert!(run_command(
+        &mut overworld,
+        overworld_op,
+        "weather rain 600"
+    ));
+    flush_server_edits(&mut overworld, &mut host);
+    mirror_host_weather(&host, &mut overworld);
+    overworld.world_mut().run_schedule(FixedUpdate);
+    overworld.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(
+        overworld.world().resource::<WeatherCycle>().phase,
+        WeatherPhase::Rain
+    );
+
+    {
+        let mut cycle = overworld.world_mut().resource_mut::<WeatherCycle>();
+        cycle.rain_ticks = 1;
+        cycle.thunder_ticks = 100;
+    }
+    for _ in 0..5 {
+        overworld.world_mut().run_schedule(FixedUpdate);
+    }
+    assert_eq!(
+        overworld.world().resource::<WeatherCycle>().phase,
+        WeatherPhase::Clear
+    );
+    assert_eq!(overworld.world().resource::<WeatherCycle>().rain_level, 0.0);
+
+    assert!(run_command(&mut nether, nether_op, "weather rain 600"));
+    forward_host_weather(&mut nether, &mut host, &mut overworld);
+    drain_packets(&mut overworld);
+    overworld.world_mut().run_schedule(FixedUpdate);
+
+    assert_eq!(
+        overworld.world().resource::<WeatherCycle>().phase,
+        WeatherPhase::Rain,
+        "Overworld must enter rain again after Nether runs /weather rain 600"
+    );
+    assert!(overworld.world().resource::<WeatherCycle>().rain_level > 0.0);
+    let events = game_events_of(&drain_packets(&mut overworld));
+    assert!(
+        events
+            .iter()
+            .any(|ev| matches!(ev, GameEventKind::BeginRaining))
     );
 }

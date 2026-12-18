@@ -160,6 +160,7 @@ pub(crate) fn apply_weather_edit(worlds: &mut Worlds<'_>, edit: WeatherCommandEf
             },
         ),
     };
+    worlds.edit_server(server_edit);
     let world = worlds.world_mut();
     if world_has_weather(world) {
         if let Some(mut cycle) = world.get_resource_mut::<WeatherCycle>() {
@@ -169,13 +170,14 @@ pub(crate) fn apply_weather_edit(worlds: &mut Worlds<'_>, edit: WeatherCommandEf
                 WeatherPhase::Thunder => cycle.set_thunder(edit.duration_ticks),
             }
         }
-        let has_host_resource = world.contains_resource::<Weather>();
+        let local_tick = world
+            .get_resource_ref::<Weather>()
+            .map(|weather| weather.last_changed());
         if let Some(mut sync) = world.get_resource_mut::<HostWeatherSync>() {
-            sync.local_edit = has_host_resource.then_some(host_weather);
+            sync.local_edit = local_tick.map(|tick| (host_weather, tick));
             sync.host_echo = Some(host_weather);
         }
     }
-    worlds.edit_server(server_edit);
 }
 
 fn world_has_weather(world: &mut World) -> bool {

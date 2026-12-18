@@ -1,4 +1,5 @@
 use bevy_app::{App, FixedUpdate, Plugin, Update};
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_command_effects::{AppCommandsExt, report_registration};
@@ -27,7 +28,7 @@ const FALLBACK_ENTITY_ID_BASE: i32 = 1_000_000;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HostWeatherSync {
-    pub(crate) local_edit: Option<Weather>,
+    pub(crate) local_edit: Option<(Weather, Tick)>,
     pub(crate) host_echo: Option<Weather>,
 }
 
@@ -79,25 +80,29 @@ fn sync_host_weather(
     mut cycle: ResMut<WeatherCycle>,
 ) {
     if !dimension_has_weather(&dimensions) {
+        *sync = HostWeatherSync::default();
         return;
     }
     let Some(weather) = host_weather else {
+        *sync = HostWeatherSync::default();
         return;
     };
     if !weather.is_changed() {
+        *sync = HostWeatherSync::default();
         return;
     }
     let current = *weather;
-    if sync.local_edit == Some(current) {
-        sync.local_edit = None;
+    if let Some((expected, change_tick)) = sync.local_edit.take()
+        && expected == current
+    {
+        if weather.last_changed() != change_tick {
+            sync.host_echo = None;
+        }
         return;
     }
-    if sync.host_echo == Some(current) {
-        sync.host_echo = None;
+    if sync.host_echo.take() == Some(current) {
         return;
     }
-    sync.local_edit = None;
-    sync.host_echo = None;
     cycle.apply_host_weather(current);
 }
 
