@@ -8,5 +8,5 @@ pub use camera_medium::{
     UnderwaterOverlayActive, detect_camera_medium, underwater_overlay_active,
 };
 pub use frozen_clocks::FrozenClocksPlugin;
-pub use sky::{Clouds, RainFogFactor, SkyEnvironment, SkyPlugin, SkyTextures};
+pub use sky::{CloudDistance, Clouds, RainFogFactor, SkyEnvironment, SkyPlugin, SkyTextures};
 pub use sky_state::{SkyFrame, SkyKey, SkyLayout, SkyStatic, SkyTime, SkyValue, SkyValues};

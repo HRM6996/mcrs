@@ -5,6 +5,9 @@ struct ItemFrame {
     clip_from_space: mat4x4<f32>,
     section_flags: vec4<i32>,
     light_params: vec4<f32>,
+    camera_offset_fog: vec4<f32>,
+    fog_color: vec4<f32>,
+    fog_ramps: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: ItemFrame;

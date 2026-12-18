@@ -43,8 +43,8 @@ use mcrs_minecraft_render_shadow::{
     load_shadow_texture,
 };
 use mcrs_minecraft_render_viewmodel::{ViewmodelPlugin, load_default_viewmodel_skins};
-use mcrs_minecraft_render_weather::Roofs;
-use mcrs_minecraft_volume::{BiomeVolume, BlockVolume};
+use mcrs_minecraft_render_weather::{BiomeClimateTable, PrecipitationKind, Roofs};
+use mcrs_minecraft_volume::{BiomeVolume, BlockVolume, LightVolume};
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 pub struct ClientTerrainPlugin(pub config::TerrainLimits);
@@ -310,6 +310,7 @@ fn emit_water_and_rain_particles(
     player: Option<Single<&LocalMotion, With<Player>>>,
     weather: Option<Res<WeatherLevel>>,
     roofs: Option<Res<Roofs>>,
+    climates: Option<Res<BiomeClimateTable>>,
     camera: Option<Res<CameraWorldPosition>>,
     mut pool: ResMut<ParticlePool>,
     mut was_in_water: Local<bool>,
@@ -335,12 +336,22 @@ fn emit_water_and_rain_particles(
     }
     if let (Some(weather), Some(roofs), Some(camera)) = (weather, roofs, camera)
         && weather.rain > 0.05
+        && roofs.sky_light()
     {
         let cx = camera.0.x.floor() as i32;
         let cz = camera.0.z.floor() as i32;
-        let dx = ((*seed % 17) as i32) - 8;
-        let dz = (((*seed / 17) % 17) as i32) - 8;
-        if let Some(surface) = roofs.surface_at(cx + dx, cz + dz) {
+        let mixed = seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .rotate_left(27)
+            .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let dx = ((mixed % 17) as i32) - 8;
+        let dz = (((mixed >> 32) % 17) as i32) - 8;
+        if let Some(surface) = roofs.surface_at(cx + dx, cz + dz)
+            && climates.as_deref().is_none_or(|climates| {
+                climates.precipitation_at(surface.biome_id, surface.y + 1, roofs.sky_light())
+                    == PrecipitationKind::Rain
+            })
+        {
             spawn_rain_splash(
                 &mut pool,
                 DVec3::new(
@@ -352,6 +363,20 @@ fn emit_water_and_rain_particles(
             );
         }
     }
+}
+
+fn sample_shadow_light(store: &ColumnStore, pos: BlockPos, top: f32) -> f32 {
+    let above = BlockPos::new(pos.x, pos.y.saturating_add(1), pos.z);
+    let packed = if top < 1.0 {
+        store.light(pos).or_else(|_| store.light(above))
+    } else {
+        store.light(above).or_else(|_| store.light(pos))
+    };
+    packed.ok().map_or(1.0, |packed| {
+        let block_light = packed >> 4;
+        let sky_light = packed & 0x0f;
+        (f32::from(block_light.max(sky_light)) / 15.0).clamp(0.0, 1.0)
+    })
 }
 
 fn sync_entity_shadows(
@@ -392,7 +417,7 @@ fn sync_entity_shadows(
         Some(ShadowSurface {
             pos,
             top_y: pos.y as f32 + top,
-            light: 1.0,
+            light: sample_shadow_light(&store, pos, top),
         })
     });
 }
@@ -478,5 +503,91 @@ mod tests {
         press(&mut app, KeyCode::ShiftLeft);
         press(&mut app, KeyCode::F10);
         assert_eq!(selected(&app), Some(second));
+    }
+
+    #[test]
+    fn sample_shadow_light_reads_column_light_instead_of_constant_full_brightness() {
+        use std::borrow::Cow;
+
+        use mcrs_minecraft_client_column::{Column, Section};
+        use mcrs_minecraft_protocol_clientbound::chunk::{LightChunk, LightData};
+        use mcrs_minecraft_protocol_clientbound::light_codec::unpack_light_data;
+        use mcrs_voxel::{ColumnPos, LocalPos};
+
+        let mut store = ColumnStore::default();
+        let col_pos = ColumnPos::new(0, 0);
+        store.enter(mcrs_minecraft_volume::ColumnLayout::new(0, 1).unwrap());
+        store.insert(col_pos, Column::unlit(0, vec![Some(Section::air())]));
+        assert_eq!(
+            sample_shadow_light(&store, BlockPos::new(4, 3, 4), 1.0),
+            0.0
+        );
+
+        let mut sky_nibbles = [0u8; 2048];
+        let idx = LocalPos::new(4, 4, 4).index();
+        sky_nibbles[idx >> 1] = if idx & 1 == 0 { 12 } else { 12 << 4 };
+        let update = unpack_light_data(
+            LightData {
+                sky_light_mask: Cow::Owned(vec![1u64 << 1]),
+                sky_light_arrays: Cow::Owned(vec![LightChunk(sky_nibbles)]),
+                ..Default::default()
+            },
+            3,
+        )
+        .unwrap();
+        store.relight(col_pos, &update);
+        let lit = sample_shadow_light(&store, BlockPos::new(4, 3, 4), 1.0);
+        assert!((lit - 12.0 / 15.0).abs() < 1e-6, "got {lit}");
+    }
+
+    #[test]
+    fn rain_splash_particles_gate_on_sky_light_and_biome_precipitation() {
+        use mcrs_minecraft_client_column::{Column, Section};
+        use mcrs_minecraft_render_weather::BiomeClimate;
+        use mcrs_voxel::{ColumnPos, LocalPos};
+
+        let blocks = mcrs_minecraft_registry_fixtures::test_corpus().0.clone();
+        let stone = blocks.default_state("minecraft:stone").unwrap();
+
+        let run_case = |sky_light: bool, has_precipitation: bool, base_temperature: f32| -> usize {
+            let mut section = Section::air();
+            for z in 0..16u8 {
+                for x in 0..16u8 {
+                    section.blocks[LocalPos::new(x, 4, z).index()] = stone;
+                }
+            }
+            let column = Column::unlit(0, vec![Some(section)]);
+            let mut roofs = Roofs::default();
+            roofs.set_sky_light(sky_light);
+            for cz in -1..=1 {
+                for cx in -1..=1 {
+                    roofs.scan_column(ColumnPos::new(cx, cz), &column, &blocks);
+                }
+            }
+            let climates = BiomeClimateTable::from_entries(vec![BiomeClimate {
+                has_precipitation,
+                base_temperature,
+            }]);
+
+            let mut app = App::new();
+            app.insert_resource(WeatherLevel {
+                rain: 1.0,
+                thunder: 0.0,
+            })
+            .insert_resource(roofs)
+            .insert_resource(climates)
+            .insert_resource(CameraWorldPosition(DVec3::new(8.0, 8.0, 8.0)))
+            .init_resource::<ParticlePool>()
+            .add_systems(Update, emit_water_and_rain_particles);
+            for _ in 0..8 {
+                app.update();
+            }
+            app.world().resource::<ParticlePool>().len()
+        };
+
+        assert!(run_case(true, true, 0.8) > 0);
+        assert_eq!(run_case(false, true, 0.8), 0);
+        assert_eq!(run_case(true, false, 2.0), 0);
+        assert_eq!(run_case(true, true, 0.0), 0);
     }
 }

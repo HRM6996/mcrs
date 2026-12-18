@@ -17,11 +17,14 @@ pub(crate) struct ItemFrameUniform {
     pub clip_from_space: [f32; 16],
     pub section_flags: [i32; 4],
     pub light_params: [f32; 4],
+    pub camera_offset_fog: [f32; 4],
+    pub fog_color: [f32; 4],
+    pub fog_ramps: [f32; 4],
 }
 
 pub(crate) const ITEM_FRAME_SIZE: u64 = size_of::<ItemFrameUniform>() as u64;
 
-const _: () = assert!(ITEM_FRAME_SIZE == 96);
+const _: () = assert!(ITEM_FRAME_SIZE == 144);
 const _: () = assert!(ITEM_FRAME_SIZE.is_multiple_of(16));
 
 pub(crate) struct FrameEntries<'a> {

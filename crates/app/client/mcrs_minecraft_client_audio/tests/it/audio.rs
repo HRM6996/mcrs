@@ -618,3 +618,69 @@ fn assert_footsteps_splash_and_swim(stone_state: mcrs_voxel::BlockStateId) {
     assert!(reactive_events.contains(&EVENT_PLAYER_SPLASH.to_owned()));
     assert!(reactive_events.contains(&EVENT_PLAYER_SWIM.to_owned()));
 }
+
+#[test]
+fn rain_ambient_audio_gates_on_sky_light_and_biome_precipitation() {
+    use mcrs_minecraft_chunk::PalettedContainer;
+    use mcrs_minecraft_client_column::{Column, Section};
+    use mcrs_minecraft_client_column_cache::ColumnStore;
+    use mcrs_minecraft_render_weather::{BiomeClimate, BiomeClimateTable};
+    use mcrs_voxel::ColumnPos;
+
+    let climates = BiomeClimateTable::from_entries(vec![
+        BiomeClimate {
+            has_precipitation: true,
+            base_temperature: 0.8,
+        },
+        BiomeClimate {
+            has_precipitation: false,
+            base_temperature: 2.0,
+        },
+        BiomeClimate {
+            has_precipitation: true,
+            base_temperature: 0.0,
+        },
+    ]);
+
+    let run_case = |sky_light: bool, biome_id: u8| -> Option<String> {
+        let calls = RecordedCalls::default();
+        let mut section = Section::air();
+        section.biomes = PalettedContainer::Homogeneous(biome_id);
+        let mut columns = ColumnStore::default();
+        columns.enter(mcrs_minecraft_volume::ColumnLayout::new(0, 1).expect("layout"));
+        columns.insert(ColumnPos::new(0, 0), Column::unlit(0, vec![Some(section)]));
+        let mut roofs = Roofs::default();
+        roofs.set_sky_light(sky_light);
+
+        let mut app = App::new();
+        app.insert_resource(ClientOptions::default())
+            .insert_resource(AudioEngine::with_sink(SpySink {
+                calls: calls.clone(),
+            }))
+            .insert_resource(WeatherLevel {
+                rain: 1.0,
+                thunder: 0.0,
+            })
+            .insert_resource(columns)
+            .insert_resource(roofs)
+            .insert_resource(climates.clone())
+            .insert_resource(CameraWorldPosition(DVec3::new(2.0, 8.0, 2.0)))
+            .insert_resource(ActiveCameraMedium(CameraMedium::Air))
+            .add_plugins(ClientAudioPlugin);
+        app.update();
+
+        calls
+            .ambients
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find(|(slot, _, _)| *slot == AmbientSlot::Rain)
+            .and_then(|(_, event, gain)| (*gain > 0.0).then(|| event.clone()).flatten())
+    };
+
+    assert_eq!(run_case(true, 0).as_deref(), Some("minecraft:weather.rain"));
+    assert_eq!(run_case(false, 0), None);
+    assert_eq!(run_case(true, 1), None);
+    assert_eq!(run_case(true, 2), None);
+}

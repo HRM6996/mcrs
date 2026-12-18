@@ -1,5 +1,6 @@
 use bevy::math::IVec2;
 use bevy::prelude::*;
+use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
@@ -116,13 +117,15 @@ impl Plugin for AirHudPlugin {
                                     Changed<PlayerGameMode>,
                                     Changed<LocalAirSupply>,
                                     Changed<SyncedData>,
+                                    Changed<LocalMotion>,
                                 )>,
                             )>,
                         )
                         .or_else(any_component_removed::<Player>)
                         .or_else(any_component_removed::<PlayerGameMode>)
                         .or_else(any_component_removed::<LocalAirSupply>)
-                        .or_else(any_component_removed::<SyncedData>),
+                        .or_else(any_component_removed::<SyncedData>)
+                        .or_else(any_component_removed::<LocalMotion>),
                 )
                 .in_set(GuiPhase::Draw),
         );
@@ -135,6 +138,7 @@ fn draw_air_hud(
             &PlayerGameMode,
             Option<&LocalAirSupply>,
             Option<&SyncedData>,
+            Option<&LocalMotion>,
         ),
         With<Player>,
     >,
@@ -144,7 +148,7 @@ fn draw_air_hud(
     mut layer: Single<&mut GuiLayer, With<AirLayer>>,
 ) {
     let mut out = layer.redraw();
-    let Ok((mode, air, synced)) = player.single() else {
+    let Ok((mode, air, synced, motion)) = player.single() else {
         return;
     };
     if !matches!(mode.0, GameMode::Survival | GameMode::Adventure)
@@ -166,7 +170,7 @@ fn draw_air_hud(
             max: DEFAULT_MAX_AIR,
         }
     });
-    let submerged = synced.is_some_and(SyncedData::is_swimming);
+    let submerged = motion.is_some_and(|motion| motion.0.body.eyes_in_water);
     if !should_show_air(air, submerged) {
         return;
     }
@@ -292,13 +296,27 @@ mod tests {
             .query_filtered::<Entity, With<Player>>()
             .single(submerged_app.world())
             .unwrap();
+        let mut dry_swimming = mcrs_minecraft_player_motion_state::PlayerState::default();
+        dry_swimming.body.eyes_in_water = false;
+        submerged_app.world_mut().entity_mut(player).insert((
+            SyncedData {
+                shared_flags: 1 << 4,
+                ..SyncedData::default()
+            },
+            LocalMotion(dry_swimming),
+        ));
+        submerged_app.update();
+        assert!(
+            drawn_sprites(&mut submerged_app).is_empty(),
+            "swimming flag without eyes in water must not show full air bar"
+        );
+
+        let mut standing_submerged = mcrs_minecraft_player_motion_state::PlayerState::default();
+        standing_submerged.body.eyes_in_water = true;
         submerged_app
             .world_mut()
             .entity_mut(player)
-            .insert(SyncedData {
-                shared_flags: 1 << 4,
-                ..SyncedData::default()
-            });
+            .insert((SyncedData::default(), LocalMotion(standing_submerged)));
         submerged_app.update();
         let submerged_sprites = drawn_sprites(&mut submerged_app);
         assert_eq!(submerged_sprites.len(), 10);

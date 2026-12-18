@@ -15,6 +15,7 @@ use mcrs_minecraft_render_frame::{
     RenderPath, TerrainShade, WorldFrameView, descriptor, uniform_buffer,
 };
 use mcrs_minecraft_render_sprites::{Sprites, world_shader_defs};
+use mcrs_minecraft_render_terrain::WorldFog;
 
 use crate::animation::{
     bare_arm_base_transform, bare_arm_swing_transform, equip_offset, item_swing_transform,
@@ -728,6 +729,7 @@ pub(crate) fn prepare_viewmodel(
     state: Option<Res<ViewmodelState>>,
     world_held: Option<Res<WorldHeldItems>>,
     frame_view: Option<Res<WorldFrameView>>,
+    fog: Option<Res<WorldFog>>,
     shade: Option<Res<TerrainShade>>,
     views: Query<&ExtractedView, With<Camera3d>>,
     device: Res<RenderDevice>,
@@ -760,11 +762,15 @@ pub(crate) fn prepare_viewmodel(
                 clip_from_space: projection.to_cols_array(),
                 section_flags: [0; 4],
                 light_params: [block_light, sky_light, skin_srgb, nether_flag],
+                camera_offset_fog: [0.0; 4],
+                fog_color: [0.0; 4],
+                fog_ramps: [0.0; 4],
             }),
         );
     }
 
     if let Some(WorldFrameView(view_data)) = frame_view.as_deref() {
+        let fog = fog.as_deref().copied().unwrap_or_default();
         queue.write_buffer(
             &pass.world_frame_buffer,
             0,
@@ -777,6 +783,19 @@ pub(crate) fn prepare_viewmodel(
                     0,
                 ],
                 light_params: [0.0, 0.0, 0.0, nether_flag],
+                camera_offset_fog: [
+                    view_data.camera_offset.x,
+                    view_data.camera_offset.y,
+                    view_data.camera_offset.z,
+                    1.0,
+                ],
+                fog_color: [fog.color[0], fog.color[1], fog.color[2], 0.0],
+                fog_ramps: [
+                    fog.environmental.start,
+                    fog.environmental.end,
+                    fog.render_distance.start,
+                    fog.render_distance.end,
+                ],
             }),
         );
     }

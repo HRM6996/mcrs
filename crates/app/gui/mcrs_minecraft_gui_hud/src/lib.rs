@@ -16,9 +16,9 @@ pub use air_hud::{
     AirHudPlugin, AirLayer, BubbleKind, DEFAULT_MAX_AIR, LocalAirSupply, bubble_sprites,
 };
 pub use chat::ChatDrawPlugin;
-pub use chat_input::ChatScreenPlugin;
+pub use chat_input::{ChatKeyBind, ChatScreenPlugin};
 pub use crosshair::CrosshairPlugin;
 pub use game_mode_switcher::{GameModeSwitcher, GameModeSwitcherPlugin};
 pub use health_hud::HealthHudPlugin;
 pub use hotbar::HotbarPlugin;
-pub use hud_visibility::{HudVisibility, HudVisibilityPlugin};
+pub use hud_visibility::{HudVisibility, HudVisibilityPlugin, ToggleHudKeyBind};

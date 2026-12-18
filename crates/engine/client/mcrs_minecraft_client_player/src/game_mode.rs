@@ -60,9 +60,11 @@ fn on_login(
 fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
     player: Query<Entity, With<Player>>,
+    mut weather: ResMut<WeatherLevel>,
     commands: Commands,
 ) {
     if let Some(respawn) = event.packet() {
+        weather.set_if_neq(WeatherLevel::default());
         spawned(&respawn.player_spawn_info, player, commands);
     }
 }
@@ -426,5 +428,44 @@ mod tests {
         });
         app.update();
         assert_eq!(level(&app), WeatherLevel::default());
+    }
+
+    #[test]
+    fn respawn_resets_weather_level() {
+        let (mut app, connection) = app();
+        receive(
+            &mut app,
+            connection,
+            ClientboundGameEvent {
+                game_event: GameEventKind::RainLevelChange(0.9),
+            },
+        );
+        receive(
+            &mut app,
+            connection,
+            ClientboundGameEvent {
+                game_event: GameEventKind::ThunderLevelChange(0.5),
+            },
+        );
+        assert_eq!(
+            *app.world().resource::<WeatherLevel>(),
+            WeatherLevel {
+                rain: 0.9,
+                thunder: 0.5,
+            }
+        );
+
+        receive(
+            &mut app,
+            connection,
+            ClientboundRespawn {
+                player_spawn_info: spawn_info(GameMode::Survival, None),
+                data_to_keep: 0,
+            },
+        );
+        assert_eq!(
+            *app.world().resource::<WeatherLevel>(),
+            WeatherLevel::default()
+        );
     }
 }

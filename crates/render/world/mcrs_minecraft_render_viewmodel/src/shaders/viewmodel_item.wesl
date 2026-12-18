@@ -1,3 +1,4 @@
+import mcrs_minecraft_render_layout::shaders::include::fog::{fog_mix, fog_value};
 import mcrs_minecraft_render_layout::shaders::include::lightmap::lightmap_sample;
 import mcrs_minecraft_render_layout::shaders::include::sprites_layout::{
     ANIMATION_WORDS, AnimationFrame, SPRITE_WORDS, STILL, SpriteEntry,
@@ -8,6 +9,9 @@ struct ItemFrame {
     clip_from_space: mat4x4<f32>,
     section_flags: vec4<i32>,
     light_params: vec4<f32>,
+    camera_offset_fog: vec4<f32>,
+    fog_color: vec4<f32>,
+    fog_ramps: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: ItemFrame;
@@ -113,6 +117,7 @@ struct VertexOut {
     @location(2) color: vec4<f32>,
     @location(3) @interpolate(flat) sprite: u32,
     @location(4) light: vec2<f32>,
+    @location(5) world_offset: vec3<f32>,
 };
 
 @vertex
@@ -124,6 +129,7 @@ fn vertex_viewmodel(in: ViewmodelVertexIn) -> VertexOut {
     out.color = in.color;
     out.sprite = in.sprite;
     out.light = in.light;
+    out.world_offset = vec3<f32>(0.0);
     return out;
 }
 
@@ -137,6 +143,7 @@ fn vertex_world(in: WorldVertexIn) -> VertexOut {
     out.color = in.color;
     out.sprite = in.sprite;
     out.light = in.light;
+    out.world_offset = relative - frame.camera_offset_fog.xyz;
     return out;
 }
 
@@ -150,6 +157,10 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let shade = face_factor(in.normal, frame.light_params.w > 0.5);
     let light = lightmap_sample(lightmap_levels, lightmap_sampler, in.light.x, in.light.y);
-    let rgb = clamp(texel.rgb * in.color.rgb * shade * light, vec3<f32>(0.0), vec3<f32>(1.0));
+    var rgb = clamp(texel.rgb * in.color.rgb * shade * light, vec3<f32>(0.0), vec3<f32>(1.0));
+    if frame.camera_offset_fog.w > 0.5 {
+        let fog = fog_value(in.world_offset, frame.fog_ramps.xy, frame.fog_ramps.zw);
+        rgb = fog_mix(rgb, fog, frame.fog_color.rgb);
+    }
     return vec4<f32>(rgb, 1.0);
 }

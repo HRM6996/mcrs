@@ -1,7 +1,6 @@
 use crate::camera_distance::{self, NEAR_PLANE, ThirdPerson, View, VisualShapes};
 use bevy::camera::CameraUpdateSystems;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::input::common_conditions::input_just_pressed;
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
@@ -58,6 +57,15 @@ pub enum CursorFocus {
     World,
 }
 
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PerspectiveKeyBind(pub Option<KeyCode>);
+
+impl Default for PerspectiveKeyBind {
+    fn default() -> Self {
+        Self(Some(KeyCode::F5))
+    }
+}
+
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FovOptions>()
@@ -68,6 +76,7 @@ impl Plugin for CameraPlugin {
             .init_resource::<CursorFocus>()
             .init_resource::<VisualShapes>()
             .init_resource::<CameraMode>()
+            .init_resource::<PerspectiveKeyBind>()
             .init_resource::<PerspectivePresses>()
             .insert_resource(RenderDistance(VIEW_DISTANCE_DEFAULT))
             .register_required_components::<Player, Transform>()
@@ -77,7 +86,7 @@ impl Plugin for CameraPlugin {
                 Update,
                 (
                     count_perspective_press
-                        .run_if(input_just_pressed(KeyCode::F5))
+                        .run_if(perspective_key_just_pressed)
                         .run_if(resource_equals(CursorFocus::World)),
                     discard_perspective_presses
                         .run_if(presses_counted)
@@ -458,6 +467,14 @@ fn walking_speed(abilities: Option<&Abilities>) -> f32 {
 
 #[derive(Resource, Default, PartialEq, Eq)]
 struct PerspectivePresses(u32);
+
+fn perspective_key_just_pressed(
+    keys: Res<ButtonInput<KeyCode>>,
+    bind: Option<Res<PerspectiveKeyBind>>,
+) -> bool {
+    bind.map_or(Some(KeyCode::F5), |bind| bind.0)
+        .is_some_and(|code| keys.just_pressed(code))
+}
 
 fn presses_counted(presses: Res<PerspectivePresses>) -> bool {
     presses.0 > 0

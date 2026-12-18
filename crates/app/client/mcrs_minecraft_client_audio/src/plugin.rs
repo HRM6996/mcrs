@@ -20,9 +20,10 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_clientbound::sound::SoundHolder;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_render_frame::{ActiveCameraMedium, CameraWorldPosition};
-use mcrs_minecraft_render_weather::Roofs;
+use mcrs_minecraft_render_weather::{BiomeClimateTable, PrecipitationKind, Roofs};
 use mcrs_minecraft_sound_key::registry_keys::SOUND_EVENT;
-use mcrs_voxel::BlockStateId;
+use mcrs_minecraft_volume::BiomeVolume;
+use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::block_sound::{BlockSoundKind, resolve_block_sound};
 use crate::reactive::{
@@ -254,6 +255,7 @@ fn tick_reactive_audio(
     camera_medium: Option<Res<ActiveCameraMedium>>,
     weather: Option<Res<WeatherLevel>>,
     roofs: Option<Res<Roofs>>,
+    climates: Option<Res<BiomeClimateTable>>,
 ) {
     reactive.flush_thunder_fallbacks(&mut engine);
 
@@ -305,7 +307,33 @@ fn tick_reactive_audio(
         |m| m.0,
     );
     let listener_pos = camera_pos.as_deref().map_or(fallback_pos, |pos| pos.0);
-    let rain_level = weather.as_deref().map_or(0.0, |level| level.rain);
+    let sky_light = roofs.as_deref().is_none_or(Roofs::sky_light);
+    let cell = BlockPos::new(
+        listener_pos.x.floor() as i32,
+        listener_pos.y.floor() as i32,
+        listener_pos.z.floor() as i32,
+    );
+    let rain_allowed = if !sky_light {
+        false
+    } else if let Some(climates) = climates.as_deref() {
+        let biome_id = columns
+            .as_deref()
+            .and_then(|columns| columns.biome_at(cell).ok())
+            .or_else(|| {
+                roofs
+                    .as_deref()
+                    .and_then(|roofs| roofs.surface_at(cell.x, cell.z))
+                    .and_then(|surface| surface.biome_id)
+            });
+        climates.precipitation_at(biome_id, cell.y, sky_light) == PrecipitationKind::Rain
+    } else {
+        true
+    };
+    let rain_level = if rain_allowed {
+        weather.as_deref().map_or(0.0, |level| level.rain)
+    } else {
+        0.0
+    };
     let sheltered = roofs
         .as_deref()
         .is_some_and(|roofs| roofs.is_sheltered(listener_pos));

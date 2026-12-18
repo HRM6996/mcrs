@@ -50,7 +50,7 @@ impl Plugin for ParticlesPlugin {
                         .run_if(resource_exists::<ParticlePass>),
                 ),
             )
-            .add_systems(Core3d, draw_particles.in_set(WorldPass::ForwardEffects));
+            .add_systems(Core3d, draw_particles.in_set(WorldPass::ForwardParticles));
     }
 }
 

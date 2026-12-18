@@ -48,6 +48,8 @@ flume.workspace = true
 kira.workspace = true
 
 [dev-dependencies]
+mcrs_minecraft_chunk.workspace = true
+mcrs_minecraft_client_column.workspace = true
 mcrs_minecraft_player_motion_state.workspace = true
 mcrs_minecraft_protocol.workspace = true
 mcrs_minecraft_protocol_field.workspace = true

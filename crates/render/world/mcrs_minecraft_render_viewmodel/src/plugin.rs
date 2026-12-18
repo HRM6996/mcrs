@@ -56,7 +56,7 @@ impl Plugin for ViewmodelPlugin {
             .add_systems(
                 Core3d,
                 (
-                    draw_world_held_items.in_set(WorldPass::ForwardOverlay),
+                    draw_world_held_items.in_set(WorldPass::Overlay),
                     draw_viewmodel.in_set(WorldPass::ViewModel),
                 ),
             );

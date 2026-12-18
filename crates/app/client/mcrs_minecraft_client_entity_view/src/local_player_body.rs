@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_local_player::SwingTrigger;
-use mcrs_minecraft_client_player::{LocalPlayerBody, LocalPlayerTick, PreviousPosition};
+use mcrs_minecraft_client_player::{
+    LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition,
+};
 use mcrs_minecraft_client_session::{InSession, Player};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::{CameraEntity, CameraMode, host_living_entity};
@@ -72,10 +74,10 @@ fn views_of(mode: CameraMode, data: &SyncedData, game_mode: GameMode) -> EntityV
 }
 
 fn feed_local_player_tick(
-    player: Single<(&PhysicsTransform, &PreviousPosition), With<Player>>,
+    player: Single<(&PhysicsTransform, &PreviousPosition, Option<&LocalMotion>), With<Player>>,
     body: Single<(&mut Motion, &mut Living), (With<LocalPlayerBody>, Without<Player>)>,
 ) {
-    let (transform, previous) = player.into_inner();
+    let (transform, previous, local_motion) = player.into_inner();
     let (mut motion, mut living) = body.into_inner();
     let yaw = transform.rotation.yaw();
     let pitch = transform.rotation.pitch();
@@ -85,6 +87,9 @@ fn feed_local_player_tick(
         Some(Rotation { yaw, pitch }),
         1,
     );
+    if let Some(local_motion) = local_motion {
+        motion.in_water = local_motion.0.body.in_water;
+    }
     if living.head_yaw != yaw {
         living.head_yaw = yaw;
     }
@@ -140,6 +145,18 @@ fn place_local_player_body(
     data.reborrow()
         .map_unchanged(|data| &mut data.health)
         .set_if_neq(source.health);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.shared_flags)
+        .set_if_neq(source.shared_flags);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.living_flags)
+        .set_if_neq(source.living_flags);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.scale)
+        .set_if_neq(source.scale);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.air_supply)
+        .set_if_neq(source.air_supply);
     views.set_if_neq(views_of(
         *mode,
         source,
@@ -331,5 +348,40 @@ mod tests {
         }
         let dying = field_of_view_degrees(&mut app);
         assert!((dying - 65.0).abs() < 0.01, "{dying}");
+    }
+
+    #[test]
+    fn full_synced_data_and_in_water_mirror_onto_local_player_body() {
+        let (mut app, player, body) = app_with_body();
+        let mut local_state = mcrs_minecraft_player_motion_state::PlayerState::default();
+        local_state.body.in_water = true;
+        app.world_mut()
+            .entity_mut(player)
+            .insert(LocalMotion(local_state));
+        {
+            let mut source = app.world_mut().get_mut::<SyncedData>(player).unwrap();
+            source.shared_flags = 0x13;
+            source.living_flags = 0x05;
+            source.scale = 1.75;
+            source.air_supply = 120;
+        }
+        app.world_mut().run_schedule(FixedUpdate);
+        app.update();
+
+        let body_data = app.world().get::<SyncedData>(body).unwrap();
+        assert_eq!(body_data.shared_flags, 0x13);
+        assert_eq!(body_data.living_flags, 0x05);
+        assert_eq!(body_data.scale, 1.75);
+        assert_eq!(body_data.air_supply, 120);
+        assert!(app.world().get::<Motion>(body).unwrap().in_water);
+
+        app.world_mut()
+            .get_mut::<LocalMotion>(player)
+            .unwrap()
+            .0
+            .body
+            .in_water = false;
+        app.world_mut().run_schedule(FixedUpdate);
+        assert!(!app.world().get::<Motion>(body).unwrap().in_water);
     }
 }

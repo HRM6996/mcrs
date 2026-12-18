@@ -24,6 +24,7 @@ use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
+use mcrs_minecraft_client_options::{CLOUD_DISTANCE_DEFAULT, CLOUD_DISTANCE_RANGE};
 use mcrs_minecraft_fog::{CameraMedium, FogInputs, step_rain_fog_factor};
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
 use mcrs_minecraft_render_frame::{
@@ -89,11 +90,29 @@ impl From<bool> for Clouds {
     }
 }
 
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloudDistance(pub u8);
+
+impl Default for CloudDistance {
+    fn default() -> Self {
+        Self(CLOUD_DISTANCE_DEFAULT)
+    }
+}
+
+impl CloudDistance {
+    #[must_use]
+    pub fn clamped(self) -> u8 {
+        self.0
+            .clamp(*CLOUD_DISTANCE_RANGE.start(), *CLOUD_DISTANCE_RANGE.end())
+    }
+}
+
 impl<S: States> Plugin for SkyPlugin<S> {
     fn build(&self, app: &mut App) {
         app.init_resource::<SkyFrame>()
             .init_resource::<PreviousClockTicks>()
             .init_resource::<Clouds>()
+            .init_resource::<CloudDistance>()
             .init_resource::<WorldFog>()
             .init_resource::<RenderDistance>()
             .init_resource::<ActiveCameraMedium>()
@@ -138,8 +157,6 @@ impl<S: States> Plugin for SkyPlugin<S> {
         }
     }
 }
-
-const CLOUD_DISTANCE: u8 = 128;
 
 const OCCLUDER_ANGLES: [f32; 2] = [-1.0, -8.0];
 const OCCLUDER_ANGLES_BELOW_MIN_Y: [f32; 2] = [15.0, 10.0];
@@ -249,6 +266,7 @@ impl SkyEnvironment {
         &self,
         frame: &SkyFrame,
         render_distance: u8,
+        cloud_distance: u8,
         view_east: f32,
         rain_fog_factor: f32,
     ) -> FogInputs {
@@ -266,7 +284,7 @@ impl SkyEnvironment {
             cloud_fog_end_distance: self
                 .scalar(frame, EnvironmentAttribute::VisualCloudFogEndDistance),
             render_distance,
-            cloud_distance: CLOUD_DISTANCE,
+            cloud_distance,
             view_east,
             rain_level: frame.rain,
             thunder_level: frame.thunder * frame.rain,
@@ -462,6 +480,7 @@ struct SkyFogContext<'w> {
     origin: Option<Res<'w, CameraOrigin>>,
     time: Option<Res<'w, Time>>,
     medium: Res<'w, ActiveCameraMedium>,
+    cloud_distance: Option<Res<'w, CloudDistance>>,
     rain_fog: ResMut<'w, RainFogFactor>,
 }
 
@@ -550,8 +569,19 @@ fn evaluate_sky(
     );
     fog_ctx.rain_fog.set_if_neq(RainFogFactor(next_rain_fog));
 
-    let inputs =
-        environment.fog_inputs(&frame, render_distance.0, camera.forward().x, next_rain_fog);
+    let cloud_distance = fog_ctx
+        .cloud_distance
+        .as_deref()
+        .copied()
+        .unwrap_or_default()
+        .clamped();
+    let inputs = environment.fog_inputs(
+        &frame,
+        render_distance.0,
+        cloud_distance,
+        camera.forward().x,
+        next_rain_fog,
+    );
     let fog = frame.derive_fog_for_medium(&inputs, fog_ctx.medium.0);
     let [red, green, blue] = fog.color;
     clear
@@ -784,6 +814,14 @@ fn log_array(name: &str, image: &Image) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_distance_defaults_and_clamps_to_valid_range() {
+        assert_eq!(CloudDistance::default().0, CLOUD_DISTANCE_DEFAULT);
+        assert_eq!(CloudDistance(0).clamped(), *CLOUD_DISTANCE_RANGE.start());
+        assert_eq!(CloudDistance(32).clamped(), 32);
+        assert_eq!(CloudDistance(200).clamped(), *CLOUD_DISTANCE_RANGE.end());
+    }
 
     mod jar {
         use super::*;
