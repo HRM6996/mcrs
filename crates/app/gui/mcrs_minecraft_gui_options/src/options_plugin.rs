@@ -964,6 +964,86 @@ mod tests {
     }
 
     #[test]
+    fn apply_language_falls_back_to_base_on_missing_or_corrupt_overlay() {
+        let dir =
+            std::env::temp_dir().join(format!("mcrs_gui_options-{}-fallback", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let ru_hash = "6daa46d0e8f5cbaa19d34002cb291ffc48a2a220";
+        let missing_hash = "22334455667788990011aabbccddeeff00112233";
+        let corrupt_hash = "33445566778899001122aabbccddeeff00112233";
+        let write = |rel: &str, bytes: &[u8]| {
+            let full = dir.join(rel);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, bytes).unwrap();
+        };
+        let index_json = format!(
+            concat!(
+                "{{\"objects\":{{",
+                "\"minecraft/lang/ru_ru.json\":{{\"hash\":\"{ru_hash}\",\"size\":40}},",
+                "\"minecraft/lang/fr_fr.json\":{{\"hash\":\"{missing_hash}\",\"size\":40}},",
+                "\"minecraft/lang/es_es.json\":{{\"hash\":\"{corrupt_hash}\",\"size\":12}}",
+                "}}}}"
+            ),
+            ru_hash = ru_hash,
+            missing_hash = missing_hash,
+            corrupt_hash = corrupt_hash
+        );
+        write("indexes/36.json", index_json.as_bytes());
+        write(
+            &format!("objects/{}/{ru_hash}", &ru_hash[..2]),
+            r#"{"options.title":"Настройки"}"#.as_bytes(),
+        );
+        write(
+            &format!("objects/{}/{corrupt_hash}", &corrupt_hash[..2]),
+            b"{ not json }",
+        );
+        let index = LocalAssetIndex::from_root(&dir, "36.json").unwrap();
+        let ru = LanguageCode::parse("ru_ru").unwrap();
+        let missing = LanguageCode::parse("fr_fr").unwrap();
+        let corrupt = LanguageCode::parse("es_es").unwrap();
+
+        let mut app = options_app();
+        {
+            let mut language = app.world_mut().resource_mut::<ClientLanguage>();
+            assert!(language_screen::apply_language(
+                ru,
+                Some(&index),
+                &mut language
+            ));
+            assert_eq!(language.get("options.title"), "Настройки");
+            assert!(!language_screen::apply_language(
+                missing,
+                Some(&index),
+                &mut language
+            ));
+            assert_eq!(language.get("options.title"), "Options");
+
+            assert!(language_screen::apply_language(
+                ru,
+                Some(&index),
+                &mut language
+            ));
+            assert_eq!(language.get("options.title"), "Настройки");
+            assert!(!language_screen::apply_language(
+                corrupt,
+                Some(&index),
+                &mut language
+            ));
+            assert_eq!(language.get("options.title"), "Options");
+
+            assert!(language_screen::apply_language(
+                ru,
+                Some(&index),
+                &mut language
+            ));
+            assert_eq!(language.get("options.title"), "Настройки");
+            assert!(!language_screen::apply_language(ru, None, &mut language));
+            assert_eq!(language.get("options.title"), "Options");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn sound_options_and_key_binds_update_client_options() {
         let mut app = options_app();
         open_sub_screen(&mut app, &[SOUNDS_BUTTON]);

@@ -152,13 +152,13 @@ pub fn apply_language(
         language.reset_to_base();
         return true;
     }
-    let Some(index) = index else {
-        return false;
-    };
-    let Some(bytes) = index.read_object(&format!("minecraft/lang/{code}.json")) else {
-        return false;
-    };
-    language.apply_overlay_json(code.as_str(), &bytes).is_ok()
+    let applied = index
+        .and_then(|index| index.read_object(&format!("minecraft/lang/{code}.json")))
+        .is_some_and(|bytes| language.apply_overlay_json(code.as_str(), &bytes).is_ok());
+    if !applied {
+        language.reset_to_base();
+    }
+    applied
 }
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
