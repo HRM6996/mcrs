@@ -368,7 +368,7 @@ fn input_vector(keys: &Keys, state: &PlayerState, facts: &PlayerFacts) -> MoveIn
         left *= state.item_use.speed_multiplier;
         forward *= state.item_use.speed_multiplier;
     }
-    let crawling = state.pose == Pose::Swimming && !state.swimming;
+    let crawling = state.pose == Pose::Swimming && !state.body.in_water;
     if state.crouching || crawling {
         let factor = state.attributes.sneaking_speed as f32;
         left *= factor;
@@ -430,7 +430,7 @@ fn sprint_state(
     if start.shift0 || keys.back || out.item_use.slows() {
         out.sprint_timer = 0;
     }
-    let crawling = out.pose == Pose::Swimming && !out.swimming;
+    let crawling = out.pose == Pose::Swimming && !out.body.in_water;
     let allowed = !out.effects.blindness && (facts.fed || out.may_fly);
     let moving = forward > CLIP as f32;
     let wading = out.body.in_water && !out.body.eyes_in_water;

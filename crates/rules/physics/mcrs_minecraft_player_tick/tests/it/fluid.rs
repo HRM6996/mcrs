@@ -453,3 +453,89 @@ fn depth_strider_and_dolphins_grace_scale_water_drag() {
     assert!((decay_factor(1.0, false, false) - f64::from(0.546_000_06_f32)).abs() < 1.0e-5);
     assert!((decay_factor(0.0, true, false) - f64::from(0.96_f32)).abs() < 1.0e-5);
 }
+
+#[test]
+fn underwater_one_block_tunnel_resumes_sprint_swim_after_pause() {
+    let mut fixture = TestFixture::new();
+    fixture.world.fill(
+        BlockPos::new(-2, 0, -2),
+        BlockPos::new(2, 0, 12),
+        fixture.blocks.stone,
+    );
+    fixture.world.fill(
+        BlockPos::new(-2, 1, -2),
+        BlockPos::new(2, 1, 12),
+        fixture.blocks.water,
+    );
+    fixture.world.fill(
+        BlockPos::new(-2, 2, -2),
+        BlockPos::new(2, 2, 12),
+        fixture.blocks.stone,
+    );
+
+    let mut state = PlayerState::new(DVec3::new(0.5, 1.0, 0.5));
+    state.pose = Pose::Swimming;
+    state.swimming = true;
+    state.sprint0 = true;
+
+    for _ in 0..3 {
+        state = tick(&mut fixture, &state, Keys::default(), 0.0, 0.0);
+    }
+    assert!(state.body.in_water, "player must remain in water");
+    assert!(
+        state.body.eyes_in_water,
+        "player eyes must remain submerged in 1-block water tunnel"
+    );
+    assert!(!state.swimming, "pausing movement must exit swimming state");
+    assert_eq!(
+        state.pose,
+        Pose::Swimming,
+        "1-block ceiling must keep Pose::Swimming"
+    );
+
+    let z_after_pause = state.body.position.z;
+    let resume = Keys {
+        forward: true,
+        sprint: true,
+        ..Keys::default()
+    };
+    for _ in 0..5 {
+        state = tick(&mut fixture, &state, resume, 0.0, 0.0);
+    }
+    assert!(
+        state.sprint0,
+        "player must be able to resume sprinting inside a 1-block underwater tunnel"
+    );
+    assert!(
+        state.swimming,
+        "player must re-enter swimming state inside a 1-block underwater tunnel"
+    );
+    assert_eq!(state.pose, Pose::Swimming);
+    assert!(
+        state.body.position.z - z_after_pause > 0.2,
+        "underwater tunnel swim must not be slowed by crawl speed, moved dz={}",
+        state.body.position.z - z_after_pause
+    );
+
+    let mut dry_fixture = TestFixture::new();
+    dry_fixture.world.fill(
+        BlockPos::new(-2, 0, -2),
+        BlockPos::new(2, 0, 12),
+        dry_fixture.blocks.stone,
+    );
+    dry_fixture.world.fill(
+        BlockPos::new(-2, 2, -2),
+        BlockPos::new(2, 2, 12),
+        dry_fixture.blocks.stone,
+    );
+    let mut dry = PlayerState::new(DVec3::new(0.5, 1.0, 0.5));
+    dry.pose = Pose::Swimming;
+    dry = tick(&mut dry_fixture, &dry, Keys::default(), 0.0, 0.0);
+    for _ in 0..5 {
+        dry = tick(&mut dry_fixture, &dry, resume, 0.0, 0.0);
+    }
+    assert!(
+        !dry.sprint0,
+        "crawling under a dry 1-block ceiling must still block sprinting"
+    );
+}
