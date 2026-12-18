@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use mcrs_minecraft_client_local_player::SwingTrigger;
 use mcrs_minecraft_client_player::{LocalPlayerBody, LocalPlayerTick, PreviousPosition};
 use mcrs_minecraft_client_session::{InSession, Player};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
@@ -7,21 +8,24 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_view::{EntitySlotSystems, EntityViews, FramePosed};
 use mcrs_minecraft_entity_visual::{
-    ClientEntityTick, Living, Motion, PacketPath, Placement, Rotation, SyncedData,
+    ClientEntityTick, DEFAULT_SWING_DURATION, Living, Motion, PacketPath, Placement, Rotation,
+    SyncedData,
 };
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_network::join::ServerProfile;
 use mcrs_minecraft_pose::Pose;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
+use mcrs_minecraft_protocol_field::Hand;
 
 pub struct LocalPlayerBodyPlugin;
 
 impl Plugin for LocalPlayerBodyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(spawn_local_player_body)
+        app.add_message::<SwingTrigger>()
+            .add_observer(spawn_local_player_body)
             .add_systems(
                 FixedUpdate,
-                feed_local_player_tick
+                (feed_local_player_tick, apply_local_player_swing)
                     .after(LocalPlayerTick)
                     .before(ClientEntityTick),
             )
@@ -83,6 +87,22 @@ fn feed_local_player_tick(
     );
     if living.head_yaw != yaw {
         living.head_yaw = yaw;
+    }
+}
+
+fn apply_local_player_swing(
+    mut swings: MessageReader<SwingTrigger>,
+    mut bodies: Query<&mut Living, With<LocalPlayerBody>>,
+) {
+    let mut last = None;
+    for trigger in swings.read() {
+        last = Some(trigger.hand);
+    }
+    let Some(hand) = last else {
+        return;
+    };
+    for mut living in &mut bodies {
+        living.swing(hand == Hand::Off, DEFAULT_SWING_DURATION);
     }
 }
 
