@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use mcrs_minecraft_keys_generator::keys::{Crates, Owner};
 use mcrs_minecraft_keys_generator::{
-    CATALOG_CRATE, CrateDirs, KeysError, SHAPES, ShapeFile, game_rules, key_writer, keys, potions,
+    CATALOG_CRATE, CrateDirs, KeysError, SHAPES, game_rules, key_writer, keys, potions,
 };
 use mcrs_minecraft_reports::{Datapack, Names, registries};
 
@@ -47,13 +47,19 @@ fn keys_files(root: &Path, dirs: &CrateDirs) -> Result<keys::Files, KeysError> {
         &crates,
         dirs,
     )?;
+    let native = read_text(root)?;
     mcrs_minecraft_keys_generator::add_key_files(
         &mut files,
-        &read(root)?,
+        &mcrs_minecraft_keys_generator::parse(&native)?,
         &registries,
         &names,
         dirs,
     )?;
+    for protocol in mcrs_minecraft_keys_generator::historical_protocols(root, dirs)? {
+        mcrs_minecraft_keys_generator::add_historical_file(
+            &mut files, root, &native, protocol, dirs,
+        )?;
+    }
     let appended = [
         AppendedImpl {
             registry: potions::POTION,
@@ -112,10 +118,9 @@ fn above_catalog(
     Ok(above)
 }
 
-fn read(root: &Path) -> Result<ShapeFile, KeysError> {
+fn read_text(root: &Path) -> Result<String, KeysError> {
     let path = root.join(SHAPES);
-    let text = fs::read_to_string(&path).map_err(|source| KeysError::Io { path, source })?;
-    mcrs_minecraft_keys_generator::parse(&text)
+    fs::read_to_string(&path).map_err(|source| KeysError::Io { path, source })
 }
 
 fn definitions_json(

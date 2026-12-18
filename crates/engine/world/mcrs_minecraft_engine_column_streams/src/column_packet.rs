@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use bytes::{BufMut, Bytes, BytesMut};
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_block_entity::GeneratedBlockEntity;
+use mcrs_minecraft_block_entity::{GeneratedBlockEntity, TrialSpawnerPhase, client_data};
+use mcrs_minecraft_block_key::block_entity_type_keys::BlockEntityType;
+use mcrs_minecraft_chunk::direct_bits;
 use mcrs_minecraft_heightmap::{
     ColumnHeightmapSet, MotionHeightmap, NoLeavesHeightmap, SurfaceHeightmap,
 };
@@ -13,7 +15,6 @@ use mcrs_minecraft_protocol_clientbound::chunk::{
     ChunkData, ChunkDataBlockEntity, LightChunk, encode_section,
 };
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLevelChunkWithLight;
-use mcrs_minecraft_protocol_clientbound::section::direct_bits;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_volume::{PaletteBuffer, SectionBlocks};
 use mcrs_minecraft_volume_paletted::PalettedSection;
@@ -56,6 +57,7 @@ pub(crate) fn encode_stored_column(
     column: ColumnPos,
     stored: &StoredColumn,
     direct_bits: DirectBits,
+    blocks: &Blocks,
     light: StoredLight,
 ) -> Option<Bytes> {
     let mut data = Vec::with_capacity(16 * 1024);
@@ -84,13 +86,15 @@ pub(crate) fn encode_stored_column(
     let block_entities: Vec<ChunkDataBlockEntity<'static>> = stored
         .block_entities
         .iter()
-        .filter_map(|entry| match packet_entry(entry) {
-            Ok(entry) => Some(entry),
-            Err(err) => {
-                warn!(%err, "encoding a block entity for the wire");
-                None
-            }
-        })
+        .filter_map(
+            |entry| match packet_entry(entry, trial_spawner_phase(stored, blocks, entry)) {
+                Ok(entry) => Some(entry),
+                Err(err) => {
+                    warn!(%err, "encoding a block entity for the wire");
+                    None
+                }
+            },
+        )
         .collect();
     let light_data = match light {
         StoredLight::Kept { has_sky_light } => build_stored_light_data(stored, has_sky_light),
@@ -132,15 +136,38 @@ pub(crate) fn encode_stored_column(
     Some(packet.freeze())
 }
 
+fn trial_spawner_phase(
+    stored: &StoredColumn,
+    blocks: &Blocks,
+    entry: &GeneratedBlockEntity,
+) -> TrialSpawnerPhase {
+    if entry.kind() != BlockEntityType::TrialSpawner {
+        return TrialSpawnerPhase::Other;
+    }
+    let active = stored.block_state(entry.position()).is_some_and(|state| {
+        blocks
+            .0
+            .owner(state)
+            .and_then(|block| block.value_of(state, "trial_spawner_state"))
+            .is_some_and(|value| value.renders_to("active"))
+    });
+    if active {
+        TrialSpawnerPhase::Active
+    } else {
+        TrialSpawnerPhase::Other
+    }
+}
+
 pub fn packet_entry(
     entry: &GeneratedBlockEntity,
+    phase: TrialSpawnerPhase,
 ) -> Result<ChunkDataBlockEntity<'static>, mcrs_minecraft_nbt::Error> {
     let pos = entry.position();
     Ok(ChunkDataBlockEntity {
         packed_xz: (((pos.x & 15) << 4) | (pos.z & 15)) as i8,
         y: pos.y as i16,
         kind: entry.kind(),
-        data: Cow::Owned(to_nbt_compound(entry)?),
+        data: Cow::Owned(client_data(entry.kind(), to_nbt_compound(entry)?, phase)),
     })
 }
 

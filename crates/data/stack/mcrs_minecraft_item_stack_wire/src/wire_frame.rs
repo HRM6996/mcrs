@@ -10,7 +10,7 @@ use mcrs_minecraft_wire::ErrorKind;
 use crate::WireError;
 use crate::var_int::read_var_int;
 use crate::wire::Entries;
-use crate::wire_scan::Head;
+use crate::wire_scan::WireHead;
 use crate::wire_scan::read_head;
 use crate::wire_scan::scan_stack;
 
@@ -111,7 +111,7 @@ impl WireFrame {
         Ok(Self::new(head, FrameBytes::copied(bytes)))
     }
 
-    fn new(head: Head, bytes: FrameBytes) -> Self {
+    fn new(head: WireHead, bytes: FrameBytes) -> Self {
         Self {
             bytes,
             count: head.count,

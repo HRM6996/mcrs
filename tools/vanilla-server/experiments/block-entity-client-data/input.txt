@@ -1,0 +1,6 @@
+auto 100
+0 none 0 24
+690 none 0 24
+700 use
+702 none
+1200 leave

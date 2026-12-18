@@ -20,6 +20,8 @@ pub enum UpdateError {
         source: serde_json::Error,
     },
     #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
     Jar(#[from] JarError),
     #[error("{0}")]
     Report(#[from] ReportError),
@@ -54,6 +56,18 @@ pub enum UpdateError {
     },
     #[error("gradle task {task} failed: {status}")]
     GradleFailed { task: String, status: ExitStatus },
+    #[error("the data generator of the server jar: {0}")]
+    GeneratorSpawn(std::io::Error),
+    #[error("the data generator of the server jar failed: {0}")]
+    GeneratorFailed(ExitStatus),
+    #[error("{release}: {what}")]
+    Table { release: String, what: String },
+    #[error("releases {first} and {second} both state protocol {protocol}")]
+    DuplicateProtocol {
+        protocol: i32,
+        first: String,
+        second: String,
+    },
     #[error("cargo run -p mcrs_minecraft_keys_generator: {0}")]
     KeysSpawn(std::io::Error),
     #[error("cargo run -p mcrs_minecraft_keys_generator failed: {0}")]
@@ -78,6 +92,8 @@ pub enum UpdateError {
     NotListed { id: String },
     #[error("the package descriptor has no client jar: {0}")]
     NoClientJar(serde_json::Error),
+    #[error("the package descriptor has no server jar: {0}")]
+    NoServerJar(serde_json::Error),
     #[error("the package descriptor has no asset index: {0}")]
     NoAssetIndex(serde_json::Error),
     #[error("the asset index is not an index: {0}")]

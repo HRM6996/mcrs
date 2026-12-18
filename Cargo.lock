@@ -4496,7 +4496,6 @@ dependencies = [
  "mcrs_voxel",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -4715,6 +4714,7 @@ name = "mcrs_minecraft_chunk"
 version = "0.5.8"
 dependencies = [
  "bevy_ecs",
+ "mcrs_minecraft_wire",
  "mcrs_voxel",
  "rustc-hash 2.1.1",
 ]
@@ -6405,6 +6405,7 @@ dependencies = [
  "mcrs_minecraft_biome_file",
  "mcrs_minecraft_block",
  "mcrs_minecraft_block_entity",
+ "mcrs_minecraft_block_key",
  "mcrs_minecraft_chunk",
  "mcrs_minecraft_engine_block_update",
  "mcrs_minecraft_engine_bus",
@@ -7228,6 +7229,7 @@ dependencies = [
  "mcrs_minecraft_biome_file",
  "mcrs_minecraft_block",
  "mcrs_minecraft_block_key",
+ "mcrs_minecraft_chunk",
  "mcrs_minecraft_client_jar",
  "mcrs_minecraft_core",
  "mcrs_minecraft_datapack",
@@ -7240,7 +7242,6 @@ dependencies = [
  "mcrs_minecraft_item_registries",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_noise",
- "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_registries",
  "mcrs_minecraft_registry_fixtures",
  "mcrs_minecraft_registry_load",
@@ -9018,7 +9019,6 @@ dependencies = [
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_shape_codec",
  "mcrs_minecraft_item_stack",
- "mcrs_minecraft_item_stack_saved",
  "mcrs_minecraft_nbt",
  "mcrs_minecraft_resource",
  "mcrs_minecraft_wire",
@@ -9088,6 +9088,7 @@ version = "0.5.8"
 dependencies = [
  "mcrs_minecraft_block_key",
  "mcrs_minecraft_client_jar",
+ "mcrs_minecraft_core",
  "mcrs_minecraft_item_key",
  "mcrs_minecraft_reports",
  "mcrs_minecraft_resource",
@@ -10159,8 +10160,10 @@ dependencies = [
  "bevy_ecs",
  "glam",
  "libm",
+ "mcrs_voxel",
  "md-5",
  "rand_xoshiro",
+ "sha2",
 ]
 
 [[package]]
@@ -11077,8 +11080,10 @@ dependencies = [
  "mcrs_minecraft_fixtures",
  "mcrs_minecraft_reports",
  "mcrs_minecraft_resource",
+ "mcrs_minecraft_wire",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.18",
  "zip",
 ]

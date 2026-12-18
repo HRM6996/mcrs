@@ -28,7 +28,17 @@ struct Lowering<'f> {
     interned: BTreeMap<String, usize>,
 }
 
-pub(crate) fn shapes_file(file: &ShapeFile, registries: &Report) -> Result<String, KeysError> {
+#[derive(Clone, Copy)]
+pub(crate) enum Table {
+    Native,
+    Historical { protocol: u32 },
+}
+
+pub(crate) fn shapes_file(
+    file: &ShapeFile,
+    registries: &Report,
+    table: Table,
+) -> Result<String, KeysError> {
     let mut lowering = Lowering {
         file,
         nodes: Vec::new(),
@@ -67,13 +77,17 @@ pub(crate) fn shapes_file(file: &ShapeFile, registries: &Report) -> Result<Strin
             .map_err(|source| in_shape("roots", name, source))?;
         roots.push((name, id));
     }
-    let fields = field_constants(file)?;
+    let fields = match table {
+        Table::Native => field_constants(file)?,
+        Table::Historical { .. } => String::new(),
+    };
     Ok(render(
         &lowering.nodes,
         &components,
         &predicates,
         &roots,
         &fields,
+        table,
     ))
 }
 
@@ -112,15 +126,23 @@ fn render(
     predicates: &[usize],
     roots: &[(&str, usize)],
     fields: &str,
+    table: Table,
 ) -> String {
-    let mut out = String::from(
-        "use mcrs_minecraft_item_component_key::data_component_predicate_type_keys::DataComponentPredicateType;\n\
-         use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;\n\n\
-         use crate::name_table::NameTable;\n\
-         use crate::shape::{ArrayForm, CharRange, Equality, Field, FieldDefault, FloatRange, InlineForm, \
-         IntForm, NbtForm, NodeId, Number, OutOfRange, Root, RootId, Roots, Shape, Single, Tag, Wire, WireRead, Word};\n\
-         use crate::shape_table::ShapeTable;\n\n",
-    );
+    let mut out = match table {
+        Table::Native => String::from(
+            "use mcrs_minecraft_item_component_key::data_component_predicate_type_keys::DataComponentPredicateType;\n\
+             use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;\n\n\
+             use crate::name_table::NameTable;\n\
+             use crate::shape::{ArrayForm, CharRange, Equality, Field, FieldDefault, FloatRange, InlineForm, \
+             IntForm, NbtForm, NodeId, Number, OutOfRange, Root, RootId, Roots, Shape, Single, Tag, Wire, WireRead, Word};\n\
+             use crate::shape_table::ShapeTable;\n\n",
+        ),
+        Table::Historical { .. } => String::from(
+            "use mcrs_minecraft_item_shape::{ArrayForm, CharRange, Equality, Field, FieldDefault, \
+             FloatRange, InlineForm, IntForm, NameTable, NbtForm, NodeId, Number, OutOfRange, Root, \
+             Roots, Shape, ShapeTable, Single, Tag, Wire, WireRead, Word};\n\n",
+        ),
+    };
     out.push_str(fields);
     out.push('\n');
     let _ = writeln!(out, "static NODES: [Shape; {}] = [", nodes.len());
@@ -132,32 +154,58 @@ fn render(
         "const fn walk(node: u16) -> Root {\n    \
          Root { node: NodeId(node), wire: WireRead::Walk, equality: Equality::Walk }\n}\n\n",
     );
-    out.push_str("static COMPONENTS: [Root; DataComponentType::ALL.len()] = [\n");
+    match table {
+        Table::Native => {
+            out.push_str("static COMPONENTS: [Root; DataComponentType::ALL.len()] = [\n");
+        }
+        Table::Historical { .. } => {
+            let _ = writeln!(out, "static COMPONENTS: [Root; {}] = [", components.len());
+        }
+    }
     for id in components {
         let _ = writeln!(out, "    walk({id}),");
     }
     out.push_str("];\n\n");
-    out.push_str("static PREDICATES: [NodeId; DataComponentPredicateType::ALL.len()] = [\n");
+    match table {
+        Table::Native => {
+            out.push_str(
+                "static PREDICATES: [NodeId; DataComponentPredicateType::ALL.len()] = [\n",
+            );
+        }
+        Table::Historical { .. } => {
+            let _ = writeln!(out, "static PREDICATES: [NodeId; {}] = [", predicates.len());
+        }
+    }
     for id in predicates {
         let _ = writeln!(out, "    NodeId({id}),");
     }
     out.push_str("];\n\n");
-    for (index, (name, _)) in roots.iter().enumerate() {
-        let _ = writeln!(
-            out,
-            "pub const {}_ROOT: RootId = RootId::Named({index});",
-            name.to_ascii_uppercase()
-        );
+    if matches!(table, Table::Native) {
+        for (index, (name, _)) in roots.iter().enumerate() {
+            let _ = writeln!(
+                out,
+                "pub const {}_ROOT: RootId = RootId::Named({index});",
+                name.to_ascii_uppercase()
+            );
+        }
+        out.push('\n');
     }
-    out.push('\n');
     let _ = writeln!(out, "static NAMED: [NodeId; {}] = [", roots.len());
     for (_, id) in roots {
         let _ = writeln!(out, "    NodeId({id}),");
     }
     out.push_str("];\n\n");
-    out.push_str(
-        "pub static SHAPES: ShapeTable<'static> = ShapeTable::new(&NODES, &COMPONENTS, &PREDICATES, &NAMED);\n",
-    );
+    match table {
+        Table::Native => out.push_str(
+            "pub static SHAPES: ShapeTable<'static> = ShapeTable::new(&NODES, &COMPONENTS, &PREDICATES, &NAMED);\n",
+        ),
+        Table::Historical { protocol } => {
+            let _ = writeln!(
+                out,
+                "pub static SHAPES_{protocol}: ShapeTable<'static> = ShapeTable::new(&NODES, &COMPONENTS, &PREDICATES, &NAMED);"
+            );
+        }
+    }
     out
 }
 
@@ -1460,7 +1508,7 @@ mod tests {
                 "minecraft:data_component_predicate_type": {"protocol_id": 1, "entries": {}}}"#,
         )
         .unwrap();
-        let error = shapes_file(&parse(text).unwrap(), &registries).unwrap_err();
+        let error = shapes_file(&parse(text).unwrap(), &registries, Table::Native).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("{SHAPES}: nodes: a: x: two cases of a choice give the key two shapes")

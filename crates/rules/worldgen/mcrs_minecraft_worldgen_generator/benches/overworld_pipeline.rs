@@ -5,7 +5,7 @@
     reason = "a benchmark has no caller to return an error to"
 )]
 
-use mcrs_minecraft_biome::zoom::FiddleCache;
+use mcrs_minecraft_random::zoom::FiddleCache;
 use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_minecraft_worldgen_aquifer::aquifer_cells::AquiferCells;
 use mcrs_minecraft_worldgen_seed_map::BiomeBuffers;

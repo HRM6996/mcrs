@@ -1,11 +1,11 @@
 use mcrs_minecraft_chunk::section::{Biomes, Blocks};
-use mcrs_minecraft_chunk::{PackedArray, PalettedContainer, SectionKind, VoxelId};
-use mcrs_minecraft_protocol::{Encode, VarInt};
-use mcrs_minecraft_protocol_clientbound::chunk::{
-    ChunkData, ChunkSection, decode_container, encode_container, encode_section,
+use mcrs_minecraft_chunk::{
+    ContainerError, PackedArray, PalettedContainer, SectionKind, VoxelId, decode_container,
+    direct_bits, encode_container,
 };
+use mcrs_minecraft_protocol::{Encode, VarInt};
+use mcrs_minecraft_protocol_clientbound::chunk::{ChunkData, ChunkSection, encode_section};
 use mcrs_minecraft_protocol_clientbound::light_codec::{RowLight, unpack_light_data};
-use mcrs_minecraft_protocol_clientbound::section::direct_bits;
 use std::borrow::Cow;
 
 type BlockContainer = PalettedContainer<VoxelId, { Blocks::SIZE }>;
@@ -42,7 +42,7 @@ fn encoded_blocks(container: &BlockContainer) -> Vec<u8> {
     buf
 }
 
-fn decoded_blocks(r: &mut &[u8]) -> mcrs_minecraft_protocol::Result<BlockContainer> {
+fn decoded_blocks(r: &mut &[u8]) -> Result<BlockContainer, ContainerError> {
     decode_container(r, direct_bits(BLOCK_STATE_COUNT))
 }
 
@@ -165,7 +165,7 @@ fn a_hand_built_direct_biome_container(declared_bits: u8) -> Vec<u8> {
 #[test]
 fn a_direct_container_from_a_registry_of_one_biome_is_a_decode_error() {
     let bytes = a_hand_built_direct_biome_container(9);
-    let decoded: mcrs_minecraft_protocol::Result<BiomeContainer> =
+    let decoded: Result<BiomeContainer, ContainerError> =
         decode_container(&mut bytes.as_slice(), direct_bits(1));
     assert!(decoded.is_err());
 }

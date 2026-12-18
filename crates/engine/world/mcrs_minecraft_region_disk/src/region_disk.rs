@@ -14,8 +14,10 @@ use mcrs_minecraft_anvil::{
     StoredColumn, StoredSection, StoredTick, parse_chunk_in_slot,
 };
 use mcrs_minecraft_biome_file::BiomeFile;
+use mcrs_minecraft_block::block_schema::PropertyValue;
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
-use mcrs_minecraft_block_entity::GeneratedBlockEntity;
+use mcrs_minecraft_block_entity::{GeneratedBlockEntity, JigsawFront, apply_load_defaults};
+use mcrs_minecraft_block_key::block_entity_type_keys::BlockEntityType;
 use mcrs_minecraft_chunk::{
     BlockLight, ChunkBlocks, ColumnHeights, PalettedContainer, SkyLight, VoxelId, VoxelPalette,
 };
@@ -23,6 +25,7 @@ use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use mcrs_minecraft_heightmap::{
     ColumnHeightmapSet, MotionHeightmap, NoLeavesHeightmap, SolidHeightmap, SurfaceHeightmap,
 };
+use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_region_file::{
     HeldHeader, RecordCompression, RecordPayload, RegionError, RegionErrorKind, RegionFile,
     RegionRecord, SynchronousWrites,
@@ -197,7 +200,7 @@ impl DiskStore for RegionDisk {
                 if read.value.status
                     == mcrs_minecraft_chunk_key::chunk_status_keys::ChunkStatus::Full =>
             {
-                let chunk = match stored(read.value) {
+                let chunk = match stored(read.value, &self.blocks) {
                     Ok(chunk) => VersionedChunk {
                         version: self.durable.get(&key).copied().unwrap_or_default(),
                         chunk,
@@ -537,7 +540,7 @@ fn stored_blocks(
     ))
 }
 
-fn stored(chunk: Chunk) -> Result<StoredColumn, RegionDiskError> {
+fn stored(chunk: Chunk, blocks: &Blocks) -> Result<StoredColumn, RegionDiskError> {
     if !chunk.decode_report.is_clean() {
         tracing::warn!(
             column = ?chunk.pos,
@@ -564,26 +567,26 @@ fn stored(chunk: Chunk) -> Result<StoredColumn, RegionDiskError> {
         motion: MotionHeightmap(heights(&chunk.heightmaps.motion_blocking)?),
         no_leaves: NoLeavesHeightmap(heights(&chunk.heightmaps.motion_blocking_no_leaves)?),
     };
-    let mut block_entities = Vec::new();
-    let mut unknown_block_entities = Vec::new();
-    for compound in chunk.block_entities {
-        if compound
-            .get_string("id")
-            .and_then(GeneratedBlockEntity::kind_of)
-            .is_some()
-        {
-            block_entities.push(GeneratedBlockEntity::from_compound(&compound)?);
-        } else {
-            unknown_block_entities.push(compound);
-        }
-    }
     let mut column = StoredColumn::new(chunk.status, min_section_y, heightmaps);
     column.is_light_on = chunk.is_light_on;
     column.inhabited_time = chunk.inhabited_time;
     column.last_update = chunk.last_update;
     column.sections = dense_sections(sections, min_section_y, subsequent_y)?;
-    column.block_entities = block_entities;
-    column.unknown_block_entities = unknown_block_entities;
+    for mut compound in chunk.block_entities {
+        let Some(kind) = compound.get_string("id").and_then(BlockEntityType::read) else {
+            column.unknown_block_entities.push(compound);
+            continue;
+        };
+        let front = jigsaw_front(&column, blocks, &compound);
+        apply_load_defaults(kind, &mut compound, front);
+        if GeneratedBlockEntity::kind_of(kind.as_static_str()).is_some() {
+            column
+                .block_entities
+                .push(GeneratedBlockEntity::from_compound(&compound)?);
+        } else {
+            column.unknown_block_entities.push(compound);
+        }
+    }
     column.retrogen = chunk.retrogen;
     column.ticks = ticks;
     column.structures = chunk.structures;
@@ -591,6 +594,26 @@ fn stored(chunk: Chunk) -> Result<StoredColumn, RegionDiskError> {
     column.upgrade_data = chunk.upgrade_data;
     column.blending_data = chunk.blending_data;
     Ok(column)
+}
+
+fn jigsaw_front(column: &StoredColumn, blocks: &Blocks, compound: &NbtCompound) -> JigsawFront {
+    let (Some(x), Some(y), Some(z)) = (
+        compound.get_int("x"),
+        compound.get_int("y"),
+        compound.get_int("z"),
+    ) else {
+        return JigsawFront::default();
+    };
+    let Some(state) = column.block_state(BlockPos::new(x, y, z)) else {
+        return JigsawFront::default();
+    };
+    match blocks
+        .owner(state)
+        .and_then(|block| block.value_of(state, "orientation"))
+    {
+        Some(PropertyValue::Str(orientation)) => JigsawFront::of_orientation(orientation),
+        _ => JigsawFront::default(),
+    }
 }
 
 fn dense_sections(
@@ -898,14 +921,14 @@ mod tests {
             "MOTION_BLOCKING",
             "MOTION_BLOCKING_NO_LEAVES",
         ]);
-        assert!(stored(chunk).is_ok());
+        assert!(stored(chunk, &test_corpus().0).is_ok());
     }
 
     #[test]
     fn a_full_column_without_its_four_heightmaps_does_not_load() {
         let chunk = full_chunk_with_maps(&["WORLD_SURFACE_WG", "OCEAN_FLOOR_WG", "WORLD_SURFACE"]);
         assert!(matches!(
-            stored(chunk),
+            stored(chunk, &test_corpus().0),
             Err(RegionDiskError::MissingHeightmaps)
         ));
     }
@@ -1648,7 +1671,7 @@ mod tests {
             mcrs_minecraft_volume::ColumnLayout::new(0, 3).expect("a column extent"),
         ));
 
-        let read = stored(chunk).unwrap();
+        let read = stored(chunk, &test_corpus().0).unwrap();
 
         assert_eq!(read.min_section_y, 0);
         assert_eq!(read.sections.len(), 3);

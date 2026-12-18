@@ -1,9 +1,9 @@
-use crate::section::{NetworkSectionKind, PaletteForm, SectionEntry, SectionValue, direct_bits};
 use bitfield_struct::bitfield;
 use mcrs_minecraft_block_key::block_entity_type_keys::BlockEntityType;
 use mcrs_minecraft_chunk::section::{Biomes, Blocks};
 use mcrs_minecraft_chunk::{
-    Bits, DataLength, PackedArray, PalettedContainer, RemapError, SectionKind, VoxelId,
+    ContainerError, PalettedContainer, SectionEntry, SectionKind, VoxelId, decode_container,
+    direct_bits, encode_container,
 };
 use mcrs_minecraft_nbt::END_ID;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
@@ -12,7 +12,6 @@ use mcrs_minecraft_protocol::{
     Decode as DecodeTrait, Encode as EncodeTrait, Result, VarInt, VarLong,
 };
 use mcrs_minecraft_wire::{Decode, Encode};
-use mcrs_minecraft_wire::{decode_registry_id, encode_registry_id};
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::io::Write;
@@ -257,135 +256,6 @@ impl mcrs_minecraft_protocol::Decode<'_> for ChunkBlockUpdateEntry {
     }
 }
 
-pub fn encode_container<V: SectionEntry + Hash + Eq, const DIM: usize>(
-    container: &PalettedContainer<V, DIM>,
-    direct_bits: u32,
-    mut w: impl Write,
-) -> Result<()> {
-    const { assert!(DIM == V::Section::SIZE) };
-    let data = match container {
-        PalettedContainer::Homogeneous(value) => {
-            0u8.encode(&mut w)?;
-            return encode_registry_id((*value).into(), w);
-        }
-        PalettedContainer::Heterogeneous(data) => data,
-    };
-    match V::Section::network_form(data.entries().len(), direct_bits) {
-        PaletteForm::Single => bail!("a heterogeneous container holds two values"),
-        PaletteForm::Indirect { bits } => {
-            let width = Bits::new(bits).context("a palette index is wider than 32 bits")?;
-            (bits as u8).encode(&mut w)?;
-            VarInt(data.entries().len() as i32).encode(&mut w)?;
-            for entry in data.entries() {
-                encode_registry_id(entry.value.into(), &mut w)?;
-            }
-            write_words(data.packed_index_words(width), w)
-        }
-        PaletteForm::Direct { bits } => {
-            ensure!(
-                (1..=16).contains(&bits),
-                "a direct container cannot be packed at {bits} bits"
-            );
-            let width = Bits::new(bits).context("a direct container is wider than 32 bits")?;
-            (bits as u8).encode(&mut w)?;
-            let cells = data.cube().as_flattened().as_flattened();
-            let words =
-                PackedArray::pack_words(width, cells, |&value| u32::from(Into::<u16>::into(value)));
-            write_words(words, w)
-        }
-    }
-}
-
-fn write_words(words: impl Iterator<Item = i64>, mut w: impl Write) -> Result<()> {
-    for word in words {
-        word.encode(&mut w)?;
-    }
-    Ok(())
-}
-
-pub fn decode_container<V: SectionValue + Hash + Eq + Default, const DIM: usize>(
-    r: &mut &[u8],
-    direct_bits: u32,
-) -> Result<PalettedContainer<V, DIM>> {
-    const { assert!(DIM == V::Section::SIZE) };
-    let bits_per_entry = u8::decode(r)?;
-    if bits_per_entry == 0 {
-        return Ok(PalettedContainer::Homogeneous(read_id(r)?));
-    }
-    let storage_bits = V::Section::wire_storage_bits(bits_per_entry, direct_bits);
-    let palette = if u32::from(bits_per_entry) <= V::Section::MAX_INDIRECT_BITS {
-        let len = VarInt::decode(r)?.0;
-        let len = usize::try_from(len)
-            .ok()
-            .with_context(|| format!("negative palette length {len}"))?;
-        ensure!(
-            len <= 1 << storage_bits,
-            "a palette of {len} entries is wider than the {storage_bits} bits \
-             the entries are stored at"
-        );
-        let mut entries = Vec::with_capacity(len);
-        for index in 0..len {
-            entries.push(read_id(r).with_context(|| format!("palette entry {index}"))?);
-        }
-        Some(entries)
-    } else {
-        ensure!(
-            (1..=16).contains(&storage_bits),
-            "a direct container cannot be packed at {storage_bits} bits"
-        );
-        None
-    };
-
-    let entry_count = V::Section::ENTRY_COUNT;
-    let width = Bits::new(storage_bits)
-        .with_context(|| format!("a container cannot be packed at {storage_bits} bits"))?;
-    let words = PackedArray::packed_len(width, entry_count);
-    ensure!(
-        r.len() >= words * 8,
-        "container of {bits_per_entry} bits per entry needs {words} packed longs, \
-         but only {} bytes remain",
-        r.len()
-    );
-    let packed = (0..words)
-        .map(|_| i64::decode(r))
-        .collect::<Result<Vec<_>>>()?;
-
-    let wrong_length = |length: DataLength| {
-        mcrs_minecraft_protocol::wire::Error::invalid(format!(
-            "{} packed longs where {} fit",
-            length.found, length.expected
-        ))
-    };
-    let packed = PackedArray::new(width, &packed, entry_count).map_err(wrong_length)?;
-
-    let mut cube = Box::new([[[V::default(); DIM]; DIM]; DIM]);
-    let cells = cube.as_flattened_mut().as_flattened_mut();
-    if let Some(entries) = palette {
-        if let Some(index) = packed.first_entry_past(entries.len()) {
-            bail!("palette index {index} of {}", entries.len());
-        }
-        packed
-            .remap_into(&entries, cells)
-            .map_err(|error| match error {
-                RemapError::DataLength(length) => wrong_length(length),
-                RemapError::PaletteIndex(index) => mcrs_minecraft_protocol::wire::Error::invalid(
-                    format!("palette index {index} of {}", entries.len()),
-                ),
-            })?;
-    } else {
-        let mut ids = vec![0u16; entry_count];
-        packed.unpack_into(&mut ids).map_err(wrong_length)?;
-        for (cell, id) in cells.iter_mut().zip(ids) {
-            *cell = V::from_registry_id(id)?;
-        }
-    }
-    Ok(PalettedContainer::from_cube(cube))
-}
-
-fn read_id<V: SectionValue>(r: &mut &[u8]) -> Result<V> {
-    V::from_registry_id(decode_registry_id(r)?)
-}
-
 #[derive(Clone, PartialEq, Debug)]
 pub struct ChunkSection {
     pub non_empty_block_count: u16,
@@ -402,9 +272,11 @@ pub fn encode_section<B: SectionEntry<Section = Blocks> + Hash + Eq>(
     block_direct_bits: u32,
     biome_direct_bits: u32,
     mut w: impl Write,
-) -> Result<()> {
-    non_empty_block_count.encode(&mut w)?;
-    fluid_count.encode(&mut w)?;
+) -> Result<(), ContainerError> {
+    for count in [non_empty_block_count, fluid_count] {
+        w.write_all(&count.to_be_bytes())
+            .map_err(|error| ContainerError::Write(error.kind()))?;
+    }
     encode_container(blocks, block_direct_bits, &mut w)?;
     encode_container(biomes, biome_direct_bits, w)
 }

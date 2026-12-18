@@ -1,0 +1,23 @@
+{
+  "protocol": 773,
+  "release": "1.21.10",
+  "releases": [
+    "1.21.9",
+    "1.21.10"
+  ],
+  "world_version": 4556,
+  "jar": {
+    "sha1": "95495a7f485eedd84ce928cef5e223b757d2f764",
+    "size": 58642415
+  },
+  "item_defaults": "items.json",
+  "reports": {
+    "blocks.json": "375189fda2c2d4bc65f34a248d24c56167369fbcf5e20b6c9350dc57404c85a9",
+    "commands.json": "d044cecf0768c0b28aa85b622e2952143e6fcd5fc33dfb63b479b5afeee8b56d",
+    "datapack.json": "38df1c404588fa9688654bac70b9b4701500cb5086655f1326a9c3756bfbdd35",
+    "items.json": "a603f69c91b00e5cd337818f527128c01231e21d5c733cb52e8b73d287b8e13e",
+    "json-rpc-api-schema.json": "b81aa2e1c2383a3a012ce115ba73f6d69e5125151aa3c6284193f1b45ae30748",
+    "packets.json": "27c63f68e35f7a2662fd633b7f50ae7d321824f64d07f4fb2b2b7e1d3c63cbf8",
+    "registries.json": "8fab2ef2ca00093ed56f32ba2f712a9bd078e4c62560edb16d9bd6040b2c3df8"
+  }
+}

@@ -152,7 +152,8 @@ impl<'t, L: NameLookup> ValueReader<'t, L> {
             | Shape::Bounds(_)
             | Shape::EntrySet(_)
             | Shape::TypedNbt(_)
-            | Shape::SavedNbt(_) => self.leaf(shape, input, output),
+            | Shape::SavedNbt(_)
+            | Shape::WireStack(_) => self.leaf(shape, input, output),
         }
     }
 
@@ -200,6 +201,7 @@ impl<'t, L: NameLookup> ValueReader<'t, L> {
             | Shape::EntryOrInline { .. }
             | Shape::Choice { .. }
             | Shape::Stack
+            | Shape::WireStack(_)
             | Shape::Slots { .. } => Err(self.bad()),
         }
     }

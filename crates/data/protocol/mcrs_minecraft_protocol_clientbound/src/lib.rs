@@ -7,7 +7,6 @@ pub mod game_event;
 pub mod light_codec;
 pub mod player_list;
 pub mod recipe;
-pub mod section;
 pub mod table;
 mod teleport_flags;
 pub mod trade;

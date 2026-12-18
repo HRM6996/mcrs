@@ -5,6 +5,7 @@ use mcrs_minecraft_chunk::{BlockLight, SkyLight};
 use mcrs_minecraft_chunk_key::chunk_status_keys::ChunkStatus;
 use mcrs_minecraft_heightmap::ColumnHeightmapSet;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
+use mcrs_voxel::{BlockPos, BlockStateId, LocalPos, SectionPos};
 
 use crate::column_ticks::ColumnTicks;
 use crate::record::{BlendingData, UpgradeData};
@@ -50,6 +51,13 @@ impl StoredColumn {
             blending_data: None,
             ticks: ColumnTicks::default(),
         }
+    }
+
+    #[must_use]
+    pub fn block_state(&self, pos: BlockPos) -> Option<BlockStateId> {
+        let row = (pos.y >> SectionPos::BITS).checked_sub(self.min_section_y)?;
+        let section = self.sections.get(usize::try_from(row).ok()?)?;
+        Some(section.blocks.0.get(LocalPos::from(pos)))
     }
 
     #[must_use]

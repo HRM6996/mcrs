@@ -15,8 +15,8 @@ use mcrs_voxel::BlockPos;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BeeOccupant, ContainerData, EMPTY_LABEL, EndGatewayData, FurnaceData, HopperData, Joint,
-    SavedItem, SignText, Text, VaultConfig,
+    BeeOccupant, ContainerData, EMPTY_LABEL, EndGatewayData, FurnaceData, HopperData, JigsawFront,
+    Joint, SavedItem, SignText, Text, VaultConfig, apply_load_defaults,
 };
 
 const EMPTY_TEMPLATE_POOL: ResourceLocation<'static> = rl!("minecraft:empty");
@@ -295,7 +295,7 @@ pub enum GeneratedBlockEntity {
         current_mobs: Vec<Uuid>,
         #[serde(default, skip_serializing_if = "is_default")]
         cooldown_ends_at: i64,
-        #[serde(default, skip_serializing_if = "is_default")]
+        #[serde(default)]
         next_mob_spawns_at: i64,
         #[serde(default, skip_serializing_if = "is_default")]
         total_mobs_spawned: i32,
@@ -439,10 +439,11 @@ impl GeneratedBlockEntity {
         nbt: &NbtCompound,
         pos: BlockPos,
         loot_seed: Option<i64>,
+        front: JigsawFront,
     ) -> Result<Option<Self>, mcrs_minecraft_nbt::Error> {
-        if nbt.get_string("id").and_then(Self::kind_of).is_none() {
+        let Some(kind) = nbt.get_string("id").and_then(Self::kind_of) else {
             return Ok(None);
-        }
+        };
         let mut compound = nbt.clone();
         let seed = loot_seed.filter(|_| nbt.get("LootTable").is_some());
         compound.child_tags.retain(|(key, _)| {
@@ -454,6 +455,7 @@ impl GeneratedBlockEntity {
         if let Some(seed) = seed {
             compound.put_long("LootTableSeed", seed);
         }
+        apply_load_defaults(kind, &mut compound, front);
         let mut entity = Self::from_compound(&compound)?;
         if let GeneratedBlockEntity::Sign {
             front_text,

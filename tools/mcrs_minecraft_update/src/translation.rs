@@ -1,0 +1,623 @@
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::fs;
+use std::path::Path;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::error::UpdateError;
+use crate::generator::ServerJar;
+use crate::release;
+
+const ITEM_REGISTRY: &str = "minecraft:item";
+const ITEMS_REPORT: &str = "items.json";
+const ITEM_COMPONENTS: &str = "minecraft/components/item";
+const NAMESPACE: &str = "minecraft:";
+const TRANSLATION_ROOT: &str = "assets/mcrs/protocol_translation";
+
+pub struct Table {
+    pub file: &'static str,
+    pub text: String,
+}
+
+#[derive(Deserialize)]
+struct Id {
+    protocol_id: u32,
+}
+
+#[derive(Deserialize)]
+struct Registry {
+    entries: BTreeMap<String, Id>,
+}
+
+#[derive(Deserialize)]
+struct DataPack {
+    registries: BTreeMap<String, DataRegistry>,
+}
+
+#[derive(Deserialize)]
+struct DataRegistry {
+    elements: bool,
+}
+
+#[derive(Deserialize)]
+struct Block {
+    #[serde(default)]
+    properties: BTreeMap<String, Vec<String>>,
+    states: Vec<State>,
+}
+
+#[derive(Deserialize)]
+struct State {
+    id: u32,
+    #[serde(default)]
+    properties: BTreeMap<String, String>,
+    #[serde(default)]
+    default: bool,
+}
+
+#[derive(Deserialize)]
+struct Defaults {
+    components: Value,
+}
+
+#[derive(Serialize)]
+struct PropertyRow<'a> {
+    name: &'a str,
+    values: &'a [String],
+}
+
+#[derive(Serialize)]
+struct BlockRow<'a> {
+    name: &'a str,
+    first_state: u32,
+    default_offset: u32,
+    properties: Vec<PropertyRow<'a>>,
+}
+
+#[derive(Serialize)]
+struct JarRow<'a> {
+    sha1: &'a str,
+    size: u64,
+}
+
+#[derive(Serialize)]
+struct Schema<'a> {
+    protocol: i32,
+    release: &'a str,
+    releases: &'a [String],
+    world_version: i32,
+    jar: JarRow<'a>,
+    item_defaults: &'a str,
+    reports: BTreeMap<String, String>,
+}
+
+pub fn tables(
+    jar: &ServerJar,
+    releases: &[String],
+    reports: &Path,
+) -> Result<Vec<Table>, UpdateError> {
+    let release = jar.version.id.as_str();
+    let registries: BTreeMap<String, Registry> = read(reports, "registries.json")?;
+    let items = registries
+        .get(ITEM_REGISTRY)
+        .ok_or_else(|| invalid(release, format!("no {ITEM_REGISTRY} registry")))?;
+    let items = ordered(release, ITEM_REGISTRY, &items.entries)?;
+    let (source, defaults) = item_defaults(release, reports, &items)?;
+    let schema = Schema {
+        protocol: jar.version.protocol_version,
+        release,
+        releases,
+        world_version: jar.version.world_version,
+        jar: JarRow {
+            sha1: &jar.sha1,
+            size: jar.size,
+        },
+        item_defaults: source,
+        reports: fingerprints(release, reports)?,
+    };
+    Ok(vec![
+        Table {
+            file: "schema.json",
+            text: release::pretty(&schema)?,
+        },
+        Table {
+            file: "packets.json",
+            text: packets(release, reports)?,
+        },
+        Table {
+            file: "registries.json",
+            text: registry_names(release, &registries)?,
+        },
+        Table {
+            file: "data_registries.json",
+            text: data_registries(reports)?,
+        },
+        Table {
+            file: "blocks.json",
+            text: blocks(release, reports)?,
+        },
+        Table {
+            file: "item_defaults.json",
+            text: defaults,
+        },
+    ])
+}
+
+pub fn write(root: &Path, protocol: i32, tables: &[Table]) -> Result<(), UpdateError> {
+    let dir = root.join(TRANSLATION_ROOT).join(protocol.to_string());
+    match fs::remove_dir_all(&dir) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(UpdateError::io(&dir, error));
+        }
+        _ => {}
+    }
+    fs::create_dir_all(&dir).map_err(|error| UpdateError::io(&dir, error))?;
+    for table in tables {
+        let path = dir.join(table.file);
+        fs::write(&path, &table.text).map_err(|error| UpdateError::io(&path, error))?;
+    }
+    Ok(())
+}
+
+fn invalid(release: &str, what: impl Into<String>) -> UpdateError {
+    UpdateError::Table {
+        release: release.to_owned(),
+        what: what.into(),
+    }
+}
+
+fn read<T: DeserializeOwned>(reports: &Path, name: &str) -> Result<T, UpdateError> {
+    let path = reports.join(name);
+    let bytes = fs::read(&path).map_err(|error| UpdateError::io(&path, error))?;
+    serde_json::from_slice(&bytes).map_err(|error| UpdateError::json(name, error))
+}
+
+fn compact(value: &impl Serialize) -> Result<String, UpdateError> {
+    serde_json::to_string(value).map_err(|error| UpdateError::json("a generated row", error))
+}
+
+fn object(rows: &[(String, String)]) -> Result<String, UpdateError> {
+    let mut text = String::from("{\n");
+    for (index, (key, value)) in rows.iter().enumerate() {
+        text.push_str(&compact(key)?);
+        text.push(':');
+        text.push_str(value);
+        text.push_str(if index + 1 == rows.len() { "\n" } else { ",\n" });
+    }
+    text.push_str("}\n");
+    Ok(text)
+}
+
+fn ordered<'a>(
+    release: &str,
+    what: &str,
+    entries: &'a BTreeMap<String, Id>,
+) -> Result<Vec<&'a str>, UpdateError> {
+    let mut sorted: Vec<(&str, u32)> = entries
+        .iter()
+        .map(|(name, id)| (name.as_str(), id.protocol_id))
+        .collect();
+    sorted.sort_by_key(|&(_, id)| id);
+    for (index, &(name, id)) in sorted.iter().enumerate() {
+        if usize::try_from(id) != Ok(index) {
+            return Err(invalid(
+                release,
+                format!("{what}: {name} has id {id} where the dense id {index} is due"),
+            ));
+        }
+    }
+    Ok(sorted.into_iter().map(|(name, _)| name).collect())
+}
+
+fn packets(release: &str, reports: &Path) -> Result<String, UpdateError> {
+    let report: BTreeMap<String, BTreeMap<String, BTreeMap<String, Id>>> =
+        read(reports, "packets.json")?;
+    let mut rows = Vec::new();
+    for (state, directions) in &report {
+        for (direction, packets) in directions {
+            let what = format!("{state}/{direction}");
+            let names = ordered(release, &what, packets)?;
+            rows.push((what, compact(&names)?));
+        }
+    }
+    object(&rows)
+}
+
+fn registry_names(
+    release: &str,
+    registries: &BTreeMap<String, Registry>,
+) -> Result<String, UpdateError> {
+    let mut rows = Vec::new();
+    for (key, registry) in registries {
+        let names = ordered(release, key, &registry.entries)?;
+        rows.push((key.clone(), compact(&names)?));
+    }
+    object(&rows)
+}
+
+fn data_registries(reports: &Path) -> Result<String, UpdateError> {
+    let report: DataPack = read(reports, "datapack.json")?;
+    let names: Vec<&str> = report
+        .registries
+        .iter()
+        .filter(|(_, registry)| registry.elements)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    Ok(format!("{}\n", compact(&names)?))
+}
+
+fn block_row<'a>(
+    release: &str,
+    name: &'a str,
+    block: &'a Block,
+) -> Result<BlockRow<'a>, UpdateError> {
+    let mut states: Vec<&State> = block.states.iter().collect();
+    states.sort_by_key(|state| state.id);
+    let first = states
+        .first()
+        .map(|state| state.id)
+        .ok_or_else(|| invalid(release, format!("{name} has no state")))?;
+    let count = block
+        .properties
+        .values()
+        .try_fold(1usize, |count, values| count.checked_mul(values.len()))
+        .filter(|&count| count == states.len())
+        .ok_or_else(|| {
+            invalid(
+                release,
+                format!("{name}: the states are not the product of the properties"),
+            )
+        })?;
+    let mut stride = count;
+    let columns: Vec<(&String, &Vec<String>, usize)> = block
+        .properties
+        .iter()
+        .map(|(property, values)| {
+            stride /= values.len();
+            (property, values, stride)
+        })
+        .collect();
+    let mut default_offset = None;
+    for (index, state) in states.iter().enumerate() {
+        let offset = u32::try_from(index)
+            .map_err(|_| invalid(release, format!("{name}: too many states")))?;
+        if first.checked_add(offset) != Some(state.id) {
+            return Err(invalid(release, format!("{name}: state ids are not dense")));
+        }
+        if state.properties.len() != columns.len() {
+            return Err(invalid(
+                release,
+                format!(
+                    "{name}: state {} has other properties than the block",
+                    state.id
+                ),
+            ));
+        }
+        for &(property, values, stride) in &columns {
+            let expected = values.get(index / stride % values.len());
+            if state.properties.get(property) != expected {
+                return Err(invalid(
+                    release,
+                    format!(
+                        "{name}: state {} breaks the property order at {property}",
+                        state.id
+                    ),
+                ));
+            }
+        }
+        if state.default && default_offset.replace(offset).is_some() {
+            return Err(invalid(release, format!("{name}: two default states")));
+        }
+    }
+    let default_offset =
+        default_offset.ok_or_else(|| invalid(release, format!("{name}: no default state")))?;
+    Ok(BlockRow {
+        name,
+        first_state: first,
+        default_offset,
+        properties: columns
+            .iter()
+            .map(|&(name, values, _)| PropertyRow { name, values })
+            .collect(),
+    })
+}
+
+fn blocks(release: &str, reports: &Path) -> Result<String, UpdateError> {
+    let report: BTreeMap<String, Block> = read(reports, "blocks.json")?;
+    let mut rows = report
+        .iter()
+        .map(|(name, block)| block_row(release, name, block))
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.sort_by_key(|row| row.first_state);
+    let mut next = 0u32;
+    let mut lines = Vec::with_capacity(rows.len());
+    for row in &rows {
+        if row.first_state != next {
+            return Err(invalid(
+                release,
+                format!("{}: the state ids are not dense", row.name),
+            ));
+        }
+        let count: usize = row
+            .properties
+            .iter()
+            .map(|property| property.values.len())
+            .product();
+        next = u32::try_from(count)
+            .ok()
+            .and_then(|count| next.checked_add(count))
+            .ok_or_else(|| invalid(release, "the state count overflows"))?;
+        lines.push(compact(row)?);
+    }
+    Ok(format!(
+        "{{\"state_count\":{next},\"blocks\":[\n{}\n]}}\n",
+        lines.join(",\n")
+    ))
+}
+
+fn item_defaults(
+    release: &str,
+    reports: &Path,
+    items: &[&str],
+) -> Result<(&'static str, String), UpdateError> {
+    let mut rows = Vec::with_capacity(items.len());
+    let source = if reports.join(ITEMS_REPORT).is_file() {
+        let report: BTreeMap<String, Defaults> = read(reports, ITEMS_REPORT)?;
+        for &item in items {
+            let defaults = report
+                .get(item)
+                .ok_or_else(|| invalid(release, format!("{ITEMS_REPORT} has no {item}")))?;
+            rows.push((item.to_owned(), compact(&defaults.components)?));
+        }
+        ITEMS_REPORT
+    } else if reports.join(ITEM_COMPONENTS).is_dir() {
+        for &item in items {
+            let path = item.strip_prefix(NAMESPACE).ok_or_else(|| {
+                invalid(release, format!("{item} is not in the minecraft namespace"))
+            })?;
+            let defaults: Defaults = read(reports, &format!("{ITEM_COMPONENTS}/{path}.json"))?;
+            rows.push((item.to_owned(), compact(&defaults.components)?));
+        }
+        ITEM_COMPONENTS
+    } else {
+        return Err(invalid(
+            release,
+            format!("neither {ITEMS_REPORT} nor {ITEM_COMPONENTS} exists"),
+        ));
+    };
+    Ok((source, object(&rows)?))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+fn fingerprints(release: &str, reports: &Path) -> Result<BTreeMap<String, String>, UpdateError> {
+    let mut prints = BTreeMap::new();
+    let entries = fs::read_dir(reports).map_err(|error| UpdateError::io(reports, error))?;
+    for entry in entries {
+        let path = entry
+            .map_err(|error| UpdateError::io(reports, error))?
+            .path();
+        let name = path.file_name().and_then(|name| name.to_str());
+        if let Some(name) = name.filter(|name| name.ends_with(".json")) {
+            let bytes = fs::read(&path).map_err(|error| UpdateError::io(&path, error))?;
+            prints.insert(name.to_owned(), sha256_hex(&bytes));
+        }
+    }
+    let components = reports.join(ITEM_COMPONENTS);
+    if components.is_dir() {
+        let mut listing = BTreeMap::new();
+        let entries =
+            fs::read_dir(&components).map_err(|error| UpdateError::io(&components, error))?;
+        for entry in entries {
+            let path = entry
+                .map_err(|error| UpdateError::io(&components, error))?
+                .path();
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| invalid(release, "a component file has no name"))?
+                .to_owned();
+            let bytes = fs::read(&path).map_err(|error| UpdateError::io(&path, error))?;
+            listing.insert(name, sha256_hex(&bytes));
+        }
+        let listing: String = listing
+            .iter()
+            .map(|(name, hash)| format!("{name} {hash}\n"))
+            .collect();
+        prints.insert(ITEM_COMPONENTS.to_owned(), sha256_hex(listing.as_bytes()));
+    }
+    Ok(prints)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::generator::JarVersion;
+    use crate::testing::scratch;
+
+    fn jar() -> ServerJar {
+        ServerJar {
+            version: JarVersion {
+                id: "1.0".to_owned(),
+                world_version: 7,
+                protocol_version: 42,
+            },
+            sha1: "ab".to_owned(),
+            size: 3,
+            path: std::path::PathBuf::new(),
+        }
+    }
+
+    fn state(id: u32, facing: &str, lit: &str, default: bool) -> serde_json::Value {
+        json!({"id": id, "properties": {"facing": facing, "lit": lit}, "default": default})
+    }
+
+    fn reports(blocks: serde_json::Value, items: Option<serde_json::Value>) -> std::path::PathBuf {
+        let dir = scratch("translation");
+        let put = |name: &str, value: serde_json::Value| {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, value.to_string()).unwrap();
+        };
+        put("blocks.json", blocks);
+        put(
+            "datapack.json",
+            json!({"registries": {
+                "minecraft:worldgen/structure": {"elements": true, "stable": false, "tags": true},
+                "minecraft:advancement": {"elements": true, "stable": true, "tags": true},
+                "minecraft:item": {"elements": false, "stable": true, "tags": true}
+            }}),
+        );
+        put(
+            "packets.json",
+            json!({"play": {"clientbound": {"b:two": {"protocol_id": 1}, "b:one": {"protocol_id": 0}}}}),
+        );
+        put(
+            "registries.json",
+            json!({"minecraft:item": {"protocol_id": 0, "entries": {"minecraft:rock": {"protocol_id": 1}, "minecraft:air": {"protocol_id": 0}}}}),
+        );
+        match items {
+            Some(items) => put("items.json", items),
+            None => {
+                for (name, defaults) in [
+                    ("air", json!({})),
+                    ("rock", json!({"minecraft:max_stack_size": 64})),
+                ] {
+                    put(
+                        &format!("{ITEM_COMPONENTS}/{name}.json"),
+                        json!({"components": defaults}),
+                    );
+                }
+            }
+        }
+        dir
+    }
+
+    fn blocks(second_start: u32) -> serde_json::Value {
+        json!({
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:lamp": {
+                "properties": {"facing": ["north", "south"], "lit": ["true", "false"]},
+                "states": [
+                    state(second_start, "north", "true", false),
+                    state(second_start + 1, "north", "false", true),
+                    state(second_start + 2, "south", "true", false),
+                    state(second_start + 3, "south", "false", false),
+                ]
+            }
+        })
+    }
+
+    fn text<'a>(tables: &'a [Table], file: &str) -> &'a str {
+        &tables.iter().find(|table| table.file == file).unwrap().text
+    }
+
+    #[test]
+    fn the_tables_are_dense_name_lists_and_a_block_digest() {
+        let dir = reports(blocks(1), None);
+        let tables = tables(&jar(), &[], &dir).unwrap();
+
+        assert_eq!(
+            text(&tables, "packets.json"),
+            "{\n\"play/clientbound\":[\"b:one\",\"b:two\"]\n}\n"
+        );
+        assert_eq!(
+            text(&tables, "registries.json"),
+            "{\n\"minecraft:item\":[\"minecraft:air\",\"minecraft:rock\"]\n}\n"
+        );
+        assert_eq!(
+            text(&tables, "data_registries.json"),
+            "[\"minecraft:advancement\",\"minecraft:worldgen/structure\"]\n"
+        );
+        assert_eq!(
+            text(&tables, "blocks.json"),
+            "{\"state_count\":5,\"blocks\":[\n\
+             {\"name\":\"minecraft:air\",\"first_state\":0,\"default_offset\":0,\"properties\":[]},\n\
+             {\"name\":\"minecraft:lamp\",\"first_state\":1,\"default_offset\":1,\"properties\":[\
+             {\"name\":\"facing\",\"values\":[\"north\",\"south\"]},\
+             {\"name\":\"lit\",\"values\":[\"true\",\"false\"]}]}\n]}\n"
+        );
+        assert_eq!(
+            text(&tables, "item_defaults.json"),
+            "{\n\"minecraft:air\":{},\n\"minecraft:rock\":{\"minecraft:max_stack_size\":64}\n}\n"
+        );
+    }
+
+    #[test]
+    fn both_item_sources_give_one_table() {
+        let from_files = reports(blocks(1), None);
+        let from_report = reports(
+            blocks(1),
+            Some(json!({
+                "minecraft:rock": {"components": {"minecraft:max_stack_size": 64}},
+                "minecraft:air": {"components": {}}
+            })),
+        );
+
+        let files = tables(&jar(), &[], &from_files).unwrap();
+        let report = tables(&jar(), &[], &from_report).unwrap();
+
+        assert_eq!(
+            text(&files, "item_defaults.json"),
+            text(&report, "item_defaults.json")
+        );
+        assert!(text(&files, "schema.json").contains(ITEM_COMPONENTS));
+        assert!(text(&report, "schema.json").contains(ITEMS_REPORT));
+    }
+
+    #[test]
+    fn a_block_whose_states_break_the_property_order_is_refused() {
+        let mut swapped = blocks(1);
+        let states = swapped["minecraft:lamp"]["states"].as_array_mut().unwrap();
+        let second = states[1]["properties"].take();
+        states[1]["properties"] = states[2]["properties"].take();
+        states[2]["properties"] = second;
+        let mut gap = blocks(1);
+        gap["minecraft:lamp"]["states"][3]["id"] = json!(9);
+        for (name, blocks, expected) in [
+            ("a state order", swapped, "breaks the property order"),
+            ("a state id gap", gap, "not dense"),
+            ("a hole between blocks", blocks(2), "not dense"),
+        ] {
+            let error = tables(&jar(), &[], &reports(blocks, None)).err().unwrap();
+            assert!(error.to_string().contains(expected), "{name}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_missing_item_source_is_an_error() {
+        let dir = reports(blocks(1), None);
+        fs::remove_dir_all(dir.join("minecraft")).unwrap();
+
+        let error = tables(&jar(), &[], &dir).err().unwrap();
+
+        assert!(error.to_string().contains(ITEM_COMPONENTS), "{error}");
+    }
+
+    #[test]
+    fn a_hole_in_the_packet_ids_is_refused() {
+        let dir = reports(blocks(1), None);
+        fs::write(
+            dir.join("packets.json"),
+            json!({"play": {"clientbound": {"b:one": {"protocol_id": 0}, "b:two": {"protocol_id": 2}}}}).to_string(),
+        )
+        .unwrap();
+
+        let error = tables(&jar(), &[], &dir).err().unwrap();
+
+        assert!(error.to_string().contains("b:two"), "{error}");
+    }
+}

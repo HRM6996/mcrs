@@ -16,8 +16,9 @@ use crate::wire::read_wire_not_empty;
 use crate::wire::write_wire;
 use crate::wire_frame::WireFrame;
 use crate::wire_frame::codec_error;
-use crate::wire_scan::scan_types;
+use crate::wire_scan::scan_wire;
 use mcrs_minecraft_item_shape::NameLookup;
+use mcrs_minecraft_item_shape::shapes::SHAPES;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct WireStack(WireFrame);
@@ -73,9 +74,10 @@ impl WireStack {
 
     pub fn added_types(&self) -> Result<Vec<ComponentType>, WireError> {
         let mut added = Vec::new();
-        scan_types(
+        scan_wire(
+            &SHAPES,
             &mut self.bytes(),
-            &mut |component| added.push(component),
+            &mut |component, _| added.push(component),
             &mut |_| {},
         )?;
         Ok(added)
@@ -83,9 +85,14 @@ impl WireStack {
 
     pub fn removed_types(&self) -> Result<Vec<ComponentType>, WireError> {
         let mut removed = Vec::new();
-        scan_types(&mut self.bytes(), &mut |_| {}, &mut |component| {
-            removed.push(component);
-        })?;
+        scan_wire(
+            &SHAPES,
+            &mut self.bytes(),
+            &mut |_, _| {},
+            &mut |component| {
+                removed.push(component);
+            },
+        )?;
         Ok(removed)
     }
 }

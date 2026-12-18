@@ -110,6 +110,54 @@ replaced:
 The Gradle tasks run through `tools/vanilla-oracle/gradlew` with `--no-daemon`.
 The first run downloads the game and its libraries.
 
+## Reports of any release
+
+```sh
+cargo run -p mcrs_minecraft_update -- reports <version id> --out <directory>
+cargo run -p mcrs_minecraft_update -- translation <version id>...
+```
+
+`reports` resolves the release in the launcher manifest, checks the package descriptor against the
+manifest SHA-1, downloads the server jar and checks its SHA-1 and size. It caches the jar under
+`target/update-reports/<id>/`, runs the data generator of the jar with `java` from the path, and
+writes the generator output into the directory. It writes no tracked file and does not touch
+`assets/minecraft/version.json`.
+
+`translation` runs that for each release and writes the tables of one protocol under
+`assets/mcrs/protocol_translation/<protocol>/`. The protocol is the one the jar states in its `version.json`.
+Name one representative release for each protocol; two releases of one protocol are an error. The
+files are:
+
+- `schema.json`: protocol, release, world version, jar SHA-1 and size, the source of the item
+  defaults and the SHA-256 of each report file of the run.
+- `packets.json`: the packet names of each `state/direction`, in packet id order.
+- `registries.json`: the entry names of each built-in registry, in protocol id order.
+- `data_registries.json`: the names of the data registries of `datapack.json` that have elements, sorted.
+- `blocks.json`: one row for each block with its first state id, the offset of its default state
+  and its properties in state order. The tool checks that the states of each block are the
+  product of its properties, last property fastest, and that the ids are dense.
+- `item_defaults.json`: the default components of each item in item id order. A release that
+  writes `items.json` is the source; else the files of `minecraft/components/item`; else the run
+  fails.
+
+The tool fails when an id is not dense, a state breaks the property order, or a source is absent.
+The output holds no clock value, so a second run writes the same bytes. The tool needs Java 25 for
+every release 1.21.7 to 26.4.
+
+## The remap tables
+
+```sh
+cargo run -p mcrs_minecraft_update -- translation-remap
+```
+
+`translation-remap` reads `assets/mcrs/protocol_translation` and `assets/minecraft/version.json`,
+and needs no network. It writes `assets/mcrs/protocol_translation/remap.bin`, the files
+`generated/tables.rs` and `generated/packet_ids.rs` of the crate
+`mcrs_minecraft_protocol_translation_core`, and the file `generated/tables.rs` of the crate
+`mcrs_minecraft_protocol_translation_777`. Run it after `translation` and after a change of a
+manifest file. The output holds no clock value, so a second
+run writes the same bytes.
+
 ## The names report
 
 ```sh

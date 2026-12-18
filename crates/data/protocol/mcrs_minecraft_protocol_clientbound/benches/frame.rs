@@ -3,6 +3,7 @@ use std::hint::black_box;
 
 use anyhow::Context;
 use criterion::{BatchSize, Criterion};
+use mcrs_minecraft_chunk::direct_bits;
 use mcrs_minecraft_chunk::section::{Biomes, Blocks};
 use mcrs_minecraft_chunk::{PalettedContainer, SectionKind, VoxelId};
 use mcrs_minecraft_protocol::{CompressionThreshold, PacketDecoder, PacketEncoder, VarInt};
@@ -10,7 +11,6 @@ use mcrs_minecraft_protocol_clientbound::chunk::{LightChunk, encode_section};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundLevelChunkWithLight, ClientboundMoveEntityPosRot, VecDelta,
 };
-use mcrs_minecraft_protocol_clientbound::section::direct_bits;
 use mcrs_minecraft_protocol_clientbound::{ChunkData, LightData};
 use mcrs_minecraft_protocol_field::ByteAngle;
 use mcrs_voxel::ColumnPos;

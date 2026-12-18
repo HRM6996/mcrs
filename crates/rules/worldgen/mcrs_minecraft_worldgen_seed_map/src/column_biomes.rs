@@ -4,15 +4,15 @@ use crate::end_biomes::{EndBiomes, is_central_end_chunk};
 use crate::multi_noise_biomes::{BiomeTableError, MultiNoiseBiomeTable, climate_target_at};
 use core::num::NonZeroUsize;
 use glam::IVec3;
-use mcrs_minecraft_biome::quart_pos::QuartPos;
 use mcrs_minecraft_biome::source::{
     BetaLandBiome, BiomeSource, MultiNoiseBiomeSource, beta_biome_from_climate,
 };
-use mcrs_minecraft_biome::zoom::{CellTerms, FiddleCache, obfuscate_seed, upscale_at};
 use mcrs_minecraft_chunk::VoxelPalette;
 use mcrs_minecraft_chunk::voxel_palette::BiomePalette;
 use mcrs_minecraft_noise::sample_grid::GridStep;
 use mcrs_minecraft_noise::sample_grid::SampleGrid;
+use mcrs_minecraft_random::QuartPos;
+use mcrs_minecraft_random::zoom::{CellTerms, FiddleCache, obfuscate_seed, upscale_at};
 use mcrs_minecraft_resource_id::{Id, NarrowError};
 use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_minecraft_worldgen_density::program::Workspace;
@@ -600,11 +600,11 @@ pub fn upscale_biomes(
 mod tests {
     use crate::column_biomes::{BiomeGrid, upscale_biomes};
     use glam::IVec3;
-    use mcrs_minecraft_biome::quart_pos::QuartPos;
-    use mcrs_minecraft_biome::zoom::{FiddleCache, obfuscate_seed, quart_cell};
     use mcrs_minecraft_chunk::{PalettedContainer, VoxelPalette};
     use mcrs_minecraft_noise::sample_grid::GridStep;
     use mcrs_minecraft_noise::sample_grid::SampleGrid;
+    use mcrs_minecraft_random::QuartPos;
+    use mcrs_minecraft_random::zoom::{FiddleCache, obfuscate_seed, quart_cell};
     use mcrs_minecraft_volume::ColumnLayout;
     use mcrs_voxel::BlockPos;
 

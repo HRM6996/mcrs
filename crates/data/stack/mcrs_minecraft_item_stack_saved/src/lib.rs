@@ -5,7 +5,6 @@ mod nbt_depth;
 mod saved;
 mod saved_bytes;
 
-pub use nbt_depth::check_nbt_depth;
 pub use saved::SlotStack;
 pub use saved::read_saved;
 pub use saved::read_saved_optional;

@@ -1,0 +1,22 @@
+{
+  "protocol": 776,
+  "release": "26.2",
+  "releases": [
+    "26.2"
+  ],
+  "world_version": 4903,
+  "jar": {
+    "sha1": "823e2250d24b3ddac457a60c92a6a941943fcd6a",
+    "size": 60894273
+  },
+  "item_defaults": "minecraft/components/item",
+  "reports": {
+    "blocks.json": "dec22eb9547b0bbea396cbf35569f7ec81b7be662775ce03dc2236227473af7b",
+    "commands.json": "0581ab77ff7d7cc9900f99da8e24c9fc8acc57f4a4177e19c29273b2148c9ced",
+    "datapack.json": "3f3c8bcc5860f7b6e3ed527029625558325fa4f2e8eaac0e7ff636450d5221cc",
+    "json-rpc-api-schema.json": "4c5c663a62b13e71644b09694337fd083f387ba3ed6b5253a4dca3d01cab1392",
+    "minecraft/components/item": "c1abbe5944cd585be8988f16dd8be018d6cf91eeeb1ba1d42f328e9a6df2fbcd",
+    "packets.json": "02ab88951f242b28cc91e77c9f05815982b155ce8ab8b93af54aab48f4d4cb57",
+    "registries.json": "9f34d4deb0b494627f6a1a1590e7fb21c11a3949d84bacb59a304e6315287b24"
+  }
+}

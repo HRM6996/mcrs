@@ -20,6 +20,8 @@ pub use wire::write_wire;
 pub use wire::write_wire_not_empty;
 pub use wire_error::WireError;
 pub use wire_item_cost::WireItemCost;
+pub use wire_scan::WireHead;
+pub use wire_scan::scan_wire;
 pub use wire_stack::WireStack;
 pub use wire_stack_with_length::WireStackWithLength;
 pub use wire_template::WireTemplate;

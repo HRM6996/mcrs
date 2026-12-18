@@ -6,6 +6,7 @@ use mcrs_minecraft_reports::ReportError;
 use mcrs_minecraft_resource::InvalidResourceLocation;
 use thiserror::Error;
 
+use crate::item_shapes::DELTAS;
 use crate::shape_file::SHAPES;
 
 #[derive(Debug, Error)]
@@ -156,6 +157,29 @@ pub enum KeysError {
     TooManyFields { name: String },
     #[error("{}: nodes: two fields give the constant {constant}", SHAPES)]
     FieldConstantTwice { constant: String },
+    #[error("{path}: {source}")]
+    DeltaParse {
+        path: String,
+        source: serde_json::Error,
+    },
+    #[error("{path}: the delta is for {older} and {newer}, not for the protocols of its name")]
+    DeltaSchemas {
+        path: String,
+        older: u32,
+        newer: u32,
+    },
+    #[error("{DELTAS}/{name}: not a delta named <n>-<n+1>.json")]
+    DeltaName { name: String },
+    #[error("{DELTAS}: no delta for {protocol}, but one exists below it")]
+    DeltaGap { protocol: u32 },
+    #[error("{DELTAS}: {protocol}: {name}: not in the registry")]
+    DeltaUnknownRoot { protocol: u32, name: String },
+    #[error("{DELTAS}: {protocol}: {name}: the file of the newer protocol has no such root")]
+    DeltaChangesAbsent { protocol: u32, name: String },
+    #[error("{DELTAS}: {protocol}: {name}: the file of the newer protocol has the root already")]
+    DeltaAddsPresent { protocol: u32, name: String },
+    #[error("{DELTAS}: {protocol}: {name}: the entry changes nothing")]
+    DeltaNoOp { protocol: u32, name: String },
     #[error("a node without a slot")]
     NoSlot,
     #[error("a named node is a use of {name}")]

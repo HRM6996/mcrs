@@ -1,7 +1,8 @@
-use crate::quart_pos::QuartPos;
+use crate::QuartPos;
+use alloc::vec::Vec;
+use core::array;
 use mcrs_voxel::BlockPos;
 use sha2::{Digest, Sha256};
-use std::array;
 
 pub fn obfuscate_seed(seed: i64) -> i64 {
     let digest: [u8; 32] = Sha256::digest(seed.to_le_bytes()).into();
@@ -27,7 +28,7 @@ pub fn upscale_at<B: Copy>(
     CellTerms::of(fiddles).nearest(&corners, pos)
 }
 
-fn cell_corners<B>(pos: BlockPos, mut corner: impl FnMut(QuartPos) -> B) -> [B; 8] {
+pub fn cell_corners<B>(pos: BlockPos, mut corner: impl FnMut(QuartPos) -> B) -> [B; 8] {
     let (x, y, z) = ((pos.x - 2) >> 2, (pos.y - 2) >> 2, (pos.z - 2) >> 2);
     [
         corner(QuartPos::new(x, y, z)),

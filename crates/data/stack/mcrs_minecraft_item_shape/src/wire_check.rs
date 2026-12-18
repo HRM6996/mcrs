@@ -4,7 +4,9 @@ use mcrs_minecraft_wire::Decode;
 use mcrs_minecraft_wire::ErrorKind;
 use mcrs_minecraft_wire::VarInt;
 
+use crate::name_table::NameTable;
 use crate::shape::ArrayForm;
+use crate::shape::EmptyStack;
 use crate::shape::Field;
 use crate::shape::FieldDefault;
 use crate::shape::Held;
@@ -20,12 +22,95 @@ use crate::shape::Tag;
 use crate::shape::Wire;
 use crate::shape::Write;
 use crate::shape_error::ShapeError;
+use crate::wire_sink::Cut;
+use crate::wire_sink::IdForm;
+use crate::wire_sink::Patch;
+use crate::wire_sink::Token;
+
+pub trait WireSink<'a> {
+    type Mark: Copy;
+
+    fn entry(
+        &mut self,
+        table: NameTable,
+        id: i32,
+        form: IdForm,
+        token: Token<'a>,
+    ) -> Result<i32, ShapeError>;
+
+    fn component(&mut self, raw: i32, token: Token<'a>) -> Result<Patch, ShapeError>;
+
+    fn takes(&self, _component: ComponentType) -> bool {
+        false
+    }
+
+    fn value(
+        &mut self,
+        walk: WireCheck<'_>,
+        _component: ComponentType,
+        root: NodeId,
+        input: &mut &'a [u8],
+        level: u32,
+    ) -> Result<(), ShapeError>
+    where
+        Self: Sized,
+    {
+        walk.value(root, input, level, self)
+    }
+
+    fn hold(&mut self, count: Token<'a>) -> Result<Self::Mark, ShapeError>;
+
+    fn recount(&mut self, mark: Self::Mark, count: u32) -> Result<(), ShapeError>;
+
+    fn cut(&mut self, from: &'a [u8], to: &'a [u8], kind: Cut) -> Result<(), ShapeError>;
+
+    fn text(&mut self, _token: Token<'a>) -> Result<(), ShapeError> {
+        Ok(())
+    }
+}
+
+pub struct CheckOnly;
+
+impl<'a> WireSink<'a> for CheckOnly {
+    type Mark = ();
+
+    #[inline]
+    fn entry(
+        &mut self,
+        _table: NameTable,
+        id: i32,
+        _form: IdForm,
+        _token: Token<'a>,
+    ) -> Result<i32, ShapeError> {
+        Ok(id)
+    }
+
+    #[inline]
+    fn component(&mut self, raw: i32, _token: Token<'a>) -> Result<Patch, ShapeError> {
+        Ok(Patch::Keep(raw))
+    }
+
+    #[inline]
+    fn hold(&mut self, _count: Token<'a>) -> Result<(), ShapeError> {
+        Ok(())
+    }
+
+    #[inline]
+    fn recount(&mut self, _mark: (), _count: u32) -> Result<(), ShapeError> {
+        Ok(())
+    }
+
+    #[inline]
+    fn cut(&mut self, _from: &'a [u8], _to: &'a [u8], _kind: Cut) -> Result<(), ShapeError> {
+        Ok(())
+    }
+}
 
 const NAME_MAX: u32 = 32767;
 const BYTES_PER_CHAR: u64 = 3;
 
 #[derive(Clone, Copy)]
-pub(crate) struct WireCheck<'t> {
+pub struct WireCheck<'t> {
     nodes: &'t [Shape],
     components: &'t [Root],
     predicate_count: usize,
@@ -47,51 +132,65 @@ impl<'t> WireCheck<'t> {
         }
     }
 
-    fn of(self, component: ComponentType) -> Self {
+    fn of(&self, component: ComponentType) -> Self {
         Self {
             root: RootId::Component(component),
-            ..self
+            ..*self
         }
     }
 
-    fn root(self, component: ComponentType) -> Option<NodeId> {
+    fn root(&self, component: ComponentType) -> Option<NodeId> {
         self.components
             .get(usize::from(component.0))
             .map(|root| root.node)
     }
 
-    fn bad(self) -> ShapeError {
+    fn bad(&self) -> ShapeError {
         ShapeError::bad_shape(self.root)
     }
 
-    pub(crate) fn value(
-        self,
+    #[must_use]
+    pub fn node(&self, node: NodeId) -> Option<&'t Shape> {
+        self.nodes.get(usize::from(node.0))
+    }
+
+    pub fn value<'a, S: WireSink<'a>>(
+        &self,
         node: NodeId,
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
-        let shape = self.nodes.get(usize::from(node.0)).ok_or(self.bad())?;
+        let shape = self
+            .nodes
+            .get(usize::from(node.0))
+            .ok_or_else(|| self.bad())?;
         match shape {
-            Shape::Optional(item) => self.optional(*item, input, level),
-            Shape::EntryOrInline { inline, .. } => self.entry_or_inline(*inline, input, level),
-            Shape::Choice { tag, cases, .. } => self.choice(*tag, cases, input, level),
-            Shape::Stack => self.stack(input, level),
+            Shape::Optional(item) => self.optional(*item, input, level, sink),
+            Shape::EntryOrInline {
+                registry, inline, ..
+            } => self.entry_or_inline(*registry, *inline, input, level, sink),
+            Shape::Choice { tag, cases, .. } => self.choice(*tag, cases, input, level, sink),
+            Shape::Stack => self.stack(input, level, sink),
+            Shape::WireStack(empty) => self.wire_stack(*empty, input, level, sink),
             Shape::List {
                 item, max, single, ..
-            } => self.list(*item, *max, *single, input, level),
+            } => self.list(*item, *max, *single, input, level, sink),
             Shape::Repeat { item, count, saved } => {
                 let items = match saved {
                     ArrayForm::IntArray => level,
                     ArrayForm::List => enter(level)?,
                 };
-                self.repeat(*item, *count, input, items)
+                self.repeat(*item, *count, input, items, sink)
             }
-            Shape::Record { fields, .. } => self.record(fields, input, level),
-            Shape::Set { item } => self.list(*item, u32::MAX, Single::List, input, level),
-            Shape::Multimap { item, max, .. } => self.list(*item, *max, Single::List, input, level),
-            Shape::Map { key, value } => self.map(*key, *value, input, level),
-            Shape::KeyedMap { roots, max } => self.keyed_map(*roots, *max, input, level),
-            Shape::Slots { max } => self.slots(*max, input, level),
+            Shape::Record { fields, .. } => self.fields(fields, input, level, sink),
+            Shape::Set { item } => self.list(*item, u32::MAX, Single::List, input, level, sink),
+            Shape::Multimap { item, max, .. } => {
+                self.list(*item, *max, Single::List, input, level, sink)
+            }
+            Shape::Map { key, value } => self.map(*key, *value, input, level, sink),
+            Shape::KeyedMap { roots, max } => self.keyed_map(*roots, *max, input, level, sink),
+            Shape::Slots { max } => self.slots(*max, input, level, sink),
             Shape::Unit
             | Shape::Bool
             | Shape::Byte(_)
@@ -110,11 +209,17 @@ impl<'t> WireCheck<'t> {
             | Shape::Bounds(_)
             | Shape::EntrySet(_)
             | Shape::TypedNbt(_)
-            | Shape::SavedNbt(_) => self.leaf(shape, input, level),
+            | Shape::SavedNbt(_) => self.leaf(shape, input, level, sink),
         }
     }
 
-    fn leaf(self, shape: &Shape, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn leaf<'a, S: WireSink<'a>>(
+        &self,
+        shape: &Shape,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         match shape {
             Shape::Unit => enter(level).map(drop),
             Shape::Bool => self.boolean(input).map(drop),
@@ -136,7 +241,7 @@ impl<'t> WireCheck<'t> {
             Shape::Long | Shape::Double | Shape::Position => self.bytes(input, 8),
             Shape::String { max, .. } => self.string(input, *max),
             Shape::Name => self.string(input, NAME_MAX),
-            Shape::Entry(_) => self.count(input).map(drop),
+            Shape::Entry(table) => self.entry(*table, input, sink).map(drop),
             Shape::Word(words) => {
                 let id = self.var_int(input)?;
                 if words.iter().any(|word| word.id == id) {
@@ -145,18 +250,25 @@ impl<'t> WireCheck<'t> {
                     Err(self.bad())
                 }
             }
-            Shape::Text | Shape::SavedNbt(_) => self.nbt(input, level.saturating_sub(1)),
+            Shape::Text => {
+                let at = *input;
+                self.nbt(input, level.saturating_sub(1))?;
+                sink.text(token(at, input))
+            }
+            Shape::SavedNbt(_) => self.nbt(input, level.saturating_sub(1)),
             Shape::Nbt(NbtForm::Compound) if input.first() != Some(&10) => Err(self.bad()),
             Shape::Nbt(_) => self.nbt(input, level.saturating_sub(1)),
-            Shape::TypedNbt(_) => {
-                self.count(input)?;
+            Shape::TypedNbt(table) => {
+                self.entry(*table, input, sink)?;
                 self.nbt(input, level.saturating_sub(1))
             }
-            Shape::EntrySet(_) => match self.var_int(input)? {
+            Shape::EntrySet(table) => match self.var_int(input)? {
                 0 => self.string(input, NAME_MAX),
                 size if size > 0 => {
                     for _ in 1..size {
-                        self.var_int(input)?;
+                        let at = *input;
+                        let id = self.var_int(input)?;
+                        sink.entry(*table, id, IdForm::Plain, token(at, input))?;
                     }
                     Ok(())
                 }
@@ -174,42 +286,64 @@ impl<'t> WireCheck<'t> {
             | Shape::EntryOrInline { .. }
             | Shape::Choice { .. }
             | Shape::Stack
+            | Shape::WireStack(_)
             | Shape::Slots { .. } => Err(self.bad()),
         }
     }
 
-    fn optional(self, item: NodeId, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn entry<'a, S: WireSink<'a>>(
+        &self,
+        table: NameTable,
+        input: &mut &'a [u8],
+        sink: &mut S,
+    ) -> Result<i32, ShapeError> {
+        let at = *input;
+        let id = i32::try_from(self.count(input)?).map_err(|_| self.bad())?;
+        sink.entry(table, id, IdForm::Plain, token(at, input))
+    }
+
+    fn optional<'a, S: WireSink<'a>>(
+        &self,
+        item: NodeId,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         if self.boolean(input)? {
-            self.value(item, input, level)?;
+            self.value(item, input, level, sink)?;
         }
         Ok(())
     }
 
-    fn choice(
-        self,
+    fn choice<'a, S: WireSink<'a>>(
+        &self,
         tag: Tag,
         cases: &[NodeId],
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
         let index = match tag {
             Tag::Bool => usize::from(self.boolean(input)?),
-            Tag::Entry { .. } | Tag::Word { .. } => {
-                usize::try_from(self.count(input)?).map_err(|_| self.bad())?
+            Tag::Entry { registry, .. } => {
+                usize::try_from(self.entry(registry, input, sink)?).map_err(|_| self.bad())?
             }
+            Tag::Word { .. } => usize::try_from(self.count(input)?).map_err(|_| self.bad())?,
         };
         let case = cases.get(index).ok_or(self.bad())?;
-        self.value(*case, input, level)
+        self.value(*case, input, level, sink)
     }
 
-    fn list(
-        self,
+    fn list<'a, S: WireSink<'a>>(
+        &self,
         item: NodeId,
         max: u32,
         single: Single,
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
+        let at = *input;
         let count = self.count(input)?;
         if count > max {
             return Err(self.bad());
@@ -218,33 +352,74 @@ impl<'t> WireCheck<'t> {
             Single::Bare if count == 1 => level,
             Single::Bare | Single::List => enter(level)?,
         };
-        self.repeat(item, count, input, items)
+        if let Some(Shape::Entry(NameTable::DataComponentType)) = self.node(item) {
+            return self.component_types(token(at, input), count, input, sink);
+        }
+        self.repeat(item, count, input, items, sink)
     }
 
-    fn record(self, fields: &[Field], input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn component_types<'a, S: WireSink<'a>>(
+        &self,
+        count_token: Token<'a>,
+        count: u32,
+        input: &mut &'a [u8],
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
+        let mark = sink.hold(count_token)?;
+        let mut kept: u32 = 0;
+        for _ in 0..count {
+            let at = *input;
+            let raw = i32::try_from(self.count(input)?).map_err(|_| self.bad())?;
+            match sink.component(raw, token(at, input))? {
+                Patch::Keep(_) => kept = kept.checked_add(1).ok_or(self.bad())?,
+                Patch::Drop(_) => sink.cut(at, input, Cut::Entry)?,
+            }
+        }
+        sink.recount(mark, kept)
+    }
+
+    pub fn fields<'a, S: WireSink<'a>>(
+        &self,
+        fields: &[Field],
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         let inner = enter(level)?;
         for field in fields {
             if field.held == Held::No {
-                self.skip(field.shape, input, inner)?;
+                self.skip(field.shape, input, inner, sink)?;
             } else {
-                self.field(field, input, inner)?;
+                self.field(field, input, inner, sink)?;
             }
         }
         Ok(())
     }
 
-    fn field(self, field: &Field, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn field<'a, S: WireSink<'a>>(
+        &self,
+        field: &Field,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         match self.omitted(field, input) {
             Some(rest) => *input = rest,
-            None => self.value(field.shape, input, level)?,
+            None => self.value(field.shape, input, level, sink)?,
         }
         Ok(())
     }
 
-    fn skip(self, start: NodeId, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn skip<'a, S: WireSink<'a>>(
+        &self,
+        start: NodeId,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         let mut node = start;
         loop {
-            match self.nodes.get(usize::from(node.0)).ok_or(self.bad())? {
+            match self.node(node).ok_or(self.bad())? {
                 Shape::Optional(item) => {
                     if !self.boolean(input)? {
                         return Ok(());
@@ -256,23 +431,23 @@ impl<'t> WireCheck<'t> {
                         return Ok(());
                     };
                     for field in head {
-                        self.field(field, input, level)?;
+                        self.field(field, input, level, sink)?;
                     }
                     if last.shape != start {
-                        return self.field(last, input, level);
+                        return self.field(last, input, level, sink);
                     }
                     node = start;
                 }
-                _ => return self.value(node, input, level),
+                _ => return self.value(node, input, level, sink),
             }
         }
     }
 
-    fn omitted<'a>(self, field: &Field, input: &'a [u8]) -> Option<&'a [u8]> {
+    fn omitted<'a>(&self, field: &Field, input: &'a [u8]) -> Option<&'a [u8]> {
         let FieldDefault::Constant(default) = field.default else {
             return None;
         };
-        match (field.write, self.nodes.get(usize::from(field.shape.0))) {
+        match (field.write, self.node(field.shape)) {
             (Write::Default, Some(shape)) if !matches!(shape, Shape::Optional(_)) => {
                 input.strip_prefix(default)
             }
@@ -280,40 +455,57 @@ impl<'t> WireCheck<'t> {
         }
     }
 
-    fn map(
-        self,
+    fn map<'a, S: WireSink<'a>>(
+        &self,
         key: NodeId,
         value: NodeId,
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
         let inner = enter(level)?;
         for _ in 0..self.count(input)? {
-            self.value(key, input, inner)?;
-            self.value(value, input, inner)?;
+            self.value(key, input, inner, sink)?;
+            self.value(value, input, inner, sink)?;
         }
         Ok(())
     }
 
-    fn keyed_map(
-        self,
+    fn keyed_map<'a, S: WireSink<'a>>(
+        &self,
         roots: Roots,
         max: u32,
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
+        let at = *input;
         let count = self.count(input)?;
         if count > max {
             return Err(self.bad());
         }
         let inner = enter(level)?;
-        match roots {
-            Roots::Component => self.components(count, input, inner),
-            Roots::Predicate => self.predicates(count, input),
+        let mark = sink.hold(token(at, input))?;
+        let mut kept: u32 = 0;
+        for _ in 0..count {
+            let patch = match roots {
+                Roots::Component => self.component_value(input, inner, sink)?,
+                Roots::Predicate => self.predicate(input, sink)?,
+            };
+            if let Patch::Keep(_) = patch {
+                kept = kept.checked_add(1).ok_or(self.bad())?;
+            }
         }
+        sink.recount(mark, kept)
     }
 
-    fn slots(self, max: u32, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn slots<'a, S: WireSink<'a>>(
+        &self,
+        max: u32,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         let count = self.count(input)?;
         if count > max {
             return Err(self.bad());
@@ -321,89 +513,185 @@ impl<'t> WireCheck<'t> {
         let stack = enter(enter(level)?)?;
         for _ in 0..count {
             if self.boolean(input)? {
-                self.stack(input, stack)?;
+                self.stack(input, stack, sink)?;
             }
         }
         Ok(())
     }
 
-    fn repeat(
-        self,
+    fn repeat<'a, S: WireSink<'a>>(
+        &self,
         item: NodeId,
         count: u32,
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
         for _ in 0..count {
-            self.value(item, input, level)?;
+            self.value(item, input, level, sink)?;
         }
         Ok(())
     }
 
-    fn entry_or_inline(
-        self,
+    fn entry_or_inline<'a, S: WireSink<'a>>(
+        &self,
+        registry: NameTable,
         inline: Option<NodeId>,
-        input: &mut &[u8],
+        input: &mut &'a [u8],
         level: u32,
+        sink: &mut S,
     ) -> Result<(), ShapeError> {
+        let at = *input;
         match (self.var_int(input)?, inline) {
-            (0, Some(inline)) => self.value(inline, input, level),
-            (id, _) if id > 0 => Ok(()),
+            (0, Some(inline)) => self.value(inline, input, level, sink),
+            (id, _) if id > 0 => sink
+                .entry(
+                    registry,
+                    id.saturating_sub(1),
+                    IdForm::Holder,
+                    token(at, input),
+                )
+                .map(drop),
             _ => Err(self.bad()),
         }
     }
 
-    fn components(self, count: u32, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
-        for _ in 0..count {
-            let component = self.component_type(input)?;
-            let root = self.root(component).ok_or(self.bad())?;
-            self.of(component).value(root, input, level)?;
-        }
-        Ok(())
-    }
-
-    fn predicates(self, count: u32, input: &mut &[u8]) -> Result<(), ShapeError> {
-        for _ in 0..count {
-            let registry = if self.boolean(input)? {
-                self.predicate_count
-            } else {
-                self.components.len()
-            };
-            let id = usize::try_from(self.count(input)?).map_err(|_| self.bad())?;
-            if id >= registry {
-                return Err(self.bad());
+    fn component_value<'a, S: WireSink<'a>>(
+        &self,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<Patch, ShapeError> {
+        let start = *input;
+        let raw = frame_var_int(input)?;
+        let patch = sink.component(raw, token(start, input))?;
+        let (Patch::Keep(id) | Patch::Drop(id)) = patch;
+        let component = self.component_type(id)?;
+        let root = self.root(component).ok_or_else(|| self.bad())?;
+        let walk = self.of(component);
+        match patch {
+            Patch::Keep(_) if sink.takes(component) => {
+                sink.value(walk, component, root, input, level)?;
             }
-            self.nbt(input, 0)?;
+            Patch::Keep(_) => walk.value(root, input, level, sink)?,
+            Patch::Drop(_) => {
+                walk.value(root, input, level, &mut CheckOnly)?;
+                sink.cut(start, input, Cut::Value)?;
+            }
         }
-        Ok(())
+        Ok(patch)
     }
 
-    fn stack(self, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn predicate<'a, S: WireSink<'a>>(
+        &self,
+        input: &mut &'a [u8],
+        sink: &mut S,
+    ) -> Result<Patch, ShapeError> {
+        let start = *input;
+        let typed = self.boolean(input)?;
+        let at = *input;
+        let id = i32::try_from(self.count(input)?).map_err(|_| self.bad())?;
+        let (patch, registry) = if typed {
+            let id = sink.entry(
+                NameTable::DataComponentPredicateType,
+                id,
+                IdForm::Plain,
+                token(at, input),
+            )?;
+            (Patch::Keep(id), self.predicate_count)
+        } else {
+            (sink.component(id, token(at, input))?, self.components.len())
+        };
+        let (Patch::Keep(id) | Patch::Drop(id)) = patch;
+        if usize::try_from(id).map_err(|_| self.bad())? >= registry {
+            return Err(self.bad());
+        }
+        self.nbt(input, 0)?;
+        if let Patch::Drop(_) = patch {
+            sink.cut(start, input, Cut::Entry)?;
+        }
+        Ok(patch)
+    }
+
+    fn stack<'a, S: WireSink<'a>>(
+        &self,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
         let components = enter(level)?;
+        let at = *input;
+        let item = frame_var_int(input)?;
+        sink.entry(NameTable::Item, item, IdForm::Plain, token(at, input))?;
         frame_var_int(input)?;
-        frame_var_int(input)?;
+        self.patch(input, components, sink)
+    }
+
+    fn wire_stack<'a, S: WireSink<'a>>(
+        &self,
+        empty: EmptyStack,
+        input: &mut &'a [u8],
+        level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
+        let components = enter(level)?;
+        let count = frame_var_int(input)?;
+        match (count, empty) {
+            (1.., _) => {}
+            (_, EmptyStack::Allowed) => return Ok(()),
+            (_, EmptyStack::Refused) => return Err(self.bad()),
+        }
+        let at = *input;
+        let item = frame_var_int(input)?;
+        sink.entry(NameTable::Item, item, IdForm::Plain, token(at, input))?;
+        self.patch(input, components, sink)
+    }
+
+    pub fn patch<'a, S: WireSink<'a>>(
+        &self,
+        input: &mut &'a [u8],
+        components: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
+        let at = *input;
         let values = frame_count(input)?;
+        let values_mark = sink.hold(token(at, input))?;
+        let at = *input;
         let removals = frame_count(input)?;
+        let removals_mark = sink.hold(token(at, input))?;
         if values == 0 && removals == 0 {
             return Ok(());
         }
         let value_level = enter(components)?;
+        let mut kept: u32 = 0;
         for _ in 0..values {
-            let component = self.component_type(input)?;
-            let root = self.root(component).ok_or(self.bad())?;
-            self.of(component).value(root, input, value_level)?;
+            if let Patch::Keep(_) = self.component_value(input, value_level, sink)? {
+                kept = kept.checked_add(1).ok_or(ShapeError::Malformed)?;
+            }
         }
         if removals > 0 {
             enter(value_level)?;
         }
+        let mut removed: u32 = 0;
         for _ in 0..removals {
-            self.component_type(input)?;
+            let at = *input;
+            let raw = frame_var_int(input)?;
+            match sink.component(raw, token(at, input))? {
+                Patch::Keep(id) => {
+                    self.component_type(id)?;
+                    removed = removed.checked_add(1).ok_or(ShapeError::Malformed)?;
+                }
+                Patch::Drop(id) => {
+                    let component = self.component_type(id)?;
+                    sink.cut(at, input, Cut::Removal(component))?;
+                }
+            }
         }
-        Ok(())
+        sink.recount(removals_mark, removed)?;
+        sink.recount(values_mark, kept)
     }
 
-    fn component_type(self, input: &mut &[u8]) -> Result<ComponentType, ShapeError> {
-        let raw = frame_var_int(input)?;
+    fn component_type(&self, raw: i32) -> Result<ComponentType, ShapeError> {
         u16::try_from(raw)
             .ok()
             .filter(|id| usize::from(*id) < self.components.len())
@@ -411,7 +699,7 @@ impl<'t> WireCheck<'t> {
             .ok_or(ShapeError::UnknownComponentType(raw))
     }
 
-    fn var_int(self, input: &mut &[u8]) -> Result<i32, ShapeError> {
+    fn var_int(&self, input: &mut &[u8]) -> Result<i32, ShapeError> {
         VarInt::decode(input)
             .map(|VarInt(value)| value)
             .map_err(|error| match error.kind() {
@@ -420,22 +708,22 @@ impl<'t> WireCheck<'t> {
             })
     }
 
-    fn count(self, input: &mut &[u8]) -> Result<u32, ShapeError> {
+    fn count(&self, input: &mut &[u8]) -> Result<u32, ShapeError> {
         u32::try_from(self.var_int(input)?).map_err(|_| self.bad())
     }
 
-    fn boolean(self, input: &mut &[u8]) -> Result<bool, ShapeError> {
+    fn boolean(&self, input: &mut &[u8]) -> Result<bool, ShapeError> {
         let (byte, rest) = input.split_first().ok_or(ShapeError::UnexpectedEnd)?;
         *input = rest;
         Ok(*byte != 0)
     }
 
-    fn bytes(self, input: &mut &[u8], count: usize) -> Result<(), ShapeError> {
+    fn bytes(&self, input: &mut &[u8], count: usize) -> Result<(), ShapeError> {
         *input = input.get(count..).ok_or(ShapeError::UnexpectedEnd)?;
         Ok(())
     }
 
-    fn string(self, input: &mut &[u8], max: u32) -> Result<(), ShapeError> {
+    fn string(&self, input: &mut &[u8], max: u32) -> Result<(), ShapeError> {
         let length = self.count(input)?;
         if u64::from(length) > u64::from(max) * BYTES_PER_CHAR {
             return Err(self.bad());
@@ -453,7 +741,7 @@ impl<'t> WireCheck<'t> {
         Ok(())
     }
 
-    fn nbt(self, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
+    fn nbt(&self, input: &mut &[u8], level: u32) -> Result<(), ShapeError> {
         let start = *input;
         mcrs_minecraft_nbt::split_wire_below(input, level)
             .map(drop)
@@ -463,6 +751,10 @@ impl<'t> WireCheck<'t> {
                 _ => self.bad(),
             })
     }
+}
+
+fn token<'a>(at: &'a [u8], rest: &&'a [u8]) -> Token<'a> {
+    Token { at, rest }
 }
 
 fn enter(level: u32) -> Result<u32, ShapeError> {

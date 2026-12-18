@@ -1,10 +1,10 @@
 use crate::fault::{Checked, Fault, OrFault};
 use glam::IVec3;
 use mcrs_minecraft_biome::parameter_list::Preset;
-use mcrs_minecraft_biome::quart_pos::QuartPos;
-use mcrs_minecraft_biome::zoom::{FiddleCache, obfuscate_seed, quart_cell};
 use mcrs_minecraft_chunk::VoxelPalette;
 use mcrs_minecraft_heightmap::heightmap_predicates;
+use mcrs_minecraft_random::QuartPos;
+use mcrs_minecraft_random::zoom::{FiddleCache, obfuscate_seed, quart_cell};
 use mcrs_minecraft_registry_fixtures::biomes_of;
 use mcrs_minecraft_registry_fixtures::{block_tags, blocks, preset_ids, registry_numbered_as};
 use mcrs_minecraft_volume::ColumnLayout;

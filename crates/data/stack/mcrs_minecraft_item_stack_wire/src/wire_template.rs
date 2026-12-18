@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use mcrs_minecraft_item_shape::NameLookup;
 use mcrs_minecraft_item_shape::NameTable;
 use mcrs_minecraft_item_shape::is_air;
+use mcrs_minecraft_item_shape::shapes::SHAPES;
 use mcrs_minecraft_item_stack::Count;
 use mcrs_minecraft_item_stack::ItemTemplate;
 use mcrs_minecraft_item_stack::Kind;
@@ -109,7 +110,7 @@ fn scan_template(input: &mut &[u8]) -> Result<(Kind, Count), WireError> {
         .ok()
         .and_then(Count::new)
         .ok_or(WireError::CountOutOfRange)?;
-    wire_scan::scan_patch(input, Entries::Bare, &mut |_| {}, &mut |_| {})?;
+    wire_scan::scan_patch(&SHAPES, input, Entries::Bare, &mut |_, _| {}, &mut |_| {})?;
     Ok((kind, count))
 }
 

@@ -10,8 +10,8 @@ use mcrs_minecraft_block::definition::{
 use mcrs_minecraft_block::material::PushReaction;
 use mcrs_minecraft_block::material::map::MapColor;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
+use mcrs_minecraft_chunk::direct_bits;
 use mcrs_minecraft_engine_registries::load_block_definitions;
-use mcrs_minecraft_protocol_clientbound::section::direct_bits;
 use mcrs_minecraft_registry_fixtures::test_registries;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_sound::BlockSoundSet;

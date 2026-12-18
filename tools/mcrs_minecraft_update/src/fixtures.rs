@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mcrs_minecraft_core::Version;
 use mcrs_minecraft_fixtures::{Entry, Files, MANIFEST, Output};
 
 use crate::error::UpdateError;
-use crate::gradle;
 use crate::release;
 
 const VERSION_FILE: &str = "assets/minecraft/version.json";
@@ -173,26 +173,73 @@ fn properties<'a>(
     fixture: &'a Entry,
     out: &'a Path,
 ) -> Result<Vec<(&'static str, String)>, UpdateError> {
-    let out = gradle::utf8(out)?.to_owned();
+    let out = utf8(out)?.to_owned();
     if !fixture.is_golden() {
         return Ok(vec![("oracleOut", out)]);
     }
     let current = current_file(root, fixture)?;
     Ok(vec![
         ("golden", fixture.name.clone()),
-        ("goldenIn", gradle::utf8(&current)?.to_owned()),
+        ("goldenIn", utf8(&current)?.to_owned()),
         ("goldenOut", out),
     ])
 }
 
 pub fn recapture(root: &Path, fixture: &Entry) -> Result<Vec<PathBuf>, UpdateError> {
     capture(root, fixture, |out| {
-        gradle::run(
+        run_gradle(
             &root.join(ORACLE),
             &fixture.task,
             &properties(root, fixture, out)?,
         )
     })
+}
+
+pub fn utf8(path: &Path) -> Result<&str, UpdateError> {
+    path.to_str()
+        .ok_or_else(|| UpdateError::NotUtf8(path.to_path_buf()))
+}
+
+pub fn gradle_arguments(task: &str, properties: &[(&str, impl AsRef<str>)]) -> Vec<String> {
+    let mut arguments = vec![
+        task.to_owned(),
+        "--console=plain".into(),
+        "--no-daemon".into(),
+    ];
+    arguments.extend(
+        properties
+            .iter()
+            .map(|(name, value)| format!("-P{name}={}", value.as_ref())),
+    );
+    arguments
+}
+
+pub fn run_gradle(
+    project: &Path,
+    task: &str,
+    properties: &[(&str, impl AsRef<str>)],
+) -> Result<(), UpdateError> {
+    let wrapper = if cfg!(windows) {
+        "gradlew.bat"
+    } else {
+        "gradlew"
+    };
+    let status = Command::new(project.join(wrapper))
+        .args(gradle_arguments(task, properties))
+        .current_dir(project)
+        .status()
+        .map_err(|source| UpdateError::GradleSpawn {
+            task: task.to_owned(),
+            source,
+        })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(UpdateError::GradleFailed {
+            task: task.to_owned(),
+            status,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -631,6 +678,21 @@ mod tests {
             problems.is_empty(),
             "add or narrow the linguist-generated line in .gitattributes:\n{}",
             problems.join("\n")
+        );
+    }
+
+    #[test]
+    fn a_property_value_with_spaces_quotes_and_a_semicolon_stays_one_argument() {
+        let value = "/tmp/a b\"c';d";
+        assert_eq!(
+            gradle_arguments("dumpReports", &[("reportsOut", value), ("other", "1")]),
+            [
+                "dumpReports",
+                "--console=plain",
+                "--no-daemon",
+                "-PreportsOut=/tmp/a b\"c';d",
+                "-Pother=1",
+            ]
         );
     }
 }

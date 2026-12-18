@@ -1,0 +1,333 @@
+{
+  "older": 776,
+  "newer": 777,
+  "changed": {
+    "minecraft:consumable": {
+      "record": [
+        {
+          "name": "consume_seconds",
+          "shape": {
+            "float": {
+              "min": 0.0,
+              "max": 3.4028235e+38
+            }
+          },
+          "default": 1.6
+        },
+        {
+          "name": "animation",
+          "shape": {
+            "word": [
+              "none",
+              "eat",
+              "drink",
+              "block",
+              "bow",
+              "trident",
+              "crossbow",
+              "spyglass",
+              "toot_horn",
+              "brush",
+              "bundle",
+              "spear"
+            ]
+          },
+          "default": "eat"
+        },
+        {
+          "name": "sound",
+          "shape": {
+            "use": "sound_event"
+          }
+        },
+        {
+          "name": "has_consume_particles",
+          "shape": "bool",
+          "default": true
+        },
+        {
+          "name": "on_consume_effects",
+          "shape": {
+            "list": {
+              "item": {
+                "choice": {
+                  "tag": {
+                    "key": "type",
+                    "entry": "consume_effect_type"
+                  },
+                  "cases": [
+                    {
+                      "record": [
+                        {
+                          "name": "effects",
+                          "shape": {
+                            "list": {
+                              "item": {
+                                "use": "effect_instance"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "probability",
+                          "shape": {
+                            "float": {
+                              "min": 0.0,
+                              "max": 1.0
+                            }
+                          },
+                          "default": 1.0
+                        }
+                      ]
+                    },
+                    {
+                      "record": [
+                        {
+                          "name": "effects",
+                          "shape": {
+                            "entry_set": "mob_effect"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "record": []
+                    },
+                    {
+                      "record": [
+                        {
+                          "name": "diameter",
+                          "shape": {
+                            "float": {
+                              "min": 0.0,
+                              "min_exclusive": true,
+                              "max": 3.4028235e+38
+                            }
+                          },
+                          "default": 16.0
+                        }
+                      ]
+                    },
+                    {
+                      "record": [
+                        {
+                          "name": "sound",
+                          "shape": {
+                            "use": "sound_event"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": []
+        }
+      ]
+    },
+    "minecraft:death_protection": {
+      "record": [
+        {
+          "name": "death_effects",
+          "shape": {
+            "list": {
+              "item": {
+                "choice": {
+                  "tag": {
+                    "key": "type",
+                    "entry": "consume_effect_type"
+                  },
+                  "cases": [
+                    {
+                      "record": [
+                        {
+                          "name": "effects",
+                          "shape": {
+                            "list": {
+                              "item": {
+                                "use": "effect_instance"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "probability",
+                          "shape": {
+                            "float": {
+                              "min": 0.0,
+                              "max": 1.0
+                            }
+                          },
+                          "default": 1.0
+                        }
+                      ]
+                    },
+                    {
+                      "record": [
+                        {
+                          "name": "effects",
+                          "shape": {
+                            "entry_set": "mob_effect"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "record": []
+                    },
+                    {
+                      "record": [
+                        {
+                          "name": "diameter",
+                          "shape": {
+                            "float": {
+                              "min": 0.0,
+                              "min_exclusive": true,
+                              "max": 3.4028235e+38
+                            }
+                          },
+                          "default": 16.0
+                        }
+                      ]
+                    },
+                    {
+                      "record": [
+                        {
+                          "name": "sound",
+                          "shape": {
+                            "use": "sound_event"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": []
+        }
+      ]
+    },
+    "minecraft:instrument": {
+      "entry_or_inline": {
+        "registry": "instrument",
+        "inline": {
+          "record": [
+            {
+              "name": "sound_event",
+              "shape": {
+                "use": "sound_event"
+              }
+            },
+            {
+              "name": "use_duration",
+              "shape": {
+                "float": {
+                  "min": 0.0,
+                  "max": 3.4028235e+38,
+                  "min_exclusive": true
+                }
+              }
+            },
+            {
+              "name": "range",
+              "shape": {
+                "float": {
+                  "min": 0.0,
+                  "min_exclusive": true,
+                  "max": 3.4028235e+38
+                }
+              }
+            },
+            {
+              "name": "description",
+              "shape": "text"
+            }
+          ]
+        }
+      }
+    },
+    "minecraft:trim": {
+      "record": [
+        {
+          "name": "material",
+          "shape": {
+            "entry_or_inline": {
+              "registry": "trim_material",
+              "inline": {
+                "record": [
+                  {
+                    "name": "asset_name",
+                    "shape": {
+                      "string": {}
+                    }
+                  },
+                  {
+                    "name": "override_armor_assets",
+                    "shape": {
+                      "map": {
+                        "key": "name",
+                        "value": {
+                          "string": {}
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "description",
+                    "shape": "text"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "pattern",
+          "shape": {
+            "entry_or_inline": {
+              "registry": "trim_pattern",
+              "inline": {
+                "record": [
+                  {
+                    "name": "asset_id",
+                    "shape": "name"
+                  },
+                  {
+                    "name": "description",
+                    "shape": "text"
+                  },
+                  {
+                    "name": "decal",
+                    "shape": "bool",
+                    "default": false,
+                    "write": "always"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "minecraft:pot_decorations": {
+      "list": {
+        "item": {
+          "entry": "item"
+        },
+        "max": 4
+      }
+    }
+  },
+  "added": {
+    "minecraft:swing_animation": {
+      "use": "swing_animation"
+    },
+    "minecraft:map_color": {
+      "fixed_int": "colour"
+    }
+  }
+}

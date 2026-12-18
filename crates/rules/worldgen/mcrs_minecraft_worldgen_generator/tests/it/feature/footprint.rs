@@ -12,9 +12,9 @@ use mcrs_voxel::BlockStateId;
 use mcrs_voxel::ColumnPos;
 use mcrs_voxel::SectionPos;
 
-use mcrs_minecraft_biome::quart_pos::QuartPos;
-use mcrs_minecraft_biome::zoom::{FiddleCache, obfuscate_seed, upscale_at};
 use mcrs_minecraft_heightmap::{build_column_heightmaps, heightmap_predicates};
+use mcrs_minecraft_random::QuartPos;
+use mcrs_minecraft_random::zoom::{FiddleCache, obfuscate_seed, upscale_at};
 use mcrs_minecraft_registry_fixtures::corpus;
 use mcrs_minecraft_registry_fixtures::corpus_state_of;
 use mcrs_minecraft_registry_fixtures::{block_tags, blocks};

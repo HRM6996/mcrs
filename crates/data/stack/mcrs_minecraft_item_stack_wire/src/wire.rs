@@ -20,7 +20,6 @@ use mcrs_minecraft_item_shape::NameTable;
 use mcrs_minecraft_item_shape::is_air;
 use mcrs_minecraft_item_shape::shapes::SHAPES;
 use mcrs_minecraft_item_shape_codec as shape_codec;
-use mcrs_minecraft_item_stack_saved::check_nbt_depth;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Entries {
@@ -140,7 +139,6 @@ fn write_present<L: NameLookup>(
     entries: Entries,
     output: &mut Vec<u8>,
 ) -> Result<(), WireError> {
-    check_nbt_depth(stack.patch()).map_err(|_| WireError::TooDeep)?;
     put_var_int(output, i32::from(stack.count.get()))?;
     put_var_int(output, i32::from(stack.kind.0))?;
     write_patch(stack.patch(), names, entries, output)
@@ -278,7 +276,6 @@ fn write_prefixed_value<L: NameLookup>(
 }
 
 fn check_saved_form<L: NameLookup>(patch: &[PatchEntry], names: &L) -> Result<(), WireError> {
-    check_nbt_depth(patch).map_err(|_| WireError::TooDeep)?;
     let book = ComponentType(DataComponentType::WrittenBookContent.id().number());
     for entry in patch {
         let PatchEntry::Value(value) = entry else {

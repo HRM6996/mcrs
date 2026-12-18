@@ -44,7 +44,7 @@ pub(crate) struct SyncScratch {
         reason = "the slot list of a full content send moves into the outbound packet, and the packet owns its stack frames, so a patched stack whose frame does not fit inline is copied once out of the reused buffer"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(15))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(3))]
 pub(crate) fn sync_menus(
     mut queue: ResMut<MenuQueue>,
     mut menus: Query<(Entity, &MenuOf, &MenuLayout, &MenuParts, &mut MenuSync)>,

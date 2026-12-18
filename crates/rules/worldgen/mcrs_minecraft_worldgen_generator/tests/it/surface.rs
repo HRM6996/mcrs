@@ -28,7 +28,7 @@ use mcrs_minecraft_biome::overworld_preset::overworld_parameter_list;
 
 use mcrs_minecraft_biome::parameter_list::Preset;
 
-use mcrs_minecraft_biome::zoom::FiddleCache;
+use mcrs_minecraft_random::zoom::FiddleCache;
 
 use mcrs_minecraft_chunk::VoxelId;
 

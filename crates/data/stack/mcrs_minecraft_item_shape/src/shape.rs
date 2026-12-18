@@ -100,6 +100,7 @@ pub enum Shape {
         cases: &'static [NodeId],
     },
     Stack,
+    WireStack(EmptyStack),
     Slots {
         max: u32,
     },
@@ -267,6 +268,12 @@ pub enum ArrayForm {
 pub enum Roots {
     Component,
     Predicate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyStack {
+    Allowed,
+    Refused,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

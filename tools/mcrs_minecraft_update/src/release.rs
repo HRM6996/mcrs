@@ -24,6 +24,8 @@ struct Manifest {
 #[derive(Debug, Deserialize)]
 pub struct Listing {
     pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
     pub url: String,
     pub sha1: String,
 }
@@ -31,6 +33,16 @@ pub struct Listing {
 #[derive(Deserialize)]
 struct Package {
     downloads: Downloads,
+}
+
+#[derive(Deserialize)]
+struct ServerPackage {
+    downloads: ServerDownloads,
+}
+
+#[derive(Deserialize)]
+struct ServerDownloads {
+    server: Download,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +63,16 @@ pub struct Download {
     pub size: u64,
 }
 
+pub fn releases(manifest: &[u8]) -> Result<Vec<Listing>, UpdateError> {
+    let manifest: Manifest =
+        serde_json::from_slice(manifest).map_err(|source| UpdateError::NotAManifest { source })?;
+    Ok(manifest
+        .versions
+        .into_iter()
+        .filter(|listing| listing.kind == "release")
+        .collect())
+}
+
 pub fn resolve(manifest: &[u8], id: &str) -> Result<Listing, UpdateError> {
     let manifest: Manifest =
         serde_json::from_slice(manifest).map_err(|source| UpdateError::NotAManifest { source })?;
@@ -64,6 +86,12 @@ pub fn resolve(manifest: &[u8], id: &str) -> Result<Listing, UpdateError> {
 pub fn client(package: &[u8]) -> Result<Download, UpdateError> {
     let package: Package = serde_json::from_slice(package).map_err(UpdateError::NoClientJar)?;
     Ok(package.downloads.client)
+}
+
+pub fn server(package: &[u8]) -> Result<Download, UpdateError> {
+    let package: ServerPackage =
+        serde_json::from_slice(package).map_err(UpdateError::NoServerJar)?;
+    Ok(package.downloads.server)
 }
 
 pub fn asset_index(package: &[u8]) -> Result<Download, UpdateError> {
@@ -128,9 +156,20 @@ pub fn jar(
     download: &Download,
     fetch: impl FnOnce(&str) -> Result<Vec<u8>, UpdateError>,
 ) -> Result<Vec<u8>, UpdateError> {
-    let path = dir.join("versions").join(id).join(format!("{id}.jar"));
+    cached(
+        &dir.join("versions").join(id).join(format!("{id}.jar")),
+        download,
+        fetch,
+    )
+}
+
+pub fn cached(
+    path: &Path,
+    download: &Download,
+    fetch: impl FnOnce(&str) -> Result<Vec<u8>, UpdateError>,
+) -> Result<Vec<u8>, UpdateError> {
     let verified = |bytes: &[u8]| check(&download.url, &download.sha1, Some(download.size), bytes);
-    if let Some(held) = fs::read(&path).ok().filter(|held| verified(held).is_ok()) {
+    if let Some(held) = fs::read(path).ok().filter(|held| verified(held).is_ok()) {
         return Ok(held);
     }
     let bytes = fetch(&download.url)?;
@@ -138,12 +177,12 @@ pub fn jar(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| UpdateError::io(parent, error))?;
     }
-    let mut part = path.clone().into_os_string();
+    let mut part = path.to_path_buf().into_os_string();
     part.push(".part");
     let part = std::path::PathBuf::from(part);
     fs::write(&part, &bytes)
-        .and_then(|()| fs::rename(&part, &path))
-        .map_err(|error| UpdateError::io(&path, error))?;
+        .and_then(|()| fs::rename(&part, path))
+        .map_err(|error| UpdateError::io(path, error))?;
     Ok(bytes)
 }
 

@@ -52,6 +52,10 @@ impl CrateDirs {
             .collect()
     }
 
+    pub(crate) fn has(&self, krate: &str) -> bool {
+        self.0.contains_key(krate)
+    }
+
     pub(crate) fn dir(&self, krate: &str) -> Result<&str, KeysError> {
         self.0
             .get(krate)

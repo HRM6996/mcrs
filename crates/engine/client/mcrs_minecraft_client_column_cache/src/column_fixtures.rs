@@ -1,7 +1,7 @@
+use mcrs_minecraft_chunk::direct_bits;
 use mcrs_minecraft_chunk::{PalettedContainer, VoxelId};
 use mcrs_minecraft_protocol::Encode;
 use mcrs_minecraft_protocol_clientbound::chunk::{ChunkSection, LightChunk, encode_section};
-use mcrs_minecraft_protocol_clientbound::section::direct_bits;
 use mcrs_minecraft_volume::{BiomeVolume, BlockVolume, LightVolume};
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
 

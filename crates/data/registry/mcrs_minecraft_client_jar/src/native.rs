@@ -17,6 +17,8 @@ pub(crate) const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const OBJECT_BODY_TIMEOUT: Duration = Duration::from_secs(60);
 const OBJECT_ATTEMPTS: u32 = 4;
+const MIN_BODY_RATE: u64 = 128 << 10;
+const MIN_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) fn home() -> Option<PathBuf> {
     std::env::home_dir()
@@ -629,9 +631,27 @@ fn agent_with(body: Duration) -> ureq::Agent {
         .into()
 }
 
+fn body_timeout(length: Option<u64>) -> Duration {
+    let sized = Duration::from_secs(length.unwrap_or(0) / MIN_BODY_RATE);
+    sized.max(MIN_BODY_TIMEOUT)
+}
+
 pub fn get(url: &str) -> Result<Vec<u8>, JarError> {
-    agent()
+    let agent = agent();
+    let head = agent
+        .head(url)
+        .call()
+        .map_err(|error| JarError::Http(Box::new(error)))?;
+    let length = head
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok());
+    agent
         .get(url)
+        .config()
+        .timeout_recv_body(Some(body_timeout(length)))
+        .build()
         .call()
         .map_err(|error| JarError::Http(Box::new(error)))?
         .into_body()

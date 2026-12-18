@@ -1405,6 +1405,7 @@ impl<'t> ValueSplit<'t> {
                 self.value(*cases.get(index).ok_or(self.bad())?, input)
             }
             Shape::Stack => self.stack(input),
+            Shape::WireStack(_) => Err(self.bad()),
             Shape::List { item, .. } | Shape::Set { item } | Shape::Multimap { item, .. } => {
                 let count = self.var_int(input)?;
                 self.repeat(*item, count, input)

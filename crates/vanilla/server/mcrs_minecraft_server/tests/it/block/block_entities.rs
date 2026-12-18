@@ -5,7 +5,9 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::Entity;
 use bevy_ecs::world::World;
 use mcrs_minecraft_anvil::{PaletteLookup, Properties, parse_chunk};
-use mcrs_minecraft_block_entity::{BeeOccupant, EndGatewayData, GeneratedBlockEntity};
+use mcrs_minecraft_block_entity::{
+    BeeOccupant, EndGatewayData, GeneratedBlockEntity, TrialSpawnerPhase,
+};
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_engine_column_lifecycle::{ColumnLoading, SectionSimulation, TicketPlugin};
 use mcrs_minecraft_engine_column_streams::packet_entry;
@@ -209,8 +211,13 @@ fn every_generated_kind_survives_a_save_load_round_trip_and_reaches_a_client() {
             Some(section),
             "and it links back to that section"
         );
-        entries
-            .push(packet_entry(&wire_form(app.world(), *entity)).expect("the wire entry encodes"));
+        entries.push(
+            packet_entry(
+                &wire_form(app.world(), *entity),
+                TrialSpawnerPhase::default(),
+            )
+            .expect("the wire entry encodes"),
+        );
     }
 
     let mut bytes = Vec::new();
@@ -231,13 +238,24 @@ fn every_generated_kind_survives_a_save_load_round_trip_and_reaches_a_client() {
             kind,
             data,
         } = entry;
-        let read =
-            GeneratedBlockEntity::from_compound(data).expect("the client reads the same type back");
         let (expected, expected_kind) = kinds
             .iter()
-            .find(|(candidate, _)| candidate.position() == read.position())
+            .find(|(candidate, _)| {
+                let pos = candidate.position();
+                *packed_xz == (((pos.x & 15) << 4) | (pos.z & 15)) as i8 && i32::from(*y) == pos.y
+            })
             .expect("an entry the client did not receive");
-        assert_eq!(&read, expected, "the state reaches the client");
+        for saved_only in ["id", "x", "y", "z", "SpawnPotentials"] {
+            assert!(
+                data.get(saved_only).is_none(),
+                "{saved_only} stays on the server"
+            );
+        }
+        assert_eq!(
+            data.get("Delay").is_some(),
+            matches!(expected, GeneratedBlockEntity::MobSpawner { .. }),
+            "a spawner sends its timers and nothing else sends them"
+        );
         assert_eq!(
             kind.id().number(),
             *expected_kind,

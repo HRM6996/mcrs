@@ -1428,11 +1428,11 @@ fn each_noise_dimension_plans_with_the_biomes_of_its_own_generator() {
     use crate::DimensionPlans;
     use crate::plan_dimensions::build_dimension_plans;
     use bevy_app::{App, Update};
-    use mcrs_minecraft_biome::quart_pos::QuartPos;
     use mcrs_minecraft_block::definition::Blocks;
     use mcrs_minecraft_engine_columns::HeightmapPredicatesPlugin;
     use mcrs_minecraft_engine_dimension::DimensionList;
     use mcrs_minecraft_engine_dimensions::DimensionGenerators;
+    use mcrs_minecraft_random::QuartPos;
     use mcrs_minecraft_random::WorldSeed;
     use mcrs_minecraft_registries::CurrentRegistries;
     use mcrs_minecraft_registry_fixtures::{blocks, test_registries};

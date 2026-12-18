@@ -4,9 +4,7 @@ use std::hash::Hash;
 use std::io::Cursor;
 
 use mcrs_minecraft_chunk::section::{Biomes, Blocks, NoiseBiomes};
-use mcrs_minecraft_chunk::{
-    Bits, PackedArray, PalettedContainer, RemapError, SectionKind, SectionNibbles, VoxelId,
-};
+use mcrs_minecraft_chunk::{PalettedContainer, RemapError, SectionKind, SectionNibbles, VoxelId};
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_nbt_serde::{ArrayKind, ArrayVisitor};
 use serde::de::IgnoredAny;
@@ -352,7 +350,7 @@ fn unpack<K: SectionKind, V: Hash + Eq + Copy + Default, const DIM: usize>(
             max: u16::MAX as usize + 1,
         });
     }
-    let Some(bits) = Bits::new(K::storage_bits(len)) else {
+    let Some(bits) = K::storage_bits(len) else {
         if raw.data.is_some() {
             return Err(ChunkError::UnexpectedData { y, field });
         }
@@ -370,31 +368,10 @@ fn unpack<K: SectionKind, V: Hash + Eq + Copy + Default, const DIM: usize>(
             bits: bits.get(),
         });
     };
-    let data = data.0;
-    let packed =
-        PackedArray::new(bits, &data, K::ENTRY_COUNT).map_err(|e| ChunkError::DataLength {
-            y,
-            field,
-            found: e.found,
-            expected: e.expected,
-            bits: bits.get(),
-        })?;
-
-    if let Some(index) = packed.first_entry_past(len) {
-        return Err(ChunkError::PaletteIndex {
-            y,
-            field,
-            index,
-            len,
-        });
-    }
-
     let entries = (0..len)
         .map(|index| resolve(&raw.palette, lookup, index))
         .collect::<Result<Vec<V>, _>>()?;
-    let mut cube = Box::new([[[V::default(); DIM]; DIM]; DIM]);
-    let cells = cube.as_flattened_mut().as_flattened_mut();
-    packed.remap_into(&entries, cells).map_err(|e| match e {
+    PalettedContainer::from_indices(bits, &data.0, &entries).map_err(|e| match e {
         RemapError::DataLength(e) => ChunkError::DataLength {
             y,
             field,
@@ -408,8 +385,7 @@ fn unpack<K: SectionKind, V: Hash + Eq + Copy + Default, const DIM: usize>(
             index,
             len,
         },
-    })?;
-    Ok(PalettedContainer::from_cube(cube))
+    })
 }
 
 fn resolve<V>(

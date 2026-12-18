@@ -1,4 +1,5 @@
 mod bee_occupant;
+mod client_data;
 mod container_data;
 mod end_gateway_data;
 mod furnace_data;
@@ -11,6 +12,10 @@ mod text;
 mod vault_config;
 
 pub use bee_occupant::{BEE_MIN_TICKS_IN_HIVE, BeeOccupant};
+pub use client_data::{
+    JigsawFront, TrialSpawnerPhase, apply_load_defaults, client_data, command_block_edit_data,
+    has_update_packet,
+};
 pub use container_data::ContainerData;
 pub use end_gateway_data::EndGatewayData;
 pub use furnace_data::FurnaceData;

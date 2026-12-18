@@ -28,12 +28,14 @@ mod creative_tabs;
 mod definitions;
 mod error;
 mod fixtures;
-mod gradle;
+mod generator;
 mod names;
 mod registry_diff;
 mod release;
 #[cfg(test)]
 mod testing;
+mod translation;
+mod translation_remap;
 
 const USAGE: &str = "\
 usage: mcrs_minecraft_update <version id> [--allow-dirty] [--diff-out <directory>]
@@ -41,6 +43,9 @@ usage: mcrs_minecraft_update <version id> [--allow-dirty] [--diff-out <directory
        mcrs_minecraft_update names
        mcrs_minecraft_update creative-tabs
        mcrs_minecraft_update block-entities [--check]
+       mcrs_minecraft_update reports <version id> --out <directory>
+       mcrs_minecraft_update translation <version id>...
+       mcrs_minecraft_update translation-remap
 
 Writes assets/minecraft/version.json from the client jar of the version, writes the client jar
 descriptor, runs the data generator and dumps the block, item and game rule definitions, stops
@@ -100,6 +105,9 @@ enum Invocation {
     Names,
     CreativeTabs,
     BlockEntities { check: bool },
+    Reports { id: String, out: PathBuf },
+    Translation(Vec<String>),
+    TranslationRemap,
     Update(Options),
 }
 
@@ -111,6 +119,9 @@ fn main() {
         Invocation::CreativeTabs => write_creative_tabs(&workspace_root()),
         Invocation::BlockEntities { check: false } => block_entity_assets::write(&workspace_root()),
         Invocation::BlockEntities { check: true } => block_entity_assets::check(&workspace_root()),
+        Invocation::Reports { id, out } => reports(&id, &out),
+        Invocation::Translation(ids) => translation_tables(&ids),
+        Invocation::TranslationRemap => translation_remap(),
         Invocation::Update(options) => run(&options),
     };
     if let Err(error) = result {
@@ -129,6 +140,18 @@ fn command(args: Vec<String>) -> Option<Invocation> {
             [flag] if flag == "--check" => Some(Invocation::BlockEntities { check: true }),
             _ => None,
         },
+        Some("reports") => match &args[1..] {
+            [id, flag, out] if flag == "--out" && !id.starts_with('-') => {
+                Some(Invocation::Reports {
+                    id: id.clone(),
+                    out: PathBuf::from(out),
+                })
+            }
+            _ => None,
+        },
+        Some("translation-remap") => (args.len() == 1).then_some(Invocation::TranslationRemap),
+        Some("translation") => (args.len() > 1 && args[1..].iter().all(|id| !id.starts_with('-')))
+            .then(|| Invocation::Translation(args[1..].to_vec())),
         _ => parse(args.into_iter()).map(Invocation::Update),
     }
 }
@@ -170,6 +193,70 @@ fn recapture_in(root: &Path, target: &Recapture) -> Result<(), UpdateError> {
             }
         }
     }
+}
+
+fn reports(id: &str, out: &Path) -> Result<(), UpdateError> {
+    let jar = generator::fetch(&workspace_root(), id)?;
+    jar.generate_reports(out)?;
+    println!(
+        "{id}: protocol {}, jar SHA-1 {}, reports in {}",
+        jar.version.protocol_version,
+        jar.sha1,
+        out.display()
+    );
+    Ok(())
+}
+
+fn translation_tables(ids: &[String]) -> Result<(), UpdateError> {
+    let root = workspace_root();
+    let mut jars: Vec<(String, generator::ServerJar)> = Vec::new();
+    for id in ids {
+        let jar = generator::fetch(&root, id)?;
+        let protocol = jar.version.protocol_version;
+        if let Some((first, _)) = jars
+            .iter()
+            .find(|(_, held)| held.version.protocol_version == protocol)
+        {
+            return Err(UpdateError::DuplicateProtocol {
+                protocol,
+                first: first.clone(),
+                second: id.clone(),
+            });
+        }
+        jars.push((id.clone(), jar));
+    }
+    let lowest = jars
+        .iter()
+        .map(|(_, jar)| jar.version.protocol_version)
+        .min()
+        .unwrap_or_default();
+    let releases = generator::releases(&root, lowest)?;
+    let mut generated: Vec<(i32, String, Vec<translation::Table>)> = Vec::new();
+    for (id, jar) in &jars {
+        let protocol = jar.version.protocol_version;
+        let names = releases.get(&protocol).map_or(&[][..], Vec::as_slice);
+        let tables = fixtures::with_scratch("translation", |out| {
+            jar.generate_reports(out)?;
+            translation::tables(jar, names, &out.join("reports"))
+        })?;
+        generated.push((protocol, id.clone(), tables));
+    }
+    for (protocol, id, tables) in &generated {
+        translation::write(&root, *protocol, tables)?;
+        println!("wrote assets/mcrs/protocol_translation/{protocol} from {id}");
+    }
+    Ok(())
+}
+
+fn translation_remap() -> Result<(), UpdateError> {
+    let root = workspace_root();
+    let outputs = translation_remap::generate(&root)?;
+    for output in outputs {
+        let path = root.join(&output.path);
+        fs::write(&path, &output.bytes).map_err(|error| UpdateError::io(&path, error))?;
+        println!("wrote {} ({} bytes)", output.path, output.bytes.len());
+    }
+    Ok(())
 }
 
 fn names_report() -> Result<(), UpdateError> {
@@ -328,10 +415,10 @@ fn with_gradle_output(
     then: impl FnOnce(&Path) -> Result<(), UpdateError>,
 ) -> Result<(), UpdateError> {
     fixtures::with_scratch(task, |out| {
-        gradle::run(
+        fixtures::run_gradle(
             &root.join(fixtures::ORACLE),
             task,
-            &[(property, gradle::utf8(out)?)],
+            &[(property, fixtures::utf8(out)?)],
         )?;
         then(out)
     })

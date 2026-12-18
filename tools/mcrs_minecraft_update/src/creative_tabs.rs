@@ -6,7 +6,6 @@ use mcrs_minecraft_creative_report::ListKind;
 
 use crate::error::UpdateError;
 use crate::fixtures;
-use crate::gradle;
 
 pub const FILE: &str = "creative_tabs.json";
 const TASK: &str = "dumpCreativeTabs";
@@ -14,10 +13,10 @@ const TASK: &str = "dumpCreativeTabs";
 pub fn write(root: &Path, reports: &Path) -> Result<(), UpdateError> {
     fixtures::with_scratch(TASK, |out| {
         let generated = out.join(FILE);
-        gradle::run(
+        fixtures::run_gradle(
             &root.join(fixtures::ORACLE),
             TASK,
-            &[("creativeTabsOut", gradle::utf8(&generated)?)],
+            &[("creativeTabsOut", fixtures::utf8(&generated)?)],
         )?;
         let bytes = fs::read(&generated).map_err(|error| UpdateError::io(&generated, error))?;
         let report =

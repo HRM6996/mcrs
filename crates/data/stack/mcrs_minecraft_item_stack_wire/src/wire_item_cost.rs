@@ -129,7 +129,7 @@ fn scan_cost(input: &mut &[u8]) -> Result<(Kind, Count), WireError> {
         .ok_or(WireError::CountOutOfRange)?;
     let mut listed: Vec<ComponentType> = Vec::new();
     for _ in 0..length(input)? {
-        let component = wire_scan::read_type(input)?;
+        let component = wire_scan::read_type(&SHAPES, input)?;
         if listed.contains(&component) {
             return Err(WireError::RepeatedComponentType(component));
         }

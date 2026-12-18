@@ -1,7 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
 
+use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_reports::Names;
-use mcrs_minecraft_reports::registries::{self, Report, ordered};
+use mcrs_minecraft_reports::registries::{self, Entry, Registry, Report, ordered};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::constant_name;
 use crate::crate_dirs::CrateDirs;
@@ -11,10 +16,11 @@ use crate::shape_file::{
     self, COMPONENT_TYPE, KeyedValue, Node, NodeId, PREDICATE_TYPE, SHAPES, Saved, ShapeFile,
     SwapAnimation,
 };
-use crate::shapes_file::{self, shapes_file};
+use crate::shapes_file::{self, Table, shapes_file};
 use crate::target;
 
 pub(crate) const KEY_CRATE: &str = "mcrs_minecraft_item_component_key";
+const HOP_CRATE: &str = "mcrs_minecraft_protocol_translation";
 pub(crate) const SHAPE_CRATE: &str = "mcrs_minecraft_item_shape";
 
 const FLAGS_MODULE: &str = "data_component_type_flags";
@@ -47,7 +53,7 @@ pub fn add_key_files(
         ),
         (
             dirs.source(SHAPE_CRATE, "shapes")?,
-            shapes_file(file, registries)?,
+            shapes_file(file, registries, Table::Native)?,
         ),
         (
             dirs.source(SHAPE_CRATE, NAME_TABLE_MODULE)?,
@@ -56,6 +62,67 @@ pub fn add_key_files(
     ] {
         files.insert(path, text);
     }
+    Ok(())
+}
+
+pub fn historical_protocols(root: &Path, dirs: &CrateDirs) -> Result<Vec<u32>, KeysError> {
+    let path = root.join(DELTAS);
+    let entries = fs::read_dir(&path).map_err(|source| KeysError::Io {
+        path: path.clone(),
+        source,
+    })?;
+    let mut older = BTreeSet::new();
+    for entry in entries {
+        let entry = entry.map_err(|source| KeysError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let pair = name
+            .strip_suffix(".json")
+            .and_then(|stem| stem.split_once('-'))
+            .and_then(|(older, newer)| {
+                Some((older.parse::<u32>().ok()?, newer.parse::<u32>().ok()?))
+            });
+        match pair {
+            Some((first, second)) if second == first + 1 => {
+                older.insert(first);
+            }
+            _ => return Err(KeysError::DeltaName { name }),
+        }
+    }
+    let Some(&lowest) = older.first() else {
+        return Ok(Vec::new());
+    };
+    if let Some(missing) = (lowest..NATIVE_PROTOCOL).find(|protocol| !older.contains(protocol)) {
+        return Err(KeysError::DeltaGap { protocol: missing });
+    }
+    if older
+        .last()
+        .is_some_and(|&last| last + 1 != NATIVE_PROTOCOL)
+    {
+        return Err(KeysError::DeltaGap {
+            protocol: NATIVE_PROTOCOL - 1,
+        });
+    }
+    Ok(older
+        .into_iter()
+        .filter(|protocol| dirs.has(&format!("{HOP_CRATE}_{protocol}")))
+        .collect())
+}
+
+pub fn add_historical_file(
+    files: &mut Files,
+    root: &Path,
+    native: &str,
+    protocol: u32,
+    dirs: &CrateDirs,
+) -> Result<(), KeysError> {
+    let file = crate::parse(&historical_text(root, native, protocol)?)?;
+    let report = read_report(root, protocol)?;
+    let text = shapes_file(&file, &report, Table::Historical { protocol })?;
+    let path = dirs.file(&format!("{HOP_CRATE}_{protocol}"), "generated/shapes.rs")?;
+    files.insert(path, text);
     Ok(())
 }
 
@@ -245,6 +312,178 @@ fn reaches_stack(
     }
 }
 
+pub(crate) const PROTOCOLS: &str = "assets/mcrs/protocol_translation";
+pub(crate) const DELTAS: &str = "assets/mcrs/protocol_translation/manifest/shapes";
+pub(crate) const NATIVE_PROTOCOL: u32 = VERSION.protocol_version.cast_unsigned();
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShapeDelta {
+    older: u32,
+    newer: u32,
+    #[serde(default)]
+    changed: BTreeMap<String, Box<RawValue>>,
+    #[serde(default)]
+    added: BTreeMap<String, Box<RawValue>>,
+}
+
+type Roots = BTreeMap<String, Box<RawValue>>;
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct RawFile {
+    nodes: Box<RawValue>,
+    predicates: Roots,
+    roots: Box<RawValue>,
+    types: Roots,
+}
+
+pub(crate) fn delta_path(older: u32) -> String {
+    format!("{DELTAS}/{older}-{}.json", older + 1)
+}
+
+pub(crate) fn registries_path(protocol: u32) -> String {
+    format!("{PROTOCOLS}/{protocol}/registries.json")
+}
+
+fn read_text(root: &Path, relative: &str) -> Result<String, KeysError> {
+    let path = root.join(relative);
+    fs::read_to_string(&path).map_err(|source| KeysError::Io { path, source })
+}
+
+pub(crate) fn read_delta(root: &Path, older: u32) -> Result<ShapeDelta, KeysError> {
+    let path = delta_path(older);
+    let delta: ShapeDelta =
+        serde_json::from_str(&read_text(root, &path)?).map_err(|source| KeysError::DeltaParse {
+            path: path.clone(),
+            source,
+        })?;
+    if (delta.older, delta.newer) != (older, older + 1) {
+        return Err(KeysError::DeltaSchemas {
+            path,
+            older: delta.older,
+            newer: delta.newer,
+        });
+    }
+    Ok(delta)
+}
+
+pub(crate) fn read_report(root: &Path, protocol: u32) -> Result<Report, KeysError> {
+    let path = registries_path(protocol);
+    let lists: BTreeMap<String, Vec<String>> = serde_json::from_str(&read_text(root, &path)?)
+        .map_err(|source| KeysError::DeltaParse { path, source })?;
+    Ok(lists
+        .into_iter()
+        .filter(|(registry, _)| registry == COMPONENT_TYPE || registry == PREDICATE_TYPE)
+        .map(|(registry, names)| (registry, ordered_registry(names)))
+        .collect())
+}
+
+fn ordered_registry(names: Vec<String>) -> Registry {
+    Registry {
+        default: None,
+        protocol_id: 0,
+        entries: names
+            .into_iter()
+            .zip(0..)
+            .map(|(name, protocol_id)| (name, Entry { protocol_id }))
+            .collect(),
+    }
+}
+
+fn names(report: &Report, registry: &str) -> BTreeSet<String> {
+    report
+        .get(registry)
+        .map(|registry| registry.entries.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+pub(crate) fn historical_text(
+    root: &Path,
+    native: &str,
+    protocol: u32,
+) -> Result<String, KeysError> {
+    let mut file: RawFile =
+        serde_json::from_str(native).map_err(|source| KeysError::ShapeParse { source })?;
+    for older in (protocol..NATIVE_PROTOCOL).rev() {
+        let delta = read_delta(root, older)?;
+        let report = read_report(root, older)?;
+        delta.apply(&mut file, &report)?;
+    }
+    serde_json::to_string(&file).map_err(|source| KeysError::ShapeParse { source })
+}
+
+impl ShapeDelta {
+    pub(crate) fn apply(&self, file: &mut RawFile, report: &Report) -> Result<(), KeysError> {
+        let protocol = self.older;
+        let known = names(report, COMPONENT_TYPE);
+        let types = &mut file.types;
+        for (name, shape) in &self.changed {
+            check_known(protocol, name, &known)?;
+            let held = types
+                .get(name)
+                .ok_or_else(|| KeysError::DeltaChangesAbsent {
+                    protocol,
+                    name: name.clone(),
+                })?;
+            if same(held, shape) {
+                return Err(KeysError::DeltaNoOp {
+                    protocol,
+                    name: name.clone(),
+                });
+            }
+            types.insert(name.clone(), shape.clone());
+        }
+        for (name, shape) in &self.added {
+            check_known(protocol, name, &known)?;
+            if types.insert(name.clone(), shape.clone()).is_some() {
+                return Err(KeysError::DeltaAddsPresent {
+                    protocol,
+                    name: name.clone(),
+                });
+            }
+        }
+        types.retain(|name, _| known.contains(name));
+        let predicates = names(report, PREDICATE_TYPE);
+        file.predicates.retain(|name, _| predicates.contains(name));
+        Ok(())
+    }
+}
+
+fn check_known(protocol: u32, name: &str, known: &BTreeSet<String>) -> Result<(), KeysError> {
+    if known.contains(name) {
+        Ok(())
+    } else {
+        Err(KeysError::DeltaUnknownRoot {
+            protocol,
+            name: name.to_owned(),
+        })
+    }
+}
+
+fn same(left: &RawValue, right: &RawValue) -> bool {
+    compact(left.get()) == compact(right.get())
+}
+
+fn compact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut quoted, mut escaped) = (false, false);
+    for symbol in text.chars() {
+        if quoted {
+            out.push(symbol);
+            match (escaped, symbol) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => quoted = false,
+                _ => {}
+            }
+        } else if !symbol.is_whitespace() {
+            quoted = symbol == '"';
+            out.push(symbol);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +564,119 @@ mod tests {
                 expected,
                 "{nodes}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod delta_tests {
+    use super::*;
+
+    fn report() -> Report {
+        let lists = [
+            (COMPONENT_TYPE, vec!["minecraft:a", "minecraft:b"]),
+            (PREDICATE_TYPE, vec!["minecraft:p"]),
+        ];
+        lists
+            .into_iter()
+            .map(|(registry, names)| {
+                let names = names.into_iter().map(str::to_owned).collect();
+                (registry.to_owned(), ordered_registry(names))
+            })
+            .collect()
+    }
+
+    fn file() -> RawFile {
+        serde_json::from_str(
+            r#"{"nodes": {}, "roots": {},
+                "types": {"minecraft:a": {"bool": {}}, "minecraft:b": {"unit": {}}, "minecraft:c": {"unit": {}}},
+                "predicates": {"minecraft:p": {"unit": {}}, "minecraft:q": {"unit": {}}}}"#,
+        )
+        .unwrap()
+    }
+
+    fn written(file: &RawFile) -> String {
+        serde_json::to_string(file).unwrap()
+    }
+
+    fn delta(text: &str) -> ShapeDelta {
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn an_empty_delta_keeps_the_roots_that_the_older_registry_lists() {
+        let mut held = file();
+        delta(r#"{"older": 1, "newer": 2}"#)
+            .apply(&mut held, &report())
+            .unwrap();
+        assert_eq!(
+            written(&held),
+            r#"{"nodes":{},"predicates":{"minecraft:p":{"unit": {}}},"roots":{},"types":{"minecraft:a":{"bool": {}},"minecraft:b":{"unit": {}}}}"#
+        );
+    }
+
+    #[test]
+    fn a_delta_replaces_and_adds_roots() {
+        let mut held = file();
+        let text = r#"{"older": 1, "newer": 2, "changed": {"minecraft:a": {"unit": {}}}}"#;
+        delta(text).apply(&mut held, &report()).unwrap();
+        assert_eq!(held.types["minecraft:a"].get(), r#"{"unit": {}}"#);
+        let mut held = file();
+        held.types.remove("minecraft:b");
+        let text = r#"{"older": 1, "newer": 2, "added": {"minecraft:b": {"bool": {}}}}"#;
+        delta(text).apply(&mut held, &report()).unwrap();
+        assert_eq!(held.types["minecraft:b"].get(), r#"{"bool": {}}"#);
+    }
+
+    #[test]
+    fn a_delta_that_does_nothing_or_names_a_wrong_root_is_an_error() {
+        let cases = [
+            (
+                r#"{"older": 1, "newer": 2, "changed": {"minecraft:a": {"bool":{ }}}}"#,
+                "1: minecraft:a: the entry changes nothing",
+            ),
+            (
+                r#"{"older": 1, "newer": 2, "changed": {"minecraft:c": {"bool": {}}}}"#,
+                "1: minecraft:c: not in the registry",
+            ),
+            (
+                r#"{"older": 1, "newer": 2, "added": {"minecraft:a": {"unit": {}}}}"#,
+                "1: minecraft:a: the file of the newer protocol has the root already",
+            ),
+        ];
+        for (text, expected) in cases {
+            let error = delta(text).apply(&mut file(), &report()).unwrap_err();
+            assert!(error.to_string().ends_with(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_misnamed_or_gapped_chain_of_delta_files_is_an_error() {
+        let cases = [
+            (
+                &["777-778.json", "776-778.json"][..],
+                "776-778.json: not a delta named <n>-<n+1>.json",
+            ),
+            (
+                &["775-776.json", "777-778.json"][..],
+                ": no delta for 776, but one exists below it",
+            ),
+            (
+                &["776-777.json"][..],
+                ": no delta for 777, but one exists below it",
+            ),
+        ];
+        for (index, (names, expected)) in cases.into_iter().enumerate() {
+            let root = std::env::temp_dir()
+                .join(format!("mcrs-delta-chain-{}-{index}", std::process::id()));
+            let deltas = root.join(DELTAS);
+            fs::create_dir_all(&deltas).unwrap();
+            for name in names {
+                fs::write(deltas.join(name), "").unwrap();
+            }
+            let error = historical_protocols(&root, &std::iter::empty().collect()).unwrap_err();
+            fs::remove_dir_all(&root).unwrap();
+            assert!(error.to_string().ends_with(expected), "{error}");
         }
     }
 }

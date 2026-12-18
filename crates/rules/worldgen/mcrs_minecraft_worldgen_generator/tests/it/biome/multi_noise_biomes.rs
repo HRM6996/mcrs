@@ -1,5 +1,5 @@
 use mcrs_minecraft_biome::source::MultiNoiseBiomeEntry;
-use mcrs_minecraft_biome::zoom::FiddleCache;
+use mcrs_minecraft_random::zoom::FiddleCache;
 use mcrs_minecraft_registry_fixtures::biomes_of;
 use mcrs_minecraft_registry_fixtures::{preset_ids, registry_numbered_as};
 use mcrs_minecraft_volume::ColumnLayout;
@@ -11,7 +11,7 @@ use mcrs_minecraft_biome::climate::{ClimateParameters, TargetPoint};
 use mcrs_minecraft_biome::overworld_preset::overworld_parameter_list;
 use mcrs_minecraft_biome::parameter_list::{MultiNoiseBiomeSourceParameterList, Preset};
 use mcrs_minecraft_biome::source::MultiNoiseBiomeSource;
-use mcrs_minecraft_biome::zoom::{obfuscate_seed, quart_cell};
+use mcrs_minecraft_random::zoom::{obfuscate_seed, quart_cell};
 use mcrs_minecraft_registries::Diagnostics;
 use mcrs_minecraft_resource::{ResourceLocation, ResourceLocationBuf};
 use mcrs_minecraft_resource_id::Id;

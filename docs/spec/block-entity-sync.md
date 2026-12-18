@@ -4,7 +4,8 @@ Version: see `assets/minecraft/version.json`.
 
 This document states the wire form of the data of a block entity in two clientbound packets of the
 PLAY state: `level_chunk_with_light` and `block_entity_data`. It states what a reader does with
-each form, and which form the vanilla server writes.
+each form, and which form the vanilla server writes. It also states the keys of the client data of
+each block entity type, and the types that get `block_entity_data`.
 
 ## 0. Conventions
 
@@ -17,12 +18,18 @@ each form, and which form the vanilla server writes.
 - **End tag**: the single byte `00` in the place of a network NBT. It has no payload.
 - **Block entity type id**: the numeric id of a block entity type in the registry
   `minecraft:block_entity_type`.
-- **Client data**: the NBT compound that the vanilla server makes from a block entity for the
-  clients. Client data can have no keys.
+- **Saved data**: the compound of a block entity in the list `block_entities` of a save file
+  (`persistence.md`, section "Block entities"). It has the keys `id`, `x`, `y`, `z`, the optional
+  compound `components`, and the keys of its block entity type.
+- **Client data**: the NBT compound that the server makes from a block entity for the clients.
+  BES-KEY-001 states its keys. Client data can have no keys.
 - **Chunk entry**: one element of the list of block entities in `level_chunk_with_light`.
 - **Entry data**: the last field of a chunk entry.
 - **Column**: the chunk column of a `level_chunk_with_light` packet. `cx` and `cz` are its
   coordinates.
+- **Update packet**: a `block_entity_data` packet that the server sends after a change at a
+  position (`block-simulation.md`, SIM-SET-005).
+- **Game master**: a player in creative mode with an operator level of 2 or higher.
 
 ### 0.2 Provenance
 
@@ -31,27 +38,31 @@ section "Semantics, not accidents".
 
 ### 0.3 Artefacts cited
 
-- `assets/mcrs/reports/registries.json`: the block entity type ids.
+- `assets/mcrs/reports/registries.json`: the block entity type ids. The registry has 49 types.
 - `assets/mcrs/reports/packets.json`: the packet ids. In the play clientbound table,
-  `minecraft:block_entity_data` is 6 and `minecraft:level_chunk_with_light` is 46.
+  `minecraft:block_entity_data` is 7 and `minecraft:level_chunk_with_light` is 47.
 
 ### 0.4 ID prefixes
 
 | Prefix | Subject |
 |--------|---------|
 | `BES-NET` | the data of a block entity in a clientbound packet |
+| `BES-KEY` | the keys of the client data |
 
 ### 0.5 Scope
 
 In scope:
 
 - the entry data of each chunk entry;
-- the NBT field of `block_entity_data`.
+- the NBT field of `block_entity_data`;
+- the keys of the client data of each block entity type;
+- the block entity types that have an update packet.
 
 Out of scope:
 
 - the other fields of the two packets;
-- the keys of the client data of each block entity type;
+- the form of the value of each key. A key of the client data has the form of the same key in the
+  saved data. BES-KEY-001 states the form of the two exceptions;
 - the time at which the server sends `block_entity_data` (`block-simulation.md`, SIM-SET-005;
   `block-breaking.md`, BRK-REF-004);
 - the entity data component of a stack. `item-stack.md`, STK-SHP-049, states its own form.
@@ -107,27 +118,23 @@ Provenance: `source_suggested`. Kind: wire. Confidence: medium.
 - **Entries:** the vanilla server writes one chunk entry for each block entity of the column. It
   also writes the chunk entry of a block entity with no data. The order of the chunk entries has
   the kind unspecified.
+- **Content:** the entry data is the client data of the block entity (BES-KEY-001) at the time
+  that the server writes the packet.
 - **Form:** the server must write the end tag when the client data has no keys. The server must
   write the compound when the client data has one key or more. Thus the vanilla server never
   writes `0a 00` as entry data.
-- **Types with client data:** only these block entity types can have client data with keys:
-
-| Block entity types |
-|--------------------|
-| `minecraft:banner`, `minecraft:beacon`, `minecraft:brushable_block`, `minecraft:campfire`, `minecraft:conduit` |
-| `minecraft:creaking_heart`, `minecraft:decorated_pot`, `minecraft:end_gateway`, `minecraft:hanging_sign`, `minecraft:jigsaw` |
-| `minecraft:mob_spawner`, `minecraft:piston`, `minecraft:shelf`, `minecraft:sign`, `minecraft:skull` |
-| `minecraft:structure_block`, `minecraft:test_block`, `minecraft:test_instance_block`, `minecraft:trial_spawner`, `minecraft:vault` |
-
-- **Other types:** for each other type, the client data has no keys. Its entry data is always the
-  end tag. Examples: `minecraft:chest`, `minecraft:furnace`, `minecraft:copper_golem_statue`.
-- **Types of the table:** the client data of such a type can also have no keys. An example is a
-  `minecraft:brushable_block` that holds no item and has no hit direction. Its entry data is then
-  the end tag.
+- **Types with client data:** only the types with a key in the column "Keys sent" of BES-KEY-001
+  can have client data with keys. For each other type, the entry data is always the end tag.
+  Examples: `minecraft:chest`, `minecraft:furnace`, `minecraft:copper_golem_statue`.
+- **No keys:** the client data of a type with keys in BES-KEY-001 can also have no keys. An
+  example is a `minecraft:brushable_block` that holds no item and has no hit direction. Its entry
+  data is then the end tag.
 - **Limits:** the server must not write entry data past the limits of BES-NET-002.
 
-Provenance: `source_suggested`. Kind: wire, unspecified for the order of the chunk entries.
-Confidence: medium. Experiment E1 agrees for `minecraft:chest` and `minecraft:mob_spawner`.
+Provenance: `source_suggested_black_box_confirmed`. Kind: wire, unspecified for the order of the
+chunk entries. Confidence: high. Experiment E1 agrees for `minecraft:chest` and
+`minecraft:mob_spawner`. Experiment E2 agrees for the end tag of `minecraft:creaking_heart`,
+`minecraft:conduit` and `minecraft:brushable_block` with no data.
 
 ---
 
@@ -149,23 +156,298 @@ Confidence: medium. Experiment E1 agrees for `minecraft:chest` and `minecraft:mo
   server must not write the end tag in this field. For example, the vanilla server sends
   `block_entity_data` for a `minecraft:copper_golem_statue`, and the field is then `0a 00`.
 
-Provenance: `source_suggested`. Kind: wire. Confidence: medium.
+Provenance: `source_suggested_black_box_confirmed`. Kind: wire. Confidence: high. Experiment E2
+agrees for the writer.
+
+### BES-NET-005: Types with an update packet
+
+- **Observer:** the vanilla client, through the bytes on the wire.
+- **Behavior:** SIM-SET-005 sends "the data packet of that block entity, if it has one". A block
+  entity has an update packet only when the column "Update packet" of BES-KEY-001 has "yes" for
+  its type.
+- **Content:** the NBT field of the update packet is the client data of the block entity
+  (BES-KEY-001) at the time that the server writes the packet. Its form is that of BES-NET-004.
+- **Other types:** the server must not send an update packet for a type with "no". Examples:
+  `minecraft:chest`, `minecraft:piston`, `minecraft:command_block`.
+- **Other packets:** BES-KEY-002 is the only `block_entity_data` that the server sends for a type
+  with "no".
+
+Provenance: `source_suggested_black_box_confirmed`, `source_suggested` for `minecraft:piston`.
+Kind: wire. Confidence: high. Experiment E2 agrees for each type that it places. Its types with
+"no" are `minecraft:barrel`, `minecraft:command_block`, `minecraft:furnace` and
+`minecraft:potent_sulfur`. E2 does not place `minecraft:piston`.
 
 ---
 
-## 3. Experiments
+## 3. The client data
 
-Use a vanilla server of the game version of `assets/minecraft/version.json`, with
-`network-compression-threshold=-1`. Connect one scripted client.
+### BES-KEY-001: Keys of the client data
+
+- **Observer:** the vanilla client, through the bytes on the wire. A player, through the
+  image of the block entity and the edit screens of the operator blocks.
+- **Keys sent:** the client data of a block entity has only the keys in the column "Keys sent" of
+  its type. A key is present only when its condition is true. A key with no condition is always
+  present.
+- **Keys never sent:** the server must not send another key of the saved data. The column "Keys
+  never sent" names these keys. `id`, `x`, `y` and `z` are never sent. `components` is never sent,
+  except for `minecraft:banner`.
+- **Value:** each key that is sent has the value of the block entity at the time of the write. This
+  is the value that the vanilla server writes for the key when it saves the block entity at that
+  time. BES-KEY-003 states the value when the saved data does not have a key. BES-KEY-003 also
+  states the keys whose value the load does not take from the saved data. `hit_direction` and
+  `next_mob_spawns_at` are not in the saved data in all cases. The rows of their types state their
+  form.
+- **Example:** the saved data of a `minecraft:trial_spawner` names its configurations by key in
+  `normal_config` and `ominous_config`. No synchronized registry holds these configurations, and
+  the client data does not have these keys.
+
+| Type | Keys sent, with the condition | Keys never sent | Update packet |
+|------|-------------------------------|-----------------|---------------|
+| `minecraft:furnace` | none | each key | no |
+| `minecraft:chest` | none | each key | no |
+| `minecraft:trapped_chest` | none | each key | no |
+| `minecraft:ender_chest` | none | each key | no |
+| `minecraft:jukebox` | none | each key | no |
+| `minecraft:dispenser` | none | each key | no |
+| `minecraft:dropper` | none | each key | no |
+| `minecraft:sign` | `front_text`, `back_text`, `is_waxed`; `allow_op_features` when it is true | none | yes |
+| `minecraft:hanging_sign` | as `minecraft:sign` | none | yes |
+| `minecraft:mob_spawner` | `Delay`, `MinSpawnDelay`, `MaxSpawnDelay`, `SpawnCount`, `MaxNearbyEntities`, `RequiredPlayerRange`, `SpawnRange`; `SpawnData` when the saved data has it | `SpawnPotentials` | yes |
+| `minecraft:creaking_heart` | `creaking` when the heart has a creaking | none | yes |
+| `minecraft:piston` | `blockState`, `facing`, `progress`, `extending`, `source` | none | no |
+| `minecraft:brewing_stand` | none | each key | no |
+| `minecraft:enchanting_table` | none | each key | no |
+| `minecraft:end_portal` | none | each key | no |
+| `minecraft:beacon` | `Levels`; `primary_effect`, `secondary_effect` and `CustomName`, each when the saved data has it | `lock` | yes |
+| `minecraft:skull` | `profile`, `note_block_sound` and `custom_name`, each when the saved data has it | none | yes |
+| `minecraft:daylight_detector` | none | each key | no |
+| `minecraft:hopper` | none | each key | no |
+| `minecraft:comparator` | none | each key | no |
+| `minecraft:banner` | `components`, also when it is a compound with no keys; `patterns` and `CustomName`, each when the saved data has it | none | yes |
+| `minecraft:structure_block` | `name`, `author`, `metadata`, `posX`, `posY`, `posZ`, `sizeX`, `sizeY`, `sizeZ`, `rotation`, `mirror`, `mode`, `ignoreEntities`, `strict`, `powered`, `showair`, `showboundingbox`, `integrity`, `seed` | none | yes |
+| `minecraft:end_gateway` | `Age`; `exit_portal` when the saved data has it; `ExactTeleport` when it is true | none | yes |
+| `minecraft:command_block` | none (BES-KEY-002) | each key | no |
+| `minecraft:shulker_box` | none | each key | no |
+| `minecraft:conduit` | `Target` when the conduit has a target | none | yes |
+| `minecraft:barrel` | none | each key | no |
+| `minecraft:smoker` | none | each key | no |
+| `minecraft:blast_furnace` | none | each key | no |
+| `minecraft:lectern` | none | each key | no |
+| `minecraft:bell` | none | each key | no |
+| `minecraft:jigsaw` | `name`, `target`, `pool`, `final_state`, `joint`, `placement_priority`, `selection_priority` | none | yes |
+| `minecraft:campfire` | `Items`, also when the list is empty | `CookingTimes`, `CookingTotalTimes` | yes |
+| `minecraft:beehive` | none | each key | no |
+| `minecraft:sculk_sensor` | none | each key | no |
+| `minecraft:calibrated_sculk_sensor` | none | each key | no |
+| `minecraft:sculk_catalyst` | none | each key | no |
+| `minecraft:sculk_shrieker` | none | each key | no |
+| `minecraft:chiseled_bookshelf` | none | each key | no |
+| `minecraft:shelf` | `Items`, also when the list is empty; `align_items_to_bottom` | none | yes |
+| `minecraft:brushable_block` | `hit_direction` when the block entity has a hit direction (BES-KEY-004): a Byte, 0 down, 1 up, 2 north, 3 south, 4 west, 5 east; `item` when the item is not empty | `LootTable`, `LootTableSeed` | yes |
+| `minecraft:decorated_pot` | `sherds` and `item`, each when the saved data has it | `LootTable`, `LootTableSeed` | yes |
+| `minecraft:crafter` | none | each key | no |
+| `minecraft:trial_spawner` | `next_mob_spawns_at` when the block state has `trial_spawner_state=active`: a Long, the game time of the next spawn, also when its value is 0; `spawn_data` when the saved data has it | `normal_config`, `ominous_config`, `target_cooldown_length`, `required_player_range`, `registered_players`, `current_mobs`, `cooldown_ends_at`, `total_mobs_spawned`, `ejecting_loot_table`; `next_mob_spawns_at` in each other state | yes |
+| `minecraft:vault` | `shared_data` | `config`, `server_data` | yes |
+| `minecraft:test_block` | `mode`, `message`, `powered` | none | yes |
+| `minecraft:test_instance_block` | `data`; `errors` when the saved data has it | none | yes |
+| `minecraft:copper_golem_statue` | none | each key | yes |
+| `minecraft:potent_sulfur` | none | each key | no |
+
+- **Each key:** "each key" in the column "Keys never sent" means each key of the saved data.
+- **Whole value:** a key that is sent carries its whole value. For example, `shared_data` of a
+  `minecraft:vault` has the keys that the same key has in the saved data.
+- **Deviation:** the server must not send `LootTable` and `LootTableSeed` of a
+  `minecraft:decorated_pot`. The server must not send `lock` of a `minecraft:beacon`. The vanilla
+  server sends them (section 5).
+
+Provenance: `source_suggested_black_box_confirmed`; `design` for `LootTable` and `LootTableSeed`
+of `minecraft:decorated_pot` and `lock` of `minecraft:beacon` (section 5); `source_suggested` for
+the row of `minecraft:piston` and the keys `Target` and `creaking`. Kind: wire, deviation for the
+three keys of section 5. Confidence: high, medium for the `source_suggested` parts. Experiment E1
+agrees for `minecraft:chest` and `minecraft:mob_spawner`. Experiment E2 agrees for each other type
+and key.
+
+### BES-KEY-002: Data of a command block for its edit screen
+
+- **Observer:** the vanilla client of a game master, through the edit screen of a command block.
+- **Input:** a game master uses a block with a block entity of the type `minecraft:command_block`.
+  This applies to a command block, a chain command block and a repeating command block.
+- **Behavior:** the server sends one `block_entity_data` to that player only. Its NBT field has
+  each key of the saved data, except `id`, `x`, `y`, `z` and `components`. The form is that of
+  BES-NET-004. The vanilla client then opens the edit screen with these values.
+- **Keys:** the field has these keys:
+  - `Command`, `SuccessCount`, `TrackOutput`, `UpdateLastExecution`, `powered`, `conditionMet`
+    and `auto`, always;
+  - `CustomName`, when the saved data has it;
+  - `LastOutput`, when `TrackOutput` is true and the saved data has it;
+  - `LastExecution`, when `UpdateLastExecution` is true and the saved data has it.
+- **Other players:** a player that is not a game master gets no `block_entity_data` from the use.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: wire. Confidence: high. Experiment E3
+agrees for each key.
+
+### BES-KEY-003: Value of a key that the saved data does not have
+
+- **Observer:** the vanilla client, through the bytes on the wire. A player, through the text of
+  a sign and the edit screens of the operator blocks.
+- **Behavior:** a key of BES-KEY-001 with no condition is always sent. When the saved data does
+  not have the key, the server sends the default value of the table below. The server must not
+  omit the key.
+- **Wrong type:** a key with a value of a different tag type counts as a key that the saved data
+  does not have. A numeric tag of a different width counts as a value of the correct type.
+- **Width:** the client data has each numeric key in the width of its default value in the table.
+  The suffix `b` is a Byte, `s` a Short, `L` a Long and `f` a Float. A value with no suffix is an
+  Int. The width never depends on the saved data. A Boolean key is a Byte, `0b` or `1b`.
+- **Conversion of a width:** the load converts a numeric tag to the load width of the key. The
+  load width is the width of the table, except for these keys of `minecraft:mob_spawner`:
+  `MinSpawnDelay`, `MaxSpawnDelay`, `SpawnCount`, `MaxNearbyEntities`, `RequiredPlayerRange` and
+  `SpawnRange`. Their load width is Int. The rules of the conversion are:
+  - an integer tag to an integer width: the low bits of the two's complement value. Example: the
+    Int 70000 as a Short is 4464.
+  - a Float or a Double tag to an integer width: the value rounds down. Then the result is limited
+    to the range of the width. Not a number gives 0.
+  - a tag to a Float: the nearest Float.
+  - a Boolean key: the load converts the tag to a Byte by the rules above. The value is true when
+    that Byte is not 0. Example: the Int 256 gives `0b`, and the Float 2.5 gives `1b`.
+- **Write of a spawner key:** a key of `minecraft:mob_spawner` with the load width Int is written
+  as a Short, with the low 16 bits of the Int. Example: `MinSpawnDelay:40000.7f` gives the Int
+  40000 and then `MinSpawnDelay:-25536s`.
+- **Order:** the conversion comes before the clamp of a structure block. Example: `posX:47.9f`
+  gives `posX:47`, and `sizeX:-0.5f` gives -1 and then `sizeX:0`.
+- **Example:** the saved data of a sign is `{id:"minecraft:sign"}`. The client data is
+  `{front_text:{has_glowing_text:0b,color:"black",messages:["","","",""]},back_text:{has_glowing_text:0b,color:"black",messages:["","","",""]},is_waxed:0b}`.
+
+| Type | Key | Default value |
+|------|-----|---------------|
+| `minecraft:sign`, `minecraft:hanging_sign` | `front_text`, `back_text` | `{has_glowing_text:0b,color:"black",messages:["","","",""]}` |
+| `minecraft:sign`, `minecraft:hanging_sign` | `is_waxed` | `0b` |
+| `minecraft:mob_spawner` | `Delay` | `20s` |
+| `minecraft:mob_spawner` | `MinSpawnDelay`, `MaxSpawnDelay` | `200s`, `800s` |
+| `minecraft:mob_spawner` | `SpawnCount`, `MaxNearbyEntities` | `4s`, `6s` |
+| `minecraft:mob_spawner` | `RequiredPlayerRange`, `SpawnRange` | `16s`, `4s` |
+| `minecraft:piston` | `blockState` | `{Name:"minecraft:air"}` |
+| `minecraft:piston` | `facing`, `progress`, `extending`, `source` | `0b`, `0.0f`, `0b`, `0b` |
+| `minecraft:structure_block` | `name`, `author`, `metadata` | `""` each |
+| `minecraft:structure_block` | `posX`, `posY`, `posZ` | `0`, `1`, `0` |
+| `minecraft:structure_block` | `sizeX`, `sizeY`, `sizeZ` | `0` each |
+| `minecraft:structure_block` | `rotation`, `mirror`, `mode` | `"NONE"`, `"NONE"`, `"DATA"` |
+| `minecraft:structure_block` | `ignoreEntities`, `strict`, `powered` | `1b`, `0b`, `0b` |
+| `minecraft:structure_block` | `showair`, `showboundingbox` | `0b`, `1b` |
+| `minecraft:structure_block` | `integrity`, `seed` | `1.0f`, `0L` |
+| `minecraft:beacon` | `Levels` | `0` |
+| `minecraft:end_gateway` | `Age` | `0L` at the load |
+| `minecraft:jigsaw` | `name`, `target`, `pool` | `"minecraft:empty"` each |
+| `minecraft:jigsaw` | `final_state` | `"minecraft:air"` |
+| `minecraft:jigsaw` | `joint` | `"rollable"` when the front of the block faces up or down, else `"aligned"` |
+| `minecraft:jigsaw` | `placement_priority`, `selection_priority` | `0` each |
+| `minecraft:campfire`, `minecraft:shelf` | `Items` | `[]` |
+| `minecraft:shelf` | `align_items_to_bottom` | `0b` |
+| `minecraft:vault` | `shared_data` | `{}` |
+| `minecraft:test_block` | `mode`, `message`, `powered` | `"fail"`, `""`, `0b` |
+| `minecraft:test_instance_block` | `data` | `{size:[I;0,0,0],ignore_entities:0b,rotation:"none",status:"cleared"}` |
+| `minecraft:banner` | `components` | `{}` |
+
+- **Values that the load changes:** the server sends the value of the block entity, not the value
+  in the saved data. For these keys the two values can be different:
+  - `Levels` of `minecraft:beacon`: the load does not read this key and does not change the
+    value. A new beacon has the value 0. The server sets the value to the count of complete
+    pyramid layers, 0 to 4, at each game tick where the game time is a multiple of 80 and the
+    beam of the beacon has at least one section.
+  - A beacon from a chunk that the server loads from the save is a new block entity. Its
+    `Levels` is thus 0 until the first such game tick after the load. The chunk packet of that
+    time has `Levels:0`. The change of `Levels` sends no `block_entity_data`. The vanilla client
+    finds the value by the same rule.
+  - `posX`, `posY` and `posZ` of `minecraft:structure_block`: the server clamps each value to the
+    range -48 to 48. `sizeX`, `sizeY` and `sizeZ`: the server clamps each value to the range 0 to
+    48. For example, `posX:100` becomes `posX:48`, and `sizeY:-5` becomes `sizeY:0`.
+  - `name` of `minecraft:structure_block`: a value that is a resource location is sent with its
+    namespace. A value that is not a resource location becomes `""`.
+  - `Age` of `minecraft:end_gateway`: the value increases by 1 at each game tick of the gateway.
+  - `rotation`, `mirror` and `mode` of `minecraft:structure_block`: a value that is not a name of
+    the type becomes the default value. The names are in upper case, and the comparison is exact.
+    A name in lower case, for example `"save"`, is thus not a name of the type.
+
+| Key | Names |
+|-----|-------|
+| `mode` | `"SAVE"`, `"LOAD"`, `"CORNER"`, `"DATA"` |
+| `rotation` | `"NONE"`, `"CLOCKWISE_90"`, `"CLOCKWISE_180"`, `"COUNTERCLOCKWISE_90"` |
+| `mirror` | `"NONE"`, `"LEFT_RIGHT"`, `"FRONT_BACK"` |
+
+- **Block entity with no load:** a block that the server places with no saved data gets a block
+  entity with the table values. Only `joint` of `minecraft:jigsaw` is different: it is
+  `"rollable"` for each orientation.
+- **Default of a block entity that exists:** a load into a `minecraft:vault` or a
+  `minecraft:test_instance_block` that exists keeps its `shared_data` or `data` when the saved data
+  does not have the key. The table value applies to a new block entity. `Levels` of a
+  `minecraft:beacon` follows the same rule, for each saved data.
+
+Provenance: `source_suggested_black_box_confirmed`; `source_suggested` for the row of
+`minecraft:piston`, a block entity that exists, the condition of the beam and the vanilla client
+of a beacon. Kind: semantic. Confidence: high, medium for the `source_suggested` parts.
+Experiment E4 agrees for each other row, for the wrong type, for the widths, for the conversions,
+for the names and for the other values that the load changes.
+
+### BES-KEY-004: Hit direction of a brushable block
+
+- **Observer:** the vanilla client, through the bytes on the wire and the image of the item in
+  the block.
+- **Definition:** the hit direction is a value of the block entity, a face of the block or none.
+  It is not a key of the saved data that the vanilla server writes.
+- **Start:** a brush hits the block. When the hit direction is none, the hit direction becomes the
+  face that the brush hit. When the hit direction is a face, it does not change.
+- **Hit during the cool-down:** a hit in the 10 game ticks after a hit that counted adds no
+  brush count. It sets the hit direction by the rule "Start".
+- **Decay:** when 40 game ticks pass after the last hit, the brush count decreases by 2. Then it
+  decreases by 2 each 4 game ticks, to 0. The server checks the brush count each 2 game ticks while
+  it is more than 0.
+- **End:** when a check finds the brush count 0, the hit direction becomes none.
+- **Value:** the hit direction is a face or none. The block entity never holds another value, and
+  it holds no number.
+- **Load:** when the saved data has `hit_direction` as a numeric tag with an integer value from 0
+  to 5, the hit direction becomes that face. The width of the tag has no effect. When the saved
+  data does not have the key, or the tag is not numeric, the hit direction is none.
+- **Save:** the saved data has no `hit_direction`. Thus a block entity from the save always starts
+  with none.
+- **Client data:** `hit_direction` is sent only when the hit direction is a face. The value is
+  the Byte of BES-KEY-001 for that face. It is never an Int.
+
+Provenance: `source_suggested_black_box_confirmed` for the load and the client data;
+`source_suggested` for the start, the cool-down, the decay and the end. Kind: semantic.
+Confidence: high, medium for the `source_suggested` parts. Experiment E2 agrees for a saved
+`hit_direction:1`. A numeric value out of the range 0 to 5 is unspecified, but its result is a
+face or none. Only a command or a file from another program can give such a value, because the
+vanilla server never writes the key to the save.
+
+---
+
+## 4. Experiments
+
+Use a vanilla server of the game version of `assets/minecraft/version.json`. For E1, set
+`network-compression-threshold=-1` and connect one scripted client. For E2 and E3, the script
+starts the server, the frame tee of `tools/mcrs_minecraft_client_recorder` and the vanilla client.
 
 | Experiment | Steps | Rule |
 |------------|-------|------|
 | E1 | Load a column that holds two chests and one spawner. Read its `level_chunk_with_light` packet. Result: the list has three chunk entries. The entry data of each `minecraft:chest` entry is the end tag. The entry data of the `minecraft:mob_spawner` entry is a compound. | BES-NET-001, BES-NET-003 |
+| E2 | Run `tools/vanilla-server/experiments/block-entity-client-data/run.sh`. It places each block of `blocks.txt` near the player and in a column out of view. Then the player goes to that column. Decode the capture with `decode.py` in the same directory. Compare each client data with the output of `data get block` in the server log. Result: each client data has the keys of BES-KEY-001 and no other key, except the keys of section 5. A plain banner has `components` with no keys. An empty campfire and an empty shelf have `Items` with no elements. An active trial spawner sends `next_mob_spawns_at` with the value 0. A barrel, a furnace, a command block and a potent sulfur get no `block_entity_data`. | BES-NET-005, BES-KEY-001 |
+| E3 | In E2, the player is a game master and uses a command block. Result: the player gets one `block_entity_data` with `Command`, `SuccessCount`, `TrackOutput`, `UpdateLastExecution`, `powered`, `conditionMet`, `auto`, `CustomName`, `LastOutput` and `LastExecution`. The NBT has no `id`, `x`, `y`, `z` and `components`. The chunk entry of a command block has the end tag. | BES-KEY-002 |
+| E4 | Run `make_commands.py` of `tools/vanilla-server/experiments/block-entity-client-data/` on `defaults.txt` in the same directory. Send the commands to the console of the vanilla server. No client is necessary. Read the output of each `data get block` in the server log. Result: each key of the table of BES-KEY-003 has its default value. A `minecraft:beacon` placed with `Levels:3` has `Levels:0`. A structure block placed with `posX:100,sizeY:-5` has `posX:48` and `sizeY:0`. A jigsaw that faces up has `joint:"rollable"`, and a jigsaw with a horizontal front has `joint:"aligned"`. A jigsaw placed with no NBT has `joint:"rollable"`. The `Age` of the end gateway is more than 0. A spawner placed with `Delay:"x",SpawnCount:7b` has `Delay:20s` and `SpawnCount:7s`. A structure block placed with `name:"foo",rotation:"bogus",mode:"bogus"` has `name:"minecraft:foo"`, `rotation:"NONE"` and `mode:"DATA"`. A structure block placed with `name:"Not A Name"` has `name:""`. The structure blocks with `mode` `"SAVE"`, `"LOAD"` and `"CORNER"` keep the mode, and `mode:"save"` gives `mode:"DATA"`. Each name of `rotation` and `mirror` stays. `posX:47.9f,sizeX:-0.5f,integrity:1,seed:5` gives `posX:47`, `sizeX:0`, `integrity:1.0f` and `seed:5L`. `posY:3.0d,seed:2.5f` gives `posY:3` and `seed:2L`. A spawner placed with `Delay:70000,MinSpawnDelay:40000.7f,MaxSpawnDelay:70000L,SpawnCount:3.9f,SpawnRange:-2.5f` has `Delay:4464s`, `MinSpawnDelay:-25536s`, `MaxSpawnDelay:4464s`, `SpawnCount:3s` and `SpawnRange:-3s`. A sign with `is_waxed:256` has `is_waxed:0b`, and a sign with `is_waxed:2.5f` has `is_waxed:1b`. A jigsaw with `placement_priority:3.9f,selection_priority:5000000000L` has `placement_priority:3` and `selection_priority:705032704`. | BES-KEY-003 |
 
-## 4. Intentional deviations
+## 5. Intentional deviations
 
-None.
+- **Rule:** BES-KEY-001.
+- **Reference:** the vanilla server sends `LootTable` and `LootTableSeed` in the client data of a
+  `minecraft:decorated_pot` that has a loot table. It sends `lock` in the client data of a
+  `minecraft:beacon` that has a lock.
+- **Reason:** the vanilla client makes no use of these keys. The seed lets a modified client
+  predict the loot of the pot. The lock tells a modified client which item opens the beacon.
+- **Visible to the client:** no. The vanilla client shows the same pot and the same beacon. The
+  run of experiment E2 shows these keys in the chunk entries and in `block_entity_data` of the
+  vanilla server.
+- **Bug reference:** none.
+- **Test:** a differential test removes these three keys from the vanilla client data before it
+  compares the client data.
 
-## 5. Unresolved
+## 6. Unresolved
 
 None.

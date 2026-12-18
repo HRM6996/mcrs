@@ -328,7 +328,7 @@ fn light_change(column: ColumnPos, light_data: LightData<'static>) -> ColumnChan
         reason = "allocates only for a column that is ready in this tick: the section data buffer, the block entity, heightmap and light vectors and the packet buffer of the column encoder, and the encoded packet moves into the outbound column message"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(19))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(17))]
 pub(crate) fn land_viewed_columns(
     mut store: ResMut<ColumnStoreLink>,
     dims: Single<(&mut ColumnStreams, &ColumnLoading, Has<HasSkyLight>)>,
@@ -378,7 +378,7 @@ pub(crate) fn land_viewed_columns(
         }
     }
     let light = stored_light(light_gated.is_some(), has_sky_light);
-    encode_ready(&mut taken, direct_bits, light, &mut versions);
+    encode_ready(&mut taken, direct_bits, &blocks, light, &mut versions);
 }
 
 fn requeue_unlit_columns(
@@ -604,12 +604,14 @@ const CHUNKS_PER_THREAD: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 fn encode_ready(
     ready: &mut Vec<ReadyColumn>,
     direct_bits: DirectBits,
+    blocks: &Blocks,
     light: StoredLight,
     versions: &mut MessageWriter<ColumnVersion>,
 ) {
     let encode_all = |_, ready: &mut [ReadyColumn]| {
         for column in ready {
-            column.packet = encode_stored_column(column.column, &column.stored, direct_bits, light);
+            column.packet =
+                encode_stored_column(column.column, &column.stored, direct_bits, blocks, light);
         }
     };
     let pool = ComputeTaskPool::try_get();
@@ -648,7 +650,7 @@ fn encode_ready(
         reason = "allocates only for a column that is ready in this tick: the section data buffer, the block entity, heightmap and light vectors and the packet buffer of the column encoder, and the encoded packet moves into the outbound column message"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(22))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(20))]
 fn publish_ready_columns(
     mut dims: Query<(&ColumnIndex, &mut ColumnStreams, Has<HasSkyLight>)>,
     snapshots: ColumnSnapshots,
@@ -686,7 +688,7 @@ fn publish_ready_columns(
             });
         }
         let light = stored_light(light_gated.is_some(), has_sky_light);
-        encode_ready(&mut taken, direct_bits, light, &mut versions);
+        encode_ready(&mut taken, direct_bits, &blocks, light, &mut versions);
     }
 }
 

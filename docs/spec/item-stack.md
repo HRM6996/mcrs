@@ -123,6 +123,9 @@ states the shape of eight values that are not components (standalone roots).
 - `tools/item-component-samples/repeated-keys-and-zero.json`: the cases of experiment E45.
 - `tools/item-component-samples/book_and_numbers.py`: the script that writes the cases of
   experiment E46.
+- `tools/mcrs_minecraft_probe/scenarios/give_item_form.json`, `give.json` and
+  `give_checks.json` of the same directory, and their traces in `tools/mcrs_minecraft_probe/traces/`:
+  the steps and the replies of experiment E47.
 - `tools/vanilla-server/experiments/predicate-roots/make_pack.py`: the script that writes the data
   pack of experiment E43.
 - `docs/spec/fixtures/item-unknown-names.json`: the output of the game for the cases of experiment
@@ -545,45 +548,63 @@ variant for SNBT. In SNBT, the saved stack is the same map in the syntax of `snb
 
 ### 6.2 The command form
 
-**STK-CMD-001** (`source_suggested`, client agreement). The command form states an item and a
-component patch. It has no count and no form for the empty stack. Its grammar is:
+**STK-CMD-001** (`source_suggested_black_box_confirmed`, client agreement). The command form states an item and a
+component patch. It has no count. A writer has no command form for the empty stack (STK-EMP-003).
+STK-CMD-007 states the result for the item `minecraft:air`. Its grammar is:
 
 ```
-form     = item [ "[" [ entry { "," entry } ] "]" ]
+form     = item [ "[" [ entry { "," entry } [ "," ] ] "]" ]
 entry    = type "=" value | "!" type
 ```
 
 `item` is the identifier of an item. `type` is the identifier of a component type. `value` is the
 SNBT of the saved form of the component, as `snbt.md` states it. Whitespace can occur before and
-after each `entry`, `=` and `,`.
+after each `entry`, `=` and `,`. Whitespace with no entry, as in `[ ]`, is not valid.
+Experiment E47 confirms this rule.
 
-**STK-CMD-002** (`source_suggested`, client agreement). An identifier without a namespace gets the
+**STK-CMD-002** (`source_suggested_black_box_confirmed`, client agreement). An identifier without a namespace gets the
 namespace `minecraft`. A `type "=" value` entry is a value entry. A `"!" type` entry is a removal
-entry.
+entry. Experiment E47 confirms this rule.
 
-**STK-CMD-003** (`source_suggested`, client agreement). A `,` with no entry after it is an error.
+**STK-CMD-003** (`black_box_confirmed`, client agreement). A `,` after the last entry and before
+`]` is valid. Whitespace can occur between that `,` and `]`. The patch is then equal to the patch
+without that `,`. The empty patch `[]` is valid and equal to no patch. A `,` at the end of the text
+gives `arguments.item.component.expected`. A `,` with no entry before it, as in `[,]`, gives
+`arguments.item.component.unknown` (STK-CMD-004). Experiment E47 confirms this rule.
 
-**STK-CMD-004** (`source_suggested`, client agreement). The parser gives these errors. Each error
+**STK-CMD-004** (`source_suggested_black_box_confirmed`, client agreement). The parser gives these errors. Each error
 is a translation key of the game.
 
 | Condition | Translation key |
 |-----------|-----------------|
 | the identifier does not name an item | `argument.item.id.invalid` |
-| no component type is at the position of `type` | `arguments.item.component.expected` |
+| the text ends at the position of `type` | `arguments.item.component.expected` |
 | `type` does not name a component type, or names a type that is not a saved type | `arguments.item.component.unknown` |
 | one component type occurs in two entries, of each kind | `arguments.item.component.repeated` |
 | `value` is not a valid saved form of the component | `arguments.item.component.malformed` |
 
+Experiment E47 shows each error of the table.
 
-**STK-CMD-005** (`source_suggested`, semantic). The component patch of the result is in normal
-form (STK-PAT-005).
 
-**STK-CMD-006** (`source_suggested`, semantic). A command that makes a stack of count `n` from the
+**STK-CMD-005** (`source_suggested_black_box_confirmed`, semantic). The component patch of the
+result is in normal form (STK-PAT-005). Experiment E47 confirms this rule for a removal entry of a
+component that the item does not have.
+
+**STK-CMD-006** (`source_suggested_black_box_confirmed`, semantic). A command that makes a stack of count `n` from the
 command form does these checks, in this order:
 
 1. If `n` is larger than the maximum stack size of the result, the error is
    `arguments.item.overstacked`.
 2. If strict validation rejects the result, the error is `arguments.item.malformed`.
+
+Experiment E47 shows each check alone. No step of E47 makes a stack that fails both checks, so the
+order comes from the reference only.
+
+**STK-CMD-007** (`black_box_confirmed`, semantic). The item `minecraft:air` in the command form
+gives the empty stack. The parse of its patch follows STK-CMD-001 to STK-CMD-004, so an unknown or
+malformed entry is an error. The result keeps no entry of the patch. The checks of STK-CMD-006 use
+the maximum stack size 1, also for a patch with `max_stack_size`. Strict validation accepts the
+empty stack. Experiment E47 confirms this rule.
 
 
 ### 6.3 The wire stack
@@ -1211,7 +1232,7 @@ minus 1, or larger.
 
 ### 7.3 Strict validation
 
-**STK-VAL-001** (`source_suggested`, semantic). Strict validation rejects a stack when one of
+**STK-VAL-001** (`source_suggested_black_box_confirmed`, semantic). Strict validation rejects a stack when one of
 these conditions is true. A parity test compares the result, and not which condition gave it.
 
 1. The stack has an effective component `minecraft:max_damage` and its maximum stack size is
@@ -1220,6 +1241,9 @@ these conditions is true. A parity test compares the result, and not which condi
    or `minecraft:charged_projectiles` has a count larger than its own maximum stack size.
 3. The count is larger than the maximum stack size.
 4. The stack is broken (STK-DMG-004).
+
+Experiment E47 shows conditions 1, 2 and 4 for a stack of the command form. No command reaches
+condition 3, because STK-CMD-006 checks the count first.
 
 A document for bundles states one more condition for `minecraft:bundle_contents`.
 
@@ -1925,6 +1949,12 @@ units of a name. A name that is not a player name has no valid saved form, so ST
 For example, the partial profile with only the UUID of the ints `1, 2, 3, 4` has the wire form
 `00 00 01 00000001 00000002 00000003 00000004 00 00 00 00 00`.
 
+Other places: the entity data serializer of a resolvable profile has this wire form
+(`entity-tracking.md`, TRK-DATA-001). Versions: the form is the same from protocol 773 to
+protocol 778. In 772, the profile is an optional name, an optional UUID and the properties, with
+no form byte and no skin parts (`translation-772.md`, TR772-ITEM-001). 772 has no such entity
+data serializer.
+
 **STK-SHP-027** (`source_suggested_black_box_confirmed`, semantic). Two components of
 `minecraft:profile` are equal when each of these conditions is true:
 
@@ -2321,6 +2351,9 @@ For example, the trim with the reference `minecraft:amethyst` (id 0) and the ref
 `{"palette_id":"mcrs:pal","description":"Pal"}` has the wire form
 `00 08 6D6372733A70616C 08 0003 50616C`. Limits: those of STK-SHP-004 only. Equality: each field is
 equal (STK-SHP-033). Prototypes: no prototype has this component.
+
+Versions of the inline trim pattern: the form is the same from protocol 772 to protocol 778. The
+inline trim material changes at one hop: `translation-776.md` states it.
 
 **STK-SHP-041** (`source_suggested_black_box_confirmed`, wire). `minecraft:potion_contents`:
 
@@ -3908,8 +3941,6 @@ component. Most of them have the key `minecraft:default`.
   applies to both.
 - **Q9**: STK-SHP-002. The four integer component types are signed 32-bit integers in the game.
   Does this project keep 32 bits, or use a smaller type with a deviation as D3?
-- **U2**: STK-CMD-003. If `[]` is valid in the command form.
-- **U3**: the command form with the item `minecraft:air`.
 - **U4**: STK-SHP-042. What the vanilla client does with a hidden effect in the wire form of
   `minecraft:potion_contents`: it keeps the effect, drops it or fails.
 - **U5**: STK-TPL-009. A file holds a stack below its own root, for example in the inventory of a
@@ -4835,3 +4866,49 @@ Results:
 - `02` and `FF` give `true`. The byte `02` gives `resolved` `true`, and a filtered title.
 - The generation 3 gives a value. The generations 4 and -1 give a decode error for the range.
 - The page of 32766 `a` gives a value, and the writer of JSON writes that page.
+
+**E47.** Rules: STK-CMD-001 to STK-CMD-007 and STK-VAL-001.
+
+Steps:
+
+1. Run the scenarios `give_item_form.json`, `give.json` and `give_checks.json` with
+   `tools/mcrs_minecraft_probe/record.sh`.
+2. Read the reply of each step of the traces.
+
+The cases, with the step of each:
+
+- `/give` with `stone[damage=1,]` (`comma-before-close`), `stone[damage=1 , ]`
+  (`comma-space-before-close`), `stone[]` (`empty-patch`), `stone[damage=1,` (`comma-at-end`),
+  `stone[,]` (`only-comma`) and `stone[ ]` (`only-space`).
+- `/item replace` with `stone[damage=1,]` (`item-comma-before-close`) and `stone[damage=1,`
+  (`item-comma-at-end`).
+- `/item replace` with `minecraft:air`, `minecraft:air[custom_name="x"]`, `air 2`,
+  `air[max_stack_size=5] 2`, `air[damage=-1]`, `air[max_damage=10,max_stack_size=5]` and
+  `air[foo=1]`, then `/data get` of the inventory (`air-form`).
+- The other rows of `command-give.md`, CMD-GIVE-014, from the steps of `give_item_form.json` that
+  it names, for example `spaces` (`stone[ damage = 1 , !food ]`) and `removal-absent`
+  (`stone[!damage]`).
+- `/give` with `diamond_sword[max_stack_size=16]` (`give.json`, `client.malformed-strict`) and
+  `stone[damage=-1]` (`give.json`, `client.malformed-component`).
+- `/item replace` with `diamond_sword 2` (`give_checks.json`, `overstack-other-command`).
+- `/give` with `diamond_sword[damage=1561]` and `damage=1560`, a `minecraft:container`, a
+  `minecraft:bundle_contents` and a `minecraft:charged_projectiles` with an item template above
+  its maximum stack size, and a valid container (`give_checks.json`, the steps `strict-*`).
+
+Results:
+
+- The two forms with `,` before `]` give a stack with `minecraft:damage` 1, for each command.
+  `stone[]` gives a stack with no patch.
+- `stone[damage=1,` gives `arguments.item.component.expected` for each command. `stone[,]` and
+  `stone[ ]` give `arguments.item.component.unknown` with `minecraft:`.
+- `minecraft:air` with and without a patch empties the slot. The inventory has no entry after it.
+- `air 2` and `air[max_stack_size=5] 2` give `arguments.item.overstacked` with the maximum 1.
+- `air[damage=-1]` gives `arguments.item.component.malformed`. `air[foo=1]` gives
+  `arguments.item.component.unknown`. `air[max_damage=10,max_stack_size=5]` empties the slot.
+- `stone` gives the item `minecraft:stone`. The two removal entries give no patch entry.
+- `diamond_sword[max_stack_size=16]` gives `arguments.item.malformed`. `stone[damage=-1]` gives
+  `arguments.item.component.malformed`. `stone[damage=1,damage=2]` gives
+  `arguments.item.component.repeated`.
+- `diamond_sword 2` from `/item replace` gives `arguments.item.overstacked` with the maximum 1.
+- The damage 1561 and the three item templates give `arguments.item.malformed`. The damage 1560
+  and the valid container give the stack.

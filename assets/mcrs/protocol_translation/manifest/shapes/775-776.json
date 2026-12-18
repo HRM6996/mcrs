@@ -1,0 +1,11 @@
+{
+  "older": 775,
+  "newer": 776,
+  "changed": {
+    "minecraft:charged_projectiles": {
+      "list": {
+        "item": "stack"
+      }
+    }
+  }
+}

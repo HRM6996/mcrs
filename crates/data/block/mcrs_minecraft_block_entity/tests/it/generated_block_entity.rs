@@ -8,7 +8,7 @@ use mcrs_voxel::BlockPos;
 
 use mcrs_minecraft_block_entity::{
     BannerLayer, BeeOccupant, ContainerData, EndGatewayData, FurnaceData, GeneratedBlockEntity,
-    HopperData, Joint, SavedItem, SignText, Text, Uuid, VaultConfig,
+    HopperData, JigsawFront, Joint, SavedItem, SignText, Text, Uuid, VaultConfig,
 };
 
 const POS: BlockPos = BlockPos::new(1, -2, 3);
@@ -352,9 +352,14 @@ fn template_chest(with_table: bool) -> NbtCompound {
 
 #[test]
 fn a_template_chest_takes_the_placement_seed_only_beside_a_table() {
-    let seeded = GeneratedBlockEntity::from_template(&template_chest(true), POS, Some(77))
-        .unwrap()
-        .unwrap();
+    let seeded = GeneratedBlockEntity::from_template(
+        &template_chest(true),
+        POS,
+        Some(77),
+        JigsawFront::default(),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(
         seeded,
         GeneratedBlockEntity::chest(
@@ -363,9 +368,14 @@ fn a_template_chest_takes_the_placement_seed_only_beside_a_table() {
             77
         )
     );
-    let unseeded = GeneratedBlockEntity::from_template(&template_chest(false), POS, Some(77))
-        .unwrap()
-        .unwrap();
+    let unseeded = GeneratedBlockEntity::from_template(
+        &template_chest(false),
+        POS,
+        Some(77),
+        JigsawFront::default(),
+    )
+    .unwrap()
+    .unwrap();
     let compound = to_nbt_compound(&unseeded).unwrap();
     assert!(compound.get("LootTableSeed").is_none());
     assert_eq!(compound.get("Items"), Some(&NbtTag::List(Vec::new())));
@@ -468,7 +478,7 @@ fn foreign_ids_are_not_entities_and_only_containers_want_a_seed() {
     let mut nbt = NbtCompound::new();
     nbt.put_string("id", "minecraft:structure_block".to_owned());
     assert_eq!(
-        GeneratedBlockEntity::from_template(&nbt, POS, None).unwrap(),
+        GeneratedBlockEntity::from_template(&nbt, POS, None, JigsawFront::default()).unwrap(),
         None
     );
     assert!(GeneratedBlockEntity::wants_loot_seed(&template_chest(true)));
@@ -484,7 +494,7 @@ fn short_timers_load_as_ints_and_save_as_ints() {
     nbt.put_string("id", "minecraft:furnace".to_owned());
     nbt.put_short("cooking_time_spent", 12);
     nbt.put_byte("lit_total_time", 3);
-    let entity = GeneratedBlockEntity::from_template(&nbt, POS, None)
+    let entity = GeneratedBlockEntity::from_template(&nbt, POS, None, JigsawFront::default())
         .unwrap()
         .unwrap();
     let GeneratedBlockEntity::Furnace(data) = &entity else {
@@ -509,7 +519,7 @@ fn text_collapses_a_bare_literal_and_keeps_a_styled_one() {
     let mut nbt = NbtCompound::new();
     nbt.put_string("id", "minecraft:banner".to_owned());
     nbt.put_component("CustomName", literal);
-    let banner = GeneratedBlockEntity::from_template(&nbt, POS, None)
+    let banner = GeneratedBlockEntity::from_template(&nbt, POS, None, JigsawFront::default())
         .unwrap()
         .unwrap();
     let GeneratedBlockEntity::Banner { custom_name, .. } = &banner else {
@@ -519,7 +529,7 @@ fn text_collapses_a_bare_literal_and_keeps_a_styled_one() {
     let mut nbt = NbtCompound::new();
     nbt.put_string("id", "minecraft:banner".to_owned());
     nbt.put_component("CustomName", styled.clone());
-    let banner = GeneratedBlockEntity::from_template(&nbt, POS, None)
+    let banner = GeneratedBlockEntity::from_template(&nbt, POS, None, JigsawFront::default())
         .unwrap()
         .unwrap();
     let GeneratedBlockEntity::Banner { custom_name, .. } = &banner else {
@@ -540,7 +550,7 @@ fn defaults_fill_what_a_template_omits() {
     let load = |id: &str| {
         let mut nbt = NbtCompound::new();
         nbt.put_string("id", id.to_owned());
-        GeneratedBlockEntity::from_template(&nbt, POS, None)
+        GeneratedBlockEntity::from_template(&nbt, POS, None, JigsawFront::default())
             .unwrap()
             .unwrap()
     };
@@ -621,7 +631,7 @@ fn a_sign_drops_filtered_messages_equal_to_its_messages() {
         front_text,
         back_text,
         ..
-    } = GeneratedBlockEntity::from_template(&compound, POS, None)
+    } = GeneratedBlockEntity::from_template(&compound, POS, None, JigsawFront::default())
         .unwrap()
         .unwrap()
     else {

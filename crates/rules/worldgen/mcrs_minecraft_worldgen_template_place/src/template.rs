@@ -23,7 +23,7 @@ use mcrs_minecraft_worldgen_feature::template::{FrozenTemplate, JigsawBlock, tra
 use mcrs_voxel::{BlockPos, BoundingBox};
 
 use crate::entity::GeneratedEntity;
-use mcrs_minecraft_block_entity::GeneratedBlockEntity;
+use mcrs_minecraft_block_entity::{GeneratedBlockEntity, JigsawFront};
 use mcrs_minecraft_block_key::block_entity_type_keys::BlockEntityType;
 use mcrs_minecraft_block_key::block_keys::Block;
 
@@ -765,7 +765,11 @@ pub fn place_template<W: WorldGenVolume>(
         if let Some(nbt) = b.nbt.as_ref().filter(|_| holds_entity) {
             let seed =
                 GeneratedBlockEntity::wants_loot_seed(nbt).then(|| site.rng.next_java_long());
-            match GeneratedBlockEntity::from_template(nbt, pos, seed) {
+            let front = world
+                .layout_of(state)
+                .and_then(|layout| layout.value_of(state, "orientation"))
+                .map_or_else(JigsawFront::default, JigsawFront::of_orientation);
+            match GeneratedBlockEntity::from_template(nbt, pos, seed, front) {
                 Ok(Some(entity)) => site.add_block_entity(entity),
                 Ok(None) => {}
                 Err(error) => debug_assert!(false, "block entity at {pos} failed to load: {error}"),

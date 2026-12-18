@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_random"
-description = "The Random trait, the legacy and Xoroshiro generators, position seeds, shuffle and the worldgen random splitters"
+description = "The Random trait, the legacy and Xoroshiro generators, position seeds, shuffle, the worldgen random splitters and the biome zoom"
 version.workspace = true
 edition.workspace = true
 
@@ -13,9 +13,11 @@ workspace = true
 [dependencies]
 bevy_ecs = { workspace = true, optional = true }
 rand_xoshiro.workspace = true
-glam = { workspace = true, features = ["nostd-libm"] }
+glam.workspace = true
 md-5.workspace = true
 libm.workspace = true
+mcrs_voxel.workspace = true
+sha2.workspace = true
 
 [features]
 default = []

@@ -163,11 +163,6 @@
     },
     {
       "rule": "dependency-for-one-item",
-      "key": "mcrs_minecraft_item_stack_wire -> mcrs_minecraft_item_stack_saved",
-      "fingerprint": "efee61b910184216"
-    },
-    {
-      "rule": "dependency-for-one-item",
       "key": "mcrs_minecraft_probe_trace -> mcrs_minecraft_game_registries",
       "fingerprint": "1a54e9ca0043c866"
     },

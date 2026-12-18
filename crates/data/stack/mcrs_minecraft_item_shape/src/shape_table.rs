@@ -5,7 +5,9 @@ use crate::shape::Root;
 use crate::shape::RootId;
 use crate::shape::Shape;
 use crate::shape_error::ShapeError;
+use crate::wire_check::CheckOnly;
 use crate::wire_check::WireCheck;
+use crate::wire_check::WireSink;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ShapeTable<'t> {
@@ -82,9 +84,24 @@ impl<'t> ShapeTable<'t> {
             self.predicates.len(),
             component,
         )
-        .value(root, input, value_level)?;
+        .value(root, input, value_level, &mut CheckOnly)?;
         let used = start.len() - input.len();
         Ok(start.get(..used).unwrap_or_default())
+    }
+
+    pub fn patch<'a, S: WireSink<'a>>(
+        &self,
+        input: &mut &'a [u8],
+        components_level: u32,
+        sink: &mut S,
+    ) -> Result<(), ShapeError> {
+        WireCheck::new(
+            self.nodes,
+            self.components,
+            self.predicates.len(),
+            ComponentType(0),
+        )
+        .patch(input, components_level, sink)
     }
 
     pub fn root(&self, component: ComponentType) -> Result<&'t Root, ShapeError> {

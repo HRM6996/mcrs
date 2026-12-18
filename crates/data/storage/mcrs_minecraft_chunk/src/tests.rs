@@ -9,6 +9,7 @@ struct Section16;
 impl SectionKind for Section16 {
     const AXIS_BITS: u32 = 4;
     const MIN_INDIRECT_BITS: u32 = 4;
+    const MAX_INDIRECT_BITS: u32 = 8;
 }
 
 #[test]
@@ -261,5 +262,91 @@ fn releasing_an_inner_palette_entry_keeps_the_packed_indices_on_their_values() {
     for entry in data.entries() {
         let expected = cells.iter().filter(|&&cell| cell == entry.value).count();
         assert_eq!(usize::from(entry.count.get()), expected);
+    }
+}
+
+#[test]
+fn the_width_table_matches_the_strategy_configurations() {
+    use PaletteForm::{Direct, Indirect, Single};
+    use section::{Biomes, Blocks};
+
+    let block_states = 40_000;
+    let direct = direct_bits(block_states);
+    let blocks = [
+        (1, 0, Single),
+        (2, 4, Indirect { bits: 4 }),
+        (3, 4, Indirect { bits: 4 }),
+        (4, 4, Indirect { bits: 4 }),
+        (5, 4, Indirect { bits: 4 }),
+        (16, 4, Indirect { bits: 4 }),
+        (17, 5, Indirect { bits: 5 }),
+        (256, 8, Indirect { bits: 8 }),
+        (257, 9, Direct { bits: direct }),
+    ];
+    for (len, storage, form) in blocks {
+        assert_eq!(
+            Blocks::storage_bits(len).map_or(0, Bits::get),
+            storage,
+            "block palette of {len}"
+        );
+        assert_eq!(
+            PaletteForm::of::<Blocks>(len, direct),
+            form,
+            "block palette of {len}"
+        );
+    }
+
+    let registry_len = 100;
+    let direct = direct_bits(registry_len);
+    let biomes = [
+        (1, 0, Single),
+        (2, 1, Indirect { bits: 1 }),
+        (3, 2, Indirect { bits: 2 }),
+        (4, 2, Indirect { bits: 2 }),
+        (5, 3, Indirect { bits: 3 }),
+        (8, 3, Indirect { bits: 3 }),
+        (9, 4, Indirect { bits: 4 }),
+        (16, 4, Indirect { bits: 4 }),
+        (17, 5, Indirect { bits: 5 }),
+        (256, 8, Indirect { bits: 8 }),
+        (257, 9, Direct { bits: direct }),
+    ];
+    for (len, storage, form) in biomes {
+        assert_eq!(
+            Biomes::storage_bits(len).map_or(0, Bits::get),
+            storage,
+            "biome palette of {len}"
+        );
+        assert_eq!(
+            PaletteForm::of::<Biomes>(len, direct),
+            form,
+            "biome palette of {len}"
+        );
+    }
+}
+
+#[test]
+fn the_direct_width_follows_the_registry_length() {
+    let widths = [
+        (0, 0),
+        (1, 0),
+        (64, 6),
+        (65, 7),
+        (128, 7),
+        (129, 8),
+        (256, 8),
+        (257, 9),
+        (16_384, 14),
+        (16_385, 15),
+        (32_768, 15),
+        (32_769, 16),
+        (65_536, 16),
+    ];
+    for (registry_len, bits) in widths {
+        assert_eq!(
+            direct_bits(registry_len),
+            bits,
+            "registry of {registry_len}"
+        );
     }
 }

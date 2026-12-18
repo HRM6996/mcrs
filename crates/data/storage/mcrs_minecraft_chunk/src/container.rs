@@ -1,4 +1,4 @@
-use crate::{Bits, PackedArray};
+use crate::{Bits, PackedArray, RemapError};
 use mcrs_voxel::{LocalPos, SectionPos};
 use rustc_hash::FxHashMap;
 use std::hash::Hash;
@@ -291,6 +291,19 @@ impl<V: Hash + Eq + Copy, const DIM: usize> PalettedContainer<V, DIM> {
             return None;
         };
         Some(Self::from_cube(Box::new(*cube)))
+    }
+
+    pub fn from_indices(bits: Bits, words: &[i64], palette: &[V]) -> Result<Self, RemapError>
+    where
+        V: Default,
+    {
+        let packed = PackedArray::new(bits, words, Self::VOLUME)?;
+        if let Some(index) = packed.first_entry_past(palette.len()) {
+            return Err(RemapError::PaletteIndex(index));
+        }
+        let mut cube = Box::new([[[V::default(); DIM]; DIM]; DIM]);
+        packed.remap_into(palette, cube.as_flattened_mut().as_flattened_mut())?;
+        Ok(Self::from_cube(cube))
     }
 
     pub fn get(&self, x: usize, y: usize, z: usize) -> Option<V> {

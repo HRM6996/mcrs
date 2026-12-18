@@ -1,0 +1,22 @@
+{
+  "protocol": 772,
+  "release": "1.21.8",
+  "releases": [
+    "1.21.7",
+    "1.21.8"
+  ],
+  "world_version": 4440,
+  "jar": {
+    "sha1": "6bce4ef400e4efaa63a13d5e6f6b500be969ef81",
+    "size": 57555044
+  },
+  "item_defaults": "items.json",
+  "reports": {
+    "blocks.json": "56ce847593fd1370bc81bf3ca4e08772faa84695862cb60bf1e2aeebdb2e6845",
+    "commands.json": "979192c8b881fb6811e8629a8c27c149afb12060dab32b92124b038c93725a07",
+    "datapack.json": "1dfc556f1217cfbc141fc532b62af036a2466c142ddeacb970a08d093b5dff3b",
+    "items.json": "78934188b7ec0413135534fa7113350935817bdd3178bee84a5f0a6d93d62d92",
+    "packets.json": "01223d1b4f304458e9f8570e0701e8de630a20fd8b64a81b246cedffaf9e2427",
+    "registries.json": "177a6ad99d7b6d28f27e49231d15a5ccdb262bed9ac07f7e66dab5d32cc20c27"
+  }
+}
