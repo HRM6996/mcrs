@@ -1,3 +1,4 @@
+mod drowning;
 mod entity_motion;
 mod falling_blocks;
 mod generator_order;
@@ -7,6 +8,7 @@ mod operator_broadcast;
 mod player_pose;
 mod vanilla_blocks;
 
+pub use drowning::DrowningPlugin;
 pub use falling_blocks::VanillaFallingBlockPlugin;
 pub use generator_order::GeneratorOrderPlugin;
 pub use item_entities::VanillaItemEntityPlugin;

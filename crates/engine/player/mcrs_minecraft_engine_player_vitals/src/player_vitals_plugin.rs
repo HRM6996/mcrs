@@ -12,7 +12,7 @@ use bevy_ecs::observer::On;
 use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Query};
-use mcrs_minecraft_damage::{Defence, HitRecord, Vitals};
+use mcrs_minecraft_damage::{AirSupply, Defence, HitRecord, Vitals};
 use mcrs_minecraft_engine_damage::{DamagePlugin, DamageSet, Damaged, Died, RespawnRequest};
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
 use mcrs_minecraft_engine_player::PoseSystems;
@@ -110,6 +110,7 @@ fn give_spawned_player_vitals(
     let player = add.event().entity;
     commands.entity(player).insert_if_new((
         Vitals::new(max_health(attributes.get(player).ok())),
+        AirSupply::default(),
         HitRecord::default(),
         Defence::default(),
     ));

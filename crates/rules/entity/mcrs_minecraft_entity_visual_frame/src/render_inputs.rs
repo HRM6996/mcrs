@@ -199,7 +199,7 @@ impl RenderInputs<'_> {
             vertical_speed: movement.y * f64::from(TICKS_PER_SECOND),
             moving: movement.abs().max_element() > MOVING_DISTANCE,
             on_ground: motion.on_ground,
-            in_water: motion.in_water,
+            in_water: motion.in_water || data.is_swimming(),
             upside_down: data.upside_down,
             riding: false,
             has_rider: false,
