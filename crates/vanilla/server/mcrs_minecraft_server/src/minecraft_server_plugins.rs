@@ -27,6 +27,7 @@ use mcrs_minecraft_vanilla_mob_ai::VanillaMobAiPlugin;
 use mcrs_minecraft_vanilla_player_attack::PlayerAttackPlugin;
 use mcrs_minecraft_vanilla_respawn::RespawnPlugin;
 use mcrs_minecraft_vanilla_server_state::{ServerStateCommandsPlugin, ServerStatePlugin};
+use mcrs_minecraft_vanilla_sound::VanillaSoundPlugin;
 use mcrs_minecraft_vanilla_swing::SwingPlugin;
 use mcrs_minecraft_vanilla_weather::VanillaWeatherPlugin;
 use mcrs_minecraft_vanilla_worldgen::{WorldGenPlugin, WorldgenRegistriesPlugin};
@@ -104,6 +105,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(ServerStatePlugin)
             .add(ServerStateCommandsPlugin)
             .add(VanillaWeatherPlugin)
+            .add(VanillaSoundPlugin)
             .add(LocateCommandPlugin)
             .add(self.worlds)
             .add(VanillaChatPlugin)

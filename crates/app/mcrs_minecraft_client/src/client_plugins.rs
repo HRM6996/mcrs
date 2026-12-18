@@ -31,6 +31,7 @@ impl PluginGroup for ClientPlugins {
                 ready: vanilla::VanillaAssets::Ready,
             })
             .add(mcrs_minecraft_render_weather::WeatherRenderPlugin)
+            .add(mcrs_minecraft_client_audio::ClientAudioPlugin)
             .add(mcrs_minecraft_client_sky::FrozenClocksPlugin)
     }
 }

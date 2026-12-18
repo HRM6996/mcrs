@@ -209,6 +209,9 @@ pub fn run() -> AppExit {
             },
             ..default()
         });
+    if offscreen.is_some() || scene.is_some() {
+        app.insert_resource(mcrs_minecraft_client_audio::AudioEngine::noop());
+    }
     app.add_plugins(if scene.is_some() {
         defaults
             .disable::<WinitPlugin>()

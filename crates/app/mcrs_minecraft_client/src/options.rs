@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use mcrs_minecraft_client_camera::FovOptions;
+use mcrs_minecraft_client_camera::{CameraFeelOptions, FovOptions};
 use mcrs_minecraft_client_options::{ClientOptions, LanguageCode, VIEW_DISTANCE_DEFAULT};
 use mcrs_minecraft_client_session::RequestedViewDistance;
 use mcrs_minecraft_font::ClientLanguage;
@@ -9,6 +9,8 @@ use mcrs_minecraft_gui_options::{LanguageCatalog, MenuOptionsSystems, apply_lang
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_mesh_block::smooth_light::SmoothLight;
 use mcrs_minecraft_render_frame::{Brightness, ImprovedFog, ImprovedTransparency};
+use mcrs_minecraft_render_particles::ParticleSettings;
+use mcrs_minecraft_render_shadow::ShadowSettings;
 
 use mcrs_minecraft_client_sky::Clouds;
 use mcrs_minecraft_client_terrain::stream::LightOptions;
@@ -94,6 +96,9 @@ fn project_options(
     gui_scale: Res<GuiScaleOverride>,
     mut view_distance: ResMut<RequestedViewDistance>,
     fov: Option<ResMut<FovOptions>>,
+    feel: Option<ResMut<CameraFeelOptions>>,
+    particles: Option<ResMut<ParticleSettings>>,
+    shadows: Option<ResMut<ShadowSettings>>,
     light: Option<ResMut<LightOptions>>,
     clouds: Option<ResMut<Clouds>>,
     brightness: Option<ResMut<Brightness>>,
@@ -106,6 +111,22 @@ fn project_options(
         fov.set_if_neq(FovOptions {
             fov: options.fov,
             effect_scale: options.fov_effect_scale,
+        });
+    }
+    if let Some(mut feel) = feel {
+        feel.set_if_neq(CameraFeelOptions {
+            view_bobbing: options.view_bobbing,
+            damage_tilt: options.damage_tilt,
+        });
+    }
+    if let Some(mut particles) = particles {
+        particles.set_if_neq(ParticleSettings {
+            level: options.particles,
+        });
+    }
+    if let Some(mut shadows) = shadows {
+        shadows.set_if_neq(ShadowSettings {
+            enabled: options.entity_shadows,
         });
     }
     if let Some(mut light) = light {

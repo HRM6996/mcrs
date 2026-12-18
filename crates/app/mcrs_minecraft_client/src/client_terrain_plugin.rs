@@ -1,24 +1,51 @@
 use bevy::input::common_conditions::input_just_pressed;
+use bevy::math::DVec3;
 use bevy::prelude::*;
+use mcrs_minecraft_client_terrain::block_catalog::BlockCatalog;
 use mcrs_minecraft_client_terrain::cave::CavePlugin;
 use mcrs_minecraft_client_terrain::stream;
 use mcrs_minecraft_client_terrain::terrain_debug_entry::TerrainDebugEntryPlugin;
+use mcrs_minecraft_client_terrain::tint::BiomeTints;
 
 use crate::config;
 use crate::vanilla::VanillaAssets;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_entity_view::{
-    ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin,
+    ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin, ViewmodelSyncPlugin,
 };
 use mcrs_minecraft_client_local_player::BlockCracks;
+use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerBody};
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
+use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
+use mcrs_minecraft_engine_entity_visual::CameraMode;
+use mcrs_minecraft_engine_packet_events::Received;
+use mcrs_minecraft_entity_visual::{Living, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_hud::HudVisibility;
+use mcrs_minecraft_particle::ParticleOptions;
+use mcrs_minecraft_protocol_clientbound::clientbound::{
+    ClientboundLevelEvent, ClientboundLevelParticles,
+};
+use mcrs_minecraft_render_frame::CameraWorldPosition;
 use mcrs_minecraft_render_overlay::{BlockOverlay, BlockOverlayPlugin, load_destroy_stages};
-use mcrs_minecraft_volume::BlockVolume;
+use mcrs_minecraft_render_particles::{
+    BlockChipSprite, ParticlePool, ParticlesPlugin, block_chip_sprite_from_info,
+    load_particle_textures, spawn_block_break_chips, spawn_block_hit_chips, spawn_crit,
+    spawn_damage_indicator, spawn_flame, spawn_poof, spawn_rain_splash, spawn_smoke, spawn_sweep,
+    spawn_underwater_bubble, spawn_water_splash,
+};
+use mcrs_minecraft_render_shadow::{
+    EntityShadowPlugin, EntityShadows, ShadowCaster, ShadowSettings, ShadowSurface,
+    load_shadow_texture,
+};
+use mcrs_minecraft_render_viewmodel::{ViewmodelPlugin, load_default_viewmodel_skins};
+use mcrs_minecraft_render_weather::Roofs;
+use mcrs_minecraft_volume::{BiomeVolume, BlockVolume};
+use mcrs_voxel::{BlockPos, BlockStateId};
 
 pub struct ClientTerrainPlugin(pub config::TerrainLimits);
 
@@ -37,8 +64,32 @@ impl Plugin for ClientTerrainPlugin {
         .add_plugins(mcrs_minecraft_gui_render::GuiItemsPlugin)
         .add_plugins(ClientEntityRenderPlugin)
         .add_plugins(BlockOverlayPlugin)
-        .add_systems(OnEnter(VanillaAssets::Ready), load_destroy_stages)
-        .add_systems(PostUpdate, sync_block_overlay.after(FrameTargetSystems))
+        .add_plugins(ViewmodelPlugin)
+        .add_plugins(ViewmodelSyncPlugin)
+        .add_plugins(ParticlesPlugin)
+        .add_plugins(EntityShadowPlugin)
+        .add_systems(
+            OnEnter(VanillaAssets::Ready),
+            (
+                load_destroy_stages,
+                load_default_viewmodel_skins,
+                load_particle_textures,
+                load_shadow_texture,
+            ),
+        )
+        .add_observer(on_level_event_particles)
+        .add_observer(on_level_particles_packet)
+        .add_systems(
+            FixedUpdate,
+            (emit_block_hit_chips, emit_water_and_rain_particles),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                sync_block_overlay.after(FrameTargetSystems),
+                sync_entity_shadows.after(TransformSystems::Propagate),
+            ),
+        )
         .add_plugins(SignTextPlugin)
         .add_plugins(NameTagPlugin)
         .add_systems(
@@ -115,6 +166,235 @@ fn sync_block_overlay(
             &blocks.0,
         );
     }
+}
+
+fn resolve_block_chip(
+    state: BlockStateId,
+    pos: BlockPos,
+    face: Option<Direction>,
+    catalog: &BlockCatalog,
+    store: &ColumnStore,
+    tints: Option<&BiomeTints>,
+) -> Option<BlockChipSprite> {
+    let (info, sprites) = catalog.lookup_block_sprite(state.number())?;
+    let biome_id = store.biome_at(pos).ok().unwrap_or(0);
+    let biome = tints.and_then(|table| table.get(usize::from(biome_id)));
+    block_chip_sprite_from_info(info, sprites, face, |tint| {
+        biome.map_or([1.0, 1.0, 1.0], |entry| entry.rgb_for(tint, pos.x, pos.z))
+    })
+}
+
+fn on_level_event_particles(
+    event: On<Received<ClientboundLevelEvent>>,
+    blocks: Option<Res<Blocks>>,
+    catalog: Option<Res<BlockCatalog>>,
+    store: Option<Res<ColumnStore>>,
+    tints: Option<Res<BiomeTints>>,
+    mut pool: ResMut<ParticlePool>,
+    mut seed: Local<u64>,
+) {
+    let (Some(packet), Some(blocks), Some(catalog), Some(store)) =
+        (event.packet(), blocks, catalog, store)
+    else {
+        return;
+    };
+    if !matches!(packet.effect, 2001 | 2019 | 2020) {
+        return;
+    }
+    let Ok(state_num) = u16::try_from(packet.effect_data) else {
+        return;
+    };
+    let Some(state) = BlockStateId::checked(state_num, blocks.0.state_count()) else {
+        return;
+    };
+    if let Some(sprite) =
+        resolve_block_chip(state, packet.pos, None, &catalog, &store, tints.as_deref())
+    {
+        *seed = seed.wrapping_add(1);
+        spawn_block_break_chips(&mut pool, packet.pos, sprite, *seed);
+    }
+}
+
+fn on_level_particles_packet(
+    event: On<Received<ClientboundLevelParticles>>,
+    blocks: Option<Res<Blocks>>,
+    catalog: Option<Res<BlockCatalog>>,
+    store: Option<Res<ColumnStore>>,
+    tints: Option<Res<BiomeTints>>,
+    mut pool: ResMut<ParticlePool>,
+    mut seed: Local<u64>,
+) {
+    let Some(packet) = event.packet() else {
+        return;
+    };
+    *seed = seed.wrapping_add(1);
+    let count = usize::try_from(packet.count.0).unwrap_or(1).max(1);
+    let vel = Vec3::from_array(packet.max_speed);
+    let spread = Vec3::from_array(packet.dist);
+    match &packet.particle {
+        ParticleOptions::Crit => spawn_crit(&mut pool, packet.pos, vel, count, false, *seed),
+        ParticleOptions::EnchantedHit => spawn_crit(&mut pool, packet.pos, vel, count, true, *seed),
+        ParticleOptions::DamageIndicator => {
+            spawn_damage_indicator(&mut pool, packet.pos, count, *seed);
+        }
+        ParticleOptions::SweepAttack => spawn_sweep(&mut pool, packet.pos, 1.0, *seed),
+        ParticleOptions::Poof | ParticleOptions::Cloud => {
+            spawn_poof(&mut pool, packet.pos, spread, count, *seed);
+        }
+        ParticleOptions::Smoke | ParticleOptions::LargeSmoke => {
+            spawn_smoke(&mut pool, packet.pos, vel, count, *seed);
+        }
+        ParticleOptions::Flame | ParticleOptions::SmallFlame => {
+            spawn_flame(&mut pool, packet.pos, vel, *seed);
+        }
+        ParticleOptions::Splash => {
+            spawn_water_splash(&mut pool, packet.pos, vel, count, *seed);
+        }
+        ParticleOptions::Bubble | ParticleOptions::BubbleColumnUp => {
+            spawn_underwater_bubble(&mut pool, packet.pos, vel, None, *seed);
+        }
+        ParticleOptions::Rain => spawn_rain_splash(&mut pool, packet.pos, *seed),
+        ParticleOptions::Block(block) | ParticleOptions::BlockCrumble(block) => {
+            if let (Some(blocks), Some(catalog), Some(store)) = (blocks, catalog, store)
+                && let Ok(state_num) = u16::try_from(block.block_state.0)
+                && let Some(state) = BlockStateId::checked(state_num, blocks.0.state_count())
+            {
+                let pos = BlockPos::new(
+                    packet.pos.x.floor() as i32,
+                    packet.pos.y.floor() as i32,
+                    packet.pos.z.floor() as i32,
+                );
+                if let Some(sprite) =
+                    resolve_block_chip(state, pos, None, &catalog, &store, tints.as_deref())
+                {
+                    spawn_block_break_chips(&mut pool, pos, sprite, *seed);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn emit_block_hit_chips(
+    cracks: Option<Res<BlockCracks>>,
+    catalog: Option<Res<BlockCatalog>>,
+    store: Option<Res<ColumnStore>>,
+    tints: Option<Res<BiomeTints>>,
+    mut pool: ResMut<ParticlePool>,
+    mut tick_counter: Local<u64>,
+) {
+    let (Some(cracks), Some(catalog), Some(store)) = (cracks, catalog, store) else {
+        return;
+    };
+    *tick_counter = tick_counter.wrapping_add(1);
+    if !tick_counter.is_multiple_of(3) {
+        return;
+    }
+    for crack in cracks.iter() {
+        if let Ok(state) = store.block(crack.pos)
+            && let Some(sprite) = resolve_block_chip(
+                state,
+                crack.pos,
+                Some(Direction::Up),
+                &catalog,
+                &store,
+                tints.as_deref(),
+            )
+        {
+            spawn_block_hit_chips(&mut pool, crack.pos, Direction::Up, sprite, *tick_counter);
+        }
+    }
+}
+
+fn emit_water_and_rain_particles(
+    player: Option<Single<&LocalMotion, With<Player>>>,
+    weather: Option<Res<WeatherLevel>>,
+    roofs: Option<Res<Roofs>>,
+    camera: Option<Res<CameraWorldPosition>>,
+    mut pool: ResMut<ParticlePool>,
+    mut was_in_water: Local<bool>,
+    mut seed: Local<u64>,
+) {
+    *seed = seed.wrapping_add(1);
+    if let Some(motion) = player {
+        let body = &motion.0.body;
+        if body.in_water && !*was_in_water {
+            spawn_water_splash(&mut pool, body.position, body.velocity.as_vec3(), 12, *seed);
+        }
+        if body.in_water && body.velocity.length_squared() > 0.002 && seed.is_multiple_of(2) {
+            let surface = Some(body.position.y + body.water_height.max(0.5));
+            spawn_underwater_bubble(
+                &mut pool,
+                body.position,
+                body.velocity.as_vec3(),
+                surface,
+                *seed,
+            );
+        }
+        *was_in_water = body.in_water;
+    }
+    if let (Some(weather), Some(roofs), Some(camera)) = (weather, roofs, camera)
+        && weather.rain > 0.05
+    {
+        let cx = camera.0.x.floor() as i32;
+        let cz = camera.0.z.floor() as i32;
+        let dx = ((*seed % 17) as i32) - 8;
+        let dz = (((*seed / 17) % 17) as i32) - 8;
+        if let Some(surface) = roofs.surface_at(cx + dx, cz + dz) {
+            spawn_rain_splash(
+                &mut pool,
+                DVec3::new(
+                    f64::from(cx + dx) + 0.5,
+                    f64::from(surface.top) + 0.02,
+                    f64::from(cz + dz) + 0.5,
+                ),
+                *seed,
+            );
+        }
+    }
+}
+
+fn sync_entity_shadows(
+    camera: Option<Res<CameraWorldPosition>>,
+    mode: Option<Res<CameraMode>>,
+    settings: Res<ShadowSettings>,
+    blocks: Option<Res<Blocks>>,
+    store: Option<Res<ColumnStore>>,
+    entities: Query<(&Motion, &SyncedData, Option<&LocalPlayerBody>), With<Living>>,
+    mut shadows: ResMut<EntityShadows>,
+    mut casters: Local<Vec<ShadowCaster>>,
+) {
+    let (Some(camera), Some(blocks), Some(store)) = (camera, blocks, store) else {
+        return;
+    };
+    casters.clear();
+    let first_person = mode.is_none_or(|m| m.is_first_person());
+    for (motion, data, local_body) in &entities {
+        if local_body.is_some() && first_person {
+            continue;
+        }
+        if data.is_invisible() || motion.in_water {
+            continue;
+        }
+        casters.push(ShadowCaster {
+            position: motion.current.position,
+            radius: 0.45,
+            alpha_scale: 1.0,
+        });
+    }
+    shadows.update(camera.0, *settings, &casters, |pos| {
+        let state = store.block(pos).ok()?;
+        let shape = blocks.0.shape(blocks.0.state(state).collision_shape);
+        let top = shape.iter().map(|b| b.max.y as f32).reduce(f32::max)?;
+        if top <= 0.0 {
+            return None;
+        }
+        Some(ShadowSurface {
+            pos,
+            top_y: pos.y as f32 + top,
+            light: 1.0,
+        })
+    });
 }
 
 fn step_debug_view(
