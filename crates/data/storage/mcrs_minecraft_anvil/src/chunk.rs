@@ -385,6 +385,7 @@ fn unpack<K: SectionKind, V: Hash + Eq + Copy + Default, const DIM: usize>(
             index,
             len,
         },
+        RemapError::Width(bits) => ChunkError::PaletteWidth { y, field, bits },
     })
 }
 

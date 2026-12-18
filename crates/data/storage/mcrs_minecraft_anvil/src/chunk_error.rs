@@ -36,6 +36,12 @@ pub enum ChunkError {
         field: &'static str,
         bits: u32,
     },
+    #[error("section {y}: `{field}` has {bits} bits per entry, more than an index can address")]
+    PaletteWidth {
+        y: i8,
+        field: &'static str,
+        bits: u32,
+    },
     #[error("section {y}: `{field}` has a single-entry palette but also carries `data`")]
     UnexpectedData { y: i8, field: &'static str },
     #[error(

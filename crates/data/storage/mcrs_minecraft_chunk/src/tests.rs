@@ -350,3 +350,11 @@ fn the_direct_width_follows_the_registry_length() {
         );
     }
 }
+
+#[test]
+fn an_index_wider_than_sixteen_bits_is_a_width_error() {
+    assert_eq!(
+        PalettedContainer::<u16, 1>::from_indices(bits_of(17), &[65_536], &[7]).err(),
+        Some(RemapError::Width(17))
+    );
+}

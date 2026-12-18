@@ -286,6 +286,7 @@ impl<'a> WireContainer<'a> {
                 PalettedContainer::from_indices(words.bits, &words.words(), &entries).map_err(
                     |error| match error {
                         RemapError::DataLength(length) => ContainerError::DataLength(length),
+                        RemapError::Width(bits) => ContainerError::Width(bits),
                         RemapError::PaletteIndex(index) => ContainerError::PaletteIndex {
                             index,
                             len: ids.len(),

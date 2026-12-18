@@ -297,6 +297,9 @@ impl<V: Hash + Eq + Copy, const DIM: usize> PalettedContainer<V, DIM> {
     where
         V: Default,
     {
+        if bits.get() > u16::BITS {
+            return Err(RemapError::Width(bits.get()));
+        }
         let packed = PackedArray::new(bits, words, Self::VOLUME)?;
         if let Some(index) = packed.first_entry_past(palette.len()) {
             return Err(RemapError::PaletteIndex(index));

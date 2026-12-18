@@ -10,6 +10,7 @@ pub struct DataLength {
 pub enum RemapError {
     DataLength(DataLength),
     PaletteIndex(u16),
+    Width(u32),
 }
 
 impl From<DataLength> for RemapError {
