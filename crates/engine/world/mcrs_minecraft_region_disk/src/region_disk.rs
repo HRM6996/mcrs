@@ -577,7 +577,7 @@ fn stored(chunk: Chunk, blocks: &Blocks) -> Result<StoredColumn, RegionDiskError
             column.unknown_block_entities.push(compound);
             continue;
         };
-        let front = jigsaw_front(&column, blocks, &compound);
+        let front = jigsaw_front(&column, chunk.pos, blocks, &compound);
         apply_load_defaults(kind, &mut compound, front);
         if GeneratedBlockEntity::kind_of(kind.as_static_str()).is_some() {
             column
@@ -596,7 +596,12 @@ fn stored(chunk: Chunk, blocks: &Blocks) -> Result<StoredColumn, RegionDiskError
     Ok(column)
 }
 
-fn jigsaw_front(column: &StoredColumn, blocks: &Blocks, compound: &NbtCompound) -> JigsawFront {
+fn jigsaw_front(
+    column: &StoredColumn,
+    pos: ColumnPos,
+    blocks: &Blocks,
+    compound: &NbtCompound,
+) -> JigsawFront {
     let (Some(x), Some(y), Some(z)) = (
         compound.get_int("x"),
         compound.get_int("y"),
@@ -604,7 +609,7 @@ fn jigsaw_front(column: &StoredColumn, blocks: &Blocks, compound: &NbtCompound) 
     ) else {
         return JigsawFront::default();
     };
-    let Some(state) = column.block_state(BlockPos::new(x, y, z)) else {
+    let Some(state) = column.block_state(pos, BlockPos::new(x, y, z)) else {
         return JigsawFront::default();
     };
     match blocks

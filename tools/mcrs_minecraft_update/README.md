@@ -113,15 +113,16 @@ The first run downloads the game and its libraries.
 ## Reports of any release
 
 ```sh
-cargo run -p mcrs_minecraft_update -- reports <version id> --out <directory>
+cargo run -p mcrs_minecraft_update -- reports <version id> --out target/update-reports/<id>/out
 cargo run -p mcrs_minecraft_update -- translation <version id>...
 ```
 
 `reports` resolves the release in the launcher manifest, checks the package descriptor against the
 manifest SHA-1, downloads the server jar and checks its SHA-1 and size. It caches the jar under
 `target/update-reports/<id>/`, runs the data generator of the jar with `java` from the path, and
-writes the generator output into the directory. It writes no tracked file and does not touch
-`assets/minecraft/version.json`.
+writes the generator output into the directory. It does not touch `assets/minecraft/version.json`.
+It writes no tracked file when the directory is under `target/`. A directory elsewhere can hold
+tracked files, and the generator overwrites them.
 
 `translation` runs that for each release and writes the tables of one protocol under
 `assets/mcrs/protocol_translation/<protocol>/`. The protocol is the one the jar states in its `version.json`.

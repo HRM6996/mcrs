@@ -7,6 +7,7 @@ enum Fill {
     Str(&'static str),
     Byte(i8),
     Short(i16),
+    ShortOfInt(i16),
     Int(i32),
     Long(i64),
     Float(f32),
@@ -22,6 +23,7 @@ enum Rule {
     Saved,
     SavedTrue,
     Always(Fill),
+    Unread(Fill),
     Clamped { min: i32, max: i32, default: i32 },
     OneOf(Choices),
     Location,
@@ -135,12 +137,12 @@ const ROWS: &[(BlockEntityType, Row)] = &[
         row(
             &[
                 always("Delay", Fill::Short(20)),
-                always("MinSpawnDelay", Fill::Short(200)),
-                always("MaxSpawnDelay", Fill::Short(800)),
-                always("SpawnCount", Fill::Short(4)),
-                always("MaxNearbyEntities", Fill::Short(6)),
-                always("RequiredPlayerRange", Fill::Short(16)),
-                always("SpawnRange", Fill::Short(4)),
+                always("MinSpawnDelay", Fill::ShortOfInt(200)),
+                always("MaxSpawnDelay", Fill::ShortOfInt(800)),
+                always("SpawnCount", Fill::ShortOfInt(4)),
+                always("MaxNearbyEntities", Fill::ShortOfInt(6)),
+                always("RequiredPlayerRange", Fill::ShortOfInt(16)),
+                always("SpawnRange", Fill::ShortOfInt(4)),
                 saved("SpawnData"),
             ],
             UpdatePacket::Present,
@@ -167,7 +169,10 @@ const ROWS: &[(BlockEntityType, Row)] = &[
         BlockEntityType::Beacon,
         row(
             &[
-                always("Levels", Fill::Int(0)),
+                Key {
+                    name: "Levels",
+                    rule: Rule::Unread(Fill::Int(0)),
+                },
                 saved("primary_effect"),
                 saved("secondary_effect"),
                 saved("CustomName"),
@@ -429,6 +434,13 @@ impl Number {
         }
     }
 
+    fn integer(&self, min: i64, max: i64) -> i64 {
+        match self {
+            Number::Whole(value) => *value,
+            Number::Fraction(value) => (value.floor() as i64).clamp(min, max),
+        }
+    }
+
     fn fraction(&self) -> f64 {
         match self {
             Number::Whole(value) => *value as f64,
@@ -442,7 +454,7 @@ impl Fill {
         match self {
             Fill::Str(value) => NbtTag::from(value),
             Fill::Byte(value) => NbtTag::Byte(value),
-            Fill::Short(value) => NbtTag::Short(value),
+            Fill::Short(value) | Fill::ShortOfInt(value) => NbtTag::Short(value),
             Fill::Int(value) => NbtTag::Int(value),
             Fill::Long(value) => NbtTag::Long(value),
             Fill::Float(value) => NbtTag::Float(value),
@@ -474,10 +486,19 @@ impl Fill {
     fn adopt(self, tag: NbtTag) -> NbtTag {
         let number = number(&tag);
         match (self, number) {
-            (Fill::Byte(_), Some(value)) => NbtTag::Byte(value.whole() as i8),
-            (Fill::Short(_), Some(value)) => NbtTag::Short(value.whole() as i16),
-            (Fill::Int(_), Some(value)) => NbtTag::Int(value.whole() as i32),
-            (Fill::Long(_), Some(value)) => NbtTag::Long(value.whole()),
+            (Fill::Byte(_), Some(value)) => {
+                NbtTag::Byte(value.integer(i8::MIN.into(), i8::MAX.into()) as i8)
+            }
+            (Fill::Short(_), Some(value)) => {
+                NbtTag::Short(value.integer(i16::MIN.into(), i16::MAX.into()) as i16)
+            }
+            (Fill::ShortOfInt(_), Some(value)) => {
+                NbtTag::Short(value.integer(i32::MIN.into(), i32::MAX.into()) as i16)
+            }
+            (Fill::Int(_), Some(value)) => {
+                NbtTag::Int(value.integer(i32::MIN.into(), i32::MAX.into()) as i32)
+            }
+            (Fill::Long(_), Some(value)) => NbtTag::Long(value.integer(i64::MIN, i64::MAX)),
             (Fill::Float(_), Some(value)) => NbtTag::Float(value.fraction() as f32),
             (Fill::Str(_), None) if matches!(tag, NbtTag::String(_)) => tag,
             (Fill::List, None) if matches!(tag, NbtTag::List(_)) => tag,
@@ -512,12 +533,13 @@ fn located(tag: Option<&NbtTag>) -> NbtTag {
 fn loaded(rule: Rule, existing: Option<NbtTag>, front: JigsawFront) -> Option<NbtTag> {
     match rule {
         Rule::Saved | Rule::SavedTrue => existing,
+        Rule::Unread(fill) => Some(fill.build()),
         Rule::Always(fill) | Rule::Active(fill) => {
             Some(existing.map_or_else(|| fill.build(), |tag| fill.adopt(tag)))
         }
         Rule::Clamped { min, max, default } => {
             let value = existing.as_ref().and_then(number).map_or(default, |value| {
-                value.whole().clamp(i64::from(min), i64::from(max)) as i32
+                (value.integer(i32::MIN.into(), i32::MAX.into()) as i32).clamp(min, max)
             });
             Some(NbtTag::Int(value))
         }

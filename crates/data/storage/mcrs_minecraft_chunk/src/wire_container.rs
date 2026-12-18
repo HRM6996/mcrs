@@ -27,9 +27,11 @@ impl PaletteForm {
     pub fn of<K: SectionKind>(palette_len: usize, direct_bits: u32) -> Self {
         match PackedArray::bits_for(palette_len) {
             0 => Self::Single,
-            bits if bits <= K::MAX_INDIRECT_BITS => Self::Indirect {
-                bits: bits.max(K::MIN_INDIRECT_BITS),
-            },
+            bits if bits <= K::MAX_INDIRECT_BITS && palette_len <= MAX_PALETTE_LEN => {
+                Self::Indirect {
+                    bits: bits.max(K::MIN_INDIRECT_BITS),
+                }
+            }
             _ => Self::Direct { bits: direct_bits },
         }
     }
@@ -160,7 +162,7 @@ pub struct WireContainer<'a> {
 
 #[derive(Debug, Clone, Copy)]
 enum Form<'a> {
-    Single(u16),
+    Single { id: u16, entry_count: usize },
     Indirect(PackedWords<'a>),
     Direct(PackedWords<'a>),
 }
@@ -187,7 +189,10 @@ impl<'a> WireContainer<'a> {
         *input = rest;
         let mut palette = WirePalette::EMPTY;
         let form = match PaletteForm::declared::<K>(declared, direct) {
-            PaletteForm::Single => Form::Single(read_registry_id(input)?),
+            PaletteForm::Single => Form::Single {
+                id: read_registry_id(input)?,
+                entry_count: K::ENTRY_COUNT,
+            },
             PaletteForm::Indirect { bits } => {
                 palette = WirePalette::read(input, bits)?;
                 Form::Indirect(PackedWords::read(input, bits, K::ENTRY_COUNT)?)
@@ -205,14 +210,20 @@ impl<'a> WireContainer<'a> {
 
     pub fn single(&self) -> Option<u16> {
         match self.form {
-            Form::Single(id) => Some(id),
+            Form::Single { id, .. } => Some(id),
             Form::Indirect(_) | Form::Direct(_) => None,
         }
     }
 
     pub fn unpack(&self, cells: &mut [u16]) -> Result<(), ContainerError> {
         match self.form {
-            Form::Single(id) => {
+            Form::Single { id, entry_count } => {
+                if cells.len() != entry_count {
+                    return Err(ContainerError::CellCount {
+                        found: cells.len(),
+                        expected: entry_count,
+                    });
+                }
                 cells.fill(id);
                 Ok(())
             }
@@ -239,7 +250,7 @@ impl<'a> WireContainer<'a> {
         mut map: impl FnMut(u16) -> Result<u16, E>,
     ) -> Result<(), MapError<E>> {
         match self.form {
-            Form::Single(id) => {
+            Form::Single { id, .. } => {
                 let id = map(id).map_err(MapError::Map)?;
                 write_single(id, w).map_err(MapError::Container)
             }
@@ -265,7 +276,7 @@ impl<'a> WireContainer<'a> {
         &self,
     ) -> Result<PalettedContainer<V, DIM>, ContainerError> {
         match self.form {
-            Form::Single(id) => Ok(PalettedContainer::Homogeneous(value_of(id)?)),
+            Form::Single { id, .. } => Ok(PalettedContainer::Homogeneous(value_of(id)?)),
             Form::Indirect(words) => {
                 let ids = self.palette.ids();
                 let entries = ids
@@ -424,8 +435,9 @@ pub fn encode_container<V: SectionEntry + Hash + Eq, const DIM: usize>(
         }
         PaletteForm::Direct { bits } => {
             let width = direct_width(bits)?;
-            write_width(bits, &mut w)?;
             let cells = data.cube().as_flattened().as_flattened();
+            fits_width(cells.iter().map(|&value| value.into()), bits)?;
+            write_width(bits, &mut w)?;
             let words =
                 PackedArray::pack_words(width, cells, |&value| u32::from(Into::<u16>::into(value)));
             write_words(words, w)
@@ -486,6 +498,7 @@ pub fn encode_cells<K: SectionKind, const N: usize>(
         }
         PaletteForm::Direct { bits } => {
             let width = direct_width(bits)?;
+            fits_width(cells.iter().copied(), bits)?;
             write_width(bits, &mut w)?;
             write_words(
                 PackedArray::pack_words(width, cells, |&cell| u32::from(cell)),
@@ -497,6 +510,13 @@ pub fn encode_cells<K: SectionKind, const N: usize>(
 
 fn value_of<V: SectionValue>(id: u16) -> Result<V, ContainerError> {
     V::from_registry_id(id).ok_or(ContainerError::Value(id))
+}
+
+fn fits_width(mut ids: impl Iterator<Item = u16>, bits: u32) -> Result<(), ContainerError> {
+    match ids.find(|&id| u32::from(id) >> bits != 0) {
+        Some(id) => Err(ContainerError::MappedWidth { id, bits }),
+        None => Ok(()),
+    }
 }
 
 fn direct_width(bits: u32) -> Result<Bits, ContainerError> {

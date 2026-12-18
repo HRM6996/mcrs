@@ -25,16 +25,26 @@ simulation-distance=6
 spawn-protection=0
 enforce-secure-profile=false
 P
+wait_for() {
+    local log=$1 pattern=$2 pid=$3
+    for _ in $(seq 300); do
+        grep -q "$pattern" "$log" 2>/dev/null && return 0
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    echo "no \"$pattern\" in $log" >&2
+    exit 1
+}
 mkfifo in
 sleep 100000 >in & holder=$!
 java -Xmx2G -jar server.jar nogui <in >server.log 2>&1 & server=$!
 trap 'kill $server $holder ${tee:-} ${client:-} 2>/dev/null || true' EXIT
-until grep -q "Done (" server.log; do sleep 1; done
+wait_for server.log "Done (" $server
 tee_bin="$root/target/release/mcrs_minecraft_client_recorder"
 "$tee_bin" tee 127.0.0.1:$tport 127.0.0.1:$sport "$out/session.cap" >"$out/tee.out" 2>&1 & tee=$!
-until grep -q "^connect the client" "$out/tee.out"; do sleep 1; done
+wait_for "$out/tee.out" "^connect the client" $tee
 (cd "$root" && tools/vanilla-client/run.sh localhost:$tport "$here/input.txt" >"$out/client.out" 2>&1) & client=$!
-until grep -q "Recorder joined" server.log; do sleep 1; done
+wait_for server.log "Recorder joined" $client
 sleep 2
 while IFS= read -r c; do
     case "$c" in WAIT*) sleep "${c#WAIT }" ;; *) echo "$c" >in; sleep 0.2 ;; esac

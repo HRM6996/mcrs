@@ -638,15 +638,15 @@ fn body_timeout(length: Option<u64>) -> Duration {
 
 pub fn get(url: &str) -> Result<Vec<u8>, JarError> {
     let agent = agent();
-    let head = agent
-        .head(url)
-        .call()
-        .map_err(|error| JarError::Http(Box::new(error)))?;
-    let length = head
-        .headers()
-        .get("content-length")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse().ok());
+    let length = match agent.head(url).call() {
+        Ok(head) => head
+            .headers()
+            .get("content-length")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse().ok()),
+        Err(ureq::Error::StatusCode(405 | 501)) => None,
+        Err(error) => return Err(JarError::Http(Box::new(error))),
+    };
     agent
         .get(url)
         .config()

@@ -86,15 +86,15 @@ pub(crate) fn encode_stored_column(
     let block_entities: Vec<ChunkDataBlockEntity<'static>> = stored
         .block_entities
         .iter()
-        .filter_map(
-            |entry| match packet_entry(entry, trial_spawner_phase(stored, blocks, entry)) {
+        .filter_map(|entry| {
+            match packet_entry(entry, trial_spawner_phase(column, stored, blocks, entry)) {
                 Ok(entry) => Some(entry),
                 Err(err) => {
                     warn!(%err, "encoding a block entity for the wire");
                     None
                 }
-            },
-        )
+            }
+        })
         .collect();
     let light_data = match light {
         StoredLight::Kept { has_sky_light } => build_stored_light_data(stored, has_sky_light),
@@ -137,6 +137,7 @@ pub(crate) fn encode_stored_column(
 }
 
 fn trial_spawner_phase(
+    column: ColumnPos,
     stored: &StoredColumn,
     blocks: &Blocks,
     entry: &GeneratedBlockEntity,
@@ -144,13 +145,15 @@ fn trial_spawner_phase(
     if entry.kind() != BlockEntityType::TrialSpawner {
         return TrialSpawnerPhase::Other;
     }
-    let active = stored.block_state(entry.position()).is_some_and(|state| {
-        blocks
-            .0
-            .owner(state)
-            .and_then(|block| block.value_of(state, "trial_spawner_state"))
-            .is_some_and(|value| value.renders_to("active"))
-    });
+    let active = stored
+        .block_state(column, entry.position())
+        .is_some_and(|state| {
+            blocks
+                .0
+                .owner(state)
+                .and_then(|block| block.value_of(state, "trial_spawner_state"))
+                .is_some_and(|value| value.renders_to("active"))
+        });
     if active {
         TrialSpawnerPhase::Active
     } else {

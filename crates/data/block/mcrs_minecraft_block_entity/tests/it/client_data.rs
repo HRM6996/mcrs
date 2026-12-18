@@ -198,6 +198,30 @@ fn a_spawner_sends_its_timers_and_the_trial_spawner_its_next_spawn_time() {
                 ("SpawnRange", NbtTag::Short(4)),
             ]),
         ),
+        case(
+            "a spawner rounds a fraction down and limits it to the load width of the key",
+            MobSpawner,
+            saved(&[
+                ("Delay", NbtTag::Double(40000.7)),
+                ("MinSpawnDelay", NbtTag::Float(40000.7)),
+                ("SpawnRange", NbtTag::Float(-2.5)),
+            ]),
+            expected(&[
+                ("Delay", NbtTag::Short(32767)),
+                ("MinSpawnDelay", NbtTag::Short(-25536)),
+                ("MaxSpawnDelay", NbtTag::Short(800)),
+                ("SpawnCount", NbtTag::Short(4)),
+                ("MaxNearbyEntities", NbtTag::Short(6)),
+                ("RequiredPlayerRange", NbtTag::Short(16)),
+                ("SpawnRange", NbtTag::Short(-3)),
+            ]),
+        ),
+        case(
+            "a beacon does not load its levels",
+            BlockEntityType::Beacon,
+            saved(&[("Levels", NbtTag::Int(3))]),
+            expected(&[("Levels", NbtTag::Int(0))]),
+        ),
     ]);
 }
 
@@ -242,6 +266,16 @@ fn a_structure_block_and_a_jigsaw_repair_what_they_load() {
     );
     vertical.front = JigsawFront::Vertical;
     check(vec![
+        case(
+            "a structure block converts to an int, rounding a fraction down, before the clamp",
+            StructureBlock,
+            saved(&[
+                ("posX", NbtTag::Long(2_147_483_648)),
+                ("posZ", NbtTag::Float(47.9)),
+                ("sizeX", NbtTag::Float(-0.5)),
+            ]),
+            structure_block(&[("posX", NbtTag::Int(-48)), ("posZ", NbtTag::Int(47))]),
+        ),
         case(
             "a structure block clamps its offsets and sizes and repairs its names",
             StructureBlock,

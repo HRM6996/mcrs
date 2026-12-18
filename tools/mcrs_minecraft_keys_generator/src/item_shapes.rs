@@ -85,7 +85,7 @@ pub fn historical_protocols(root: &Path, dirs: &CrateDirs) -> Result<Vec<u32>, K
                 Some((older.parse::<u32>().ok()?, newer.parse::<u32>().ok()?))
             });
         match pair {
-            Some((first, second)) if second == first + 1 => {
+            Some((first, second)) if first.checked_add(1) == Some(second) => {
                 older.insert(first);
             }
             _ => return Err(KeysError::DeltaName { name }),

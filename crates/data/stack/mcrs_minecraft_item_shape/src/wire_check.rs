@@ -660,7 +660,8 @@ impl<'t> WireCheck<'t> {
         let removals = frame_count(input)?;
         let removals_mark = sink.hold(token(at, input))?;
         if values == 0 && removals == 0 {
-            return Ok(());
+            sink.recount(removals_mark, 0)?;
+            return sink.recount(values_mark, 0);
         }
         let value_level = enter(components)?;
         let mut kept: u32 = 0;
