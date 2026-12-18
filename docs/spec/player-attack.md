@@ -703,7 +703,8 @@ For a target that is a living entity and not a player, these results follow:
    tick.
 
 These results also apply to each sweep target (ATK-ORD-003). For a player target, the damage
-cooldown decreases in the server part of the player (DMG-PLR-002), after the dimensions tick.
+cooldown decreases in the tick of the player in the tick list of its dimension. The base entity
+tick of the player occurs later, in its server part (DMG-PLR-002).
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 

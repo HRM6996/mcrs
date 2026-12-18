@@ -262,9 +262,9 @@ through the entity data.
 
 **DMG-HIT-006** (`black_box_confirmed`, semantic, confidence: high). In each tick, the base entity
 tick of a living entity decreases the hurt time by 1 when it is more than 0. Then it decreases the
-damage cooldown by 1 when it is more than 0. A player does the second decrease in its server
-part instead (DMG-PLR-002). Thus a full hit in tick `T` lets the next full hit occur in tick
-`T + 10` at the earliest. The save keeps the hurt time. It does not keep the damage cooldown or the
+damage cooldown by 1 when it is more than 0. A player does the second decrease in another part
+of its tick instead (DMG-PLR-002). Thus, on an entity that is not a player, a full hit in tick `T`
+lets the next full hit occur in tick `T + 10` at the earliest. The save keeps the hurt time. It does not keep the damage cooldown or the
 last amount, so a loaded entity has a damage cooldown of 0.
 
 **DMG-KB-001** (`source_suggested_black_box_confirmed`, semantic, confidence: medium). The default
@@ -620,7 +620,8 @@ state. Each such base entity tick increases the death time by 1, after the decre
 DMG-HIT-006. In the base entity tick in which the death time reaches 20, the server sends the
 entity event 60 to the tracking players and removes the entity. Thus the server removes the
 entity in its 20th base entity tick in the dying state. A tick in which the entity does no base
-entity tick, for example a frozen tick, does not count.
+entity tick, for example a frozen tick, does not count. A player does its base entity tick also
+in a frozen tick (`command-tick.md`, CMD-TICK-012).
 
 Let `D` be the tick in which the hit that kills the entity applies. Let the entity do a base
 entity tick in each tick from `D` on. The place of the hit in tick `D` then sets the tick of the
@@ -823,9 +824,27 @@ A hit with the amount 0 after this step is rejected. The three damage types of t
 the scaling `when_caused_by_living_non_player`. Their sources have no causing entity, so they do
 not scale. The damage types `explosion` and `player_explosion` have the scaling `always`.
 
-**DMG-PLR-002** (`source_suggested`, semantic, confidence: medium). The damage cooldown of a player
-decreases in the server part of the player (PHY-ORD-010 step 6), not in its base entity tick. The
-server part runs in each server tick, also when the client sends no move.
+**DMG-PLR-002** A player does its tick in two parts in each server tick:
+
+1. In the tick list of its dimension (PHY-ORD-010 step 4), the damage cooldown of the player
+   decreases by 1 when it is more than 0.
+2. In the server part of the player (PHY-ORD-010 step 6), the player does its base entity tick.
+   That tick decreases the hurt time and advances the death time (DMG-HIT-006, DMG-DTH-003). It
+   does not decrease the damage cooldown.
+
+Both parts run in each server tick, also when the client sends no move. Both parts also run in a
+frozen tick (`command-tick.md`, CMD-TICK-012). Thus, in one server tick, the decrease of the
+damage cooldown comes after the hits of the packet phase. It comes before each own hit of the
+server part. Examples are the hits of the base entity tick (`environment-damage.md`, ENV-ORD-001),
+the block effects and the hunger.
+
+Let a full hit of the packet phase occur in tick `T`. Then an own hit of the server part can be a
+full hit in tick `T + 9`. Let a full own hit of the server part occur in tick `T`. Then a hit of
+the packet phase can be a full hit in tick `T + 11` at the earliest. Two full hits of the same
+part are 10 ticks apart at the least.
+
+Provenance: `source_suggested`; `black_box_confirmed` for a frozen tick (D16). Kind: semantic.
+Confidence: medium; high for a frozen tick.
 
 ## 11. The place of damage in the tick
 
@@ -1067,10 +1086,17 @@ Confidence: medium.
   `trident` and `wind_charge`. The own hit procedure of the ender dragon reads it. No rule states it.
 - **U5.** The hoglin, the zoglin, the ravager and the player change the reaction of DMG-SHD-003
   step 2. No rule states these changes. The disable of a shield by an attack is also not stated.
+- **U6.** In the reference, the two parts of the tick of a player (DMG-PLR-002) give 9 or 11 ticks
+  between two full hits of different parts. Is this interval a rule of the kind semantic, or a
+  deviation with one decrease before each hit of the tick? The owner decides.
+- **U7.** In the reference, a hit on a player from another entity of the tick list reads the damage
+  cooldown before the decrease of DMG-PLR-002 when that entity ticks before the player. It reads
+  the cooldown after the decrease when that entity ticks after the player. In the pass, does the
+  apply step come before or after that decrease? DMG-DEV-004 does not decide it for a player.
 
 ## 15. Experiments
 
-The experiments ran on a vanilla dedicated server through its console. The rules cite them as D1 to D15.
+The experiments ran on a vanilla dedicated server through its console. The rules cite them as D1 to D16.
 
 | Id | Steps | Rules |
 |----|-------|-------|
@@ -1089,3 +1115,4 @@ The experiments ran on a vanilla dedicated server through its console. The rules
 | D13 | With the client of D9, hit a zombified piglin with `cramming` 6, then kill it with `cramming` 100. Decode each `sound` packet by the registry `minecraft:sound_event`. | DMG-NET-003, DMG-NET-007 |
 | D14 | Freeze the tick. Kill a pig with `/damage … 100 minecraft:generic`. Put a pig with `Health:1f` on `magma_block` in a cell of 1 × 1 blocks, and summon a pig with `Health:1f` inside `stone`. Step one tick at a time. Read `Health` and `DeathTime` by UUID. The pig of the command has the death time 1 after the first step and is gone after the 20th step. The pig on magma dies in the second step with the death time 0, has 1 after the third step and is gone after the 22nd step. The pig in the stone dies in the first step with the death time 1. | DMG-DTH-003 |
 | D15 | Freeze the tick. Summon 25 pigs into each of two cells of 1 × 1 blocks on `honey_block`, with `max_entity_cramming` 24. Kill one pig of the first cell with `/damage … 100 minecraft:generic`. Step 18 ticks. Read `Health` of each pig. In the first cell, each of the 24 live pigs keeps 10 health. In the second cell, each pig took at least one crowd hit. | DMG-CRW-002 |
+| D16 | Join two clients A and B, and put B in survival mode. Set `natural_health_regeneration` to false. Summon a pig with `NoAI`. Freeze the tick. Hit B and the pig with `/damage … 2 minecraft:generic`. Wait 2.5 seconds, read `HurtTime`, and hit both again. Then kill both. Wait for `remove_entities` for B at A, then wait 2.5 seconds more. Read the pig by UUID. The hurt time of B is 0, and the second hit on B is accepted. The hurt time of the pig stays 10, and the second hit on the pig is rejected. A receives `remove_entities` for B. The pig stays in the world with health 0 and the death time 0. | DMG-PLR-002, DMG-DTH-003, `command-tick.md` CMD-TICK-012 |
