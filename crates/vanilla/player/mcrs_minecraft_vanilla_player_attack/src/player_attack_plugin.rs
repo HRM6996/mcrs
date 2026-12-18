@@ -11,6 +11,7 @@ use mcrs_minecraft_engine_entity::Player;
 use crate::attack_counter::{reset_on_punch, start_counting};
 use crate::attack_knockback::{AttackKnockbacks, has_attack_knockbacks};
 use crate::attack_packet::on_attack;
+use crate::attack_particles::{PlayerFallState, track_player_fall};
 use crate::knock_back::knock_back;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +22,9 @@ impl Plugin for PlayerAttackPlugin {
         if let Err(error) = app.try_register_required_components::<Player, AttackCounter>() {
             tracing::error!("a player does not require its attack counter: {error}");
         }
+        if let Err(error) = app.try_register_required_components::<Player, PlayerFallState>() {
+            tracing::error!("a player does not require its fall state: {error}");
+        }
         app.init_resource::<PendingHits>()
             .init_resource::<AttackKnockbacks>()
             .add_message::<OutboundPlayerPacket>()
@@ -30,9 +34,12 @@ impl Plugin for PlayerAttackPlugin {
             .add_observer(reset_on_punch)
             .add_systems(
                 FixedUpdate,
-                knock_back
-                    .run_if(has_attack_knockbacks.or_else(on_message::<Damaged>))
-                    .in_set(DamageSet::PacketReport),
+                (
+                    track_player_fall,
+                    knock_back
+                        .run_if(has_attack_knockbacks.or_else(on_message::<Damaged>))
+                        .in_set(DamageSet::PacketReport),
+                ),
             );
     }
 }

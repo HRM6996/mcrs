@@ -4883,8 +4883,10 @@ dependencies = [
  "mcrs_minecraft_client_player",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_client_world",
+ "mcrs_minecraft_damage",
  "mcrs_minecraft_engine_entity",
  "mcrs_minecraft_engine_entity_visual",
+ "mcrs_minecraft_engine_packet_events",
  "mcrs_minecraft_entity_attribute",
  "mcrs_minecraft_entity_visual",
  "mcrs_minecraft_fog",
@@ -4892,6 +4894,7 @@ dependencies = [
  "mcrs_minecraft_numeric",
  "mcrs_minecraft_player_motion_state",
  "mcrs_minecraft_pose",
+ "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_render_frame",
  "mcrs_minecraft_render_terrain",
  "mcrs_minecraft_volume",
@@ -10547,6 +10550,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcrs_minecraft_render_particles"
+version = "0.5.8"
+dependencies = [
+ "bevy",
+ "bytemuck",
+ "glam",
+ "mcrs_minecraft_client_options",
+ "mcrs_minecraft_core",
+ "mcrs_minecraft_mesh_block",
+ "mcrs_minecraft_mesh_format",
+ "mcrs_minecraft_render_deferred",
+ "mcrs_minecraft_render_format",
+ "mcrs_minecraft_render_frame",
+ "mcrs_minecraft_render_sprites",
+ "mcrs_minecraft_resource_set",
+ "mcrs_voxel",
+ "naga",
+ "wgpu",
+]
+
+[[package]]
 name = "mcrs_minecraft_render_probe"
 version = "0.5.8"
 dependencies = [
@@ -10556,6 +10580,24 @@ dependencies = [
  "mcrs_minecraft_render_frame",
  "mcrs_minecraft_render_layout",
  "mcrs_minecraft_render_terrain",
+ "wgpu",
+]
+
+[[package]]
+name = "mcrs_minecraft_render_shadow"
+version = "0.5.8"
+dependencies = [
+ "bevy",
+ "bytemuck",
+ "glam",
+ "mcrs_minecraft_mesh_format",
+ "mcrs_minecraft_render_deferred",
+ "mcrs_minecraft_render_format",
+ "mcrs_minecraft_render_frame",
+ "mcrs_minecraft_render_layout",
+ "mcrs_minecraft_resource_set",
+ "mcrs_voxel",
+ "naga",
  "wgpu",
 ]
 
@@ -11764,6 +11806,7 @@ version = "0.5.8"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bytes",
  "glam",
  "mcrs_minecraft_attack_cooldown",
  "mcrs_minecraft_attribute_key",
@@ -11781,12 +11824,15 @@ dependencies = [
  "mcrs_minecraft_engine_player_state",
  "mcrs_minecraft_engine_session",
  "mcrs_minecraft_engine_tick",
+ "mcrs_minecraft_entity",
  "mcrs_minecraft_entity_attribute",
  "mcrs_minecraft_entity_data_key",
  "mcrs_minecraft_entity_key",
  "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_game_rule_key",
+ "mcrs_minecraft_particle",
+ "mcrs_minecraft_pose",
  "mcrs_minecraft_protocol",
  "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_protocol_field",
@@ -11794,6 +11840,7 @@ dependencies = [
  "mcrs_minecraft_registries",
  "mcrs_minecraft_text",
  "mcrs_minecraft_trig",
+ "smallvec",
  "tracing",
 ]
 
