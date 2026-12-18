@@ -5,6 +5,7 @@ use crate::chunk::ChunkBlockUpdateEntry;
 use crate::game_event::GameEventKind;
 use crate::player_list::{PlayerListActions, PlayerListEntry};
 use crate::recipe::{RecipeBookEntry, RecipeBookSettings, RecipePropertySet, SelectableRecipe};
+pub use crate::sound::{ClientboundSound, ClientboundSoundEntity, SoundHolder, SoundSource};
 use crate::trade::MerchantOffer;
 use glam::DVec3;
 use mcrs_minecraft_block_key::block_entity_type_keys::BlockEntityType;
