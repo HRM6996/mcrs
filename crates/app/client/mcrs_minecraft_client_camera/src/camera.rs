@@ -18,9 +18,10 @@ use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_visual::{Living, SyncedData};
+use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_numeric::lerp;
-use mcrs_minecraft_render_frame::CameraOrigin;
+use mcrs_minecraft_render_frame::{ActiveCameraMedium, CameraOrigin};
 use mcrs_minecraft_render_terrain::RenderDistance;
 
 const DEFAULT_WALKING_SPEED: f32 = 0.1;
@@ -32,6 +33,7 @@ const FLYING_MODIFIER: f32 = 1.1;
 const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 1.5;
 const DEATH_ZOOM_TICKS: f32 = 20.0;
+const SUBMERGED_FOV_FACTOR: f32 = 60.0 / 70.0;
 const BLOCKS_PER_CHUNK_OF_RENDER_DISTANCE: f32 = 64.0;
 const CLOUD_RANGE: u8 = 128;
 const BLOCKS_PER_CHUNK_OF_CLOUD_RANGE: f32 = 16.0;
@@ -48,6 +50,7 @@ pub enum CursorFocus {
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FovOptions>()
+            .init_resource::<ActiveCameraMedium>()
             .init_resource::<CursorFocus>()
             .init_resource::<VisualShapes>()
             .init_resource::<CameraMode>()
@@ -201,6 +204,7 @@ fn field_of_view(
     zoom: Smoothed,
     partial_tick: f32,
     death_time: Option<u32>,
+    medium: CameraMedium,
 ) -> f32 {
     let mut fov = f32::from(options.fov) * zoom.at(partial_tick);
     if let Some(death_time) = death_time {
@@ -208,6 +212,9 @@ fn field_of_view(
         let ticks = (f32::from(elapsed) + partial_tick).min(DEATH_ZOOM_TICKS);
         let zoom_out = (1.0 - 500.0 / (ticks + 500.0)) * 2.0 + 1.0;
         fov /= lerp(options.effect_scale, 1.0, zoom_out);
+    }
+    if matches!(medium, CameraMedium::Water | CameraMedium::Lava) {
+        fov *= lerp(options.effect_scale, 1.0, SUBMERGED_FOV_FACTOR);
     }
     fov
 }
@@ -364,6 +371,7 @@ fn place_camera(
         (&mut CameraFilters, &mut Transform, &mut Projection),
         (With<PlayerCamera>, Without<Player>),
     >,
+    medium: Option<Res<ActiveCameraMedium>>,
     origin: Option<ResMut<CameraOrigin>>,
 ) {
     let (current, previous, motion, abilities, sprint, instances, mut body_transform) =
@@ -381,7 +389,14 @@ fn place_camera(
 
     let frame_position = previous.lerp(current.translation, time.overstep_fraction_f64());
     let eye = frame_position + DVec3::Y * f64::from(filters.eye.at(partial_tick));
-    let fov_degrees = field_of_view(*options, filters.zoom, partial_tick, death_time(&body));
+    let previous_medium = medium.map_or(CameraMedium::Air, |medium| medium.0);
+    let fov_degrees = field_of_view(
+        *options,
+        filters.zoom,
+        partial_tick,
+        death_time(&body),
+        previous_medium,
+    );
     let mode = third_person.mode();
     let (yaw, pitch) =
         camera_distance::view_angles(mode, current.rotation.yaw(), current.rotation.pitch());
@@ -452,7 +467,7 @@ mod tests {
             let fov = f32::from(options.fov) * filters.zoom.current;
             assert!((fov - expected).abs() < 1e-4, "{fov} != {expected}");
         }
-        let between = field_of_view(options, filters.zoom, 0.25, None);
+        let between = field_of_view(options, filters.zoom, 0.25, None, CameraMedium::Air);
         assert!(
             (between - 87.918_36).abs() < 1e-3,
             "a quarter of the way from 87.828125 to 88.18906 is {between}"
@@ -468,10 +483,71 @@ mod tests {
                 fov: 70,
                 effect_scale,
             };
-            let fov = field_of_view(options, zoom, 0.0, Some(20));
+            let fov = field_of_view(options, zoom, 0.0, Some(20), CameraMedium::Air);
             assert!((fov - expected).abs() < 0.1, "{effect_scale}: {fov}");
-            assert_eq!(field_of_view(options, zoom, 0.0, None), 70.0);
+            assert_eq!(
+                field_of_view(options, zoom, 0.0, None, CameraMedium::Air),
+                70.0
+            );
         }
+    }
+
+    #[test]
+    fn underwater_fov_scales_with_previous_frame_medium() {
+        let zoom = Smoothed::settled(1.0);
+        for (medium, effect_scale, expected) in [
+            (CameraMedium::Air, 1.0, 70.0),
+            (CameraMedium::Water, 1.0, 60.0),
+            (CameraMedium::Water, 0.5, 65.0),
+            (CameraMedium::Water, 0.0, 70.0),
+            (CameraMedium::Lava, 1.0, 60.0),
+            (CameraMedium::Lava, 0.5, 65.0),
+            (CameraMedium::PowderSnow, 1.0, 70.0),
+        ] {
+            let options = FovOptions {
+                fov: 70,
+                effect_scale,
+            };
+            let fov = field_of_view(options, zoom, 0.0, None, medium);
+            assert!(
+                (fov - expected).abs() < 1e-4,
+                "{medium:?} scale={effect_scale}: got {fov}, expected {expected}"
+            );
+        }
+
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Fixed>>()
+            .add_plugins(CameraPlugin);
+        app.world_mut().spawn((
+            Player,
+            PhysicsTransform::default(),
+            PreviousPosition::new(DVec3::ZERO),
+            Sprint::default(),
+        ));
+
+        app.update();
+        let camera_fov = |app: &mut App| -> f32 {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<&Projection, With<PlayerCamera>>();
+            match query.single(world).unwrap() {
+                Projection::Perspective(perspective) => perspective.fov.to_degrees(),
+                _ => panic!("expected perspective projection"),
+            }
+        };
+        assert!((camera_fov(&mut app) - 70.0).abs() < 1e-3);
+
+        app.world_mut().resource_mut::<ActiveCameraMedium>().0 = CameraMedium::Water;
+        app.update();
+        assert!((camera_fov(&mut app) - 60.0).abs() < 1e-3);
+
+        app.world_mut().resource_mut::<ActiveCameraMedium>().0 = CameraMedium::Lava;
+        app.update();
+        assert!((camera_fov(&mut app) - 60.0).abs() < 1e-3);
+
+        app.world_mut().resource_mut::<ActiveCameraMedium>().0 = CameraMedium::PowderSnow;
+        app.update();
+        assert!((camera_fov(&mut app) - 70.0).abs() < 1e-3);
     }
 
     #[test]
