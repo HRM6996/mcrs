@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use mcrs_minecraft_client_camera::FovOptions;
-use mcrs_minecraft_client_options::{ClientOptions, VIEW_DISTANCE_DEFAULT};
+use mcrs_minecraft_client_options::{ClientOptions, LanguageCode, VIEW_DISTANCE_DEFAULT};
 use mcrs_minecraft_client_session::RequestedViewDistance;
-use mcrs_minecraft_gui_options::MenuOptionsSystems;
+use mcrs_minecraft_font::ClientLanguage;
+use mcrs_minecraft_gui_options::{LanguageCatalog, MenuOptionsSystems, apply_language};
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_mesh_block::smooth_light::SmoothLight;
 use mcrs_minecraft_render_frame::{Brightness, ImprovedFog, ImprovedTransparency};
@@ -28,9 +29,14 @@ impl Plugin for ClientOptionsPlugin {
             .insert_resource(GuiScaleOverride(self.gui_scale))
             .add_systems(
                 PreUpdate,
-                project_options
-                    .after(MenuOptionsSystems)
-                    .run_if(resource_changed::<ClientOptions>),
+                (
+                    project_options
+                        .after(MenuOptionsSystems)
+                        .run_if(resource_changed::<ClientOptions>),
+                    apply_saved_language
+                        .after(MenuOptionsSystems)
+                        .run_if(resource_added::<ClientLanguage>),
+                ),
             );
         #[cfg(not(target_family = "wasm"))]
         {
@@ -128,6 +134,25 @@ fn project_options(
     if let Some(gui) = gui {
         gui.map_unchanged(|config| &mut config.scale)
             .set_if_neq(gui_scale.0.unwrap_or(options.gui_scale));
+    }
+}
+
+fn apply_saved_language(
+    options: Res<ClientOptions>,
+    mut catalog: Option<ResMut<LanguageCatalog>>,
+    mut language: ResMut<ClientLanguage>,
+) {
+    if options.language == LanguageCode::EN_US {
+        return;
+    }
+    if let Some(ref mut catalog) = catalog {
+        if catalog.index().is_none() {
+            **catalog = LanguageCatalog::discover();
+        }
+        apply_language(options.language, catalog.index(), &mut language);
+    } else {
+        let index = mcrs_minecraft_client_jar::LocalAssetIndex::discover();
+        apply_language(options.language, index.as_ref(), &mut language);
     }
 }
 

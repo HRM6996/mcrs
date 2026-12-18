@@ -341,6 +341,7 @@ pub fn run() -> AppExit {
     app.add_plugins(mcrs_minecraft_gui_hud::HudVisibilityPlugin);
     app.add_plugins(mcrs_minecraft_gui_hud::CrosshairPlugin);
     app.add_plugins(mcrs_minecraft_gui_hud::HealthHudPlugin);
+    app.add_plugins(mcrs_minecraft_gui_hud::AirHudPlugin);
     app.add_plugins(mcrs_minecraft_gui_hud::HotbarPlugin);
     app.add_plugins(DeathScreenPlugin);
     app.add_plugins(mcrs_minecraft_gui_container::inventory_clicks::InventoryClicksPlugin);

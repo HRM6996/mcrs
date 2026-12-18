@@ -17,6 +17,7 @@ use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
+use mcrs_minecraft_gui_options::code_from_bind_key;
 use mcrs_minecraft_gui_screen::ScreenStack;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
@@ -63,26 +64,67 @@ impl Plugin for ClientInputPlugin {
     }
 }
 
-fn read_movement_keys(
-    keys: Res<ButtonInput<KeyCode>>,
-    cursor: Single<&CursorOptions, With<PrimaryWindow>>,
-    mut input: ResMut<MovementInput>,
-) {
-    input.set_if_neq(pressed(&keys, &cursor));
+#[derive(Default)]
+struct ToggleInputState {
+    sneaking: bool,
+    sprinting: bool,
+    prev_sneak_down: bool,
+    prev_sprint_down: bool,
 }
 
-fn pressed(keys: &ButtonInput<KeyCode>, cursor: &CursorOptions) -> MovementInput {
+fn read_movement_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    options: Option<Res<ClientOptions>>,
+    cursor: Single<&CursorOptions, With<PrimaryWindow>>,
+    mut toggled: Local<ToggleInputState>,
+    mut input: ResMut<MovementInput>,
+) {
+    let options = options.map_or_else(ClientOptions::default, |options| *options);
+    input.set_if_neq(pressed(&keys, &options, &cursor, &mut toggled));
+}
+
+fn pressed(
+    keys: &ButtonInput<KeyCode>,
+    options: &ClientOptions,
+    cursor: &CursorOptions,
+    toggled: &mut ToggleInputState,
+) -> MovementInput {
     if cursor.grab_mode == CursorGrabMode::None {
+        *toggled = ToggleInputState::default();
         return MovementInput::EMPTY;
     }
+    let binds = options.key_binds;
+    let down = |bind| code_from_bind_key(bind).is_some_and(|code| keys.pressed(code));
+    let sneak_down = down(binds.sneak);
+    let sprint_down = down(binds.sprint);
+    let shift = if options.toggle_sneak {
+        if sneak_down && !toggled.prev_sneak_down {
+            toggled.sneaking = !toggled.sneaking;
+        }
+        toggled.sneaking
+    } else {
+        toggled.sneaking = false;
+        sneak_down
+    };
+    let sprint = if options.toggle_sprint {
+        if sprint_down && !toggled.prev_sprint_down {
+            toggled.sprinting = !toggled.sprinting;
+        }
+        toggled.sprinting
+    } else {
+        toggled.sprinting = false;
+        sprint_down
+    };
+    toggled.prev_sneak_down = sneak_down;
+    toggled.prev_sprint_down = sprint_down;
     MovementInput {
-        forward: keys.pressed(KeyCode::KeyW),
-        backward: keys.pressed(KeyCode::KeyS),
-        left: keys.pressed(KeyCode::KeyA),
-        right: keys.pressed(KeyCode::KeyD),
-        jump: keys.pressed(KeyCode::Space),
-        shift: keys.pressed(KeyCode::ShiftLeft),
-        sprint: keys.pressed(KeyCode::ControlLeft),
+        forward: down(binds.forward),
+        backward: down(binds.back),
+        left: down(binds.left),
+        right: down(binds.right),
+        jump: down(binds.jump),
+        shift,
+        sprint,
     }
 }
 

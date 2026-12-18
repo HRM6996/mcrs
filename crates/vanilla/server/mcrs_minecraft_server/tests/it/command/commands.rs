@@ -1873,6 +1873,7 @@ fn the_commands_packet_does_not_depend_on_the_order_of_the_command_plugins() {
         app.add_plugins((
             VanillaCommandsPlugin,
             ServerStateCommandsPlugin,
+            mcrs_minecraft_vanilla_weather::VanillaWeatherPlugin,
             AccessCommandsPlugin,
             LocateCommandPlugin,
         ));
@@ -1881,6 +1882,7 @@ fn the_commands_packet_does_not_depend_on_the_order_of_the_command_plugins() {
         app.add_plugins((
             LocateCommandPlugin,
             AccessCommandsPlugin,
+            mcrs_minecraft_vanilla_weather::VanillaWeatherPlugin,
             ServerStateCommandsPlugin,
             VanillaCommandsPlugin,
         ));

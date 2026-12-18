@@ -6,10 +6,19 @@ use mcrs_minecraft_client_terrain::terrain_debug_entry::TerrainDebugEntryPlugin;
 
 use crate::config;
 use crate::vanilla::VanillaAssets;
+use mcrs_minecraft_block::definition::Blocks;
+use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_entity_view::{
     ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin,
 };
+use mcrs_minecraft_client_local_player::BlockCracks;
+use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_world::block_target::Target;
+use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
+use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_hud::HudVisibility;
+use mcrs_minecraft_render_overlay::{BlockOverlay, BlockOverlayPlugin, load_destroy_stages};
+use mcrs_minecraft_volume::BlockVolume;
 
 pub struct ClientTerrainPlugin(pub config::TerrainLimits);
 
@@ -27,6 +36,9 @@ impl Plugin for ClientTerrainPlugin {
         })
         .add_plugins(mcrs_minecraft_gui_render::GuiItemsPlugin)
         .add_plugins(ClientEntityRenderPlugin)
+        .add_plugins(BlockOverlayPlugin)
+        .add_systems(OnEnter(VanillaAssets::Ready), load_destroy_stages)
+        .add_systems(PostUpdate, sync_block_overlay.after(FrameTargetSystems))
         .add_plugins(SignTextPlugin)
         .add_plugins(NameTagPlugin)
         .add_systems(
@@ -68,6 +80,41 @@ fn show_name_tags(hud: Res<HudVisibility>, mut tags: ResMut<NameTagVisibility>) 
         HudVisibility::Shown => NameTagVisibility::Shown,
         HudVisibility::Hidden => NameTagVisibility::Hidden,
     });
+}
+
+fn sync_block_overlay(
+    player: Option<Single<(&FrameTarget, Option<&PlayerGameMode>), With<Player>>>,
+    hud: Option<Res<HudVisibility>>,
+    cracks: Option<Res<BlockCracks>>,
+    blocks: Option<Res<Blocks>>,
+    store: Option<Res<ColumnStore>>,
+    mut overlay: ResMut<BlockOverlay>,
+) {
+    let (Some(blocks), Some(store)) = (blocks, store) else {
+        return;
+    };
+    let hud_hidden = hud.is_some_and(|hud| *hud == HudVisibility::Hidden);
+    match player {
+        Some(player) => {
+            let (frame_target, mode) = player.into_inner();
+            let mode = mode.map_or(GameMode::Survival, |mode| mode.0);
+            let pos = match frame_target.0 {
+                Some(Target::Block(hit)) => Some(hit.pos),
+                _ => None,
+            };
+            let state = pos.and_then(|pos| store.block(pos).ok());
+            overlay.set_selection_state(pos, state, &blocks.0, mode, hud_hidden);
+        }
+        None => overlay.set_selection(None, &[], GameMode::Spectator, true),
+    }
+    if let Some(cracks) = cracks {
+        overlay.set_crack_states(
+            cracks
+                .iter()
+                .filter_map(|crack| Some((crack.pos, crack.stage, store.block(crack.pos).ok()?))),
+            &blocks.0,
+        );
+    }
 }
 
 fn step_debug_view(

@@ -13,6 +13,10 @@ pub enum WorldPass {
     Entities,
     Lighting,
     Overlay,
+    Translucent,
+    ForwardOverlay,
+    ForwardEffects,
+    ViewModel,
     Forward,
 }
 
@@ -27,6 +31,10 @@ impl WorldPass {
             Self::Entities,
             Self::Lighting,
             Self::Overlay,
+            Self::Translucent,
+            Self::ForwardOverlay,
+            Self::ForwardEffects,
+            Self::ViewModel,
             Self::Forward,
         )
             .chain()

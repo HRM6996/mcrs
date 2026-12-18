@@ -62,6 +62,6 @@ impl Plugin for WeatherRenderPlugin {
                         .run_if(resource_exists::<WeatherPass>),
                 ),
             )
-            .add_systems(Core3d, draw_weather.in_set(WorldPass::Overlay));
+            .add_systems(Core3d, draw_weather.in_set(WorldPass::ForwardEffects));
     }
 }

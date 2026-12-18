@@ -153,7 +153,19 @@ fn draw_air_hud(
     {
         return;
     }
-    let air = air.copied().unwrap_or_default();
+    let air = air.copied().unwrap_or_else(|| {
+        let current = synced.map_or(DEFAULT_MAX_AIR, |data| {
+            i16::try_from(data.air_supply).unwrap_or(if data.air_supply < 0 {
+                i16::MIN
+            } else {
+                DEFAULT_MAX_AIR
+            })
+        });
+        LocalAirSupply {
+            current,
+            max: DEFAULT_MAX_AIR,
+        }
+    });
     let submerged = synced.is_some_and(SyncedData::is_swimming);
     if !should_show_air(air, submerged) {
         return;

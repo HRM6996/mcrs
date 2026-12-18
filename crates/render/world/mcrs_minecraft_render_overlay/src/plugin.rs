@@ -36,7 +36,7 @@ impl Plugin for BlockOverlayPlugin {
                         .run_if(resource_exists::<BlockOverlay>),
                 ),
             )
-            .add_systems(Core3d, draw_block_overlay.in_set(WorldPass::Overlay));
+            .add_systems(Core3d, draw_block_overlay.in_set(WorldPass::ForwardOverlay));
     }
 }
 
