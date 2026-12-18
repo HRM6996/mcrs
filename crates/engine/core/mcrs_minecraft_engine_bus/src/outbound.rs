@@ -13,12 +13,13 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundChunkCacheRadius, ClientboundCommandSuggestions, ClientboundContainerClose,
     ClientboundContainerSetContent, ClientboundContainerSetSlot, ClientboundEntityEvent,
     ClientboundEntityPositionSync, ClientboundForgetLevelChunk, ClientboundGameEvent,
-    ClientboundHurtAnimation, ClientboundLevelEvent, ClientboundLightUpdate, ClientboundLogin,
-    ClientboundOpenScreen, ClientboundPlayerAbilities, ClientboundPlayerCombatKill,
-    ClientboundPlayerLookAt, ClientboundPlayerPosition, ClientboundRespawn,
-    ClientboundSectionBlocksUpdate, ClientboundSetChunkCacheCenter, ClientboundSetCursorItem,
-    ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetTime, ClientboundSystemChatPacket,
-    ClientboundTabList, ClientboundTickingState, ClientboundTickingStep,
+    ClientboundHurtAnimation, ClientboundLevelEvent, ClientboundLevelParticles,
+    ClientboundLightUpdate, ClientboundLogin, ClientboundOpenScreen, ClientboundPlayerAbilities,
+    ClientboundPlayerCombatKill, ClientboundPlayerLookAt, ClientboundPlayerPosition,
+    ClientboundRespawn, ClientboundSectionBlocksUpdate, ClientboundSetChunkCacheCenter,
+    ClientboundSetCursorItem, ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetTime,
+    ClientboundSystemChatPacket, ClientboundTabList, ClientboundTickingState,
+    ClientboundTickingStep,
 };
 use mcrs_minecraft_text::Text;
 use mcrs_voxel::ColumnPos;
@@ -81,6 +82,7 @@ pub enum PacketPayload {
     SectionBlocksUpdate(ClientboundSectionBlocksUpdate<'static>),
     BlockEvent(ClientboundBlockEvent),
     LevelEvent(ClientboundLevelEvent),
+    LevelParticles(ClientboundLevelParticles),
     BlockChangedAck(ClientboundBlockChangedAck),
     BlockDestruction(ClientboundBlockDestruction),
     Disconnect(Text),

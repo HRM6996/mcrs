@@ -2,7 +2,7 @@ use crate::camera_distance::{self, NEAR_PLANE, ThirdPerson, View, VisualShapes};
 use bevy::camera::CameraUpdateSystems;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::input::common_conditions::input_just_pressed;
-use bevy::math::DVec3;
+use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::Msaa;
@@ -12,15 +12,18 @@ use mcrs_minecraft_client_player::{
     LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition, Sprint, eye_height,
 };
 use mcrs_minecraft_client_session::{
-    ChunkCacheRadius, Player, RequestedViewDistance, look_direction,
+    ChunkCacheRadius, JoinedGame, Player, RequestedViewDistance, look_direction,
 };
+use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
+use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_visual::{Living, SyncedData};
 use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_numeric::lerp;
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundHurtAnimation;
 use mcrs_minecraft_render_frame::{ActiveCameraMedium, CameraOrigin, CameraWorldPosition};
 use mcrs_minecraft_render_terrain::RenderDistance;
 
@@ -37,6 +40,14 @@ const SUBMERGED_FOV_FACTOR: f32 = 60.0 / 70.0;
 const BLOCKS_PER_CHUNK_OF_RENDER_DISTANCE: f32 = 64.0;
 const CLOUD_RANGE: u8 = 128;
 const BLOCKS_PER_CHUNK_OF_CLOUD_RANGE: f32 = 16.0;
+const HURT_DURATION_TICKS: u32 = 10;
+const MAX_DAMAGE_TILT_DEGREES: f32 = 14.0;
+const BOB_WALK_SCALE: f32 = 0.6;
+const BOB_MAX_STEP: f32 = 2.0;
+const BOB_MAX_AMPLITUDE: f32 = 0.1;
+const BOB_SMOOTHING: f32 = 0.4;
+const BOB_ROLL_DEGREES: f32 = 3.0;
+const BOB_PITCH_DEGREES: f32 = 5.0;
 
 pub struct CameraPlugin;
 
@@ -50,6 +61,8 @@ pub enum CursorFocus {
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FovOptions>()
+            .init_resource::<CameraFeelOptions>()
+            .init_resource::<DamageTiltState>()
             .init_resource::<ActiveCameraMedium>()
             .init_resource::<CameraWorldPosition>()
             .init_resource::<CursorFocus>()
@@ -58,6 +71,7 @@ impl Plugin for CameraPlugin {
             .init_resource::<PerspectivePresses>()
             .insert_resource(RenderDistance(VIEW_DISTANCE_DEFAULT))
             .register_required_components::<Player, Transform>()
+            .add_observer(on_local_hurt_animation)
             .add_systems(Startup, spawn_camera)
             .add_systems(
                 Update,
@@ -117,6 +131,138 @@ impl Default for FovOptions {
     }
 }
 
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct CameraFeelOptions {
+    pub view_bobbing: bool,
+    pub damage_tilt: f32,
+}
+
+impl Default for CameraFeelOptions {
+    fn default() -> Self {
+        let options = ClientOptions::default();
+        Self {
+            view_bobbing: options.view_bobbing,
+            damage_tilt: options.damage_tilt,
+        }
+    }
+}
+
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct DamageTiltState {
+    pub hurt_ticks: u32,
+    pub previous_hurt_ticks: u32,
+    pub hurt_yaw: f32,
+    last_health: Option<f32>,
+}
+
+impl DamageTiltState {
+    pub fn trigger(&mut self, hurt_yaw_degrees: f32) {
+        self.hurt_ticks = HURT_DURATION_TICKS;
+        self.previous_hurt_ticks = HURT_DURATION_TICKS;
+        self.hurt_yaw = if hurt_yaw_degrees.is_finite() {
+            hurt_yaw_degrees
+        } else {
+            0.0
+        };
+    }
+
+    fn observe_health(&mut self, health: Option<f32>) {
+        if let Some(current) = health {
+            if self.last_health.is_some_and(|prev| current < prev) && self.hurt_ticks == 0 {
+                self.trigger(0.0);
+            }
+            self.last_health = Some(current);
+        }
+    }
+
+    fn tick(&mut self) {
+        self.previous_hurt_ticks = self.hurt_ticks;
+        self.hurt_ticks = self.hurt_ticks.saturating_sub(1);
+    }
+
+    #[must_use]
+    fn rotation(&self, partial_tick: f32, scale: f32) -> Quat {
+        if !scale.is_finite()
+            || scale <= 0.0
+            || (self.hurt_ticks == 0 && self.previous_hurt_ticks == 0)
+        {
+            return Quat::IDENTITY;
+        }
+        let scale = scale.clamp(0.0, 1.0);
+        let prev = self.previous_hurt_ticks as f32;
+        let curr = self.hurt_ticks as f32;
+        let remaining = (prev + (curr - prev) * partial_tick).max(0.0);
+        let progress = (remaining / HURT_DURATION_TICKS as f32).clamp(0.0, 1.0);
+        let angle = (progress * progress * core::f32::consts::PI).sin()
+            * MAX_DAMAGE_TILT_DEGREES.to_radians()
+            * scale;
+        if angle.abs() <= 1e-6 {
+            return Quat::IDENTITY;
+        }
+        let safe_yaw = if self.hurt_yaw.is_finite() {
+            self.hurt_yaw
+        } else {
+            0.0
+        };
+        let yaw = safe_yaw.to_radians();
+        Quat::from_rotation_y(-yaw) * Quat::from_rotation_z(-angle) * Quat::from_rotation_y(yaw)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct ViewBob {
+    walk_dist: f32,
+    previous_walk_dist: f32,
+    amplitude: f32,
+    previous_amplitude: f32,
+    last_xz: Option<DVec2>,
+}
+
+impl ViewBob {
+    fn tick(&mut self, translation: DVec3, grounded: bool) {
+        if !translation.is_finite() {
+            return;
+        }
+        let xz = DVec2::new(translation.x, translation.z);
+        let step = self
+            .last_xz
+            .map_or(0.0, |prev| xz.distance(prev) as f32)
+            .min(BOB_MAX_STEP);
+        self.last_xz = Some(xz);
+        self.previous_walk_dist = self.walk_dist;
+        self.previous_amplitude = self.amplitude;
+        let target = if grounded {
+            self.walk_dist += step * BOB_WALK_SCALE;
+            step.min(BOB_MAX_AMPLITUDE)
+        } else {
+            0.0
+        };
+        self.amplitude += (target - self.amplitude) * BOB_SMOOTHING;
+    }
+
+    #[must_use]
+    fn local_effect(&self, partial_tick: f32, enabled: bool) -> (Vec3, Quat) {
+        if !enabled {
+            return (Vec3::ZERO, Quat::IDENTITY);
+        }
+        let amp =
+            self.previous_amplitude + (self.amplitude - self.previous_amplitude) * partial_tick;
+        if amp <= 1e-6 {
+            return (Vec3::ZERO, Quat::IDENTITY);
+        }
+        let dist =
+            self.previous_walk_dist + (self.walk_dist - self.previous_walk_dist) * partial_tick;
+        let phase = dist * core::f32::consts::PI;
+        let sin_p = phase.sin();
+        let cos_p = phase.cos();
+        let offset = Vec3::new(sin_p * amp * 0.5, -cos_p.abs() * amp, 0.0);
+        let roll = Quat::from_rotation_z((sin_p * amp * BOB_ROLL_DEGREES).to_radians());
+        let pitch =
+            Quat::from_rotation_x(((cos_p - 0.2).abs() * amp * BOB_PITCH_DEGREES).to_radians());
+        (offset, roll * pitch)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Smoothed {
     current: f32,
@@ -161,11 +307,14 @@ impl ViewFilters {
 }
 
 #[derive(Component, Debug, Default)]
-struct CameraFilters(Option<ViewFilters>);
+struct CameraFilters {
+    view: Option<ViewFilters>,
+    bob: ViewBob,
+}
 
 impl CameraFilters {
     fn get_or_settle(&mut self, eye_height: f32, target_zoom: f32) -> &mut ViewFilters {
-        self.0.get_or_insert(ViewFilters {
+        self.view.get_or_insert(ViewFilters {
             eye: Smoothed::settled(eye_height),
             zoom: Smoothed::settled(target_zoom),
         })
@@ -336,12 +485,47 @@ fn apply_perspective_presses(
     mode.set_if_neq(next);
 }
 
+fn on_local_hurt_animation(
+    event: On<Received<ClientboundHurtAnimation>>,
+    connections: Query<&JoinedGame>,
+    mut damage_tilt: ResMut<DamageTiltState>,
+) {
+    let Some(packet) = event.packet() else {
+        return;
+    };
+    if connections
+        .get(event.entity)
+        .is_ok_and(|joined| joined.player_id == packet.entity_id.0)
+    {
+        damage_tilt.trigger(packet.yaw);
+    }
+}
+
+fn grounded_walking(motion: Option<&LocalMotion>) -> bool {
+    motion.is_none_or(|motion| {
+        motion.0.body.flags.on_ground
+            && !motion.0.flight0
+            && !motion.0.swimming
+            && !motion.0.body.in_water
+    })
+}
+
 fn tick_camera(
     options: Res<FovOptions>,
-    player: Single<(Option<&LocalMotion>, Option<&Abilities>, &Sprint), With<Player>>,
+    mut damage_tilt: ResMut<DamageTiltState>,
+    player: Single<
+        (
+            &PhysicsTransform,
+            Option<&LocalMotion>,
+            Option<&Abilities>,
+            &Sprint,
+            Option<&Vitals>,
+        ),
+        With<Player>,
+    >,
     mut filters: Single<&mut CameraFilters, With<PlayerCamera>>,
 ) {
-    let (motion, abilities, sprint) = *player;
+    let (transform, motion, abilities, sprint, vitals) = *player;
     let eye = eye_height(motion);
     let flight = Motion {
         flying: flies(motion),
@@ -349,11 +533,18 @@ fn tick_camera(
     };
     let zoom = target_zoom(flight, walking_speed(abilities), options.effect_scale);
     filters.get_or_settle(eye, zoom).tick(eye, zoom);
+    filters
+        .bob
+        .tick(transform.translation, grounded_walking(motion));
+    damage_tilt.observe_health(vitals.map(|vitals| vitals.health));
+    damage_tilt.tick();
 }
 
 fn place_camera(
     time: Res<Time<Fixed>>,
     options: Res<FovOptions>,
+    feel: Res<CameraFeelOptions>,
+    damage_tilt: Res<DamageTiltState>,
     player: Single<
         (
             &PhysicsTransform,
@@ -383,18 +574,18 @@ fn place_camera(
         flying: flies(motion),
         sprinting: sprint.active,
     };
-    let filters = *filters.get_or_settle(
+    let view_filters = *filters.get_or_settle(
         eye_height(motion),
         target_zoom(flight, walking_speed(abilities), options.effect_scale),
     );
     let partial_tick = time.overstep_fraction();
 
     let frame_position = previous.lerp(current.translation, time.overstep_fraction_f64());
-    let eye = frame_position + DVec3::Y * f64::from(filters.eye.at(partial_tick));
+    let eye = frame_position + DVec3::Y * f64::from(view_filters.eye.at(partial_tick));
     let previous_medium = medium.map_or(CameraMedium::Air, |medium| medium.0);
     let fov_degrees = field_of_view(
         *options,
-        filters.zoom,
+        view_filters.zoom,
         partial_tick,
         death_time(&body),
         previous_medium,
@@ -418,18 +609,24 @@ fn place_camera(
         let distance = third_person.distance(instances, view, offset);
         eye - direction * f64::from(distance)
     };
+    if let Some(mut world_position) = world_position {
+        world_position.set_if_neq(CameraWorldPosition(position));
+    }
+    let base_rotation = orientation(yaw, pitch);
+    let (bob_offset, bob_rotation) = filters
+        .bob
+        .local_effect(partial_tick, feel.view_bobbing && mode.is_first_person());
+    let tilt_rotation = damage_tilt.rotation(partial_tick, feel.damage_tilt);
+    let visual_position = position + (base_rotation * bob_offset).as_dvec3();
     let placed = Transform {
-        translation: position.as_vec3(),
-        rotation: orientation(yaw, pitch),
+        translation: visual_position.as_vec3(),
+        rotation: base_rotation * tilt_rotation * bob_rotation,
         ..Transform::IDENTITY
     };
     camera.set_if_neq(placed);
     body_transform.set_if_neq(Transform::from_translation(frame_position.as_vec3()));
     if let Some(mut origin) = origin {
-        origin.set_if_neq(CameraOrigin::of(position));
-    }
-    if let Some(mut world_position) = world_position {
-        world_position.set_if_neq(CameraWorldPosition(position));
+        origin.set_if_neq(CameraOrigin::of(visual_position));
     }
 
     let fov = fov_degrees.to_radians();
@@ -669,5 +866,145 @@ mod tests {
             "world_pos.y={}",
             world_pos.y
         );
+    }
+
+    fn camera_transform(app: &mut App) -> Transform {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&Transform, With<PlayerCamera>>();
+        *query.single(world).unwrap()
+    }
+
+    #[test]
+    fn camera_view_bobbing_and_damage_tilt_scale_with_options_and_preserve_f64_world_pos() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Fixed>>()
+            .init_resource::<CameraOrigin>()
+            .add_plugins(CameraPlugin);
+
+        let exact_eye_y = 65.0 + 8.0 / 9.0;
+        let standing_eye = f64::from(eye_height(None));
+        let mut feet = DVec3::new(0.5, exact_eye_y - standing_eye, 0.5);
+        let mut state = PlayerState::new(feet);
+        state.body.flags.on_ground = true;
+
+        let player = app
+            .world_mut()
+            .spawn((
+                Player,
+                PhysicsTransform {
+                    translation: feet,
+                    ..Default::default()
+                },
+                PreviousPosition::new(feet),
+                LocalMotion(state),
+                Sprint::default(),
+            ))
+            .id();
+
+        app.update();
+        let rest_transform = camera_transform(&mut app);
+
+        for _ in 0..4 {
+            let prev = feet;
+            feet.x += 0.22;
+            *app.world_mut().get_mut::<PreviousPosition>(player).unwrap() =
+                PreviousPosition::new(prev);
+            app.world_mut()
+                .get_mut::<PhysicsTransform>(player)
+                .unwrap()
+                .translation = feet;
+            app.world_mut().run_schedule(FixedUpdate);
+            app.update();
+        }
+
+        let bobbing_world_pos = app.world().resource::<CameraWorldPosition>().0;
+        let bobbing_transform = camera_transform(&mut app);
+        assert_eq!(bobbing_world_pos.y, feet.y + standing_eye);
+        assert!(
+            (bobbing_transform.translation.y - (feet.y + standing_eye) as f32).abs() > 1e-4
+                || bobbing_transform
+                    .rotation
+                    .angle_between(rest_transform.rotation)
+                    > 1e-4,
+            "walking with view_bobbing=true must visibly bob camera transform"
+        );
+
+        app.world_mut()
+            .resource_mut::<CameraFeelOptions>()
+            .view_bobbing = false;
+        app.update();
+        let no_bob = camera_transform(&mut app);
+        assert!((no_bob.translation.y - (feet.y + standing_eye) as f32).abs() < 1e-5);
+        assert!(no_bob.rotation.angle_between(rest_transform.rotation) < 1e-5);
+
+        app.world_mut()
+            .resource_mut::<DamageTiltState>()
+            .trigger(0.0);
+        for _ in 0..3 {
+            app.world_mut().run_schedule(FixedUpdate);
+        }
+
+        app.world_mut()
+            .resource_mut::<CameraFeelOptions>()
+            .damage_tilt = 1.0;
+        app.update();
+        let full_tilt = camera_transform(&mut app)
+            .rotation
+            .angle_between(rest_transform.rotation);
+        assert!(full_tilt > 5.0_f32.to_radians());
+
+        app.world_mut()
+            .resource_mut::<CameraFeelOptions>()
+            .damage_tilt = 0.5;
+        app.update();
+        let half_tilt = camera_transform(&mut app)
+            .rotation
+            .angle_between(rest_transform.rotation);
+        assert!((half_tilt - full_tilt * 0.5).abs() < 1e-3);
+
+        app.world_mut()
+            .resource_mut::<CameraFeelOptions>()
+            .damage_tilt = 0.0;
+        app.update();
+        let zero_tilt = camera_transform(&mut app)
+            .rotation
+            .angle_between(rest_transform.rotation);
+        assert!(zero_tilt < 1e-5);
+        assert_eq!(
+            app.world().resource::<CameraWorldPosition>().0.y,
+            feet.y + standing_eye
+        );
+    }
+
+    #[test]
+    fn non_finite_damage_tilt_and_bob_inputs_stay_finite() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut tilt = DamageTiltState::default();
+            tilt.trigger(bad);
+            assert!(tilt.hurt_yaw.is_finite());
+            tilt.tick();
+            tilt.tick();
+            assert!(tilt.rotation(0.25, 1.0).is_finite());
+            assert_eq!(tilt.rotation(0.25, bad), Quat::IDENTITY);
+            tilt.hurt_yaw = bad;
+            assert!(tilt.rotation(0.25, 1.0).is_finite());
+        }
+
+        let mut bob = ViewBob::default();
+        bob.tick(DVec3::new(0.0, 64.0, 0.0), true);
+        bob.tick(DVec3::new(0.2, 64.0, 0.0), true);
+        let before = bob;
+        for bad_pos in [
+            DVec3::NAN,
+            DVec3::INFINITY,
+            DVec3::new(f64::NEG_INFINITY, 64.0, 0.0),
+        ] {
+            bob.tick(bad_pos, true);
+            assert_eq!(bob, before);
+            let (offset, rot) = bob.local_effect(0.5, true);
+            assert!(offset.is_finite());
+            assert!(rot.is_finite());
+        }
     }
 }
