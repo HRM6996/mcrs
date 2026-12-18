@@ -295,7 +295,7 @@ pub enum GeneratedBlockEntity {
         current_mobs: Vec<Uuid>,
         #[serde(default, skip_serializing_if = "is_default")]
         cooldown_ends_at: i64,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "is_default")]
         next_mob_spawns_at: i64,
         #[serde(default, skip_serializing_if = "is_default")]
         total_mobs_spawned: i32,
