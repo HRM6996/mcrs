@@ -14,7 +14,7 @@ mod world_frame_view;
 mod world_light;
 mod world_pass;
 
-pub use camera_medium::ActiveCameraMedium;
+pub use camera_medium::{ActiveCameraMedium, CameraWorldPosition, UnderwaterOverlayActive};
 pub use camera_origin::{CameraOrigin, clip_from_relative};
 pub use descriptor::{common as pipeline_descriptor, descriptor};
 pub use light_tint::LightTint;

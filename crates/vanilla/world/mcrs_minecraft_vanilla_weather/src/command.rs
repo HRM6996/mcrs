@@ -6,9 +6,12 @@ use mcrs_minecraft_command_context::CommandResult;
 use mcrs_minecraft_command_effects::{
     Call, CommandOutput, CommandRegistrar, EffectQueue, Feedback, Worlds,
 };
-use mcrs_minecraft_engine_shared::ServerEdit;
+use mcrs_minecraft_engine_dimension::{Dimension, HasWeather};
+use mcrs_minecraft_engine_shared::{ServerEdit, Weather};
 use mcrs_minecraft_text::Text;
 use mcrs_minecraft_vanilla_command_set::{VanillaCommands, VanillaContext};
+
+use crate::plugin::HostWeatherSync;
 
 use crate::weather_cycle::{
     CLEAR_MAX_TICKS, CLEAR_MIN_TICKS, RAIN_MAX_TICKS, RAIN_MIN_TICKS, THUNDER_MAX_TICKS,
@@ -122,16 +125,67 @@ pub(crate) fn run(
 }
 
 pub(crate) fn apply_weather_edit(worlds: &mut Worlds<'_>, edit: WeatherCommandEffect) {
-    if let Some(mut cycle) = worlds.world_mut().get_resource_mut::<WeatherCycle>() {
-        match edit.phase {
-            WeatherPhase::Clear => cycle.set_clear(edit.duration_ticks),
-            WeatherPhase::Rain => cycle.set_rain(edit.duration_ticks),
-            WeatherPhase::Thunder => cycle.set_thunder(edit.duration_ticks),
+    let (server_edit, host_weather) = match edit.phase {
+        WeatherPhase::Clear => (
+            ServerEdit::ClearWeather {
+                ticks: edit.duration_ticks,
+            },
+            Weather {
+                clear_ticks: edit.duration_ticks,
+                ..Weather::default()
+            },
+        ),
+        WeatherPhase::Rain => (
+            ServerEdit::RainWeather {
+                ticks: edit.duration_ticks,
+            },
+            Weather {
+                clear_ticks: 0,
+                rain_ticks: edit.duration_ticks,
+                thunder_ticks: edit.duration_ticks,
+                raining: true,
+                thundering: false,
+            },
+        ),
+        WeatherPhase::Thunder => (
+            ServerEdit::ThunderWeather {
+                ticks: edit.duration_ticks,
+            },
+            Weather {
+                clear_ticks: 0,
+                rain_ticks: edit.duration_ticks,
+                thunder_ticks: edit.duration_ticks,
+                raining: true,
+                thundering: true,
+            },
+        ),
+    };
+    let world = worlds.world_mut();
+    if world_has_weather(world) {
+        if let Some(mut cycle) = world.get_resource_mut::<WeatherCycle>() {
+            match edit.phase {
+                WeatherPhase::Clear => cycle.set_clear(edit.duration_ticks),
+                WeatherPhase::Rain => cycle.set_rain(edit.duration_ticks),
+                WeatherPhase::Thunder => cycle.set_thunder(edit.duration_ticks),
+            }
+        }
+        let has_host_resource = world.contains_resource::<Weather>();
+        if let Some(mut sync) = world.get_resource_mut::<HostWeatherSync>() {
+            sync.local_edit = has_host_resource.then_some(host_weather);
+            sync.host_echo = Some(host_weather);
         }
     }
-    if edit.phase == WeatherPhase::Clear {
-        worlds.edit_server(ServerEdit::ClearWeather {
-            ticks: edit.duration_ticks,
-        });
+    worlds.edit_server(server_edit);
+}
+
+fn world_has_weather(world: &mut World) -> bool {
+    let mut query = world.query_filtered::<Has<HasWeather>, With<Dimension>>();
+    let mut saw_dimension = false;
+    for has_weather in query.iter(world) {
+        saw_dimension = true;
+        if has_weather {
+            return true;
+        }
     }
+    !saw_dimension
 }

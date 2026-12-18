@@ -1,3 +1,4 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks, FluidState};
@@ -8,13 +9,20 @@ use mcrs_minecraft_block_support::face_passes;
 use mcrs_minecraft_client_camera::{FovOptions, PlayerCamera};
 use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::ColumnStore;
+use mcrs_minecraft_client_player::LocalMotion;
+use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_engine_entity_visual::CameraMode;
+use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_pose::Pose;
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_volume::{BlockVolume, Unavailable};
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 pub use mcrs_minecraft_fog::CameraMedium;
-pub use mcrs_minecraft_render_frame::ActiveCameraMedium;
+pub use mcrs_minecraft_render_frame::{
+    ActiveCameraMedium, CameraWorldPosition, UnderwaterOverlayActive,
+};
 
 const NEAR_PLANE: f64 = 0.05;
 const FLUID_HEIGHT_DIVISOR: f64 = 9.0;
@@ -28,6 +36,19 @@ pub struct CameraMediumProbe {
     pub left: DVec3,
     pub fov_option_degrees: f64,
     pub aspect_ratio: f64,
+}
+
+#[must_use]
+pub fn underwater_overlay_active(
+    medium: CameraMedium,
+    camera_mode: CameraMode,
+    game_mode: Option<GameMode>,
+    sleeping: bool,
+) -> bool {
+    medium == CameraMedium::Water
+        && camera_mode.is_first_person()
+        && game_mode != Some(GameMode::Spectator)
+        && !sleeping
 }
 
 #[must_use]
@@ -117,25 +138,46 @@ fn fluid_surface_height(
     f64::from(fluid.level) / FLUID_HEIGHT_DIVISOR
 }
 
+#[derive(SystemParam)]
+pub(crate) struct CameraMediumInputs<'w, 's> {
+    blocks: Option<Res<'w, Blocks>>,
+    store: Option<Res<'w, ColumnStore>>,
+    options: Option<Res<'w, FovOptions>>,
+    world_position: Option<Res<'w, CameraWorldPosition>>,
+    origin: Option<Res<'w, CameraOrigin>>,
+    camera_mode: Option<Res<'w, CameraMode>>,
+    camera: Query<'w, 's, (&'static GlobalTransform, &'static Projection), With<PlayerCamera>>,
+    player: Query<
+        'w,
+        's,
+        (
+            Option<&'static PlayerGameMode>,
+            Option<&'static LocalMotion>,
+        ),
+        With<Player>,
+    >,
+}
+
 pub(crate) fn update_camera_medium(
-    blocks: Option<Res<Blocks>>,
-    store: Option<Res<ColumnStore>>,
-    options: Option<Res<FovOptions>>,
-    origin: Option<Res<CameraOrigin>>,
-    camera: Query<(&GlobalTransform, &Projection), With<PlayerCamera>>,
+    inputs: CameraMediumInputs,
     mut medium: ResMut<ActiveCameraMedium>,
+    mut underwater_overlay: ResMut<UnderwaterOverlayActive>,
 ) {
-    let (Some(blocks), Some(store), Ok((transform, projection))) = (blocks, store, camera.single())
+    let (Some(blocks), Some(store), Ok((transform, projection))) =
+        (inputs.blocks, inputs.store, inputs.camera.single())
     else {
         medium.set_if_neq(ActiveCameraMedium(CameraMedium::Air));
+        underwater_overlay.set_if_neq(UnderwaterOverlayActive(false));
         return;
     };
-    let position = match origin {
-        Some(origin) => origin.section.as_dvec3() * 16.0 + origin.offset.as_dvec3(),
-        None => transform.translation().as_dvec3(),
+    let position = match (inputs.world_position.as_deref(), inputs.origin.as_deref()) {
+        (Some(world), _) => world.0,
+        (None, Some(origin)) => origin.section.as_dvec3() * 16.0 + origin.offset.as_dvec3(),
+        (None, None) => transform.translation().as_dvec3(),
     };
     if !position.is_finite() {
         medium.set_if_neq(ActiveCameraMedium(CameraMedium::Air));
+        underwater_overlay.set_if_neq(UnderwaterOverlayActive(false));
         return;
     }
     let aspect_ratio = match projection {
@@ -144,7 +186,7 @@ pub(crate) fn update_camera_medium(
         }
         _ => DEFAULT_ASPECT_RATIO,
     };
-    let fov_option_degrees = f64::from(options.map_or(70, |options| options.fov));
+    let fov_option_degrees = f64::from(inputs.options.map_or(70, |options| options.fov));
     let probe = CameraMediumProbe {
         position,
         forward: transform.forward().as_dvec3(),
@@ -158,13 +200,32 @@ pub(crate) fn update_camera_medium(
         Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => AIR,
     });
     medium.set_if_neq(ActiveCameraMedium(detected));
+
+    let camera_mode = inputs.camera_mode.as_deref().copied().unwrap_or_default();
+    let (game_mode, sleeping) =
+        inputs
+            .player
+            .single()
+            .ok()
+            .map_or((None, false), |(mode, motion)| {
+                (
+                    mode.map(|mode| mode.0),
+                    motion.is_some_and(|motion| motion.0.pose == Pose::Sleeping),
+                )
+            });
+    let overlay = underwater_overlay_active(detected, camera_mode, game_mode, sleeping);
+    underwater_overlay.set_if_neq(UnderwaterOverlayActive(overlay));
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
+    use mcrs_minecraft_client_column::{Column, Section};
+    use mcrs_minecraft_player_motion_state::PlayerState;
     use mcrs_minecraft_registry_fixtures::blocks;
+    use mcrs_minecraft_volume::ColumnLayout;
+    use mcrs_voxel::{ColumnPos, LocalPos};
 
     use super::*;
 
@@ -185,6 +246,47 @@ mod tests {
 
     fn from_cells(cells: &[(BlockPos, BlockStateId)]) -> HashMap<BlockPos, BlockStateId> {
         cells.iter().copied().collect()
+    }
+
+    fn water_column_app(water_y: i32, camera_pos: DVec3) -> (App, Entity) {
+        let defs = blocks();
+        let water = defs.default_state("minecraft:water").unwrap();
+        let section_y = water_y >> 4;
+        let local_y = (water_y & 15) as u8;
+        let mut section = Section::air();
+        section.blocks[LocalPos::new(0, local_y, 0).index()] = water;
+
+        let mut store = ColumnStore::default();
+        store.enter(ColumnLayout::new(section_y, 1).unwrap());
+        store.insert(
+            ColumnPos::new(0, 0),
+            Column::unlit(section_y, vec![Some(section)]),
+        );
+
+        let mut app = App::new();
+        app.insert_resource(defs.clone())
+            .insert_resource(store)
+            .insert_resource(CameraOrigin::of(camera_pos))
+            .insert_resource(CameraWorldPosition(camera_pos))
+            .init_resource::<CameraMode>()
+            .init_resource::<ActiveCameraMedium>()
+            .init_resource::<UnderwaterOverlayActive>()
+            .add_systems(Update, update_camera_medium);
+
+        app.world_mut().spawn((
+            PlayerCamera,
+            GlobalTransform::from_translation(camera_pos.as_vec3()),
+            Projection::Perspective(PerspectiveProjection::default()),
+        ));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player,
+                PlayerGameMode(GameMode::Survival),
+                LocalMotion(PlayerState::default()),
+            ))
+            .id();
+        (app, player)
     }
 
     #[test]
@@ -273,5 +375,75 @@ mod tests {
             }),
             CameraMedium::PowderSnow
         );
+    }
+
+    #[test]
+    fn exact_f64_water_surface_boundary_stays_air_via_camera_world_position() {
+        let surface_y = 65.0 + 8.0 / 9.0;
+        let surface = DVec3::new(0.5, surface_y, 0.5);
+        let (mut app, _) = water_column_app(65, surface);
+
+        app.update();
+        assert_eq!(
+            app.world().resource::<ActiveCameraMedium>().0,
+            CameraMedium::Air
+        );
+        assert!(!app.world().resource::<UnderwaterOverlayActive>().0);
+
+        app.world_mut().resource_mut::<CameraWorldPosition>().0 =
+            DVec3::new(0.5, surface_y - 1e-12, 0.5);
+        app.update();
+        assert_eq!(
+            app.world().resource::<ActiveCameraMedium>().0,
+            CameraMedium::Water
+        );
+        assert!(app.world().resource::<UnderwaterOverlayActive>().0);
+    }
+
+    #[test]
+    fn underwater_overlay_gated_by_camera_mode_spectator_and_sleeping() {
+        let (mut app, player) = water_column_app(65, DVec3::new(0.5, 65.5, 0.5));
+
+        app.update();
+        assert_eq!(
+            app.world().resource::<ActiveCameraMedium>().0,
+            CameraMedium::Water
+        );
+        assert!(app.world().resource::<UnderwaterOverlayActive>().0);
+
+        for mode in [CameraMode::ThirdPersonBack, CameraMode::ThirdPersonFront] {
+            *app.world_mut().resource_mut::<CameraMode>() = mode;
+            app.update();
+            assert_eq!(
+                app.world().resource::<ActiveCameraMedium>().0,
+                CameraMedium::Water
+            );
+            assert!(!app.world().resource::<UnderwaterOverlayActive>().0);
+        }
+
+        *app.world_mut().resource_mut::<CameraMode>() = CameraMode::FirstPerson;
+        app.world_mut()
+            .entity_mut(player)
+            .insert(PlayerGameMode(GameMode::Spectator));
+        app.update();
+        assert_eq!(
+            app.world().resource::<ActiveCameraMedium>().0,
+            CameraMedium::Water
+        );
+        assert!(!app.world().resource::<UnderwaterOverlayActive>().0);
+
+        let sleeping = PlayerState {
+            pose: Pose::Sleeping,
+            ..Default::default()
+        };
+        app.world_mut()
+            .entity_mut(player)
+            .insert((PlayerGameMode(GameMode::Survival), LocalMotion(sleeping)));
+        app.update();
+        assert_eq!(
+            app.world().resource::<ActiveCameraMedium>().0,
+            CameraMedium::Water
+        );
+        assert!(!app.world().resource::<UnderwaterOverlayActive>().0);
     }
 }

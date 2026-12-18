@@ -26,7 +26,9 @@ use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_fog::{CameraMedium, FogInputs, step_rain_fog_factor};
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
-use mcrs_minecraft_render_frame::{ActiveCameraMedium, CameraOrigin};
+use mcrs_minecraft_render_frame::{
+    ActiveCameraMedium, CameraOrigin, CameraWorldPosition, UnderwaterOverlayActive,
+};
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
 use mcrs_minecraft_render_weather::{LightningState, Roofs, load_weather_textures};
@@ -95,6 +97,7 @@ impl<S: States> Plugin for SkyPlugin<S> {
             .init_resource::<WorldFog>()
             .init_resource::<RenderDistance>()
             .init_resource::<ActiveCameraMedium>()
+            .init_resource::<UnderwaterOverlayActive>()
             .init_resource::<RainFogFactor>()
             .add_plugins(SkyRenderPlugin)
             .add_systems(OnEnter(self.ready.clone()), request_sources)
@@ -280,12 +283,14 @@ impl SkyEnvironment {
 fn clear_sky(
     mut commands: Commands,
     mut medium: ResMut<ActiveCameraMedium>,
+    mut underwater_overlay: ResMut<UnderwaterOverlayActive>,
     mut rain_fog: ResMut<RainFogFactor>,
     mut roofs: Option<ResMut<Roofs>>,
     mut lightning: Option<ResMut<LightningState>>,
 ) {
     commands.remove_resource::<SkyEnvironment>();
     medium.set_if_neq(ActiveCameraMedium(CameraMedium::Air));
+    underwater_overlay.set_if_neq(UnderwaterOverlayActive(false));
     rain_fog.set_if_neq(RainFogFactor(0.0));
     if let Some(roofs) = roofs.as_deref_mut() {
         roofs.clear();
@@ -453,6 +458,7 @@ struct FrameClocks<'w> {
 struct SkyFogContext<'w> {
     columns: Option<Res<'w, ColumnStore>>,
     registries: Option<Res<'w, CurrentRegistries>>,
+    world_position: Option<Res<'w, CameraWorldPosition>>,
     origin: Option<Res<'w, CameraOrigin>>,
     time: Option<Res<'w, Time>>,
     medium: Res<'w, ActiveCameraMedium>,
@@ -506,9 +512,10 @@ fn evaluate_sky(
         *weather,
         &mut frame,
     );
-    let camera_world = match fog_ctx.origin.as_deref() {
-        Some(origin) => origin.section.as_dvec3() * 16.0 + origin.offset.as_dvec3(),
-        None => camera.translation().as_dvec3(),
+    let camera_world = match (fog_ctx.world_position.as_deref(), fog_ctx.origin.as_deref()) {
+        (Some(world), _) => world.0,
+        (None, Some(origin)) => origin.section.as_dvec3() * 16.0 + origin.offset.as_dvec3(),
+        (None, None) => camera.translation().as_dvec3(),
     };
     let cell = BlockPos::new(
         camera_world.x.floor() as i32,

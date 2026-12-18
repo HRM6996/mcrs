@@ -21,7 +21,7 @@ use mcrs_minecraft_entity_visual::{Living, SyncedData};
 use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_numeric::lerp;
-use mcrs_minecraft_render_frame::{ActiveCameraMedium, CameraOrigin};
+use mcrs_minecraft_render_frame::{ActiveCameraMedium, CameraOrigin, CameraWorldPosition};
 use mcrs_minecraft_render_terrain::RenderDistance;
 
 const DEFAULT_WALKING_SPEED: f32 = 0.1;
@@ -51,6 +51,7 @@ impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FovOptions>()
             .init_resource::<ActiveCameraMedium>()
+            .init_resource::<CameraWorldPosition>()
             .init_resource::<CursorFocus>()
             .init_resource::<VisualShapes>()
             .init_resource::<CameraMode>()
@@ -373,6 +374,7 @@ fn place_camera(
     >,
     medium: Option<Res<ActiveCameraMedium>>,
     origin: Option<ResMut<CameraOrigin>>,
+    world_position: Option<ResMut<CameraWorldPosition>>,
 ) {
     let (current, previous, motion, abilities, sprint, instances, mut body_transform) =
         player.into_inner();
@@ -425,6 +427,9 @@ fn place_camera(
     body_transform.set_if_neq(Transform::from_translation(frame_position.as_vec3()));
     if let Some(mut origin) = origin {
         origin.set_if_neq(CameraOrigin::of(position));
+    }
+    if let Some(mut world_position) = world_position {
+        world_position.set_if_neq(CameraWorldPosition(position));
     }
 
     let fov = fov_degrees.to_radians();
@@ -622,5 +627,47 @@ mod tests {
         press_f5(&mut app);
         app.world_mut().run_schedule(FixedUpdate);
         assert_eq!(mode(&app), CameraMode::FirstPerson);
+    }
+
+    #[test]
+    fn place_camera_preserves_exact_f64_world_position() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Fixed>>()
+            .init_resource::<CameraOrigin>()
+            .add_plugins(CameraPlugin);
+
+        let exact_eye_y = 65.0 + 8.0 / 9.0;
+        let standing_eye = f64::from(eye_height(None));
+        let feet = DVec3::new(0.5, exact_eye_y - standing_eye, 0.5);
+        app.world_mut().spawn((
+            Player,
+            PhysicsTransform {
+                translation: feet,
+                ..Default::default()
+            },
+            PreviousPosition::new(feet),
+            Sprint::default(),
+        ));
+
+        app.update();
+
+        let world_pos = app.world().resource::<CameraWorldPosition>().0;
+        let origin = *app.world().resource::<CameraOrigin>();
+        let f32_reconstructed = f64::from(origin.section.y) * 16.0 + f64::from(origin.offset.y);
+        assert!(
+            f32_reconstructed < exact_eye_y,
+            "f32 CameraOrigin loses precision at 65 + 8/9: {f32_reconstructed} vs {exact_eye_y}"
+        );
+        assert_eq!(
+            world_pos.y,
+            feet.y + standing_eye,
+            "CameraWorldPosition must keep exact f64 eye height"
+        );
+        assert!(
+            world_pos.y >= exact_eye_y - 1e-15,
+            "world_pos.y={}",
+            world_pos.y
+        );
     }
 }

@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::Resource;
+use mcrs_minecraft_engine_shared::Weather;
 
 pub const CLEAR_MIN_TICKS: u32 = 12_000;
 pub const CLEAR_MAX_TICKS: u32 = 180_000;
@@ -85,6 +86,20 @@ impl WeatherCycle {
         self.raining = true;
         self.thundering = true;
         self.phase = WeatherPhase::Thunder;
+    }
+
+    pub fn apply_host_weather(&mut self, weather: Weather) {
+        if weather.raining && weather.thundering {
+            self.set_thunder(weather.thunder_ticks.max(1));
+        } else if weather.raining {
+            self.set_rain(weather.rain_ticks.max(1));
+        } else if weather.clear_ticks > 0 {
+            self.set_clear(weather.clear_ticks);
+        } else if self.raining || self.thundering {
+            self.set_clear(0);
+        } else if self.clear_ticks > 0 {
+            self.clear_ticks = 0;
+        }
     }
 
     pub fn step(

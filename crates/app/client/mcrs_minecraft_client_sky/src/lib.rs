@@ -4,7 +4,8 @@ mod sky;
 mod sky_state;
 
 pub use camera_medium::{
-    ActiveCameraMedium, CameraMedium, CameraMediumProbe, detect_camera_medium,
+    ActiveCameraMedium, CameraMedium, CameraMediumProbe, CameraWorldPosition,
+    UnderwaterOverlayActive, detect_camera_medium, underwater_overlay_active,
 };
 pub use frozen_clocks::FrozenClocksPlugin;
 pub use sky::{Clouds, RainFogFactor, SkyEnvironment, SkyPlugin, SkyTextures};

@@ -12,11 +12,11 @@ use bevy::render::texture::GpuImage;
 use bevy::render::view::{ExtractedView, ViewDepthStencilTexture};
 use bevy::shader::Shader;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
-use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_render_deferred::{DeferredFrame, loaded, nearest_sampler};
 use mcrs_minecraft_render_format::WORLD_IMAGE_FORMAT;
 use mcrs_minecraft_render_frame::{
-    ActiveCameraMedium, CameraOrigin, WorldFrameView, descriptor, uniform_buffer,
+    CameraOrigin, CameraWorldPosition, UnderwaterOverlayActive, WorldFrameView, descriptor,
+    uniform_buffer,
 };
 use mcrs_minecraft_render_terrain::WorldFog;
 use mcrs_minecraft_resource_set::vanilla_source;
@@ -103,6 +103,7 @@ pub(crate) struct ExtractedWeather {
 
 pub(crate) fn build_weather_geometry(
     origin: Option<Res<CameraOrigin>>,
+    world_position: Option<Res<CameraWorldPosition>>,
     weather: Option<Res<WeatherLevel>>,
     roofs: Res<Roofs>,
     climates: Res<BiomeClimateTable>,
@@ -122,7 +123,10 @@ pub(crate) fn build_weather_geometry(
         prepared.lightning.clear();
         return;
     };
-    let camera = origin.section.as_dvec3() * 16.0 + origin.offset.as_dvec3();
+    let camera = match world_position.as_deref() {
+        Some(world) => world.0,
+        None => origin.section.as_dvec3() * 16.0 + origin.offset.as_dvec3(),
+    };
     let mesh = build_precipitation_mesh(camera, rain_level, elapsed_secs, &roofs, &climates);
     prepared.rain = mesh.rain;
     prepared.snow = mesh.snow;
@@ -410,7 +414,7 @@ pub(crate) fn prepare_weather(
     extracted: Option<Res<ExtractedWeather>>,
     frame_view: Option<Res<WorldFrameView>>,
     fog: Option<Res<WorldFog>>,
-    medium: Option<Res<ActiveCameraMedium>>,
+    underwater_overlay: Option<Res<UnderwaterOverlayActive>>,
     views: Query<&ExtractedView, With<Camera3d>>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
@@ -419,7 +423,7 @@ pub(crate) fn prepare_weather(
         return;
     };
     pass.flash_intensity = extracted.flash_intensity;
-    pass.underwater = medium.is_some_and(|medium| medium.0 == CameraMedium::Water);
+    pass.underwater = underwater_overlay.is_some_and(|overlay| overlay.0);
 
     if let Some(WorldFrameView(view_data)) = frame_view.as_deref() {
         let fog = fog.as_deref().copied().unwrap_or_default();

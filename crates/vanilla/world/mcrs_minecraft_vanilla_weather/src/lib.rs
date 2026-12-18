@@ -4,6 +4,9 @@ mod plugin;
 mod weather_cycle;
 
 pub use command::WeatherCommandEffect;
-pub use lightning::{LightningSpawned, encode_lightning_bolt};
+pub use lightning::{
+    ActiveLightningBolt, ActiveLightningBolts, LIGHTNING_LIFETIME_TICKS, LightningSpawned,
+    encode_lightning_bolt, encode_remove_entities,
+};
 pub use plugin::{DimensionWeatherPlugin, VanillaWeatherPlugin};
 pub use weather_cycle::{WeatherCycle, WeatherPhase, WeatherStep};

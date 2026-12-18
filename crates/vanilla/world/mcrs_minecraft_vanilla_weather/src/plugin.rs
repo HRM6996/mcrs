@@ -8,6 +8,7 @@ use mcrs_minecraft_engine_dimension::{
 };
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_session::Owner;
+use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_engine_tick::{GameTickSystems, tick_runs_normally};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
@@ -15,11 +16,20 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
 use uuid::Uuid;
 
 use crate::command::{self, apply_weather_edit};
-use crate::lightning::{LightningSpawned, encode_lightning_bolt};
+use crate::lightning::{
+    ActiveLightningBolts, LIGHTNING_LIFETIME_TICKS, LightningSpawned, encode_lightning_bolt,
+    encode_remove_entities,
+};
 use crate::weather_cycle::WeatherCycle;
 
 const LIGHTNING_HORIZONTAL_RADIUS: f64 = 48.0;
 const FALLBACK_ENTITY_ID_BASE: i32 = 1_000_000;
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct HostWeatherSync {
+    pub(crate) local_edit: Option<Weather>,
+    pub(crate) host_echo: Option<Weather>,
+}
 
 pub struct VanillaWeatherPlugin;
 
@@ -37,10 +47,13 @@ pub struct DimensionWeatherPlugin;
 impl Plugin for DimensionWeatherPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WeatherCycle>()
+            .init_resource::<ActiveLightningBolts>()
+            .init_resource::<HostWeatherSync>()
             .add_message::<LightningSpawned>()
             .add_systems(
                 FixedUpdate,
-                tick_weather
+                (sync_host_weather, tick_weather)
+                    .chain()
                     .run_if(tick_runs_normally)
                     .in_set(GameTickSystems),
             )
@@ -59,6 +72,35 @@ fn dimension_has_weather(dimensions: &Query<Has<HasWeather>, With<Dimension>>) -
     !saw_dimension
 }
 
+fn sync_host_weather(
+    dimensions: Query<Has<HasWeather>, With<Dimension>>,
+    host_weather: Option<Res<Weather>>,
+    mut sync: ResMut<HostWeatherSync>,
+    mut cycle: ResMut<WeatherCycle>,
+) {
+    if !dimension_has_weather(&dimensions) {
+        return;
+    }
+    let Some(weather) = host_weather else {
+        return;
+    };
+    if !weather.is_changed() {
+        return;
+    }
+    let current = *weather;
+    if sync.local_edit == Some(current) {
+        sync.local_edit = None;
+        return;
+    }
+    if sync.host_echo == Some(current) {
+        sync.host_echo = None;
+        return;
+    }
+    sync.local_edit = None;
+    sync.host_echo = None;
+    cycle.apply_host_weather(current);
+}
+
 fn send_game_event(
     players: &Query<(&Owner, Option<&Transform>), With<Player>>,
     writer: &mut MessageWriter<OutboundPlayerPacket>,
@@ -72,10 +114,24 @@ fn send_game_event(
     }
 }
 
+fn broadcast_replication(
+    players: &Query<(&Owner, Option<&Transform>), With<Player>>,
+    writer: &mut MessageWriter<OutboundPlayerPacket>,
+    encoded: bytes::Bytes,
+) {
+    for (&Owner(session), _) in players {
+        writer.write(to(
+            session,
+            PacketPayload::Replication(vec![encoded.clone()]),
+        ));
+    }
+}
+
 fn tick_weather(
     dimensions: Query<Has<HasWeather>, With<Dimension>>,
     rules: Option<Res<GameRules>>,
     mut cycle: ResMut<WeatherCycle>,
+    mut active_bolts: ResMut<ActiveLightningBolts>,
     players: Query<(&Owner, Option<&Transform>), With<Player>>,
     mut entity_ids: Option<ResMut<CellEntityIds>>,
     mut fallback_id: Local<i32>,
@@ -86,6 +142,11 @@ fn tick_weather(
     if !dimension_has_weather(&dimensions) {
         return;
     }
+    let expired = active_bolts.tick_expired();
+    if let Some(encoded) = encode_remove_entities(&expired) {
+        broadcast_replication(&players, &mut packets, encoded);
+    }
+
     let advance_weather = rules.is_none_or(|rules| rules.is_on(GameRule::AdvanceWeather));
     let mut draw = |min: u32, max: u32| {
         if min >= max {
@@ -124,12 +185,8 @@ fn tick_weather(
         let entity_id = allocate_entity_id(entity_ids.as_deref_mut(), &mut fallback_id);
         let uuid = Uuid::from_u128(rand::random());
         if let Some(encoded) = encode_lightning_bolt(entity_id, uuid, position) {
-            for (&Owner(session), _) in &players {
-                packets.write(to(
-                    session,
-                    PacketPayload::Replication(vec![encoded.clone()]),
-                ));
-            }
+            broadcast_replication(&players, &mut packets, encoded);
+            active_bolts.track(entity_id, LIGHTNING_LIFETIME_TICKS);
             strikes.write(LightningSpawned {
                 entity_id,
                 position,
