@@ -17,9 +17,9 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundLightUpdate, ClientboundLogin, ClientboundOpenScreen, ClientboundPlayerAbilities,
     ClientboundPlayerCombatKill, ClientboundPlayerLookAt, ClientboundPlayerPosition,
     ClientboundRespawn, ClientboundSectionBlocksUpdate, ClientboundSetChunkCacheCenter,
-    ClientboundSetCursorItem, ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetTime,
-    ClientboundSystemChatPacket, ClientboundTabList, ClientboundTickingState,
-    ClientboundTickingStep,
+    ClientboundSetCursorItem, ClientboundSetExperience, ClientboundSetHealth,
+    ClientboundSetHeldSlot, ClientboundSetTime, ClientboundSystemChatPacket, ClientboundTabList,
+    ClientboundTickingState, ClientboundTickingStep,
 };
 use mcrs_minecraft_text::Text;
 use mcrs_voxel::ColumnPos;
@@ -110,6 +110,7 @@ pub enum PacketPayload {
     SetTime(ClientboundSetTime),
     TickingState(ClientboundTickingState),
     TickingStep(ClientboundTickingStep),
+    SetExperience(ClientboundSetExperience),
     SetHealth(ClientboundSetHealth),
     HurtAnimation(ClientboundHurtAnimation),
     PlayerCombatKill(ClientboundPlayerCombatKill<'static>),

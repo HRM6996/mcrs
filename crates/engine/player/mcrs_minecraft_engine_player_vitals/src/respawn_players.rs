@@ -26,6 +26,7 @@ use mcrs_minecraft_game_mode::PlayerGameMode;
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
 
+use crate::send_experience::SentExperience;
 use crate::send_health::SentHealth;
 
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -145,7 +146,7 @@ pub(crate) fn respawn_players(
             teleport_id,
         ));
         let mut player = commands.entity(request.player);
-        player.remove::<SentHealth>();
+        player.remove::<(SentHealth, SentExperience)>();
         if hidden {
             player.remove::<HiddenPlayer>();
         } else {
@@ -194,6 +195,9 @@ fn reset_file_state(state: &mut PlayerFileState) {
     state.air = fresh.air;
     state.fall_distance = fresh.fall_distance;
     state.portal_cooldown = fresh.portal_cooldown;
+    state.xp_level = fresh.xp_level;
+    state.xp_total = fresh.xp_total;
+    state.xp_progress = fresh.xp_progress;
 }
 
 pub(crate) fn show_respawned_players(

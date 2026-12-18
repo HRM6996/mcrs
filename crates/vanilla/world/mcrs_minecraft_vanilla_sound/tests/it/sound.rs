@@ -280,3 +280,106 @@ fn dimension_sound_and_weather_plugins_have_zero_fixed_update_ambiguities() {
     dim.cleanup();
     dim.world_mut().run_schedule(FixedUpdate);
 }
+
+#[test]
+fn mob_with_motion_state_emits_pig_hurt_death_and_attack_sounds_at_mob_position() {
+    use mcrs_minecraft_engine_entity_motion_state::MotionState;
+    use mcrs_minecraft_engine_mob::Mob;
+    use mcrs_minecraft_entity::EntityTypeData;
+    use mcrs_minecraft_entity_data_key::{
+        damage_type_keys::PLAYER_ATTACK, registry_keys::DAMAGE_TYPE,
+    };
+    use mcrs_minecraft_entity_key::EntityUuid;
+    use mcrs_minecraft_entity_tick::EntityState;
+    use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+    use mcrs_minecraft_motion_state::Body;
+    use mcrs_minecraft_protocol_field::entity::MobLooks;
+
+    let mut dim = build_sound_dim();
+    let pig_pos = DVec3::new(12.45, 90.0, 0.5);
+    spawn_player(&mut dim, 1, DVec3::new(11.0, 90.0, 0.5));
+
+    let body = Body {
+        position: pig_pos,
+        ..Body::default()
+    };
+    let state = EntityState::new(EntityUuid::from_u128(1), body, None);
+    let pig = dim
+        .world_mut()
+        .spawn((
+            Mob {
+                kind: EntityTypeData::of(EntityType::Pig).unwrap(),
+                uuid: 1,
+                looks: MobLooks::default(),
+                custom_name: None,
+                tags: Vec::new(),
+            },
+            MotionState(state),
+        ))
+        .id();
+
+    let attack_type = dim
+        .world()
+        .resource::<CurrentRegistries>()
+        .id_of(DAMAGE_TYPE.location(), PLAYER_ATTACK.location())
+        .map(u32::from)
+        .unwrap();
+
+    dim.world_mut().write_message(Damaged {
+        target: pig,
+        source: DamageSource::of(attack_type),
+        report: HitReport {
+            outcome: HitOutcome::Full,
+            armor: 0.0,
+            absorption: 0.0,
+            health: 7.0,
+            died: false,
+        },
+    });
+    dim.world_mut().write_message(Damaged {
+        target: pig,
+        source: DamageSource::of(attack_type),
+        report: HitReport {
+            outcome: HitOutcome::Full,
+            armor: 0.0,
+            absorption: 0.0,
+            health: 7.0,
+            died: true,
+        },
+    });
+    dim.world_mut().write_message(Died {
+        target: pig,
+        source: DamageSource::of(attack_type),
+        position: pig_pos,
+    });
+    dim.world_mut().run_schedule(FixedUpdate);
+
+    let sounds = decode_sounds(&mut dim);
+    let names: Vec<String> = sounds
+        .iter()
+        .map(|(_, sound)| sound_event_name(&dim, &sound.sound))
+        .collect();
+    assert!(
+        names.contains(&"minecraft:entity.pig.hurt".to_owned()),
+        "pig hurt sound must reach player at y=90 via MotionState: {names:?}"
+    );
+    assert!(
+        names.contains(&"minecraft:entity.pig.death".to_owned()),
+        "pig death sound must reach player at y=90: {names:?}"
+    );
+    assert_eq!(
+        names
+            .iter()
+            .filter(|name| name.as_str() == "minecraft:entity.player.attack.strong")
+            .count(),
+        2,
+        "both non-lethal and lethal melee hits must emit player.attack.strong: {names:?}"
+    );
+    for (_, sound) in &sounds {
+        assert!(
+            sound.position().distance(pig_pos) < 0.25,
+            "mob sound must be positioned at pig_pos, not origin: {:?}",
+            sound.position()
+        );
+    }
+}

@@ -2,6 +2,7 @@ use bevy::math::IVec2;
 use bevy::prelude::*;
 use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_atlas::{StitchRequest, StitchRequests};
@@ -61,24 +62,62 @@ impl BubbleKind {
     }
 }
 
+fn air_supply_bubble(air: i32, max_air: i32, offset: i32) -> i32 {
+    (((air + offset) * BUBBLE_COUNT) as f32 / max_air as f32).ceil() as i32
+}
+
 #[must_use]
-pub fn bubble_sprites(air: i16, max_air: i16) -> [BubbleKind; 10] {
+pub fn bubble_slots(air: i16, max_air: i16, submerged: bool) -> [Option<BubbleKind>; 10] {
     if max_air <= 0 {
-        return [BubbleKind::Empty; 10];
+        return [Some(BubbleKind::Empty); 10];
     }
     let max = i32::from(max_air);
     let clamped = i32::from(air).clamp(0, max);
-    let scaled = clamped * BUBBLE_COUNT;
-    let full = (scaled / max) as usize;
-    let partial = ((scaled + max - 1) / max) as usize;
+    let full = air_supply_bubble(clamped, max, -2);
+    let current = air_supply_bubble(clamped, max, 0);
+    let delay = i32::from(clamped != 0 && submerged);
+    let empty = BUBBLE_COUNT - air_supply_bubble(clamped, max, delay);
+    let popping = full != current;
     core::array::from_fn(|index| {
-        if index < full {
-            BubbleKind::Full
-        } else if index < partial {
-            BubbleKind::Bursting
+        let bubble = i32::try_from(index).unwrap_or(0) + 1;
+        if bubble <= full {
+            Some(BubbleKind::Full)
+        } else if popping && bubble == current && submerged {
+            Some(BubbleKind::Bursting)
+        } else if bubble > BUBBLE_COUNT - empty {
+            Some(BubbleKind::Empty)
         } else {
-            BubbleKind::Empty
+            None
         }
+    })
+}
+
+#[must_use]
+pub fn bubble_sprites(air: i16, max_air: i16) -> [BubbleKind; 10] {
+    bubble_slots(air, max_air, true).map(|slot| slot.unwrap_or(BubbleKind::Empty))
+}
+
+fn empty_bubble_wobble(tick: u64, index: usize) -> i32 {
+    if !tick.is_multiple_of(2) {
+        return 0;
+    }
+    let mut mixed =
+        (tick as u32).wrapping_mul(0x9E37_79B9) ^ (index as u32).wrapping_mul(0x85EB_CA6B);
+    mixed ^= mixed >> 16;
+    mixed = mixed.wrapping_mul(0x7FEB_352D);
+    mixed ^= mixed >> 15;
+    i32::from(mixed & 1 == 1)
+}
+
+fn air_wobbling(
+    players: Query<(Option<&LocalAirSupply>, Option<&SyncedData>), With<Player>>,
+) -> bool {
+    players.iter().any(|(air, synced)| {
+        let current = air
+            .map(|air| air.current)
+            .or_else(|| synced.map(|data| data.air_supply as i16))
+            .unwrap_or(DEFAULT_MAX_AIR);
+        current <= 0
     })
 }
 
@@ -110,6 +149,7 @@ impl Plugin for AirHudPlugin {
                     layer_stale::<AirLayer>()
                         .or_else(redraws_on::<(HidesHud,)>)
                         .or_else(resource_exists_and_changed::<HudVisibility>)
+                        .or_else(resource_exists_and_changed::<GuiTick>.and_then(air_wobbling))
                         .or_else(
                             any_match_filter::<(
                                 With<Player>,
@@ -144,6 +184,7 @@ fn draw_air_hud(
     >,
     hides_hud: Query<(), With<HidesHud>>,
     hud: Option<Res<HudVisibility>>,
+    ticks: Option<Res<GuiTick>>,
     size: Res<GuiSize>,
     mut layer: Single<&mut GuiLayer, With<AirLayer>>,
 ) {
@@ -174,15 +215,32 @@ fn draw_air_hud(
     if !should_show_air(air, submerged) {
         return;
     }
-    push_air_bar(air, *size, &mut out);
+    let tick = ticks.map_or(0, |ticks| ticks.0);
+    push_air_bar(air, submerged, tick, *size, &mut out);
 }
 
-fn push_air_bar(air: LocalAirSupply, size: GuiSize, quads: &mut impl QuadSink) {
+fn push_air_bar(
+    air: LocalAirSupply,
+    submerged: bool,
+    tick: u64,
+    size: GuiSize,
+    quads: &mut impl QuadSink,
+) {
     let right = (size.width >> 1) + HALF_HOTBAR_WIDTH - ICON.x;
     let top = size.height - AIR_ROW_ABOVE_BOTTOM;
-    for (index, kind) in bubble_sprites(air.current, air.max).into_iter().enumerate() {
+    let slots = bubble_slots(air.current, air.max, submerged);
+    let all_empty = slots.iter().all(|slot| *slot == Some(BubbleKind::Empty));
+    for (index, slot) in slots.into_iter().enumerate() {
+        let Some(kind) = slot else {
+            continue;
+        };
         let offset = i32::try_from(index).unwrap_or(0);
-        let at = IVec2::new(right - ICON_STEP * offset, top);
+        let wobble = if all_empty && submerged {
+            empty_bubble_wobble(tick, index)
+        } else {
+            0
+        };
+        let at = IVec2::new(right - ICON_STEP * offset, top + wobble);
         quads.push(sprite(at, ICON, kind.sprite_name()));
     }
 }
@@ -233,8 +291,9 @@ mod tests {
     #[test]
     fn air_hud_renders_full_bursting_and_empty_bubbles_for_air_values() {
         assert_eq!(bubble_sprites(300, 300), [BubbleKind::Full; 10]);
+        assert_eq!(bubble_sprites(285, 300), [BubbleKind::Full; 10]);
         assert_eq!(
-            bubble_sprites(285, 300),
+            bubble_sprites(272, 300),
             [
                 BubbleKind::Full,
                 BubbleKind::Full,
@@ -255,7 +314,18 @@ mod tests {
         let mut full_app = hud_app(GameMode::Survival, air(300, 300));
         assert!(drawn_sprites(&mut full_app).is_empty());
 
-        let mut app = hud_app(GameMode::Survival, air(285, 300));
+        let mut app = hud_app(GameMode::Survival, air(272, 300));
+        let player_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<Player>>()
+            .single(app.world())
+            .unwrap();
+        let mut underwater = mcrs_minecraft_player_motion_state::PlayerState::default();
+        underwater.body.eyes_in_water = true;
+        app.world_mut()
+            .entity_mut(player_entity)
+            .insert(LocalMotion(underwater));
+        app.update();
         let sprites = drawn_sprites(&mut app);
         assert_eq!(sprites.len(), 10);
         assert_eq!(sprites[0], (322, 221, "hud/air"));
@@ -273,7 +343,7 @@ mod tests {
         assert!(
             empty
                 .iter()
-                .all(|(_, y, name)| *y == 221 && *name == "hud/air_empty")
+                .all(|(_, y, name)| (221..=222).contains(y) && *name == "hud/air_empty")
         );
 
         app.world_mut()

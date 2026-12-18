@@ -236,3 +236,175 @@ fn underwater_swimming_and_drowning_replicate_and_damage() {
         "drowning must deal 2.0 damage: before={health_before}, after={health_after}"
     );
 }
+
+#[test]
+fn teleport_out_of_water_and_surfacing_refill_air_while_motionless() {
+    use mcrs_minecraft_core::Look;
+    use mcrs_minecraft_engine_bus::PacketPayload;
+    use mcrs_minecraft_engine_entity::Transform;
+    use mcrs_minecraft_protocol_serverbound::MoveFlags;
+    use mcrs_minecraft_protocol_serverbound::serverbound::{
+        ServerboundAcceptTeleportation, ServerboundMovePlayerPos,
+    };
+
+    let mut app = host_app::make_host_app();
+    app.insert_resource(DefaultGameMode(GameMode::Survival));
+    app.add_plugins((
+        VanillaEntityPhysicsPlugin,
+        VanillaPlayerPosePlugin,
+        VanillaEntityAttributesPlugin,
+    ));
+    let mut server = PlayServer::start(app, &[], 0);
+    load_water_column(&mut server);
+    let dim = server.dim;
+    let swimmer = server.admit(dim, Uuid::from_u128(12), "Teleporter");
+    server.ticks_all(3);
+    server.load(swimmer);
+    let swimmer_entity = server.player(swimmer);
+    let swimmer_session = server.session_of(swimmer).unwrap();
+    let swimmer_id = player_network_id(swimmer_session);
+
+    *server
+        .world()
+        .get_mut::<PlayerSprinting>(swimmer_entity)
+        .unwrap() = PlayerSprinting(true);
+    server.ticks_all(25);
+    let water_pos = server
+        .world()
+        .get::<Transform>(swimmer_entity)
+        .unwrap()
+        .translation;
+    let air_underwater = server
+        .world()
+        .get::<AirSupply>(swimmer_entity)
+        .unwrap()
+        .current;
+    assert!(
+        air_underwater <= 275,
+        "air must deplete underwater, got {air_underwater}"
+    );
+    assert_eq!(
+        server.world().get::<Pose>(swimmer_entity),
+        Some(&Pose::Swimming)
+    );
+
+    let dry_pos = bevy_math::DVec3::new(0.5, 81.0, 0.5);
+    server
+        .world()
+        .get_mut::<Transform>(swimmer_entity)
+        .unwrap()
+        .translation = dry_pos;
+    let tp_packets = sent_to(swimmer_session, server.ticks_all(1));
+    let tp_id = tp_packets
+        .iter()
+        .find_map(|packet| match packet {
+            PacketPayload::PlayerPosition(pos) => Some(pos.teleport_id.0),
+            _ => None,
+        })
+        .expect("server must emit PlayerPosition teleport packet");
+
+    server.send(
+        swimmer,
+        &ServerboundMovePlayerPos {
+            position: water_pos.into(),
+            flags: MoveFlags::new(),
+        },
+    );
+    server.send(
+        swimmer,
+        &ServerboundAcceptTeleportation {
+            teleport_id: tp_id.into(),
+            position: dry_pos.into(),
+            look: Look::default(),
+        },
+    );
+
+    let refill_packets = sent_to(swimmer_session, server.ticks_all(10));
+    assert_eq!(
+        server
+            .world()
+            .get::<Transform>(swimmer_entity)
+            .unwrap()
+            .translation,
+        dry_pos,
+        "stale water move must not pull teleported player back underwater"
+    );
+    assert_eq!(
+        server.world().get::<PlayerSwimming>(swimmer_entity),
+        Some(&PlayerSwimming(false)),
+        "swimming flag must clear immediately on dry land without stepping"
+    );
+    assert_eq!(
+        server.world().get::<Pose>(swimmer_entity),
+        Some(&Pose::Standing),
+        "pose must return to Standing on dry land without stepping"
+    );
+    let air_after_tp = server
+        .world()
+        .get::<AirSupply>(swimmer_entity)
+        .unwrap()
+        .current;
+    assert_eq!(
+        air_after_tp, 300,
+        "air must refill to 300 while standing motionless after teleport, got {air_after_tp}"
+    );
+    let own_air_updates: Vec<i32> = refill_packets
+        .iter()
+        .filter_map(|payload| match payload {
+            PacketPayload::OwnEntityState(bytes) => {
+                let mut slice = bytes.as_ref();
+                let id = mcrs_minecraft_protocol::VarInt::decode(&mut slice).ok()?.0;
+                (id == ClientboundSetEntityData::ID)
+                    .then(|| ClientboundSetEntityData::decode(&mut slice).ok())
+                    .flatten()
+            }
+            _ => None,
+        })
+        .filter(|data| data.entity_id.0 == swimmer_id)
+        .flat_map(|data| data.metadata.0)
+        .filter_map(|entry| match (entry.index, entry.value) {
+            (AIR_SUPPLY, MetaDataValue::VarInt(val)) => Some(val.0),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        own_air_updates.contains(&300),
+        "player must receive own AIR_SUPPLY refill up to 300 while motionless, got {own_air_updates:?}"
+    );
+
+    server.send(
+        swimmer,
+        &ServerboundMovePlayerPos {
+            position: water_pos.into(),
+            flags: MoveFlags::new(),
+        },
+    );
+    server.ticks_all(20);
+    let air_submerged_2 = server
+        .world()
+        .get::<AirSupply>(swimmer_entity)
+        .unwrap()
+        .current;
+    assert!(
+        air_submerged_2 <= 280,
+        "air must deplete again underwater, got {air_submerged_2}"
+    );
+
+    server.send(
+        swimmer,
+        &ServerboundMovePlayerPos {
+            position: dry_pos.into(),
+            flags: MoveFlags::new().with_on_ground(true),
+        },
+    );
+    server.ticks_all(10);
+    let air_after_surface = server
+        .world()
+        .get::<AirSupply>(swimmer_entity)
+        .unwrap()
+        .current;
+    assert_eq!(
+        air_after_surface, 300,
+        "air must refill to 300 while standing motionless after normal surfacing, got {air_after_surface}"
+    );
+}

@@ -33,7 +33,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::player::PlayerAction;
 use mcrs_minecraft_protocol_serverbound::serverbound::{
-    ServerboundAttack, ServerboundPlayerAction, ServerboundPunch,
+    ServerboundAttack, ServerboundPlayerAction, ServerboundPunch, ServerboundUseItemOn,
 };
 use mcrs_minecraft_registries::{CurrentRegistries, Tags};
 use mcrs_minecraft_resource_id::Id;
@@ -46,13 +46,15 @@ use mcrs_minecraft_client_column_cache::{BlockPredictions, ColumnStore};
 use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerTick, PermissionLevel, eye_height};
 use mcrs_minecraft_client_session::{ClientGameTime, JoinedGame, Player, session_boundary};
 use mcrs_minecraft_client_world::GuiTick;
-use mcrs_minecraft_client_world::attack_input::AttackInput;
+use mcrs_minecraft_client_world::attack_input::{AttackInput, UseInput};
 use mcrs_minecraft_client_world::block_target::{BlockHit, Reach, Target};
 use mcrs_minecraft_client_world::frame_target::{Pickable, Targets, pick};
 use mcrs_minecraft_client_world::hotbar_sync::SendSelectedSlot;
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
 
 const BREAK_DELAY: u8 = 5;
+const USE_ITEM_DELAY: u8 = 4;
+const OFF_HAND_SLOT: usize = 40;
 const MISS_COOLDOWN: u32 = 10;
 const SCREEN_MISS_COOLDOWN: u32 = 10_000;
 const CRACK_MAX_DISTANCE_SQ: f64 = 32.0 * 32.0;
@@ -267,6 +269,12 @@ pub struct SwingTrigger {
     pub hand: Hand,
 }
 
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalBlockBroken {
+    pub pos: BlockPos,
+    pub state: BlockStateId,
+}
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MiningEffects {
     pub haste: Option<u8>,
@@ -355,11 +363,14 @@ impl Plugin for BlockBreakingPlugin {
             app.add_plugins(AttackCounterPlugin);
         }
         app.init_resource::<AttackInput>()
+            .init_resource::<UseInput>()
+            .init_resource::<UseItemDelay>()
             .init_resource::<Attack>()
             .init_resource::<BlockCracks>()
             .init_resource::<ScriptedInput>()
             .add_message::<ConnectionEnded>()
             .add_message::<SwingTrigger>()
+            .add_message::<LocalBlockBroken>()
             .add_observer(on_block_destruction)
             .add_observer(on_player_position)
             .add_systems(Update, clear_on_session_boundary.run_if(session_boundary))
@@ -368,6 +379,7 @@ impl Plugin for BlockBreakingPlugin {
                 (
                     expire_cracks,
                     attack.after(SendSelectedSlot).before(LocalPlayerTick),
+                    use_item_on.after(attack).before(LocalPlayerTick),
                 ),
             );
     }
@@ -483,6 +495,11 @@ impl Attack {
     #[must_use]
     pub fn active_pos(&self) -> Option<BlockPos> {
         self.active.map(|active| active.pos)
+    }
+
+    #[must_use]
+    pub fn active_hit(&self) -> Option<(BlockPos, Direction)> {
+        self.active.map(|active| (active.pos, active.face))
     }
 
     fn take_active_pos(&mut self) -> Option<BlockPos> {
@@ -852,7 +869,7 @@ struct MinerContext<'a> {
     local_entity_id: i32,
 }
 
-struct ClientWorld<'a, 'w, 's, 'm> {
+struct ClientWorld<'a, 'w, 's, 'm, 'b> {
     targets: &'a Query<'w, 's, Targets, Pickable>,
     attacker: Option<Mut<'a, LocalMotion>>,
     attack_knockback: f32,
@@ -864,13 +881,14 @@ struct ClientWorld<'a, 'w, 's, 'm> {
     connection: &'a mut ClientConnection,
     cracks: &'a mut BlockCracks,
     swings: &'a mut MessageWriter<'m, SwingTrigger>,
+    broken: &'a mut MessageWriter<'b, LocalBlockBroken>,
     permission: PermissionLevel,
     piercing: bool,
     using_item: bool,
     miner: MinerContext<'a>,
 }
 
-impl BreakWorld for ClientWorld<'_, '_, '_, '_> {
+impl BreakWorld for ClientWorld<'_, '_, '_, '_, '_> {
     fn is_air(&self, pos: BlockPos) -> bool {
         match self.store.block(pos) {
             Ok(state) => state == AIR,
@@ -901,6 +919,7 @@ impl BreakWorld for ClientWorld<'_, '_, '_, '_> {
         }
         if let Some(replaced) = self.store.set_block(pos, broken_state(self.blocks, old)) {
             self.predictions.record(sequence, pos, replaced);
+            self.broken.write(LocalBlockBroken { pos, state: old });
         }
         sequence
     }
@@ -1033,7 +1052,7 @@ impl BreakWorld for ClientWorld<'_, '_, '_, '_> {
     }
 }
 
-impl ClientWorld<'_, '_, '_, '_> {
+impl ClientWorld<'_, '_, '_, '_, '_> {
     fn reset_counter(&mut self) {
         if let Some(counter) = self.counter.as_mut() {
             attack_counter_plugin::reset(counter.reborrow(), self.tick);
@@ -1079,9 +1098,17 @@ fn on_player_position(
     }
 }
 
-fn clear_on_session_boundary(mut attack: ResMut<Attack>, mut cracks: ResMut<BlockCracks>) {
+#[derive(Resource, Default, Clone, Copy, Debug)]
+struct UseItemDelay(u8);
+
+fn clear_on_session_boundary(
+    mut attack: ResMut<Attack>,
+    mut cracks: ResMut<BlockCracks>,
+    mut use_delay: ResMut<UseItemDelay>,
+) {
     attack.clear();
     cracks.clear();
+    use_delay.0 = 0;
 }
 
 fn expire_cracks(
@@ -1120,6 +1147,7 @@ fn attack(
     mut attack: ResMut<Attack>,
     mut cracks: ResMut<BlockCracks>,
     mut swings: MessageWriter<SwingTrigger>,
+    mut broken: MessageWriter<LocalBlockBroken>,
     scripted: Res<ScriptedInput>,
     player: Single<LocalPlayerQuery, With<Player>>,
     stacks: Option<Stacks>,
@@ -1219,12 +1247,115 @@ fn attack(
         connection: &mut connection,
         cracks: &mut cracks,
         swings: &mut swings,
+        broken: &mut broken,
         permission: permission.copied().unwrap_or_default(),
         piercing,
         using_item: synced.is_some_and(SyncedData::is_using_item),
         miner,
     };
     attack.tick(input, target, mode.0, &mut world);
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors attack system inputs to reuse exact reach and block pick state"
+)]
+fn use_item_on(
+    mut input: ResMut<UseInput>,
+    mut delay: ResMut<UseItemDelay>,
+    attack: Res<Attack>,
+    mut swings: MessageWriter<SwingTrigger>,
+    player: Single<
+        (
+            &PhysicsTransform,
+            Option<&LocalMotion>,
+            Option<&AttributeInstances>,
+            Option<&PlayerGameMode>,
+            Option<&Slots>,
+            Option<&Selected>,
+            Option<&SyncedData>,
+        ),
+        With<Player>,
+    >,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
+    blocks: Option<Res<Blocks>>,
+    store: Option<Res<ColumnStore>>,
+    predictions: Option<ResMut<BlockPredictions>>,
+    targets: Query<Targets, Pickable>,
+) {
+    let input = input.take();
+    delay.0 = delay.0.saturating_sub(1);
+    if input.screen_open || (!input.down && input.presses == 0) {
+        delay.0 = 0;
+        return;
+    }
+    let uses = if input.presses > 0 {
+        input.presses
+    } else if delay.0 == 0 {
+        1
+    } else {
+        return;
+    };
+    let (transform, motion, instances, mode, slots, selected, synced) = player.into_inner();
+    if attack.active_pos().is_some()
+        || synced.is_some_and(SyncedData::is_using_item)
+        || mode.is_none_or(|mode| mode.0 == GameMode::Spectator)
+    {
+        return;
+    }
+    let (Some(reach), Some(connection), Some(blocks), Some(store), Some(mut predictions)) = (
+        instances.and_then(Reach::from_instances),
+        connection,
+        blocks,
+        store,
+        predictions,
+    ) else {
+        return;
+    };
+    let (mut connection, state) = connection.into_inner();
+    if *state != ConnectionState::Game {
+        delay.0 = 0;
+        return;
+    }
+    let Some(Target::Block(hit)) = pick(transform, motion, reach, &blocks, &store, &targets) else {
+        return;
+    };
+    if store.block(hit.pos).is_ok_and(|state| state == AIR) {
+        return;
+    }
+    let has_main = slots
+        .zip(selected)
+        .and_then(|(slots, selected)| slots.get(usize::from(selected.0)))
+        .is_some();
+    let has_off = slots.and_then(|slots| slots.get(OFF_HAND_SLOT)).is_some();
+    let (hand, swings_hand) = if has_main {
+        (Hand::Main, true)
+    } else if has_off {
+        (Hand::Off, true)
+    } else {
+        (Hand::Main, false)
+    };
+    let cursor = (hit.point - hit.pos.as_ivec3().as_dvec3())
+        .as_vec3()
+        .clamp(Vec3::ZERO, Vec3::ONE);
+    for _ in 0..uses {
+        let sequence = predictions.next_sequence();
+        connection.write_packet(&ServerboundUseItemOn {
+            hand,
+            block_pos: hit.pos,
+            face: hit.face,
+            cursor_x: cursor.x,
+            cursor_y: cursor.y,
+            cursor_z: cursor.z,
+            inside_block: false,
+            world_border_hit: false,
+            sequence: VarInt(sequence),
+        });
+        if swings_hand {
+            swings.write(SwingTrigger { hand });
+        }
+    }
+    delay.0 = USE_ITEM_DELAY;
 }
 
 #[cfg(test)]

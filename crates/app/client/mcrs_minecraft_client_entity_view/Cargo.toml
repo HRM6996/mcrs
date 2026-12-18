@@ -12,8 +12,11 @@ doctest = false
 workspace = true
 
 [dependencies]
+mcrs_minecraft_attack_cooldown = { workspace = true, features = ["bevy"] }
+mcrs_minecraft_attribute_key.workspace = true
 mcrs_minecraft_client_connection.workspace = true
 mcrs_minecraft_client_session.workspace = true
+mcrs_minecraft_client_world.workspace = true
 mcrs_minecraft_block = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_block_entity.workspace = true
 mcrs_minecraft_block_key.workspace = true
@@ -30,6 +33,7 @@ mcrs_minecraft_engine_entity.workspace = true
 mcrs_minecraft_engine_entity_visual.workspace = true
 mcrs_minecraft_engine_slots.workspace = true
 mcrs_minecraft_entity_animation.workspace = true
+mcrs_minecraft_entity_attribute = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_entity_library.workspace = true
 mcrs_minecraft_entity_model.workspace = true
 mcrs_minecraft_entity_render.workspace = true
@@ -49,6 +53,7 @@ mcrs_minecraft_item.workspace = true
 mcrs_minecraft_item_equipment.workspace = true
 mcrs_minecraft_item_key.workspace = true
 mcrs_minecraft_item_model.workspace = true
+mcrs_minecraft_item_registries.workspace = true
 mcrs_minecraft_item_stack = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_item_table = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_nbt_serde.workspace = true
@@ -84,6 +89,7 @@ ureq.workspace = true
 mcrs_minecraft_fixtures.workspace = true
 mcrs_minecraft_gui_primitives = { workspace = true, features = ["test-support"] }
 mcrs_minecraft_item_component_key.workspace = true
+mcrs_minecraft_item_stack_wire.workspace = true
 mcrs_minecraft_nbt.workspace = true
 mcrs_minecraft_player_motion_state.workspace = true
 mcrs_minecraft_registry_fixtures.workspace = true

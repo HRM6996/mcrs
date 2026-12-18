@@ -79,6 +79,6 @@ fn vertex_underwater(@builtin(vertex_index) index: u32) -> FullscreenFragment {
 fn fragment_underwater(in: FullscreenFragment) -> @location(0) vec4<f32> {
     let scrolled_uv = in.uv * 4.0 + frame.overlay_params.xy;
     let texel = textureSampleLevel(weather_tex, weather_sampler, scrolled_uv, 0.0);
-    let rgb = from_target(texel.rgb) * vec3<f32>(0.55, 0.72, 0.95);
+    let rgb = from_target(texel.rgb);
     return vec4<f32>(rgb, frame.overlay_params.z);
 }

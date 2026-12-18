@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 use glam::DVec3;
+use mcrs_minecraft_attack_cooldown::AttackCounter;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_local_player::SwingTrigger;
 use mcrs_minecraft_client_options::ClientOptions;
@@ -7,9 +9,11 @@ use mcrs_minecraft_client_player::{
     LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition, eye_height,
 };
 use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
+use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_view::{EntitySlotSystems, PlayerModel, PlayerSkin};
 use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_entity_visual_frame::EntityLight;
@@ -59,10 +63,13 @@ struct HandSwing {
 impl HandSwing {
     fn trigger(&mut self) {
         let duration = SWING_TICKS as u32;
-        if !self.swinging || self.tick >= duration / 2 {
+        if !self.swinging || self.tick > duration / 2 || self.tick == 0 {
+            if !self.swinging {
+                self.previous = 0.0;
+                self.progress = 0.0;
+            }
             self.swinging = true;
             self.tick = 0;
-            self.progress = 0.0;
         }
     }
 
@@ -70,13 +77,12 @@ impl HandSwing {
         self.previous = self.progress;
         let duration = SWING_TICKS as u32;
         if self.swinging {
+            self.progress = (self.tick as f32 / SWING_TICKS).min(1.0);
             self.tick = self.tick.saturating_add(1);
-            if self.tick >= duration {
+            if self.tick > duration {
                 self.tick = 0;
                 self.swinging = false;
                 self.progress = 0.0;
-            } else {
-                self.progress = self.tick as f32 / SWING_TICKS;
             }
         } else {
             self.tick = 0;
@@ -105,6 +111,11 @@ struct ViewmodelMotion {
     prev_walk_distance: f32,
     bob_strength: f32,
     prev_bob_strength: f32,
+    pitch_bob: f32,
+    prev_pitch_bob: f32,
+    yaw_bob: f32,
+    prev_yaw_bob: f32,
+    bob_angles_initialized: bool,
     use_ticks: f32,
     prev_use_ticks: f32,
     last_selected: Option<u8>,
@@ -125,6 +136,11 @@ impl Default for ViewmodelMotion {
             prev_walk_distance: 0.0,
             bob_strength: 0.0,
             prev_bob_strength: 0.0,
+            pitch_bob: 0.0,
+            prev_pitch_bob: 0.0,
+            yaw_bob: 0.0,
+            prev_yaw_bob: 0.0,
+            bob_angles_initialized: false,
             use_ticks: 0.0,
             prev_use_ticks: 0.0,
             last_selected: None,
@@ -134,24 +150,41 @@ impl Default for ViewmodelMotion {
     }
 }
 
+fn wrap_angle_delta(from_deg: f32, to_deg: f32) -> f32 {
+    let mut delta = (to_deg - from_deg) % 360.0;
+    if delta >= 180.0 {
+        delta -= 360.0;
+    } else if delta < -180.0 {
+        delta += 360.0;
+    }
+    delta
+}
+
 fn kind_of(slot_entity: Option<Entity>, kinds: &Query<&Kind>) -> Option<Kind> {
     slot_entity.and_then(|entity| kinds.get(entity).ok().copied())
 }
 
+type ViewmodelMotionPlayer<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static PhysicsTransform,
+        &'static PreviousPosition,
+        Option<&'static LocalMotion>,
+        Option<&'static SyncedData>,
+        Option<&'static Slots>,
+        Option<&'static Selected>,
+        Option<&'static AttackCounter>,
+        Option<&'static AttributeInstances>,
+    ),
+    With<Player>,
+>;
+
 fn tick_viewmodel_motion(
     mut motion: ResMut<ViewmodelMotion>,
     mut swings: MessageReader<SwingTrigger>,
-    player: Query<
-        (
-            &PhysicsTransform,
-            &PreviousPosition,
-            Option<&LocalMotion>,
-            Option<&SyncedData>,
-            Option<&Slots>,
-            Option<&Selected>,
-        ),
-        With<Player>,
-    >,
+    tick: Option<Res<GuiTick>>,
+    player: ViewmodelMotionPlayer<'_, '_>,
     kinds: Query<&Kind>,
 ) {
     for trigger in swings.read() {
@@ -169,21 +202,46 @@ fn tick_viewmodel_motion(
     motion.prev_bob_strength = motion.bob_strength;
     motion.prev_use_ticks = motion.use_ticks;
 
-    let Ok((transform, previous, local_motion, synced, slots, selected)) = player.single() else {
+    let Ok((transform, previous, local_motion, synced, slots, selected, counter, attributes)) =
+        player.single()
+    else {
         return;
     };
 
     let delta = transform.translation - **previous;
-    let horizontal = delta.x.hypot(delta.z) as f32;
-    let on_ground =
-        local_motion.is_none_or(|local| local.0.body.flags.on_ground && !local.0.flight0);
-    motion.walk_distance += horizontal * 0.6;
-    let target_bob = if on_ground {
-        (horizontal * 10.0).min(1.0)
+    let raw_horizontal = delta.x.hypot(delta.z) as f32;
+    let teleported = delta.length() > 2.0;
+    let horizontal = if teleported { 0.0 } else { raw_horizontal };
+    let swimming = local_motion.is_some_and(|local| local.0.swimming)
+        || synced.is_some_and(SyncedData::is_swimming);
+    let dying = synced.is_some_and(SyncedData::is_dying);
+    let on_ground = local_motion.is_none_or(|local| {
+        local.0.body.flags.on_ground && !local.0.flight0 && !local.0.body.in_water
+    });
+    if on_ground && !swimming && !dying {
+        motion.walk_distance += horizontal * 0.6;
+    }
+    let target_bob = if on_ground && !swimming && !dying {
+        horizontal.min(0.1)
     } else {
         0.0
     };
     motion.bob_strength += (target_bob - motion.bob_strength) * 0.4;
+
+    let pitch = transform.rotation.pitch();
+    let yaw = transform.rotation.yaw();
+    if !motion.bob_angles_initialized || teleported {
+        motion.pitch_bob = pitch;
+        motion.prev_pitch_bob = pitch;
+        motion.yaw_bob = yaw;
+        motion.prev_yaw_bob = yaw;
+        motion.bob_angles_initialized = true;
+    } else {
+        motion.prev_pitch_bob = motion.pitch_bob;
+        motion.prev_yaw_bob = motion.yaw_bob;
+        motion.pitch_bob += (pitch - motion.pitch_bob) * 0.5;
+        motion.yaw_bob += wrap_angle_delta(motion.yaw_bob, yaw) * 0.5;
+    }
 
     if synced.is_some_and(SyncedData::is_using_item) {
         motion.use_ticks += 1.0;
@@ -200,15 +258,22 @@ fn tick_viewmodel_motion(
 
     let main_changed = motion.last_selected != current_slot || motion.last_main_kind != main_kind;
     let off_changed = motion.last_off_kind != off_kind;
+    let attack_speed = attributes
+        .and_then(|instances| instances.value(Attribute::AttackSpeed))
+        .unwrap_or(4.0);
+    let attack_scale = match (counter, tick.as_deref()) {
+        (Some(counter), Some(tick)) => counter.strength(tick.0, attack_speed, 1.0),
+        _ => 1.0,
+    };
     if motion.last_selected.is_some() && main_changed {
-        motion.main_equip = 0.0;
-        motion.prev_main_equip = 0.0;
+        motion.main_equip = (motion.main_equip - EQUIP_RATE_PER_TICK).max(0.0);
     } else {
-        motion.main_equip = (motion.main_equip + EQUIP_RATE_PER_TICK).min(1.0);
+        let target = attack_scale * attack_scale * attack_scale;
+        let step = (target - motion.main_equip).clamp(-EQUIP_RATE_PER_TICK, EQUIP_RATE_PER_TICK);
+        motion.main_equip = (motion.main_equip + step).clamp(0.0, 1.0);
     }
     if motion.last_selected.is_some() && off_changed {
-        motion.off_equip = 0.0;
-        motion.prev_off_equip = 0.0;
+        motion.off_equip = (motion.off_equip - EQUIP_RATE_PER_TICK).max(0.0);
     } else {
         motion.off_equip = (motion.off_equip + EQUIP_RATE_PER_TICK).min(1.0);
     }
@@ -450,6 +515,7 @@ struct ModelSources<'a> {
 fn update_animation_state(
     state: &mut ViewmodelState,
     motion: &ViewmodelMotion,
+    transform: &PhysicsTransform,
     partial_tick: f32,
     view_bobbing: bool,
     use_state: &HandUseState,
@@ -462,6 +528,17 @@ fn update_animation_state(
     } else {
         0.0
     };
+    if motion.bob_angles_initialized {
+        let pitch_bob =
+            motion.prev_pitch_bob + (motion.pitch_bob - motion.prev_pitch_bob) * partial_tick;
+        let yaw_bob = motion.prev_yaw_bob
+            + wrap_angle_delta(motion.prev_yaw_bob, motion.yaw_bob) * partial_tick;
+        state.animation.sway_pitch = (transform.rotation.pitch() - pitch_bob) * 0.1;
+        state.animation.sway_yaw = wrap_angle_delta(yaw_bob, transform.rotation.yaw()) * 0.1;
+    } else {
+        state.animation.sway_pitch = 0.0;
+        state.animation.sway_yaw = 0.0;
+    }
     state.animation.main_swing_progress = motion.main_swing.frame(partial_tick);
     state.animation.off_swing_progress = motion.off_swing.frame(partial_tick);
     state.animation.main_equip_progress =
@@ -672,7 +749,14 @@ fn sync_viewmodel_state(
         off_using,
         use_ticks,
     };
-    update_animation_state(&mut state, &motion, partial_tick, view_bobbing, &use_state);
+    update_animation_state(
+        &mut state,
+        &motion,
+        transform,
+        partial_tick,
+        view_bobbing,
+        &use_state,
+    );
 
     let main_use_tick = active_use_tick(main_parts.map(|(k, _, _)| k), main_using, use_ticks);
     let off_use_tick = active_use_tick(off_parts.map(|(k, _, _)| k), off_using, use_ticks);

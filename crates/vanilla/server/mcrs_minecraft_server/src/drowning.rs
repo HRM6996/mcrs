@@ -19,7 +19,7 @@ use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_mob::PhysicsTables;
 use mcrs_minecraft_engine_player_state::PlayerBody;
 use mcrs_minecraft_engine_section::WorldView;
-use mcrs_minecraft_engine_tick::BirthClock;
+use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_key::{EntityUuid, WriterKey, YzxPos, mix};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
@@ -38,7 +38,9 @@ impl Plugin for DrowningPlugin {
                 FixedUpdate,
                 tick_player_drowning
                     .run_if(resource_exists::<PhysicsTables>)
-                    .in_set(DamageSet::Collect),
+                    .in_set(TickSet::WorldWrite)
+                    .after(DamageSet::Collect)
+                    .before(DamageSet::Filter),
             );
     }
 }

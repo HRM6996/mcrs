@@ -348,6 +348,140 @@ pub fn bake_all(
     })
 }
 
+const TRIDENT_TEXTURE: &str = "minecraft:entity/trident/trident";
+
+struct BoxSpec {
+    u: f32,
+    v: f32,
+    origin: [f32; 3],
+    size: [f32; 3],
+    mirror: bool,
+}
+
+const TRIDENT_BOXES: [BoxSpec; 5] = [
+    BoxSpec {
+        u: 0.0,
+        v: 6.0,
+        origin: [-0.5, 2.0, -0.5],
+        size: [1.0, 25.0, 1.0],
+        mirror: false,
+    },
+    BoxSpec {
+        u: 4.0,
+        v: 0.0,
+        origin: [-1.5, 0.0, -0.5],
+        size: [3.0, 2.0, 1.0],
+        mirror: false,
+    },
+    BoxSpec {
+        u: 4.0,
+        v: 3.0,
+        origin: [-2.5, -3.0, -0.5],
+        size: [1.0, 4.0, 1.0],
+        mirror: false,
+    },
+    BoxSpec {
+        u: 0.0,
+        v: 0.0,
+        origin: [-0.5, -4.0, -0.5],
+        size: [1.0, 4.0, 1.0],
+        mirror: false,
+    },
+    BoxSpec {
+        u: 4.0,
+        v: 3.0,
+        origin: [1.5, -3.0, -0.5],
+        size: [1.0, 4.0, 1.0],
+        mirror: true,
+    },
+];
+
+fn push_box_quads(
+    entry: &BoxSpec,
+    tex_w: f32,
+    tex_h: f32,
+    sprite: u16,
+    atlas: mcrs_minecraft_resource_set::sprite_atlas::SpriteAtlas,
+    out: &mut Vec<ItemQuad>,
+) {
+    let [x, y, z] = entry.origin;
+    let [dx, dy, dz] = entry.size;
+    let (x0, x1) = if entry.mirror {
+        (x + dx, x)
+    } else {
+        (x, x + dx)
+    };
+    let (y0, y1) = (y, y + dy);
+    let (z0, z1) = (z, z + dz);
+    let p = |px: f32, py: f32, pz: f32| Vec3::new(px, py, pz) / 16.0;
+    let v19 = p(x0, y0, z0);
+    let v20 = p(x1, y0, z0);
+    let v21 = p(x1, y1, z0);
+    let v22 = p(x0, y1, z0);
+    let v23 = p(x0, y0, z1);
+    let v24 = p(x1, y0, z1);
+    let v25 = p(x1, y1, z1);
+    let v26 = p(x0, y1, z1);
+
+    let u0 = entry.u;
+    let u1 = u0 + dz;
+    let u2 = u1 + dx;
+    let u3 = u2 + dx;
+    let u4 = u2 + dz;
+    let u5 = u4 + dx;
+    let vv0 = entry.v;
+    let vv1 = vv0 + dz;
+    let vv2 = vv1 + dy;
+
+    let faces = [
+        ([v24, v23, v19, v20], [u1, vv0, u2, vv1], Direction::Down),
+        ([v21, v22, v26, v25], [u2, vv1, u3, vv0], Direction::Up),
+        ([v19, v23, v26, v22], [u0, vv1, u1, vv2], Direction::West),
+        ([v20, v19, v22, v21], [u1, vv1, u2, vv2], Direction::North),
+        ([v24, v20, v21, v25], [u2, vv1, u4, vv2], Direction::East),
+        ([v23, v24, v25, v26], [u4, vv1, u5, vv2], Direction::South),
+    ];
+    for (mut positions, [ua, va, ub, vb], raw_dir) in faces {
+        let mut uvs = [
+            [ub / tex_w, va / tex_h],
+            [ua / tex_w, va / tex_h],
+            [ua / tex_w, vb / tex_h],
+            [ub / tex_w, vb / tex_h],
+        ];
+        let dir = if entry.mirror {
+            positions.reverse();
+            uvs.reverse();
+            match raw_dir {
+                Direction::West => Direction::East,
+                Direction::East => Direction::West,
+                other => other,
+            }
+        } else {
+            raw_dir
+        };
+        out.push(ItemQuad {
+            positions,
+            uvs,
+            dir,
+            normal: dir.normal().as_vec3(),
+            sprite,
+            atlas,
+            tint: None,
+        });
+    }
+}
+
+fn bake_trident_quads(
+    sprite: u16,
+    atlas: mcrs_minecraft_resource_set::sprite_atlas::SpriteAtlas,
+) -> Vec<ItemQuad> {
+    let mut quads = Vec::with_capacity(TRIDENT_BOXES.len() * 6);
+    for entry in &TRIDENT_BOXES {
+        push_box_quads(entry, 32.0, 32.0, sprite, atlas, &mut quads);
+    }
+    quads
+}
+
 impl Baker<'_> {
     fn node(
         &mut self,
@@ -488,6 +622,25 @@ impl Baker<'_> {
             .and_then(|index| self.models.get(index))
             .map(|baked| (baked.display, baked.displays, baked.gui_light))
             .ok_or(ModelBakeError::NotBaked(base))?;
+        if matches!(model, SpecialModel::Trident)
+            && let Ok(sprite) = self.sprites.intern(self.pack, TRIDENT_TEXTURE)
+        {
+            let raw = BakedItemModel {
+                quads: bake_trident_quads(sprite, self.sprites.atlas(sprite)),
+                display,
+                displays,
+                gui_light,
+            };
+            let baked = if transform == Mat4::IDENTITY {
+                raw
+            } else {
+                transformed(&raw, transform)
+            };
+            return Ok(BakedNode::Model {
+                model: self.push(baked)?,
+                tints: Vec::new(),
+            });
+        }
         Ok(BakedNode::Special {
             model: model.clone(),
             properties: self.push(BakedItemModel {
@@ -937,6 +1090,51 @@ mod tests {
                 .display_for(DisplayContext::FirstPersonRightHand),
             "blocking and idle shield keep distinct first-person display transforms"
         );
+
+        let BakedNode::Select { fallback, .. } = models.get("minecraft:trident") else {
+            panic!("trident switches on display_context");
+        };
+        let BakedNode::Condition {
+            on_true: trident_throwing,
+            on_false: trident_held,
+            ..
+        } = fallback.as_ref()
+        else {
+            panic!("trident hand fallback switches on using_item");
+        };
+        for (label, node) in [("held", trident_held), ("throwing", trident_throwing)] {
+            let BakedNode::Model { model, .. } = node.as_ref() else {
+                panic!("trident {label} must bake into textured Model quads, got {node:?}");
+            };
+            let baked = models.model(*model).unwrap();
+            assert_eq!(
+                baked.quads.len(),
+                30,
+                "5 trident boxes * 6 faces = 30 quads"
+            );
+            let mut min_y = f32::INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            for quad in &baked.quads {
+                for p in quad.positions {
+                    min_y = min_y.min(p.y);
+                    max_y = max_y.max(p.y);
+                }
+                for [u, v] in quad.uvs {
+                    assert!(
+                        (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v),
+                        "uv [{u}, {v}]"
+                    );
+                }
+            }
+            assert!(
+                (min_y + 27.0 / 16.0).abs() < 1e-4,
+                "pole bottom min_y={min_y}"
+            );
+            assert!(
+                (max_y - 4.0 / 16.0).abs() < 1e-4,
+                "middle spike tip max_y={max_y}"
+            );
+        }
     }
 
     #[test]

@@ -18,9 +18,9 @@ use mcrs_minecraft_render_sprites::{Sprites, world_shader_defs};
 use mcrs_minecraft_render_terrain::WorldFog;
 
 use crate::animation::{
-    bare_arm_base_transform, bare_arm_swing_transform, equip_offset, item_swing_transform,
-    map_single_hand_transform, map_two_hand_transform, use_item_transform, viewmodel_projection,
-    walk_bob_transform,
+    bare_arm_swing_transform, bare_arm_transform, equip_offset, hand_sway_transform,
+    item_swing_transform, map_single_hand_transform, map_two_hand_transform, use_item_transform,
+    viewmodel_projection, walk_bob_transform,
 };
 use crate::arm::{ArmBuildInput, ArmModel, HandSide, build_arm_mesh};
 use crate::bindings::{
@@ -532,10 +532,7 @@ fn append_hand_geometry(
     match render {
         HeldItemRender::Empty => {}
         HeldItemRender::BareArm => {
-            let transform = bob
-                * equip_shift
-                * bare_arm_swing_transform(swing, side)
-                * bare_arm_base_transform(side);
+            let transform = bob * bare_arm_transform(side, swing, equip);
             let mesh = build_arm_mesh(ArmBuildInput {
                 model: arm_model,
                 side,
@@ -551,8 +548,7 @@ fn append_hand_geometry(
                 * equip_shift
                 * Mat4::from_translation(base_pos)
                 * item_swing_transform(swing, side)
-                * use_item_transform(use_pose, use_ticks, side)
-                * Mat4::from_rotation_y(core::f32::consts::PI);
+                * use_item_transform(use_pose, use_ticks, side);
             transform_item_vertices(items, hand_xform, light, out.item);
             transform_special_vertices(specials, hand_xform, light, out.special);
         }
@@ -667,7 +663,8 @@ fn update_viewmodel_buffers(
 
     if state.visible {
         let anim = state.animation;
-        let bob = walk_bob_transform(anim.walk_distance, anim.bob_strength, anim.view_bobbing);
+        let bob = walk_bob_transform(anim.walk_distance, anim.bob_strength, anim.view_bobbing)
+            * hand_sway_transform(anim.sway_pitch, anim.sway_yaw);
         let light = [
             f32::from(state.block_light.min(15)) * 16.0,
             f32::from(state.sky_light.min(15)) * 16.0,

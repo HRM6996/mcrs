@@ -9,9 +9,9 @@ mod state;
 
 pub use animation::{
     EQUIP_RATE_PER_TICK, SWING_TICKS, VIEWMODEL_FOV_DEGREES, ViewmodelAnimationState,
-    bare_arm_base_transform, bare_arm_swing_transform, equip_offset, held_item_base_transform,
-    item_swing_transform, map_single_hand_transform, map_two_hand_transform, use_item_transform,
-    viewmodel_projection, walk_bob_transform,
+    bare_arm_base_transform, bare_arm_swing_transform, bare_arm_transform, equip_offset,
+    hand_sway_transform, held_item_base_transform, item_swing_transform, map_single_hand_transform,
+    map_two_hand_transform, use_item_transform, viewmodel_projection, walk_bob_transform,
 };
 pub use arm::{ArmBuildInput, ArmMesh, ArmModel, HandSide, build_arm_mesh};
 pub use mesh::{

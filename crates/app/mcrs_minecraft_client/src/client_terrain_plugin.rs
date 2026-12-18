@@ -14,8 +14,8 @@ use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_entity_view::{
     ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin, ViewmodelSyncPlugin,
 };
-use mcrs_minecraft_client_local_player::BlockCracks;
-use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerBody};
+use mcrs_minecraft_client_local_player::{Attack, BlockCracks, LocalBlockBroken};
+use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerBody, LocalPlayerTick};
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
@@ -23,7 +23,8 @@ use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_entity_visual::{Living, Motion, SyncedData};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_entity_visual::{ClientEntity, Living, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_hud::HudVisibility;
 use mcrs_minecraft_particle::ParticleOptions;
@@ -81,7 +82,11 @@ impl Plugin for ClientTerrainPlugin {
         .add_observer(on_level_particles_packet)
         .add_systems(
             FixedUpdate,
-            (emit_block_hit_chips, emit_water_and_rain_particles),
+            (
+                emit_local_block_break_chips.after(LocalPlayerTick),
+                emit_block_hit_chips.after(LocalPlayerTick),
+                emit_water_and_rain_particles,
+            ),
         )
         .add_systems(
             PostUpdate,
@@ -168,6 +173,32 @@ fn sync_block_overlay(
     }
 }
 
+fn sample_particle_light(store: &ColumnStore, pos: BlockPos, face: Option<Direction>) -> f32 {
+    let light_at = |p: BlockPos| {
+        store.light(p).ok().map(|packed| {
+            let block_light = packed >> 4;
+            let sky_light = packed & 0x0f;
+            f32::from(block_light.max(sky_light)) / 15.0
+        })
+    };
+    let level = if let Some(face) = face {
+        let n = face.normal();
+        let outside = BlockPos::new(pos.x + n.x, pos.y + n.y, pos.z + n.z);
+        light_at(outside).or_else(|| light_at(pos)).unwrap_or(1.0)
+    } else {
+        let mut best: Option<f32> = light_at(pos);
+        for dir in Direction::ALL {
+            let n = dir.normal();
+            let neighbor = BlockPos::new(pos.x + n.x, pos.y + n.y, pos.z + n.z);
+            if let Some(val) = light_at(neighbor) {
+                best = Some(best.map_or(val, |cur| cur.max(val)));
+            }
+        }
+        best.unwrap_or(1.0)
+    };
+    level.clamp(0.15, 1.0)
+}
+
 fn resolve_block_chip(
     state: BlockStateId,
     pos: BlockPos,
@@ -179,9 +210,16 @@ fn resolve_block_chip(
     let (info, sprites) = catalog.lookup_block_sprite(state.number())?;
     let biome_id = store.biome_at(pos).ok().unwrap_or(0);
     let biome = tints.and_then(|table| table.get(usize::from(biome_id)));
-    block_chip_sprite_from_info(info, sprites, face, |tint| {
+    let mut chip = block_chip_sprite_from_info(info, sprites, face, |tint| {
         biome.map_or([1.0, 1.0, 1.0], |entry| entry.rgb_for(tint, pos.x, pos.z))
-    })
+    })?;
+    let light = sample_particle_light(store, pos, face);
+    chip.tint = [
+        chip.tint[0] * light,
+        chip.tint[1] * light,
+        chip.tint[2] * light,
+    ];
+    Some(chip)
 }
 
 fn on_level_event_particles(
@@ -198,7 +236,7 @@ fn on_level_event_particles(
     else {
         return;
     };
-    if !matches!(packet.effect, 2001 | 2019 | 2020) {
+    if packet.effect != 2001 {
         return;
     }
     let Ok(state_num) = u16::try_from(packet.effect_data) else {
@@ -212,6 +250,32 @@ fn on_level_event_particles(
     {
         *seed = seed.wrapping_add(1);
         spawn_block_break_chips(&mut pool, packet.pos, sprite, *seed);
+    }
+}
+
+fn emit_local_block_break_chips(
+    mut broken: MessageReader<LocalBlockBroken>,
+    catalog: Option<Res<BlockCatalog>>,
+    store: Option<Res<ColumnStore>>,
+    tints: Option<Res<BiomeTints>>,
+    mut pool: ResMut<ParticlePool>,
+    mut seed: Local<u64>,
+) {
+    let (Some(catalog), Some(store)) = (catalog, store) else {
+        return;
+    };
+    for event in broken.read() {
+        if let Some(sprite) = resolve_block_chip(
+            event.state,
+            event.pos,
+            None,
+            &catalog,
+            &store,
+            tints.as_deref(),
+        ) {
+            *seed = seed.wrapping_add(1);
+            spawn_block_break_chips(&mut pool, event.pos, sprite, *seed);
+        }
     }
 }
 
@@ -276,6 +340,7 @@ fn on_level_particles_packet(
 }
 
 fn emit_block_hit_chips(
+    attack: Option<Res<Attack>>,
     cracks: Option<Res<BlockCracks>>,
     catalog: Option<Res<BlockCatalog>>,
     store: Option<Res<ColumnStore>>,
@@ -283,31 +348,41 @@ fn emit_block_hit_chips(
     mut pool: ResMut<ParticlePool>,
     mut tick_counter: Local<u64>,
 ) {
-    let (Some(cracks), Some(catalog), Some(store)) = (cracks, catalog, store) else {
+    let (Some(catalog), Some(store)) = (catalog, store) else {
         return;
     };
     *tick_counter = tick_counter.wrapping_add(1);
-    if !tick_counter.is_multiple_of(3) {
-        return;
+    let local_hit = attack.as_deref().and_then(Attack::active_hit);
+    if let Some((pos, face)) = local_hit
+        && let Ok(state) = store.block(pos)
+        && let Some(sprite) =
+            resolve_block_chip(state, pos, Some(face), &catalog, &store, tints.as_deref())
+    {
+        spawn_block_hit_chips(&mut pool, pos, face, sprite, *tick_counter);
     }
-    for crack in cracks.iter() {
-        if let Ok(state) = store.block(crack.pos)
-            && let Some(sprite) = resolve_block_chip(
-                state,
-                crack.pos,
-                Some(Direction::Up),
-                &catalog,
-                &store,
-                tints.as_deref(),
-            )
-        {
-            spawn_block_hit_chips(&mut pool, crack.pos, Direction::Up, sprite, *tick_counter);
+    if let Some(cracks) = cracks {
+        for crack in cracks.iter() {
+            if local_hit.is_some_and(|(pos, _)| pos == crack.pos) {
+                continue;
+            }
+            if let Ok(state) = store.block(crack.pos)
+                && let Some(sprite) = resolve_block_chip(
+                    state,
+                    crack.pos,
+                    Some(Direction::Up),
+                    &catalog,
+                    &store,
+                    tints.as_deref(),
+                )
+            {
+                spawn_block_hit_chips(&mut pool, crack.pos, Direction::Up, sprite, *tick_counter);
+            }
         }
     }
 }
 
 fn emit_water_and_rain_particles(
-    player: Option<Single<&LocalMotion, With<Player>>>,
+    player: Option<Single<(&LocalMotion, Option<&SyncedData>), With<Player>>>,
     weather: Option<Res<WeatherLevel>>,
     roofs: Option<Res<Roofs>>,
     climates: Option<Res<BiomeClimateTable>>,
@@ -317,7 +392,8 @@ fn emit_water_and_rain_particles(
     mut seed: Local<u64>,
 ) {
     *seed = seed.wrapping_add(1);
-    if let Some(motion) = player {
+    if let Some(player) = player {
+        let (motion, synced) = player.into_inner();
         let body = &motion.0.body;
         if body.in_water && !*was_in_water {
             spawn_water_splash(&mut pool, body.position, body.velocity.as_vec3(), 12, *seed);
@@ -331,6 +407,14 @@ fn emit_water_and_rain_particles(
                 surface,
                 *seed,
             );
+        }
+        if body.eyes_in_water
+            && synced.is_some_and(|data| data.air_supply <= 0)
+            && seed.is_multiple_of(5)
+        {
+            let eye = body.position + DVec3::new(0.0, 1.2, 0.0);
+            let surface = Some(body.position.y + body.water_height.max(1.5));
+            spawn_underwater_bubble(&mut pool, eye, Vec3::new(0.0, 0.06, 0.0), surface, *seed);
         }
         *was_in_water = body.in_water;
     }
@@ -386,6 +470,7 @@ fn sync_entity_shadows(
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
     entities: Query<(&Motion, &SyncedData, Option<&LocalPlayerBody>), With<Living>>,
+    items: Query<(&ClientEntity, &Motion), Without<Living>>,
     mut shadows: ResMut<EntityShadows>,
     mut casters: Local<Vec<ShadowCaster>>,
 ) {
@@ -398,13 +483,31 @@ fn sync_entity_shadows(
         if local_body.is_some() && first_person {
             continue;
         }
-        if data.is_invisible() || motion.in_water {
+        let feet_in_fluid = store
+            .block(BlockPos::new(
+                motion.current.position.x.floor() as i32,
+                motion.current.position.y.floor() as i32,
+                motion.current.position.z.floor() as i32,
+            ))
+            .ok()
+            .is_some_and(|state| blocks.0.state(state).fluid.is_some());
+        if data.is_invisible() || motion.in_water || feet_in_fluid {
             continue;
         }
         casters.push(ShadowCaster {
             position: motion.current.position,
             radius: 0.45,
             alpha_scale: 1.0,
+        });
+    }
+    for (client, motion) in &items {
+        if client.kind != EntityType::Item || motion.in_water {
+            continue;
+        }
+        casters.push(ShadowCaster {
+            position: motion.current.position,
+            radius: 0.15,
+            alpha_scale: 0.75,
         });
     }
     shadows.update(camera.0, *settings, &casters, |pos| {

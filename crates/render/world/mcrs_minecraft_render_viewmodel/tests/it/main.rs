@@ -16,9 +16,9 @@ use mcrs_minecraft_render_viewmodel::{
     ViewmodelPlugin, ViewmodelState, WorldHeldItems, WorldItemVertex, WorldSpecialVertex,
     append_held_map_quads, append_special_model_quads, bare_arm_base_transform,
     bare_arm_swing_transform, build_arm_mesh, build_held_map_quads, build_special_model_quads,
-    equip_offset, item_swing_transform, load_default_viewmodel_skins, should_show_viewmodel,
-    sync_extracted_viewmodel_state, sync_extracted_world_held_items, use_item_transform,
-    viewmodel_projection, walk_bob_transform,
+    equip_offset, held_item_base_transform, item_swing_transform, load_default_viewmodel_skins,
+    should_show_viewmodel, sync_extracted_viewmodel_state, sync_extracted_world_held_items,
+    use_item_transform, viewmodel_projection, walk_bob_transform,
 };
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_resource_set::vanilla_source;
@@ -143,7 +143,23 @@ fn viewmodel_swing_equip_and_use_animation_curves_match_vanilla_bounds() {
 
     assert!(walk_bob_transform(2.5, 1.0, false).abs_diff_eq(Mat4::IDENTITY, 1e-6));
     assert!(walk_bob_transform(2.5, 0.0, true).abs_diff_eq(Mat4::IDENTITY, 1e-6));
-    assert!(!walk_bob_transform(0.5, 1.0, true).abs_diff_eq(Mat4::IDENTITY, 1e-4));
+    assert!(!walk_bob_transform(0.5, 0.1, true).abs_diff_eq(Mat4::IDENTITY, 1e-4));
+    let bob_walk = walk_bob_transform(0.5, 0.1, true);
+    let bob_t = bob_walk.w_axis.truncate();
+    assert!((bob_t.x + 0.05).abs() < 1e-4, "negated phase tx={bob_t:?}");
+    assert!(bob_t.y <= 1e-5 && bob_t.y >= -0.1001, "ty={bob_t:?}");
+    let (_, bob_rot, _) = bob_walk.to_scale_rotation_translation();
+    let bob_angle_deg = bob_rot.to_axis_angle().1.to_degrees();
+    assert!(
+        bob_angle_deg < 0.7,
+        "bobView rotation at bob=0.1 must stay subtle (~0.3-0.5 deg), got {bob_angle_deg} deg"
+    );
+    let bob_crest = walk_bob_transform(1.0, 0.1, true);
+    assert!(
+        (bob_crest.w_axis.y + 0.1).abs() < 1e-4,
+        "at integer stride ty must reach -bob (-0.1), got {}",
+        bob_crest.w_axis.y
+    );
 
     let bow_start = use_item_transform(ItemUsePose::Bow, 0.0, HandSide::Right);
     let bow_drawn = use_item_transform(ItemUsePose::Bow, 20.0, HandSide::Right);
@@ -189,6 +205,30 @@ fn viewmodel_special_models_generate_geometry_for_shield_trident_map_chest_head(
         trident.len() >= 24,
         "trident needs pole, crossguard, and 3 prong quads, got {}",
         trident.len()
+    );
+    let handheld_display = Mat4::from_translation(Vec3::new(1.13, 3.2, 1.13) / 16.0)
+        * Mat4::from_rotation_y((-90.0_f32).to_radians())
+        * Mat4::from_rotation_z(25.0_f32.to_radians())
+        * Mat4::from_scale(Vec3::splat(0.68))
+        * Mat4::from_translation(Vec3::splat(-0.5));
+    let held_xform = held_item_base_transform(HandSide::Right) * handheld_display;
+    let axe_blade = held_xform.transform_point3(Vec3::new(6.0 / 16.0, 14.0 / 16.0, 0.5));
+    let axe_back = held_xform.transform_point3(Vec3::new(13.0 / 16.0, 13.0 / 16.0, 0.5));
+    assert!(
+        axe_blade.z < axe_back.z,
+        "1P axe blade must face forward (-Z) away from camera: blade={axe_blade:?}, back={axe_back:?}"
+    );
+    let trident_display = Mat4::from_translation(Vec3::new(-3.0, 17.0, 1.0) / 16.0)
+        * Mat4::from_rotation_y((-90.0_f32).to_radians())
+        * Mat4::from_rotation_z(25.0_f32.to_radians())
+        * Mat4::from_translation(Vec3::splat(-0.5))
+        * Mat4::from_scale(Vec3::new(1.0, -1.0, -1.0));
+    let trident_tip = (held_item_base_transform(HandSide::Right) * trident_display)
+        .transform_point3(Vec3::new(0.0, -4.0 / 16.0, 0.0));
+    let trident_ndc = viewmodel_projection(16.0 / 9.0).project_point3(trident_tip);
+    assert!(
+        (0.4..=1.0).contains(&trident_ndc.x) && (-0.2..=0.6).contains(&trident_ndc.y),
+        "1P trident prongs must project in the right-hand viewport: ndc={trident_ndc:?}"
     );
 
     let map_two = build_held_map_quads(HeldMapMode::TwoHanded);

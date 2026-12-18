@@ -11,6 +11,7 @@ pub const MAX_PARTICLES: usize = 4096;
 
 const BLOCK_CHIP_GRAVITY: f32 = 0.04;
 const BLOCK_CHIP_DRAG: f32 = 0.98;
+const BLOCK_CHIP_SHADE: f32 = 0.6;
 const BLOCK_CHIP_MIN_LIFETIME: f32 = 4.0;
 const BLOCK_CHIP_MAX_LIFETIME: f32 = 40.0;
 const MAX_STEP_TICKS: f32 = 2.0;
@@ -290,7 +291,9 @@ pub fn block_chip_sprite_from_info(
     biome_tint: impl Fn(Tint) -> [f32; 3],
 ) -> Option<BlockChipSprite> {
     let preferred = face.unwrap_or(Direction::Up);
-    let picked = if let Some(cube) = info.cube.as_ref() {
+    let picked = if let Some(particle) = info.particle {
+        Some(particle)
+    } else if let Some(cube) = info.cube.as_ref() {
         let cube_face = cube
             .get(direction_face_index(preferred))
             .or_else(|| cube.first())?;
@@ -335,6 +338,14 @@ fn chip_lifetime(rng: &mut Rng) -> f32 {
     (4.0 / (rng.unit() * 0.9 + 0.1)).clamp(BLOCK_CHIP_MIN_LIFETIME, BLOCK_CHIP_MAX_LIFETIME)
 }
 
+fn chip_color(tint: [f32; 3]) -> [f32; 3] {
+    [
+        tint[0] * BLOCK_CHIP_SHADE,
+        tint[1] * BLOCK_CHIP_SHADE,
+        tint[2] * BLOCK_CHIP_SHADE,
+    ]
+}
+
 pub fn spawn_block_break_chips(
     pool: &mut ParticlePool,
     pos: BlockPos,
@@ -343,6 +354,7 @@ pub fn spawn_block_break_chips(
 ) {
     let mut rng = Rng::new(seed);
     let origin = DVec3::new(f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
+    let color = chip_color(sprite.tint);
     for ix in 0..4u8 {
         for iy in 0..4u8 {
             for iz in 0..4u8 {
@@ -351,9 +363,9 @@ pub fn spawn_block_break_chips(
                 let oz = (f32::from(iz) + 0.5) / 4.0;
                 let (uv_min, uv_max) = chip_sub_uv(sprite, &mut rng);
                 let vel = Vec3::new(
-                    (ox - 0.5) * 0.35 + rng.signed() * 0.08,
-                    (oy - 0.5) * 0.35 + 0.12 + rng.unit() * 0.1,
-                    (oz - 0.5) * 0.35 + rng.signed() * 0.08,
+                    (ox - 0.5) * 0.25 + rng.signed() * 0.06,
+                    (oy - 0.5) * 0.25 + 0.10 + rng.unit() * 0.08,
+                    (oz - 0.5) * 0.25 + rng.signed() * 0.06,
                 );
                 let particle = Particle {
                     kind: ParticleKind::BlockChip {
@@ -367,7 +379,7 @@ pub fn spawn_block_break_chips(
                     gravity: BLOCK_CHIP_GRAVITY,
                     drag: BLOCK_CHIP_DRAG,
                     size: 0.1 + rng.unit() * 0.1,
-                    color: sprite.tint,
+                    color,
                     alpha: 1.0,
                     light: 1.0,
                     age: 0.0,
@@ -389,44 +401,43 @@ pub fn spawn_block_hit_chips(
     let mut rng = Rng::new(seed);
     let normal = face.normal();
     let origin = DVec3::new(f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
-    for _ in 0..2 {
-        let mut ox = 0.1 + rng.unit() * 0.8;
-        let mut oy = 0.1 + rng.unit() * 0.8;
-        let mut oz = 0.1 + rng.unit() * 0.8;
-        match face {
-            Direction::Down => oy = -0.1,
-            Direction::Up => oy = 1.1,
-            Direction::North => oz = -0.1,
-            Direction::South => oz = 1.1,
-            Direction::West => ox = -0.1,
-            Direction::East => ox = 1.1,
-        }
-        let (uv_min, uv_max) = chip_sub_uv(sprite, &mut rng);
-        let vel = Vec3::new(
-            normal.x as f32 * 0.14 + rng.signed() * 0.06,
-            normal.y as f32 * 0.14 + 0.08 + rng.unit() * 0.06,
-            normal.z as f32 * 0.14 + rng.signed() * 0.06,
-        );
-        let particle = Particle {
-            kind: ParticleKind::BlockChip {
-                atlas_array: sprite.atlas_array,
-                atlas_layer: sprite.atlas_layer,
-                uv_min,
-                uv_max,
-            },
-            pos: origin + DVec3::new(f64::from(ox), f64::from(oy), f64::from(oz)),
-            velocity: vel,
-            gravity: BLOCK_CHIP_GRAVITY,
-            drag: BLOCK_CHIP_DRAG,
-            size: 0.09 + rng.unit() * 0.07,
-            color: sprite.tint,
-            alpha: 1.0,
-            light: 1.0,
-            age: 0.0,
-            lifetime: chip_lifetime(&mut rng) * 0.6,
-        };
-        let _ = pool.push(ParticlePriority::Essential, particle);
+    let color = chip_color(sprite.tint);
+    let mut ox = 0.1 + rng.unit() * 0.8;
+    let mut oy = 0.1 + rng.unit() * 0.8;
+    let mut oz = 0.1 + rng.unit() * 0.8;
+    match face {
+        Direction::Down => oy = -0.1,
+        Direction::Up => oy = 1.1,
+        Direction::North => oz = -0.1,
+        Direction::South => oz = 1.1,
+        Direction::West => ox = -0.1,
+        Direction::East => ox = 1.1,
     }
+    let (uv_min, uv_max) = chip_sub_uv(sprite, &mut rng);
+    let vel = Vec3::new(
+        normal.x as f32 * 0.06 + rng.signed() * 0.04,
+        normal.y as f32 * 0.06 + 0.04 + rng.unit() * 0.04,
+        normal.z as f32 * 0.06 + rng.signed() * 0.04,
+    );
+    let particle = Particle {
+        kind: ParticleKind::BlockChip {
+            atlas_array: sprite.atlas_array,
+            atlas_layer: sprite.atlas_layer,
+            uv_min,
+            uv_max,
+        },
+        pos: origin + DVec3::new(f64::from(ox), f64::from(oy), f64::from(oz)),
+        velocity: vel,
+        gravity: BLOCK_CHIP_GRAVITY,
+        drag: BLOCK_CHIP_DRAG,
+        size: 0.06 + rng.unit() * 0.06,
+        color,
+        alpha: 1.0,
+        light: 1.0,
+        age: 0.0,
+        lifetime: chip_lifetime(&mut rng) * 0.5,
+    };
+    let _ = pool.push(ParticlePriority::Essential, particle);
 }
 
 pub fn spawn_water_splash(
@@ -756,8 +767,9 @@ mod tests {
 
         let expected_du = (sprite.uv_max[0] - sprite.uv_min[0]) * 0.25;
         let expected_dv = (sprite.uv_max[1] - sprite.uv_min[1]) * 0.25;
+        let expected_color = chip_color(tint);
         for particle in pool.particles() {
-            assert_eq!(particle.color, tint);
+            assert_eq!(particle.color, expected_color);
             assert!((particle.gravity - 0.04).abs() < 1e-6);
             assert!((particle.drag - 0.98).abs() < 1e-6);
             assert!((4.0..=40.0).contains(&particle.lifetime));
@@ -894,5 +906,33 @@ mod tests {
         assert_eq!(picked_part.atlas_array, part_sprite.array);
         assert_eq!(picked_part.atlas_layer, part_sprite.layer);
         assert_eq!(picked_part.tint, foliage_rgb);
+
+        let with_particle = BlockInfo {
+            particle: Some((north_id, Tint::None)),
+            ..quads_only
+        };
+        let picked_particle =
+            block_chip_sprite_from_info(&with_particle, &registry, Some(Direction::Up), |_| {
+                grass_rgb
+            })
+            .unwrap();
+        assert_eq!(picked_particle.atlas_layer, north_sprite.layer);
+        assert_eq!(picked_particle.tint, [1.0, 1.0, 1.0]);
+
+        let mut hit_pool = ParticlePool::default();
+        spawn_block_hit_chips(
+            &mut hit_pool,
+            BlockPos::new(1, 64, 1),
+            Direction::North,
+            picked_particle,
+            99,
+        );
+        assert_eq!(hit_pool.len(), 1);
+        let hit = hit_pool.particles()[0];
+        assert!(
+            hit.pos.z < 1.0,
+            "north hit chip must spawn outside north face"
+        );
+        assert!((0.06..=0.12).contains(&hit.size), "got size {}", hit.size);
     }
 }

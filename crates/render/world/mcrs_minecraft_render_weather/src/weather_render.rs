@@ -33,7 +33,7 @@ pub const RAIN_TEXTURE: &str = "minecraft/textures/environment/rain.png";
 pub const SNOW_TEXTURE: &str = "minecraft/textures/environment/snow.png";
 pub const UNDERWATER_TEXTURE: &str = "minecraft/textures/misc/underwater.png";
 
-const UNDERWATER_ALPHA: f32 = 0.14;
+const UNDERWATER_ALPHA: f32 = 0.10;
 
 const ADDITIVE_BLEND: BlendState = BlendState {
     color: BlendComponent {

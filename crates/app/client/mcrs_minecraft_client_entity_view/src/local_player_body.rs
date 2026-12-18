@@ -1,3 +1,4 @@
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_client_local_player::SwingTrigger;
 use mcrs_minecraft_client_player::{
@@ -10,21 +11,28 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_view::{EntitySlotSystems, EntityViews, FramePosed};
 use mcrs_minecraft_entity_visual::{
-    ClientEntityTick, DEFAULT_SWING_DURATION, Living, Motion, PacketPath, Placement, Rotation,
-    SyncedData,
+    ClientEntityTick, DEFAULT_SWING_DURATION, Living, Motion, PacketPath, Placement,
+    PlayerPoseTicks, Rotation, SyncedData,
 };
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_network::join::ServerProfile;
 use mcrs_minecraft_pose::Pose;
-use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
+use mcrs_minecraft_protocol_clientbound::clientbound::{
+    ClientboundLogin, ClientboundPlayerPosition,
+};
 use mcrs_minecraft_protocol_field::Hand;
+
+#[derive(Resource, Default)]
+struct PendingBodySnap(bool);
 
 pub struct LocalPlayerBodyPlugin;
 
 impl Plugin for LocalPlayerBodyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SwingTrigger>()
+        app.init_resource::<PendingBodySnap>()
+            .add_message::<SwingTrigger>()
             .add_observer(spawn_local_player_body)
+            .add_observer(mark_body_snap_on_teleport)
             .add_systems(
                 FixedUpdate,
                 (feed_local_player_tick, apply_local_player_swing)
@@ -36,6 +44,13 @@ impl Plugin for LocalPlayerBodyPlugin {
                 place_local_player_body.before(EntitySlotSystems),
             );
     }
+}
+
+fn mark_body_snap_on_teleport(
+    _event: On<Received<ClientboundPlayerPosition>>,
+    mut pending: ResMut<PendingBodySnap>,
+) {
+    pending.0 = true;
 }
 
 fn spawn_local_player_body(
@@ -54,6 +69,7 @@ fn spawn_local_player_body(
     };
     commands.spawn((
         host,
+        PlayerPoseTicks::default(),
         LocalPlayerBody,
         CameraEntity,
         EntityViews(0),
@@ -73,14 +89,54 @@ fn views_of(mode: CameraMode, data: &SyncedData, game_mode: GameMode) -> EntityV
     }
 }
 
+fn sync_body_data(source: &SyncedData, mut data: Mut<'_, SyncedData>) {
+    data.reborrow()
+        .map_unchanged(|data| &mut data.pose)
+        .set_if_neq(source.pose);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.health)
+        .set_if_neq(source.health);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.shared_flags)
+        .set_if_neq(source.shared_flags);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.living_flags)
+        .set_if_neq(source.living_flags);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.scale)
+        .set_if_neq(source.scale);
+    data.reborrow()
+        .map_unchanged(|data| &mut data.air_supply)
+        .set_if_neq(source.air_supply);
+}
+
 fn feed_local_player_tick(
-    player: Single<(&PhysicsTransform, &PreviousPosition, Option<&LocalMotion>), With<Player>>,
-    body: Single<(&mut Motion, &mut Living), (With<LocalPlayerBody>, Without<Player>)>,
+    mut pending_snap: Option<ResMut<PendingBodySnap>>,
+    mut last_tick_pos: Local<Option<DVec3>>,
+    player: Single<
+        (
+            &PhysicsTransform,
+            &PreviousPosition,
+            &SyncedData,
+            Option<&LocalMotion>,
+        ),
+        With<Player>,
+    >,
+    body: Single<
+        (&mut Motion, &mut Living, &mut SyncedData),
+        (With<LocalPlayerBody>, Without<Player>),
+    >,
 ) {
-    let (transform, previous, local_motion) = player.into_inner();
-    let (mut motion, mut living) = body.into_inner();
+    let (transform, previous, source, local_motion) = player.into_inner();
+    let (mut motion, mut living, data) = body.into_inner();
     let yaw = transform.rotation.yaw();
     let pitch = transform.rotation.pitch();
+    let flagged = pending_snap
+        .as_deref_mut()
+        .is_some_and(|pending| core::mem::take(&mut pending.0));
+    let teleported =
+        flagged || last_tick_pos.is_some_and(|prev| prev.distance_squared(**previous) > 4.0);
+    *last_tick_pos = Some(transform.translation);
     motion.snap(Placement::new(**previous, yaw, pitch));
     motion.start(
         Some(PacketPath::Linear(transform.translation)),
@@ -90,9 +146,15 @@ fn feed_local_player_tick(
     if let Some(local_motion) = local_motion {
         motion.in_water = local_motion.0.body.in_water;
     }
-    if living.head_yaw != yaw {
+    if teleported {
+        living.body_yaw = yaw;
+        living.previous_body_yaw = yaw;
+        living.head_yaw = yaw;
+        living.previous_head_yaw = yaw;
+    } else if living.head_yaw != yaw {
         living.head_yaw = yaw;
     }
+    sync_body_data(source, data);
 }
 
 fn apply_local_player_swing(
@@ -129,7 +191,7 @@ fn place_local_player_body(
     >,
 ) {
     let (transform, previous, source, game_mode) = player.into_inner();
-    let (mut motion, mut data, mut views) = body.into_inner();
+    let (mut motion, data, mut views) = body.into_inner();
     let yaw = transform.rotation.yaw();
     let placement = Placement::new(
         previous.lerp(transform.translation, time.overstep_fraction_f64()),
@@ -139,24 +201,7 @@ fn place_local_player_body(
     if motion.current != placement {
         motion.current = placement;
     }
-    data.reborrow()
-        .map_unchanged(|data| &mut data.pose)
-        .set_if_neq(source.pose);
-    data.reborrow()
-        .map_unchanged(|data| &mut data.health)
-        .set_if_neq(source.health);
-    data.reborrow()
-        .map_unchanged(|data| &mut data.shared_flags)
-        .set_if_neq(source.shared_flags);
-    data.reborrow()
-        .map_unchanged(|data| &mut data.living_flags)
-        .set_if_neq(source.living_flags);
-    data.reborrow()
-        .map_unchanged(|data| &mut data.scale)
-        .set_if_neq(source.scale);
-    data.reborrow()
-        .map_unchanged(|data| &mut data.air_supply)
-        .set_if_neq(source.air_supply);
+    sync_body_data(source, data);
     views.set_if_neq(views_of(
         *mode,
         source,
@@ -193,6 +238,7 @@ mod tests {
             .spawn((
                 host_living_entity(EntityType::Player, Uuid::default(), Placement::default())
                     .unwrap(),
+                PlayerPoseTicks::default(),
                 LocalPlayerBody,
                 EntityViews(0),
             ))
@@ -383,5 +429,50 @@ mod tests {
             .in_water = false;
         app.world_mut().run_schedule(FixedUpdate);
         assert!(!app.world().get::<Motion>(body).unwrap().in_water);
+    }
+
+    #[test]
+    fn teleporting_mid_session_snaps_local_player_body_yaw_immediately() {
+        let (mut app, player, body) = app_with_body();
+        app.world_mut().run_schedule(FixedUpdate);
+        let target = DVec3::new(30.0, 90.0, -10.0);
+        *app.world_mut().get_mut::<PreviousPosition>(player).unwrap() =
+            PreviousPosition::new(target);
+        {
+            let mut transform = app.world_mut().get_mut::<PhysicsTransform>(player).unwrap();
+            transform.translation = target;
+            transform.rotation = mcrs_minecraft_engine_entity::Rotation::new(-90.0, 5.0);
+        }
+        app.world_mut().run_schedule(PostUpdate);
+        app.world_mut().run_schedule(FixedUpdate);
+        let living = app.world().get::<Living>(body).unwrap();
+        assert_eq!(living.head_yaw, -90.0);
+        assert_eq!(
+            living.body_yaw, -90.0,
+            "3P body_yaw must snap to teleported facing instead of lagging sideways"
+        );
+    }
+
+    #[test]
+    fn swimming_pose_advances_local_player_body_swim_amount() {
+        let (mut app, player, body) = app_with_body();
+        {
+            let mut source = app.world_mut().get_mut::<SyncedData>(player).unwrap();
+            source.pose = Pose::Swimming;
+            source.set_swimming(true);
+        }
+        for _ in 0..12 {
+            app.world_mut().run_schedule(FixedUpdate);
+        }
+        let pose_ticks = app.world().get::<PlayerPoseTicks>(body).unwrap();
+        assert!(
+            pose_ticks.swim_amount >= 0.99,
+            "local player body swim_amount must ramp to 1.0 when swimming, got {}",
+            pose_ticks.swim_amount
+        );
+        assert_eq!(
+            app.world().get::<SyncedData>(body).unwrap().pose,
+            Pose::Swimming
+        );
     }
 }

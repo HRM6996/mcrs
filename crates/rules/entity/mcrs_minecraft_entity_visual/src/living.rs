@@ -44,11 +44,14 @@ impl Living {
     pub fn swing(&mut self, offhand: bool, duration: u32) {
         let duration = duration.max(1);
         if !self.swinging || self.swing_time >= duration / 2 || self.swing_offhand != offhand {
+            if !self.swinging || self.swing_offhand != offhand {
+                self.previous_swing_progress = 0.0;
+                self.swing_progress = 0.0;
+            }
             self.swinging = true;
             self.swing_time = 0;
             self.swing_duration = duration;
             self.swing_offhand = offhand;
-            self.swing_progress = 0.0;
         }
     }
 
@@ -112,5 +115,18 @@ mod tests {
 
         living.swing(true, DEFAULT_SWING_DURATION);
         assert!(living.swing_offhand);
+
+        let mut continuous = Living::new(0.0);
+        continuous.swing(false, DEFAULT_SWING_DURATION);
+        for _ in 0..3 {
+            continuous.advance_swing();
+        }
+        assert!((continuous.swing_progress - 0.5).abs() < 1e-5);
+        continuous.swing(false, DEFAULT_SWING_DURATION);
+        continuous.advance_swing();
+        assert!(
+            (continuous.previous_swing_progress - 0.5).abs() < 1e-5,
+            "same-hand re-trigger must keep prior progress instead of snapping back to 0"
+        );
     }
 }

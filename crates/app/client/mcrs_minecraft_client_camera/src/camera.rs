@@ -233,10 +233,12 @@ impl ViewBob {
             return;
         }
         let xz = DVec2::new(translation.x, translation.z);
-        let step = self
-            .last_xz
-            .map_or(0.0, |prev| xz.distance(prev) as f32)
-            .min(BOB_MAX_STEP);
+        let raw_step = self.last_xz.map_or(0.0, |prev| xz.distance(prev) as f32);
+        let step = if raw_step > BOB_MAX_STEP {
+            0.0
+        } else {
+            raw_step
+        };
         self.last_xz = Some(xz);
         self.previous_walk_dist = self.walk_dist;
         self.previous_amplitude = self.amplitude;
@@ -261,13 +263,14 @@ impl ViewBob {
         }
         let dist =
             self.previous_walk_dist + (self.walk_dist - self.previous_walk_dist) * partial_tick;
-        let phase = dist * core::f32::consts::PI;
+        let phase = -dist * core::f32::consts::PI;
         let sin_p = phase.sin();
         let cos_p = phase.cos();
-        let offset = Vec3::new(sin_p * amp * 0.5, -cos_p.abs() * amp, 0.0);
-        let roll = Quat::from_rotation_z((sin_p * amp * BOB_ROLL_DEGREES).to_radians());
-        let pitch =
-            Quat::from_rotation_x(((cos_p - 0.2).abs() * amp * BOB_PITCH_DEGREES).to_radians());
+        let offset = Vec3::new(-sin_p * amp * 0.5, (cos_p * amp).abs(), 0.0);
+        let roll = Quat::from_rotation_z(-(sin_p * amp * BOB_ROLL_DEGREES).to_radians());
+        let pitch = Quat::from_rotation_x(
+            -(((phase - 0.2).cos() * amp).abs() * BOB_PITCH_DEGREES).to_radians(),
+        );
         (offset, roll * pitch)
     }
 }

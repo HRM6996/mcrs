@@ -86,17 +86,17 @@ fn push_shield_quads(out: &mut Vec<SpecialQuad>) {
     let iron = [0.74, 0.76, 0.79, 1.0];
     let handle = [0.48, 0.33, 0.18, 1.0];
 
-    push_box(out, [2.0, -3.0, 7.5], [14.0, 19.0, 8.5], wood);
-    push_box(out, [5.5, -2.5, 7.42], [6.2, 18.5, 8.58], plank);
-    push_box(out, [9.8, -2.5, 7.42], [10.5, 18.5, 8.58], plank);
+    push_box(out, [-6.0, -11.0, -2.0], [6.0, 11.0, -1.0], wood);
+    push_box(out, [-2.5, -10.5, -2.08], [-1.8, 10.5, -0.92], plank);
+    push_box(out, [1.8, -10.5, -2.08], [2.5, 10.5, -0.92], plank);
 
-    push_box(out, [1.5, 17.5, 7.35], [14.5, 19.5, 8.65], iron);
-    push_box(out, [1.5, -3.5, 7.35], [14.5, -1.5, 8.65], iron);
-    push_box(out, [1.5, -1.5, 7.35], [3.2, 17.5, 8.65], iron);
-    push_box(out, [12.8, -1.5, 7.35], [14.5, 17.5, 8.65], iron);
+    push_box(out, [-6.2, -11.2, -2.12], [6.2, -9.5, -0.88], iron);
+    push_box(out, [-6.2, 9.5, -2.12], [6.2, 11.2, -0.88], iron);
+    push_box(out, [-6.2, -9.5, -2.12], [-4.8, 9.5, -0.88], iron);
+    push_box(out, [4.8, -9.5, -2.12], [6.2, 9.5, -0.88], iron);
 
-    push_box(out, [6.5, 6.5, 7.25], [9.5, 9.5, 7.5], iron);
-    push_box(out, [7.0, 5.0, 8.5], [9.0, 11.0, 13.5], handle);
+    push_box(out, [-1.5, -1.5, -2.2], [1.5, 1.5, -1.95], iron);
+    push_box(out, [-1.0, -3.0, -1.0], [1.0, 3.0, 5.0], handle);
 }
 
 fn push_trident_quads(out: &mut Vec<SpecialQuad>) {
@@ -104,11 +104,11 @@ fn push_trident_quads(out: &mut Vec<SpecialQuad>) {
     let guard = [0.21, 0.49, 0.45, 1.0];
     let tip = [0.46, 0.85, 0.78, 1.0];
 
-    push_box(out, [7.5, -6.0, 7.5], [8.5, 18.0, 8.5], pole);
-    push_box(out, [5.5, 17.0, 7.3], [10.5, 19.0, 8.7], guard);
-    push_box(out, [7.5, 19.0, 7.5], [8.5, 25.0, 8.5], tip);
-    push_box(out, [5.5, 19.0, 7.5], [6.5, 23.0, 8.5], tip);
-    push_box(out, [9.5, 19.0, 7.5], [10.5, 23.0, 8.5], tip);
+    push_box(out, [-0.5, 2.0, -0.5], [0.5, 27.0, 0.5], pole);
+    push_box(out, [-1.5, 0.0, -0.5], [1.5, 2.0, 0.5], guard);
+    push_box(out, [-2.5, -3.0, -0.5], [-1.5, 1.0, 0.5], tip);
+    push_box(out, [-0.5, -4.0, -0.5], [0.5, 0.0, 0.5], tip);
+    push_box(out, [1.5, -3.0, -0.5], [2.5, 1.0, 0.5], tip);
 }
 
 fn chest_palette(texture: &str) -> ([f32; 4], [f32; 4], [f32; 4]) {

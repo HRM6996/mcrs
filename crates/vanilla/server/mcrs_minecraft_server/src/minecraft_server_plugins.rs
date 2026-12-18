@@ -15,7 +15,9 @@ use mcrs_minecraft_engine_player_vitals::PlayerVitalsPlugin;
 use mcrs_minecraft_engine_server::{DimensionWorldsPlugin, ServerCorePlugin, ServerNetworkPlugin};
 use mcrs_minecraft_engine_shared::PersistedAppExt;
 use mcrs_minecraft_engine_world::DimensionBuilders;
-use mcrs_minecraft_vanilla_attributes::{CreativeRangePlugin, SprintAttributePlugin};
+use mcrs_minecraft_vanilla_attributes::{
+    CreativeRangePlugin, EquipmentAttributesPlugin, SprintAttributePlugin,
+};
 use mcrs_minecraft_vanilla_block_place::BlockPlacePlugin;
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
@@ -117,6 +119,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaDeathMessagesPlugin)
             .add(VanillaSprintAttributePlugin)
             .add(VanillaCreativeRangePlugin)
+            .add(VanillaEquipmentAttributesPlugin)
             .add(VanillaItemEntityPlugin)
             .add(VanillaFallingBlockPlugin)
             .add(VanillaBlocksPlugin::default())
@@ -158,6 +161,7 @@ impl Plugin for VanillaEntityAttributesPlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(PlayerAttributesPlugin);
         app.add_dimension_plugin(PlayerVitalsPlugin);
+        app.add_dimension_plugin(crate::ExperienceAwardsPlugin);
         app.add_dimension_plugin(MobAttributesPlugin);
     }
 }
@@ -183,6 +187,14 @@ pub struct VanillaCreativeRangePlugin;
 impl Plugin for VanillaCreativeRangePlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(CreativeRangePlugin);
+    }
+}
+
+pub struct VanillaEquipmentAttributesPlugin;
+
+impl Plugin for VanillaEquipmentAttributesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_dimension_plugin(EquipmentAttributesPlugin);
     }
 }
 

@@ -9,18 +9,22 @@ use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_damage::{Damaged, Died};
 use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_entity::{Player, Transform};
+use mcrs_minecraft_engine_entity_motion_state::MotionState;
+use mcrs_minecraft_engine_mob::Mob;
 use mcrs_minecraft_engine_session::Owner;
-use mcrs_minecraft_engine_tick::{GameTickSystems, TickSet};
+use mcrs_minecraft_engine_tick::TickSet;
+use mcrs_minecraft_entity_data_key::{damage_type_keys::PLAYER_ATTACK, registry_keys::DAMAGE_TYPE};
 use mcrs_minecraft_protocol_clientbound::sound::SoundSource;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_vanilla_weather::LightningSpawned;
+use mcrs_minecraft_vanilla_weather::{LightningSpawned, WeatherTickSet};
 use mcrs_voxel::BlockPos;
 use rustc_hash::FxHashSet;
 
 use crate::encode::{
-    BlockSoundKind, EVENT_GENERIC_DEATH, EVENT_GENERIC_HURT, EVENT_LIGHTNING_IMPACT,
-    EVENT_LIGHTNING_THUNDER, EVENT_PLAYER_DEATH, EVENT_PLAYER_HURT, LIGHTNING_IMPACT_VOLUME,
-    LIGHTNING_THUNDER_VOLUME, block_sound, encode_sound, hearing_range, sound_holder_for,
+    BlockSoundKind, EVENT_ATTACK_STRONG, EVENT_ATTACK_WEAK, EVENT_GENERIC_DEATH,
+    EVENT_GENERIC_HURT, EVENT_LIGHTNING_IMPACT, EVENT_LIGHTNING_THUNDER, EVENT_PLAYER_DEATH,
+    EVENT_PLAYER_HURT, LIGHTNING_IMPACT_VOLUME, LIGHTNING_THUNDER_VOLUME, block_sound,
+    encode_sound, hearing_range, mob_death_sound, mob_hurt_sound, sound_holder_for,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -31,6 +35,9 @@ impl Plugin for VanillaSoundPlugin {
         app.add_dimension_plugin(DimensionSoundPlugin);
     }
 }
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SoundEmitSet;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DimensionSoundPlugin;
@@ -53,7 +60,8 @@ impl Plugin for DimensionSoundPlugin {
                 )
                     .chain()
                     .in_set(TickSet::Output)
-                    .after(GameTickSystems),
+                    .in_set(SoundEmitSet)
+                    .after(WeatherTickSet),
             );
     }
 }
@@ -137,21 +145,59 @@ fn emit_damage_and_death_sounds(
     mut damaged: MessageReader<Damaged>,
     mut died: MessageReader<Died>,
     registries: Option<Res<CurrentRegistries>>,
-    entities: Query<(Option<&Transform>, Has<Player>)>,
+    entities: Query<(
+        Option<&Transform>,
+        Option<&MotionState>,
+        Option<&Mob>,
+        Has<Player>,
+    )>,
     players: Query<(&Owner, Option<&Transform>), With<Player>>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
 ) {
     let regs = registries.as_deref();
+    let player_attack_type = regs
+        .and_then(|r| r.id_of(DAMAGE_TYPE.location(), PLAYER_ATTACK.location()))
+        .map(u32::from);
+
     for hit in damaged.read() {
-        if hit.report.outcome == HitOutcome::Rejected || hit.report.died {
+        if hit.report.outcome == HitOutcome::Rejected {
             continue;
         }
-        let Ok((transform, is_player)) = entities.get(hit.target) else {
+        let Ok((transform, motion, mob, is_player)) = entities.get(hit.target) else {
             continue;
         };
-        let position = transform.map_or(DVec3::ZERO, |t| t.translation);
+        let position = transform
+            .map(|t| t.translation)
+            .or_else(|| motion.map(|m| m.0.body.position))
+            .unwrap_or(DVec3::ZERO);
+
+        if player_attack_type == Some(hit.source.damage_type) {
+            let attack_event = if hit.report.health >= 4.0 {
+                EVENT_ATTACK_STRONG
+            } else {
+                EVENT_ATTACK_WEAK
+            };
+            if let Some(holder) = sound_holder_for(regs, attack_event)
+                && let Some(encoded) = encode_sound(
+                    holder,
+                    SoundSource::Players,
+                    position,
+                    1.0,
+                    1.0,
+                    random_seed(),
+                )
+            {
+                broadcast_in_range(&players, &mut packets, position, 1.0, &encoded);
+            }
+        }
+
+        if hit.report.died {
+            continue;
+        }
         let (event_name, source) = if is_player {
             (EVENT_PLAYER_HURT, SoundSource::Players)
+        } else if let Some(mob) = mob {
+            (mob_hurt_sound(mob.kind.entity_type), SoundSource::Neutral)
         } else {
             (EVENT_GENERIC_HURT, SoundSource::Neutral)
         };
@@ -170,11 +216,13 @@ fn emit_damage_and_death_sounds(
     }
 
     for death in died.read() {
-        let is_player = entities
-            .get(death.target)
-            .is_ok_and(|(_, is_player)| is_player);
+        let entity_info = entities.get(death.target).ok();
+        let is_player = entity_info.is_some_and(|(_, _, _, is_player)| is_player);
+        let mob_kind = entity_info.and_then(|(_, _, mob, _)| mob.map(|m| m.kind.entity_type));
         let (event_name, source) = if is_player {
             (EVENT_PLAYER_DEATH, SoundSource::Players)
+        } else if let Some(kind) = mob_kind {
+            (mob_death_sound(kind), SoundSource::Neutral)
         } else {
             (EVENT_GENERIC_DEATH, SoundSource::Neutral)
         };

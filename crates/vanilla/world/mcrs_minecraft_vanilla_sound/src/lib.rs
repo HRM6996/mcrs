@@ -7,4 +7,4 @@ pub use encode::{
     LIGHTNING_THUNDER_VOLUME, VANILLA_HEARING_BASE, block_sound, encode_sound, hearing_range,
     sound_holder_for,
 };
-pub use plugin::{DimensionSoundPlugin, VanillaSoundPlugin};
+pub use plugin::{DimensionSoundPlugin, SoundEmitSet, VanillaSoundPlugin};

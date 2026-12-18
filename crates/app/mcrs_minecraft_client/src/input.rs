@@ -12,7 +12,7 @@ use mcrs_minecraft_client_camera::CursorFocus;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::{LocalPlayerTick, MovementInput};
 use mcrs_minecraft_client_session::Player;
-use mcrs_minecraft_client_world::attack_input::AttackInput;
+use mcrs_minecraft_client_world::attack_input::{AttackInput, UseInput};
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
@@ -36,12 +36,14 @@ impl Plugin for ClientInputPlugin {
         #[cfg(feature = "dev")]
         let read_movement = read_movement.before(mcrs_minecraft_client_dev::ScriptedFlightSystems);
         app.init_resource::<AttackInput>()
+            .init_resource::<UseInput>()
             .add_systems(PreUpdate, track_cursor_focus)
             .add_systems(FixedUpdate, read_movement)
             .add_systems(
                 RunFixedMainLoop,
                 (
                     read_attack_input,
+                    read_use_input,
                     read_hotbar_keys.run_if(cursor_grabbed_without_screen),
                     read_wheel,
                 )
@@ -143,6 +145,25 @@ fn read_attack_input(
     input.set_if_neq(AttackInput {
         presses,
         down: !screen_open && buttons.pressed(MouseButton::Left),
+        screen_open,
+    });
+}
+
+fn read_use_input(
+    buttons: Res<ButtonInput<MouseButton>>,
+    screens: OpenScreens,
+    cursor: Single<&CursorOptions, With<PrimaryWindow>>,
+    mut input: ResMut<UseInput>,
+) {
+    let screen_open = cursor.grab_mode == CursorGrabMode::None || !screens.none();
+    let presses = if !screen_open && buttons.just_pressed(MouseButton::Right) {
+        input.presses.saturating_add(1)
+    } else {
+        input.presses
+    };
+    input.set_if_neq(UseInput {
+        presses,
+        down: !screen_open && buttons.pressed(MouseButton::Right),
         screen_open,
     });
 }

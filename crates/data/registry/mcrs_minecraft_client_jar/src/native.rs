@@ -1319,11 +1319,12 @@ mod tests {
         #[test]
         fn prism_launcher_jar_path_matches_layout() {
             let base = Path::new("/launcher-root");
+            let id = RELEASE.id;
             assert_eq!(
-                prism_launcher_jar(base, "26.4"),
-                base.join(
-                    "PrismLauncher/libraries/com/mojang/minecraft/26.4/minecraft-26.4-client.jar"
-                )
+                prism_launcher_jar(base, id),
+                base.join(format!(
+                    "PrismLauncher/libraries/com/mojang/minecraft/{id}/minecraft-{id}-client.jar"
+                ))
             );
             #[cfg(windows)]
             if let Some(appdata) = std::env::var_os("APPDATA") {

@@ -505,6 +505,7 @@ fn evaluate_sky(
     clear: ResMut<ClearColor>,
     mut world_fog: ResMut<WorldFog>,
     mut ticks: Local<Vec<i64>>,
+    mut water_vision_ticks: Local<f32>,
 ) {
     environment
         .attributes
@@ -575,13 +576,24 @@ fn evaluate_sky(
         .copied()
         .unwrap_or_default()
         .clamped();
-    let inputs = environment.fog_inputs(
+    let mut inputs = environment.fog_inputs(
         &frame,
         render_distance.0,
         cloud_distance,
         camera.forward().x,
         next_rain_fog,
     );
+    if fog_ctx.medium.0 == CameraMedium::Water {
+        *water_vision_ticks = (*water_vision_ticks + delta_ticks).min(600.0);
+        let vision = if *water_vision_ticks < 100.0 {
+            (*water_vision_ticks / 100.0) * 0.6
+        } else {
+            0.6 + ((*water_vision_ticks - 100.0) / 500.0) * 0.4
+        };
+        inputs.water_fog_end_distance *= vision.max(0.25);
+    } else {
+        *water_vision_ticks = 0.0;
+    }
     let fog = frame.derive_fog_for_medium(&inputs, fog_ctx.medium.0);
     let [red, green, blue] = fog.color;
     clear

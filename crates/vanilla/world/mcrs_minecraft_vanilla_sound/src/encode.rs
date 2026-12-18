@@ -1,6 +1,7 @@
 use bytes::{BufMut, Bytes, BytesMut};
 use glam::DVec3;
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockStateFlags};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSound;
 use mcrs_minecraft_protocol_clientbound::sound::{SoundHolder, SoundSource};
@@ -20,6 +21,80 @@ pub const EVENT_PLAYER_HURT: &str = "minecraft:entity.player.hurt";
 pub const EVENT_PLAYER_DEATH: &str = "minecraft:entity.player.death";
 pub const EVENT_GENERIC_HURT: &str = "minecraft:entity.generic.hurt";
 pub const EVENT_GENERIC_DEATH: &str = "minecraft:entity.generic.death";
+pub const EVENT_ATTACK_STRONG: &str = "minecraft:entity.player.attack.strong";
+pub const EVENT_ATTACK_WEAK: &str = "minecraft:entity.player.attack.weak";
+
+#[must_use]
+pub fn mob_hurt_sound(kind: EntityType) -> &'static str {
+    match kind {
+        EntityType::Pig => "minecraft:entity.pig.hurt",
+        EntityType::Cow => "minecraft:entity.cow.hurt",
+        EntityType::Sheep => "minecraft:entity.sheep.hurt",
+        EntityType::Chicken => "minecraft:entity.chicken.hurt",
+        EntityType::Wolf => "minecraft:entity.wolf.hurt",
+        EntityType::Cat => "minecraft:entity.cat.hurt",
+        EntityType::Horse => "minecraft:entity.horse.hurt",
+        EntityType::Villager => "minecraft:entity.villager.hurt",
+        EntityType::Zombie => "minecraft:entity.zombie.hurt",
+        EntityType::Skeleton => "minecraft:entity.skeleton.hurt",
+        EntityType::Creeper => "minecraft:entity.creeper.hurt",
+        EntityType::Spider | EntityType::CaveSpider => "minecraft:entity.spider.hurt",
+        EntityType::Enderman => "minecraft:entity.enderman.hurt",
+        EntityType::Slime => "minecraft:entity.slime.hurt",
+        EntityType::Witch => "minecraft:entity.witch.hurt",
+        EntityType::IronGolem => "minecraft:entity.iron_golem.hurt",
+        EntityType::Husk => "minecraft:entity.husk.hurt",
+        EntityType::Drowned => "minecraft:entity.drowned.hurt",
+        EntityType::Stray => "minecraft:entity.stray.hurt",
+        EntityType::Pillager => "minecraft:entity.pillager.hurt",
+        EntityType::Rabbit => "minecraft:entity.rabbit.hurt",
+        EntityType::Squid => "minecraft:entity.squid.hurt",
+        EntityType::Dolphin => "minecraft:entity.dolphin.hurt",
+        EntityType::Bee => "minecraft:entity.bee.hurt",
+        EntityType::Fox => "minecraft:entity.fox.hurt",
+        EntityType::Goat => "minecraft:entity.goat.hurt",
+        EntityType::Blaze => "minecraft:entity.blaze.hurt",
+        EntityType::Ghast => "minecraft:entity.ghast.hurt",
+        EntityType::Phantom => "minecraft:entity.phantom.hurt",
+        _ => EVENT_GENERIC_HURT,
+    }
+}
+
+#[must_use]
+pub fn mob_death_sound(kind: EntityType) -> &'static str {
+    match kind {
+        EntityType::Pig => "minecraft:entity.pig.death",
+        EntityType::Cow => "minecraft:entity.cow.death",
+        EntityType::Sheep => "minecraft:entity.sheep.death",
+        EntityType::Chicken => "minecraft:entity.chicken.death",
+        EntityType::Wolf => "minecraft:entity.wolf.death",
+        EntityType::Cat => "minecraft:entity.cat.death",
+        EntityType::Horse => "minecraft:entity.horse.death",
+        EntityType::Villager => "minecraft:entity.villager.death",
+        EntityType::Zombie => "minecraft:entity.zombie.death",
+        EntityType::Skeleton => "minecraft:entity.skeleton.death",
+        EntityType::Creeper => "minecraft:entity.creeper.death",
+        EntityType::Spider | EntityType::CaveSpider => "minecraft:entity.spider.death",
+        EntityType::Enderman => "minecraft:entity.enderman.death",
+        EntityType::Slime => "minecraft:entity.slime.death",
+        EntityType::Witch => "minecraft:entity.witch.death",
+        EntityType::IronGolem => "minecraft:entity.iron_golem.death",
+        EntityType::Husk => "minecraft:entity.husk.death",
+        EntityType::Drowned => "minecraft:entity.drowned.death",
+        EntityType::Stray => "minecraft:entity.stray.death",
+        EntityType::Pillager => "minecraft:entity.pillager.death",
+        EntityType::Rabbit => "minecraft:entity.rabbit.death",
+        EntityType::Squid => "minecraft:entity.squid.death",
+        EntityType::Dolphin => "minecraft:entity.dolphin.death",
+        EntityType::Bee => "minecraft:entity.bee.death",
+        EntityType::Fox => "minecraft:entity.fox.death",
+        EntityType::Goat => "minecraft:entity.goat.death",
+        EntityType::Blaze => "minecraft:entity.blaze.death",
+        EntityType::Ghast => "minecraft:entity.ghast.death",
+        EntityType::Phantom => "minecraft:entity.phantom.death",
+        _ => EVENT_GENERIC_DEATH,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockSoundKind {

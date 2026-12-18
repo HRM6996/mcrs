@@ -6,6 +6,7 @@ mod chat_input;
 mod chat_suggestions;
 mod chat_view;
 mod crosshair;
+mod experience_hud;
 mod game_mode_switcher;
 mod health_hud;
 mod hotbar;
@@ -18,6 +19,7 @@ pub use air_hud::{
 pub use chat::ChatDrawPlugin;
 pub use chat_input::{ChatKeyBind, ChatScreenPlugin};
 pub use crosshair::CrosshairPlugin;
+pub use experience_hud::{ExperienceHudPlugin, ExperienceLayer, progress_fill_width};
 pub use game_mode_switcher::{GameModeSwitcher, GameModeSwitcherPlugin};
 pub use health_hud::HealthHudPlugin;
 pub use hotbar::HotbarPlugin;

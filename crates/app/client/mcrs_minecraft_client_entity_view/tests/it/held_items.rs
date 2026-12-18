@@ -1,12 +1,14 @@
 use bevy::prelude::*;
 use glam::{DVec3, Vec3};
+use mcrs_minecraft_client_entity::ItemEntityStack;
 use mcrs_minecraft_client_entity_view::{
-    CROSSBOW_CHARGE_TICKS, DEFAULT_USE_DURATION_TICKS, LocalPlayerBodyPlugin, ViewmodelSyncPlugin,
-    item_use_duration, posed_hand_item_transform,
+    CROSSBOW_CHARGE_TICKS, DEFAULT_USE_DURATION_TICKS, LocalPlayerBodyPlugin,
+    ThirdPersonItemsPlugin, ViewmodelSyncPlugin, item_use_duration, posed_hand_item_transform,
 };
 use mcrs_minecraft_client_local_player::SwingTrigger;
 use mcrs_minecraft_client_options::ClientOptions;
-use mcrs_minecraft_client_player::{LocalPlayerBody, player_at};
+use mcrs_minecraft_client_player::{LocalPlayerBody, PreviousPosition, player_at};
+use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::{CameraMode, host_living_entity};
 use mcrs_minecraft_engine_slots::{InSlot, Slots};
 use mcrs_minecraft_entity_animation::{
@@ -105,6 +107,15 @@ fn third_person_held_item_transform_tracks_posed_arm_bone() {
     let rest_tip = rest_right.transform_vector3(Vec3::Y);
     let swing_tip = swing_right.transform_vector3(Vec3::Y);
     assert!(
+        rest_tip.z > 0.9,
+        "at yaw 0 (facing +Z), held item +Y should point forward (+Z): rest={rest_tip}"
+    );
+    let rest_up = rest_right.transform_vector3(Vec3::Z);
+    assert!(
+        rest_up.y > 0.9,
+        "at yaw 0, held item +Z should point upward (+Y), not upside down: rest={rest_up}"
+    );
+    assert!(
         rest_tip.dot(swing_tip) < 0.7,
         "swinging arm should rotate held item orientation: rest={rest_tip}, swing={swing_tip}"
     );
@@ -184,6 +195,7 @@ fn viewmodel_sync_gates_visibility_and_drives_swing_and_bobbing() {
         .write_message(SwingTrigger { hand: Hand::Main });
     app.world_mut().run_schedule(FixedUpdate);
     app.world_mut().run_schedule(FixedUpdate);
+    app.world_mut().run_schedule(FixedUpdate);
     app.update();
 
     let state = app.world().resource::<ViewmodelState>();
@@ -198,7 +210,7 @@ fn viewmodel_sync_gates_visibility_and_drives_swing_and_bobbing() {
         "swing trigger should also start third-person swing on LocalPlayerBody"
     );
 
-    for _ in 0..6 {
+    for _ in 0..7 {
         app.world_mut().run_schedule(FixedUpdate);
     }
     app.update();
@@ -208,6 +220,88 @@ fn viewmodel_sync_gates_visibility_and_drives_swing_and_bobbing() {
             .animation
             .main_swing_progress,
         0.0
+    );
+
+    let mut pos = DVec3::new(0.0, 64.0, 0.0);
+    for _ in 0..10 {
+        *app.world_mut().get_mut::<PreviousPosition>(player).unwrap() = PreviousPosition::new(pos);
+        pos.x += 0.215;
+        app.world_mut()
+            .get_mut::<PhysicsTransform>(player)
+            .unwrap()
+            .translation = pos;
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.update();
+    let walk_anim = app.world().resource::<ViewmodelState>().animation;
+    assert!(
+        walk_anim.bob_strength > 0.09 && walk_anim.bob_strength <= 0.1001,
+        "walking bob_strength must converge to 0.1, got {}",
+        walk_anim.bob_strength
+    );
+    let walk_dist_after_walk = walk_anim.walk_distance;
+
+    for _ in 0..5 {
+        *app.world_mut().get_mut::<PreviousPosition>(player).unwrap() = PreviousPosition::new(pos);
+        pos.x += 0.28;
+        app.world_mut()
+            .get_mut::<PhysicsTransform>(player)
+            .unwrap()
+            .translation = pos;
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.update();
+    let sprint_anim = app.world().resource::<ViewmodelState>().animation;
+    assert!(
+        sprint_anim.bob_strength > 0.09 && sprint_anim.bob_strength <= 0.1001,
+        "sprinting bob_strength must stay capped at 0.1, got {}",
+        sprint_anim.bob_strength
+    );
+    assert!(
+        sprint_anim.walk_distance - walk_dist_after_walk > 0.8,
+        "sprinting must advance walk_distance faster"
+    );
+
+    *app.world_mut().get_mut::<PreviousPosition>(player).unwrap() = PreviousPosition::new(pos);
+    app.world_mut().run_schedule(FixedUpdate);
+    app.update();
+    let dist_settled = app
+        .world()
+        .resource::<ViewmodelState>()
+        .animation
+        .walk_distance;
+    for _ in 0..14 {
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.update();
+    let stop_anim = app.world().resource::<ViewmodelState>().animation;
+    assert!(
+        stop_anim.bob_strength < 1e-3,
+        "stopping must decay bob_strength to ~0, got {}",
+        stop_anim.bob_strength
+    );
+    assert!(
+        (stop_anim.walk_distance - dist_settled).abs() < 1e-5,
+        "stopping must freeze walk_distance smoothly"
+    );
+
+    *app.world_mut().get_mut::<PreviousPosition>(player).unwrap() = PreviousPosition::new(pos);
+    pos.x += 25.0;
+    app.world_mut()
+        .get_mut::<PhysicsTransform>(player)
+        .unwrap()
+        .translation = pos;
+    app.world_mut().run_schedule(FixedUpdate);
+    app.update();
+    let tp_anim = app.world().resource::<ViewmodelState>().animation;
+    assert!(
+        tp_anim.bob_strength < 1e-3,
+        "teleport must not spike bob_strength, got {}",
+        tp_anim.bob_strength
+    );
+    assert!(
+        (tp_anim.walk_distance - dist_settled).abs() < 1e-5,
+        "teleport must not jump walk_distance"
     );
 
     app.world_mut().resource_mut::<ClientOptions>().view_bobbing = false;
@@ -334,5 +428,175 @@ fn viewmodel_cache_rebuilds_on_same_length_component_patch_edit() {
         app.world().resource::<ViewmodelState>().revision,
         rev_after_edit,
         "steady state after patch mutation must stabilize again"
+    );
+}
+
+#[test]
+fn dropped_item_entity_emits_bobbing_rotating_world_vertices() {
+    use mcrs_minecraft_entity_visual::{Age, ClientEntity, Motion};
+    use mcrs_minecraft_item_model::item_model_bake::bake_all;
+    use mcrs_minecraft_item_registries::registry_names::RegistryNames;
+    use mcrs_minecraft_item_stack::ItemTemplate;
+    use mcrs_minecraft_item_stack_wire::WireStack;
+    use mcrs_minecraft_registries::CurrentRegistries;
+    use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
+    use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
+    use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+    use mcrs_minecraft_resource_set::vanilla_source::resource_files;
+
+    let pack = ResourceSet::from_files(
+        resource_files()
+            .iter()
+            .map(|(path, bytes)| (path.clone(), bytes.clone())),
+    )
+    .unwrap();
+    let item_models = bake_all(&pack, &mut SpriteRegistry::default()).unwrap();
+    let table = test_item_table();
+    let registries = test_registries().clone();
+    let names = RegistryNames::new(&registries, &table);
+    let template = ItemTemplate::new(Kind(Item::Cobblestone.id().number()), Count::ONE);
+    let wire = WireStack::write(Some(&template), &names).unwrap();
+
+    let mut app = App::new();
+    app.insert_resource(item_models)
+        .insert_resource(table)
+        .insert_resource(CurrentRegistries::new(registries))
+        .add_plugins(ThirdPersonItemsPlugin);
+
+    let item_entity = app
+        .world_mut()
+        .spawn((
+            ClientEntity {
+                network_id: 42,
+                uuid: Uuid::default(),
+                kind: EntityType::Item,
+            },
+            Motion::new(
+                Placement {
+                    position: DVec3::new(10.5, 64.0, 8.5),
+                    ..Placement::default()
+                },
+                DVec3::ZERO,
+            ),
+            Age(0),
+            ItemEntityStack(wire),
+        ))
+        .id();
+
+    app.update();
+    let initial = app
+        .world()
+        .resource::<WorldHeldItems>()
+        .item_vertices
+        .clone();
+    assert!(
+        !initial.is_empty(),
+        "dropped cobblestone item entity must emit WorldHeldItems vertices"
+    );
+    assert_eq!(initial[0].block, [10, 64, 8]);
+
+    app.world_mut().get_mut::<Age>(item_entity).unwrap().0 = 15;
+    app.update();
+    let later = &app.world().resource::<WorldHeldItems>().item_vertices;
+    assert_eq!(later.len(), initial.len());
+    assert_ne!(
+        later, &initial,
+        "dropped item vertices must rotate and bob as Age advances"
+    );
+}
+
+#[test]
+fn viewmodel_main_equip_dips_and_raises_over_weapon_attack_cooldown() {
+    use mcrs_minecraft_attack_cooldown::AttackCounter;
+    use mcrs_minecraft_attribute_key::AttributeBases;
+    use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
+    use mcrs_minecraft_client_world::GuiTick;
+    use mcrs_minecraft_entity_attribute::{AttributeInstances, InstanceEdit};
+
+    let mut app = App::new();
+    app.init_resource::<Time<Fixed>>()
+        .init_resource::<CameraMode>()
+        .init_resource::<HudVisibility>()
+        .init_resource::<ClientOptions>()
+        .init_resource::<ViewmodelState>()
+        .init_resource::<WorldHeldItems>()
+        .insert_resource(GuiTick(100))
+        .add_plugins((LocalPlayerBodyPlugin, ViewmodelSyncPlugin));
+
+    let bases = AttributeBases::new(&[Attribute::AttackSpeed], &[]);
+    let mut attrs = AttributeInstances::new(bases);
+    let _ = attrs.apply(Attribute::AttackSpeed, &InstanceEdit::SetBase(1.0));
+
+    let player = app
+        .world_mut()
+        .spawn((
+            player_at(DVec3::new(0.0, 64.0, 0.0), 0.0, 0.0),
+            SyncedData::default(),
+            PlayerGameMode(GameMode::Survival),
+            AttackCounter { reset_at: 0 },
+            attrs,
+        ))
+        .id();
+
+    app.world_mut().run_schedule(FixedUpdate);
+    app.update();
+    assert!(
+        (app.world()
+            .resource::<ViewmodelState>()
+            .animation
+            .main_equip_progress
+            - 1.0)
+            .abs()
+            < 1e-4,
+        "fully charged weapon starts raised at 1.0"
+    );
+
+    app.world_mut()
+        .get_mut::<AttackCounter>(player)
+        .unwrap()
+        .reset_at = 100;
+    for step in 1..=4 {
+        app.world_mut().resource_mut::<GuiTick>().0 = 100 + step;
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.update();
+    let dipped = app
+        .world()
+        .resource::<ViewmodelState>()
+        .animation
+        .main_equip_progress;
+    assert!(
+        dipped < 0.05,
+        "axe must dip near bottom right after swing, got {dipped}"
+    );
+
+    for step in 5..=10 {
+        app.world_mut().resource_mut::<GuiTick>().0 = 100 + step;
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.update();
+    let mid = app
+        .world()
+        .resource::<ViewmodelState>()
+        .animation
+        .main_equip_progress;
+    assert!(
+        mid > dipped && (mid - 0.125).abs() < 1e-4,
+        "axe should follow cubic charge curve at tick 10 (0.5^3 = 0.125), got {mid}"
+    );
+
+    for step in 11..=21 {
+        app.world_mut().resource_mut::<GuiTick>().0 = 100 + step;
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.update();
+    let charged = app
+        .world()
+        .resource::<ViewmodelState>()
+        .animation
+        .main_equip_progress;
+    assert!(
+        (charged - 1.0).abs() < 1e-4,
+        "axe must reach full height 1.0 after 20 ticks, got {charged}"
     );
 }

@@ -1,7 +1,8 @@
-use core::f32::consts::{FRAC_PI_2, PI};
+use core::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
 use glam::{Affine3A, DVec3, Mat3, Mat4, Vec3};
+use mcrs_minecraft_client_entity::ItemEntityStack;
 use mcrs_minecraft_client_player::LocalPlayerBody;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
@@ -12,7 +13,7 @@ use mcrs_minecraft_entity_view::{
     CpuAnimation, EntityAssets, EntityClock, EntitySlot, EntitySlotSystems, EntityViews,
     PlayerModel,
 };
-use mcrs_minecraft_entity_visual::{ClientEntity, Equipment, Living, Motion, SyncedData};
+use mcrs_minecraft_entity_visual::{Age, ClientEntity, Equipment, Living, Motion, SyncedData};
 use mcrs_minecraft_entity_visual_frame::EntityLight;
 use mcrs_minecraft_inventory_player::OFF_HAND;
 use mcrs_minecraft_item_equipment::EquipmentSlot;
@@ -20,6 +21,7 @@ use mcrs_minecraft_item_model::case_links::CaseLinks;
 use mcrs_minecraft_item_model::item_model_asset::DisplayContext;
 use mcrs_minecraft_item_model::item_model_bake::ItemModels;
 use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
+use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::{Count, ItemStack, ItemTemplate, Kind, Patch};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -73,9 +75,7 @@ fn hand_transform_from_bones(
     let entity_to_block = Mat4::from_mat3_translation(entity_linear, entity_translation);
 
     let bone_at_pivot = Mat4::from(bone_affine) * Mat4::from_translation(bone.pivot);
-    let hand_attachment = Mat4::from_scale(Vec3::splat(16.0))
-        * Mat4::from_rotation_x(-FRAC_PI_2)
-        * Mat4::from_rotation_y(PI);
+    let hand_attachment = Mat4::from_scale(Vec3::splat(16.0)) * Mat4::from_rotation_x(-FRAC_PI_2);
 
     Some((
         block_ivec.to_array(),
@@ -410,23 +410,173 @@ fn flush_held_items(held: &mut WorldHeldItems, scratch: &PoseScratch) {
     }
 }
 
+type DroppedItemQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ClientEntity,
+        &'static Motion,
+        &'static Age,
+        &'static ItemEntityStack,
+        Option<&'static EntityLight>,
+    ),
+>;
+
+fn item_bob_offset(network_id: i32) -> f32 {
+    let mut hash = (network_id as u32).wrapping_mul(0x9E37_79B1);
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x85EB_CA6B);
+    (hash as f32 / u32::MAX as f32) * TAU
+}
+
+fn dropped_cluster_count(stack_count: u8) -> usize {
+    match stack_count {
+        0 => 0,
+        1 => 1,
+        2..=16 => 2,
+        17..=32 => 3,
+        33..=48 => 4,
+        _ => 5,
+    }
+}
+
+fn append_dropped_item(
+    stack: &ItemStack,
+    position: DVec3,
+    age_ticks: f32,
+    network_id: i32,
+    light: [f32; 2],
+    sources: ItemSources<'_>,
+    scratch: &mut PoseScratch,
+) {
+    let view = StackWithTable::new(stack, sources.table);
+    let context = ItemModelContext::new(DisplayContext::Ground);
+    let resolved = sources.item_models.resolve_stack(
+        view,
+        sources.registries.map(|registries| &**registries),
+        sources.links,
+        context,
+    );
+    if resolved.layers.is_empty() && resolved.specials.is_empty() {
+        return;
+    }
+
+    let mut min_y = f32::INFINITY;
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    for layer in &resolved.layers {
+        let Some(baked) = sources.item_models.model(layer.model) else {
+            continue;
+        };
+        let display = baked.context_matrix(DisplayContext::Ground);
+        for quad in &baked.quads {
+            for pos in &quad.positions {
+                let p = display.transform_point3(*pos);
+                min_y = min_y.min(p.y);
+                min_z = min_z.min(p.z);
+                max_z = max_z.max(p.z);
+            }
+        }
+    }
+    let lift = if min_y.is_finite() {
+        -min_y + 0.0625
+    } else {
+        0.1875
+    };
+    let z_size = if min_z.is_finite() && max_z.is_finite() {
+        (max_z - min_z).max(0.0)
+    } else {
+        0.25
+    };
+    let bob_offset = item_bob_offset(network_id);
+    let hover = (age_ticks / 10.0 + bob_offset).sin() * 0.1 + 0.1;
+    let spin = age_ticks / 20.0 + bob_offset;
+
+    let block_ivec = position.floor().as_ivec3();
+    let frac = (position - block_ivec.as_dvec3()).as_vec3();
+    let base = Mat4::from_translation(frac + Vec3::new(0.0, hover + lift, 0.0))
+        * Mat4::from_rotation_y(spin);
+    let block = block_ivec.to_array();
+
+    let copies = dropped_cluster_count(stack.count().get());
+    let flat = z_size <= 0.0625;
+    let spread_z = z_size * 1.5;
+    for copy in 0..copies {
+        let offset = if copy == 0 {
+            if flat && copies > 1 {
+                Vec3::new(0.0, 0.0, -spread_z * (copies - 1) as f32 * 0.5)
+            } else {
+                Vec3::ZERO
+            }
+        } else {
+            let mut h = (network_id as u32)
+                .wrapping_add(copy as u32 * 0x9E37_79B9)
+                .wrapping_mul(0x27D4_EB2D);
+            let mut next = || {
+                h ^= h >> 15;
+                h = h.wrapping_mul(0x85EB_CA6B);
+                (h as f32 / u32::MAX as f32) * 2.0 - 1.0
+            };
+            if flat {
+                Vec3::new(
+                    next() * 0.075,
+                    next() * 0.075,
+                    spread_z * (copy as f32 - (copies - 1) as f32 * 0.5),
+                )
+            } else {
+                Vec3::new(next() * 0.15, next() * 0.15, next() * 0.15)
+            }
+        };
+        let entity_matrix = base * Mat4::from_translation(offset);
+        for layer in &resolved.layers {
+            let Some(baked) = sources.item_models.model(layer.model) else {
+                continue;
+            };
+            let transform = entity_matrix * baked.context_matrix(DisplayContext::Ground);
+            append_world_item_vertices(
+                &baked.quads,
+                &layer.tints,
+                block,
+                transform,
+                light,
+                &mut scratch.items,
+            );
+        }
+        for special in &resolved.specials {
+            let display_xform = sources
+                .item_models
+                .model(special.properties)
+                .map_or(Mat4::IDENTITY, |props| {
+                    props.context_matrix(DisplayContext::Ground)
+                });
+            scratch.special_quads.clear();
+            append_special_model_quads(&special.model, &mut scratch.special_quads);
+            let transform = entity_matrix * display_xform * special.transform;
+            append_world_special_vertices(
+                &scratch.special_quads,
+                block,
+                transform,
+                light,
+                &mut scratch.specials,
+            );
+        }
+    }
+}
+
 fn sync_third_person_held_items(
     mut held: ResMut<WorldHeldItems>,
     resources: WorldItemResources<'_>,
     local_player: Query<(&Slots, &Selected), With<Player>>,
     stacks: Query<(&Kind, &Count, &Patch)>,
     mut bodies: PlayerBodyQuery<'_, '_>,
+    dropped_items: DroppedItemQuery<'_, '_>,
     mut scratch: Local<PoseScratch>,
 ) {
     scratch.items.clear();
     scratch.specials.clear();
 
     let (entity_assets, clock, item_models, table, registries, links) = resources;
-    let (Some(entity_assets), Some(item_models), Some(table)) = (
-        entity_assets.as_deref(),
-        item_models.as_deref(),
-        table.as_deref(),
-    ) else {
+    let (Some(item_models), Some(table)) = (item_models.as_deref(), table.as_deref()) else {
         flush_held_items(&mut held, &scratch);
         return;
     };
@@ -438,83 +588,115 @@ fn sync_third_person_held_items(
         links: links.as_deref(),
     };
     let partial_tick = clock.map_or(0.0, |clock| clock.partial_tick);
-    let local_hands = local_player.single().ok().map(|(slots, selected)| {
-        let main = stack_from_entity(slots.get(usize::from(selected.0)), &stacks, table);
-        let off = stack_from_entity(slots.get(usize::from(OFF_HAND)), &stacks, table);
-        (main, off)
-    });
 
-    for (
-        client,
-        motion,
-        data,
-        living,
-        equipment,
-        entity_light,
-        views,
-        model,
-        slot,
-        animation,
-        is_local,
-    ) in &mut bodies
-    {
-        if client.kind != EntityType::Player
-            || views.is_some_and(|views| (views.0 & EntityViews::WORLD.0) == 0)
-            || (!is_local && data.is_invisible())
+    if let Some(entity_assets) = entity_assets.as_deref() {
+        let local_hands = local_player.single().ok().map(|(slots, selected)| {
+            let main = stack_from_entity(slots.get(usize::from(selected.0)), &stacks, table);
+            let off = stack_from_entity(slots.get(usize::from(OFF_HAND)), &stacks, table);
+            (main, off)
+        });
+
+        for (
+            client,
+            motion,
+            data,
+            living,
+            equipment,
+            entity_light,
+            views,
+            model,
+            slot,
+            animation,
+            is_local,
+        ) in &mut bodies
         {
-            continue;
-        }
-        let remote_hands = (!is_local).then(|| equipment_hands(equipment, table));
-        let (main_stack, off_stack) = if is_local {
-            match local_hands.as_ref() {
-                Some((main, off)) => (main.as_ref(), off.as_ref()),
-                None => (None, None),
+            if client.kind != EntityType::Player
+                || views.is_some_and(|views| (views.0 & EntityViews::WORLD.0) == 0)
+                || (!is_local && data.is_invisible())
+            {
+                continue;
             }
-        } else {
-            match remote_hands.as_ref() {
-                Some((main, off)) => (main.as_ref(), off.as_ref()),
-                None => (None, None),
+            let remote_hands = (!is_local).then(|| equipment_hands(equipment, table));
+            let (main_stack, off_stack) = if is_local {
+                match local_hands.as_ref() {
+                    Some((main, off)) => (main.as_ref(), off.as_ref()),
+                    None => (None, None),
+                }
+            } else {
+                match remote_hands.as_ref() {
+                    Some((main, off)) => (main.as_ref(), off.as_ref()),
+                    None => (None, None),
+                }
+            };
+            if main_stack.is_none() && off_stack.is_none() {
+                continue;
             }
-        };
-        if main_stack.is_none() && off_stack.is_none() {
-            continue;
+            let (Some(slot), Some(mut animation)) = (slot, animation) else {
+                continue;
+            };
+            let Some(pack_entity) = entity_assets
+                .pack
+                .entities
+                .get(usize::from(slot.definition))
+            else {
+                continue;
+            };
+            let Some((slim, geometry)) = select_player_geometry(&pack_entity.geometries, model)
+            else {
+                continue;
+            };
+
+            scratch.evaluate_bones(
+                slot.definition,
+                slim,
+                &pack_entity.rig,
+                geometry,
+                animation.bypass_change_detection(),
+            );
+
+            let sampled = entity_light.copied().unwrap_or(EntityLight::OPEN_SKY);
+            let posed = PosedPlayer {
+                geometry,
+                position: motion.frame_position(partial_tick),
+                body_yaw: player_body_yaw(living, motion, partial_tick),
+                scale: (data.scale as f32).max(0.01),
+                light: [
+                    f32::from(sampled.block.min(15)) * 16.0,
+                    f32::from(sampled.sky.min(15)) * 16.0,
+                ],
+                using: data.is_using_item(),
+                active_offhand: (data.living_flags & (1 << 1)) != 0,
+            };
+            append_player_hands(&posed, main_stack, off_stack, sources, &mut scratch);
         }
-        let (Some(slot), Some(mut animation)) = (slot, animation) else {
-            continue;
-        };
-        let Some(pack_entity) = entity_assets
-            .pack
-            .entities
-            .get(usize::from(slot.definition))
-        else {
-            continue;
-        };
-        let Some((slim, geometry)) = select_player_geometry(&pack_entity.geometries, model) else {
-            continue;
-        };
+    }
 
-        scratch.evaluate_bones(
-            slot.definition,
-            slim,
-            &pack_entity.rig,
-            geometry,
-            animation.bypass_change_detection(),
-        );
-
-        let sampled = entity_light.copied().unwrap_or(EntityLight::OPEN_SKY);
-        let posed = PosedPlayer {
-            geometry,
-            position: motion.frame_position(partial_tick),
-            body_yaw: player_body_yaw(living, motion, partial_tick),
-            scale: (data.scale as f32).max(0.01),
-            light: [
+    if let Some(registries) = registries.as_deref() {
+        let names = RegistryNames::new(registries, table);
+        for (client, motion, age, item_stack, entity_light) in &dropped_items {
+            if client.kind != EntityType::Item || item_stack.0.count() <= 0 {
+                continue;
+            }
+            let Ok(Some(template)) = item_stack.0.read(&names) else {
+                continue;
+            };
+            let stack = ItemStack::normalize(template, table.prototypes());
+            let sampled = entity_light.copied().unwrap_or(EntityLight::OPEN_SKY);
+            let light = [
                 f32::from(sampled.block.min(15)) * 16.0,
                 f32::from(sampled.sky.min(15)) * 16.0,
-            ],
-            using: data.is_using_item(),
-            active_offhand: (data.living_flags & (1 << 1)) != 0,
-        };
-        append_player_hands(&posed, main_stack, off_stack, sources, &mut scratch);
+            ];
+            let age_ticks = age.0 as f32 + partial_tick;
+            append_dropped_item(
+                &stack,
+                motion.frame_position(partial_tick),
+                age_ticks,
+                client.network_id,
+                light,
+                sources,
+                &mut scratch,
+            );
+        }
     }
 
     flush_held_items(&mut held, &scratch);

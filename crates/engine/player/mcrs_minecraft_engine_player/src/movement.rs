@@ -1,7 +1,7 @@
 use bevy_app::{FixedPostUpdate, FixedUpdate, Plugin};
 use bevy_ecs::prelude::{
-    Changed, DetectChangesMut, Entity, Message, MessageReader, MessageWriter, Mut, On, Populated,
-    Query, Res, With, Without, on_message,
+    Changed, DetectChangesMut, Entity, Has, Message, MessageReader, MessageWriter, Mut, On,
+    Populated, Query, Res, With, on_message,
 };
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_math::DVec3;
@@ -129,56 +129,94 @@ fn write_movement(
 ) {
     writer.write(PlayerMovement {
         entity,
-        position,
-        look,
-        on_ground: on_ground.map(ClientOnGround),
+        kind: MovementKind::Move {
+            position,
+            look,
+            on_ground: on_ground.map(ClientOnGround),
+        },
     });
+}
+
+enum MovementKind {
+    Move {
+        position: Option<DVec3>,
+        look: Option<Rotation>,
+        on_ground: Option<ClientOnGround>,
+    },
+    AcceptTeleport {
+        id: i32,
+        position: DVec3,
+    },
 }
 
 #[derive(Message)]
 pub struct PlayerMovement {
     entity: Entity,
-    position: Option<DVec3>,
-    look: Option<Rotation>,
-    on_ground: Option<ClientOnGround>,
+    kind: MovementKind,
 }
 
 pub fn process_movement(
     mut reader: MessageReader<PlayerMovement>,
-    mut query: Query<
-        (
-            &Owner,
-            Mut<TeleportState>,
-            Mut<Transform>,
-            Mut<ClientOnGround>,
-        ),
-        Without<UnloadedClient>,
-    >,
+    mut query: Query<(
+        &Owner,
+        Mut<TeleportState>,
+        Mut<Transform>,
+        Option<Mut<ClientOnGround>>,
+        Has<UnloadedClient>,
+    )>,
     time: Res<GameTime>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
 ) {
     for movement in reader.read() {
-        let Ok((owner, mut state, mut transform, mut on_ground)) = query.get_mut(movement.entity)
+        let Ok((owner, mut state, mut transform, on_ground, unloaded)) =
+            query.get_mut(movement.entity)
         else {
             continue;
         };
-        if state.pending().is_some() {
-            if let Some(destination) = state.resend_due(*time) {
-                let id = state.sent(destination, *time);
-                packets.write(resend(owner, id, destination, transform.rotation));
+        match movement.kind {
+            MovementKind::AcceptTeleport { id, position } => match state.accept(id, position) {
+                AcceptOutcome::Mismatch { destination } => {
+                    let id = state.sent(destination, *time);
+                    packets.write(correction(owner, id, destination));
+                }
+                AcceptOutcome::Invalid => {
+                    packets.write(to(
+                        owner.0,
+                        PacketPayload::Disconnect(Text::translate(
+                            "multiplayer.disconnect.invalid_player_movement",
+                            vec![],
+                        )),
+                    ));
+                }
+                AcceptOutcome::Confirmed | AcceptOutcome::Ignored => {}
+            },
+            MovementKind::Move {
+                position,
+                look,
+                on_ground: reported_ground,
+            } => {
+                if unloaded {
+                    continue;
+                }
+                if state.pending().is_some() {
+                    if let Some(destination) = state.resend_due(*time) {
+                        let id = state.sent(destination, *time);
+                        packets.write(resend(owner, id, destination, transform.rotation));
+                    }
+                    continue;
+                }
+                if let Some(position) = position {
+                    transform.set_if_neq(transform.with_translation(reachable(position)));
+                }
+                if let Some(look) = look {
+                    transform.set_if_neq(transform.with_rotation(look));
+                }
+                if let (Some(mut on_ground), Some(reported)) = (on_ground, reported_ground) {
+                    on_ground.set_if_neq(reported);
+                }
+                state.sync(*transform);
             }
-            continue;
         }
-        if let Some(position) = movement.position {
-            transform.set_if_neq(transform.with_translation(reachable(position)));
-        }
-        if let Some(look) = movement.look {
-            transform.set_if_neq(transform.with_rotation(look));
-        }
-        if let Some(reported) = movement.on_ground {
-            on_ground.set_if_neq(reported);
-        }
-        state.sync(*transform);
     }
 }
 
@@ -239,32 +277,18 @@ fn teleport(
 
 fn handle_accept_teleportation(
     event: On<Received<ServerboundAcceptTeleportation>>,
-    mut players: Query<(&Owner, &mut TeleportState)>,
-    time: Res<GameTime>,
-    mut packets: MessageWriter<OutboundPlayerPacket>,
+    mut writer: MessageWriter<PlayerMovement>,
 ) {
     let Some(accept) = event.packet() else {
         return;
     };
-    let Ok((owner, mut state)) = players.get_mut(event.entity) else {
-        return;
-    };
-    match state.accept(accept.teleport_id.0, accept.position.into()) {
-        AcceptOutcome::Mismatch { destination } => {
-            let id = state.sent(destination, *time);
-            packets.write(correction(owner, id, destination));
-        }
-        AcceptOutcome::Invalid => {
-            packets.write(to(
-                owner.0,
-                PacketPayload::Disconnect(Text::translate(
-                    "multiplayer.disconnect.invalid_player_movement",
-                    vec![],
-                )),
-            ));
-        }
-        AcceptOutcome::Confirmed | AcceptOutcome::Ignored => {}
-    }
+    writer.write(PlayerMovement {
+        entity: event.entity,
+        kind: MovementKind::AcceptTeleport {
+            id: accept.teleport_id.0,
+            position: accept.position.into(),
+        },
+    });
 }
 
 #[cfg(test)]
@@ -329,9 +353,11 @@ mod tests {
     fn movement(entity: Entity, position: DVec3) -> PlayerMovement {
         PlayerMovement {
             entity,
-            position: Some(position),
-            look: None,
-            on_ground: None,
+            kind: MovementKind::Move {
+                position: Some(position),
+                look: None,
+                on_ground: None,
+            },
         }
     }
 
@@ -420,6 +446,7 @@ mod tests {
             player,
             body.into(),
         ));
+        world.run_system_once(process_movement).unwrap();
 
         assert_eq!(
             world.get::<Transform>(player),
@@ -429,6 +456,69 @@ mod tests {
         let pending = world.get::<TeleportState>(player).unwrap().pending();
         assert!(pending.is_some());
         assert_eq!(sent_ids(&mut world).len(), 1);
+    }
+
+    #[test]
+    fn pre_teleport_move_in_same_tick_as_accept_does_not_overwrite_teleport_destination() {
+        use mcrs_minecraft_core::Look;
+        use mcrs_minecraft_protocol::Encode;
+        use mcrs_minecraft_protocol_serverbound::MoveFlags;
+
+        let dry_land = Transform::default().with_translation(DVec3::new(2.2, 90.0, -9.5));
+        let stale_water = DVec3::new(0.5, 86.0, 0.5);
+        let mut world = movement_world();
+        world.add_observer(handle_move_pos);
+        world.add_observer(handle_accept_teleportation);
+        let mut state = TeleportState::default();
+        let id = state.sent(dry_land, GameTime(0));
+        let player = world
+            .spawn((
+                Owner(PlayerSession(1)),
+                dry_land,
+                state,
+                ClientOnGround::default(),
+            ))
+            .id();
+
+        let mut move_body = Vec::new();
+        ServerboundMovePlayerPos {
+            position: stale_water.into(),
+            flags: MoveFlags::new(),
+        }
+        .encode(&mut move_body)
+        .unwrap();
+        let mut accept_body = Vec::new();
+        ServerboundAcceptTeleportation {
+            teleport_id: id.into(),
+            position: dry_land.translation.into(),
+            look: Look::default(),
+        }
+        .encode(&mut accept_body)
+        .unwrap();
+
+        world.trigger(Received::<ServerboundMovePlayerPos>::new(
+            player,
+            move_body.into(),
+        ));
+        world.trigger(Received::<ServerboundAcceptTeleportation>::new(
+            player,
+            accept_body.into(),
+        ));
+        world.run_system_once(process_movement).unwrap();
+
+        assert_eq!(
+            world.get::<Transform>(player).unwrap().translation,
+            dry_land.translation,
+            "stale pre-teleport move must be discarded rather than pulling player back into water"
+        );
+        assert!(
+            world
+                .get::<TeleportState>(player)
+                .unwrap()
+                .pending()
+                .is_none(),
+            "teleport must be confirmed"
+        );
     }
 
     #[test]

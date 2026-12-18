@@ -10,7 +10,7 @@ use mcrs_minecraft_engine_dimension::{
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_shared::Weather;
-use mcrs_minecraft_engine_tick::{GameTickSystems, tick_runs_normally};
+use mcrs_minecraft_engine_tick::{GameTickSystems, TickSet, tick_runs_normally};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
@@ -42,6 +42,12 @@ impl Plugin for VanillaWeatherPlugin {
     }
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WeatherTickSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WeatherJoinSet;
+
 #[derive(Clone, Copy, Default)]
 pub struct DimensionWeatherPlugin;
 
@@ -56,9 +62,14 @@ impl Plugin for DimensionWeatherPlugin {
                 (sync_host_weather, tick_weather)
                     .chain()
                     .run_if(tick_runs_normally)
-                    .in_set(GameTickSystems),
+                    .in_set(GameTickSystems)
+                    .in_set(TickSet::Output)
+                    .in_set(WeatherTickSet),
             )
-            .add_systems(Update, sync_weather_to_joined_players);
+            .add_systems(
+                Update,
+                sync_weather_to_joined_players.in_set(WeatherJoinSet),
+            );
     }
 }
 

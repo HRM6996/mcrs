@@ -128,8 +128,22 @@ pub struct KiraAudioSink {
 impl KiraAudioSink {
     #[must_use]
     pub fn new(assets: Option<LocalAssetIndex>) -> Self {
-        let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default()).ok();
-        Self::build(manager, assets)
+        let has_assets = assets.is_some();
+        let manager = match AudioManager::<DefaultBackend>::new(AudioManagerSettings::default()) {
+            Ok(manager) => Some(manager),
+            Err(error) => {
+                bevy::log::warn!("client audio backend failed to initialize: {error}");
+                None
+            }
+        };
+        let sink = Self::build(manager, assets);
+        bevy::log::info!(
+            available = sink.is_available(),
+            has_assets,
+            catalog_events = sink.catalog.len(),
+            "client audio initialized"
+        );
+        sink
     }
 
     #[must_use]

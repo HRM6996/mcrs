@@ -16,6 +16,7 @@ use mcrs_minecraft_entity_visual::Motion;
 use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntity, ClientboundLevelEvent, ClientboundSound, ClientboundSoundEntity,
+    ClientboundTakeItemEntity,
 };
 use mcrs_minecraft_protocol_clientbound::sound::SoundHolder;
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -50,6 +51,7 @@ impl Plugin for ClientAudioPlugin {
             .add_observer(on_clientbound_sound_entity)
             .add_observer(on_level_event)
             .add_observer(on_add_entity)
+            .add_observer(on_take_item_entity)
             .add_systems(
                 Update,
                 (
@@ -204,6 +206,26 @@ fn on_add_entity(
     if packet.kind == EntityType::LightningBolt {
         reactive.queue_thunder_fallback(packet.pos);
     }
+}
+
+fn on_take_item_entity(
+    event: On<Received<ClientboundTakeItemEntity>>,
+    mut engine: ResMut<AudioEngine>,
+) {
+    if event.packet().is_none() {
+        return;
+    }
+    let seed = engine.next_seed();
+    let jitter = ((seed.unsigned_abs() % 1000) as f32) / 1000.0;
+    engine.play_sound(PlaySoundRequest {
+        event: "minecraft:entity.item.pickup".to_owned(),
+        category: SoundCategory::Players,
+        position: None,
+        volume: 0.2,
+        pitch: 1.0 + jitter * 0.8,
+        fixed_range: None,
+        seed,
+    });
 }
 
 fn reset_on_session_boundary(
