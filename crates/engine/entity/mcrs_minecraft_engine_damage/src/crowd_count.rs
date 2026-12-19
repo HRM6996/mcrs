@@ -30,17 +30,12 @@ pub(crate) struct CrowdCount {
 }
 
 impl CrowdCount {
-    pub(crate) fn overcrowded(
-        &self,
-        members: &[CrowdMember],
-        own: EntityUuid,
-        dead: &[EntityUuid],
-    ) -> bool {
+    pub(crate) fn overcrowded(&self, members: &[CrowdMember], dead: &[EntityUuid]) -> bool {
         let mut count = i64::from(self.candidates);
         let mut free = i64::from(self.free);
         let listed = members.get(self.start..self.end).unwrap_or_default();
         for member in listed {
-            if member.key < own && dead.contains(&member.key) {
+            if dead.binary_search(&member.key).is_ok() {
                 count -= 1;
                 free -= i64::from(member.seat == Seat::Free);
             }

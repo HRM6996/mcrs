@@ -164,7 +164,7 @@ fn apply_group(
         let members: &[CrowdMember] = &pending.members;
         if request
             .crowd
-            .is_some_and(|crowd| !crowd.overcrowded(members, order.target, dead))
+            .is_some_and(|crowd| !crowd.overcrowded(members, dead))
         {
             continue;
         }
