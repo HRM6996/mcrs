@@ -176,7 +176,7 @@ Observed (fixture, sections 4.2, 4.3, 4.4, F3, G, H and I):
 - No connected side, one side, two sides that are not opposite, or three sides: the wall has a post.
 - The sides `E` and `W` and nothing above: no post.
 - A wall with `up=true` and arms along the line above a wall with `E` and `W` (or all four sides):
-  the sides below become `tall` and step 1 keeps `up=true` (section I, E8).
+  the sides along the line below become `tall` and step 1 keeps `up=true` (section I, E8).
 - A wall with `up=false` and arms along the line above a wall with `E` and `W` (or all four sides):
   the sides along the line below become `tall` and step 3 keeps `up=false` (section I, E8).
 - A wall with `up=false` and arms across the line above a wall with `E` and `W`: the sides below stay
