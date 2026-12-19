@@ -13,6 +13,7 @@ use bevy_utils::Parallel;
 use glam::DVec3;
 use glam::IVec3;
 use mcrs_minecraft_body_grid::BodyGrid;
+use mcrs_minecraft_body_grid::PushOutcome;
 use mcrs_minecraft_body_grid::PushRules;
 use mcrs_minecraft_body_grid::grid_row;
 use mcrs_minecraft_body_grid::push_entity;
@@ -375,23 +376,9 @@ fn simulate<W: CollisionWorld>(
     scratch: &mut Scratch,
     actions: &mut Vec<BlockAction>,
 ) -> bool {
-    if let Some(own) = at.own
-        && let Some(crowd) = push(pass, at, &own, motion, scratch)
-    {
-        let members = scratch
-            .neighbours
-            .iter()
-            .filter(|other| other.key < own.key && pushes(&own, other))
-            .map(|other| CrowdMember {
-                key: other.key,
-                seat: if other.flags.contains(GridFlags::IS_PASSENGER) {
-                    Seat::Passenger
-                } else {
-                    Seat::Free
-                },
-            });
-        pass.crowds.push(crowd, members);
-    }
+    let crowd = at
+        .own
+        .and_then(|own| Some((own, push(pass, at, &own, motion, scratch)?)));
     let view = View::new(cache, pass.grid, pass.tables);
     let moving = mcrs_minecraft_entity_tick::Moving {
         kind: at.kind,
@@ -405,6 +392,29 @@ fn simulate<W: CollisionWorld>(
     };
     let kernel = tick_entity(view, pass.side, moving, at.wake, actions, scratch);
     actions.clear();
+    if let Some((own, crowd)) = crowd {
+        let members = scratch
+            .neighbours
+            .iter()
+            .filter(|other| other.key < own.key && pushes(&own, other))
+            .map(|other| CrowdMember {
+                key: other.key,
+                seat: if other.flags.contains(GridFlags::IS_PASSENGER) {
+                    Seat::Passenger
+                } else {
+                    Seat::Free
+                },
+            });
+        let position = motion.body.position;
+        let candidate = CrowdCandidate::new(
+            at.entity,
+            own.key,
+            position,
+            crowd.candidates,
+            crowd.free_candidates,
+        );
+        pass.crowds.push(candidate, members);
+    }
     let body = motion.body;
     let changed = !same_bits(&at.start, &body) || turned(at, motion);
     motion.age = motion.age.wrapping_add(1);
@@ -435,7 +445,7 @@ fn push<W>(
     own: &GridRow,
     motion: &mut EntityState,
     scratch: &mut Scratch,
-) -> Option<CrowdCandidate> {
+) -> Option<PushOutcome> {
     let rules = &pass.crowding.rules;
     let stream = KeyedStream::new(&motion.key, pass.tick);
     let velocity = &mut motion.body.velocity;
@@ -446,14 +456,7 @@ fn push<W>(
         motion.rest = Rest::Awake;
     }
     let alive = motion.living.is_some() && at.death_time.is_none();
-    (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then(|| {
-        CrowdCandidate::new(
-            at.entity,
-            own.key,
-            pushed.candidates,
-            pushed.free_candidates,
-        )
-    })
+    (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then_some(pushed)
 }
 
 fn removed(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {

@@ -3,13 +3,15 @@ use core::fmt;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_utils::Parallel;
+use glam::DVec3;
 use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_entity_key::EntityUuid;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrowdCandidate {
     pub entity: Entity,
     pub key: EntityUuid,
+    pub position: DVec3,
     pub candidates: u32,
     pub free: u32,
     start: usize,
@@ -23,10 +25,17 @@ struct CrowdList {
 }
 
 impl CrowdCandidate {
-    pub(crate) fn new(entity: Entity, key: EntityUuid, candidates: u32, free: u32) -> Self {
+    pub(crate) fn new(
+        entity: Entity,
+        key: EntityUuid,
+        position: DVec3,
+        candidates: u32,
+        free: u32,
+    ) -> Self {
         Self {
             entity,
             key,
+            position,
             candidates,
             free,
             start: 0,

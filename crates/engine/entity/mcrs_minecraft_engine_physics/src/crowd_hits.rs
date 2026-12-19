@@ -1,4 +1,3 @@
-use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use mcrs_minecraft_body_grid::CROWD_DAMAGE;
@@ -9,7 +8,6 @@ use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_dimension::GameRules;
 use mcrs_minecraft_engine_entity_motion::CrowdCandidates;
 use mcrs_minecraft_engine_entity_motion::Expired;
-use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_key::WriterKey;
 
@@ -27,7 +25,6 @@ pub(crate) fn hit_crowds(
     clock: Res<BirthClock>,
     rules: Option<Res<GameRules>>,
     mut pending: ResMut<PendingHits>,
-    bodies: Query<&MotionState>,
 ) {
     let Some(damage_type) = damage_type.0 else {
         return;
@@ -42,9 +39,6 @@ pub(crate) fn hit_crowds(
         {
             continue;
         }
-        let Ok(body) = bodies.get(candidate.entity) else {
-            continue;
-        };
         let crowd = Crowd {
             members: crowds.members(candidate),
             candidates: candidate.candidates,
@@ -53,7 +47,7 @@ pub(crate) fn hit_crowds(
         };
         pending.push(
             candidate.entity,
-            body.0.body.position,
+            candidate.position,
             WriterKey::Entity { key: candidate.key },
             clock.0,
             hit,
