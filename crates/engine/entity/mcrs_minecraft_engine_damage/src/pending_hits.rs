@@ -68,6 +68,13 @@ impl PendingHits {
         self.requests.is_empty()
     }
 
+    pub(crate) fn remove_commands(&mut self) {
+        self.requests.retain(|request| !request.of_command());
+        if self.requests.is_empty() {
+            self.clear();
+        }
+    }
+
     pub(crate) fn clear(&mut self) {
         self.requests.clear();
         self.members.clear();

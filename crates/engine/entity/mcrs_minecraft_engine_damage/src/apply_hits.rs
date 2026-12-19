@@ -54,6 +54,7 @@ fn key((motion, uuid): Place) -> Option<EntityUuid> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ApplyOrder {
+    Command,
     Queue,
     Target,
 }
@@ -86,6 +87,9 @@ pub(crate) fn apply_hits(
     order.clear();
     dead.clear();
     for (index, request) in pending.requests().iter().enumerate() {
+        if *apply_order == ApplyOrder::Command && !request.of_command() {
+            continue;
+        }
         let Some(target) = targets
             .get(request.target)
             .ok()
@@ -120,7 +124,11 @@ pub(crate) fn apply_hits(
             &mut reports,
         );
     }
-    pending.clear();
+    if *apply_order == ApplyOrder::Command {
+        pending.remove_commands();
+    } else {
+        pending.clear();
+    }
 }
 
 fn apply_group(

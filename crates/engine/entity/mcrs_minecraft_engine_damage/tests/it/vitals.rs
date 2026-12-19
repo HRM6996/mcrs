@@ -3,10 +3,12 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::DVec3;
-use mcrs_minecraft_engine_damage::{Died, Dying, Health, HurtTimers, InitialHealth};
+use mcrs_minecraft_engine_damage::{
+    Died, Dying, Health, HealthRequest, HealthWrite, HurtTimers, InitialHealth, PendingHits,
+};
 use mcrs_minecraft_engine_entity::{Player, Transform};
-use mcrs_minecraft_engine_tick::GameTickSystems;
-use mcrs_minecraft_entity_key::{EntityUuid, WriterKey};
+use mcrs_minecraft_engine_tick::{CommandSettle, GameTickSystems};
+use mcrs_minecraft_entity_key::{EntityUuid, RequestOrder, WriterKey};
 
 use crate::scene;
 use crate::scene::Executor;
@@ -185,5 +187,90 @@ fn only_a_death_sets_the_dying_pose_and_a_spawn_at_no_health_is_still_removed() 
             (hits, deaths, Some((died, 20))),
             "{case}"
         );
+    }
+}
+
+#[test]
+fn the_settle_of_a_command_applies_the_hits_of_commands_and_keeps_the_others() {
+    let mut app = scene::app(Executor::Single);
+    let struck = scene::living(&mut app, 1, 10.0);
+    let commanded = scene::living(&mut app, 2, 10.0);
+    let attacker = WriterKey::Entity {
+        key: EntityUuid::from_u128(3),
+    };
+    scene::push(&mut app, scene::request(struck, 1.0, 0, attacker));
+    scene::push(
+        &mut app,
+        scene::request(commanded, 1.0, 0, WriterKey::Command { sequence: 0 }),
+    );
+    app.world_mut().run_schedule(CommandSettle);
+    let settled: Vec<_> = scene::damaged(&app)
+        .iter()
+        .map(|damaged| damaged.target)
+        .collect();
+    let waiting: Vec<_> = app
+        .world()
+        .resource::<PendingHits>()
+        .requests()
+        .iter()
+        .map(|request| request.target)
+        .collect();
+    scene::tick(&mut app);
+    let health = |entity| {
+        app.world()
+            .get::<Health>(entity)
+            .expect("a living entity")
+            .state()
+            .health
+    };
+    assert_eq!(
+        (settled, waiting, health(struck), health(commanded)),
+        (vec![commanded], vec![struck], 9.0, 9.0),
+        "the settle applies only the hit of the command, and the tick applies the other hit"
+    );
+}
+
+#[test]
+fn the_requests_of_one_target_in_one_run_end_in_one_dying_state() {
+    for (case, health, writes, expected) in [
+        (
+            "set to zero then reset",
+            10.0,
+            [
+                HealthWrite::Set { health: 0.0 },
+                HealthWrite::Reset { max_health: 20.0 },
+            ],
+            (20.0, false),
+        ),
+        (
+            "reset then set to zero on a dying target",
+            0.0,
+            [
+                HealthWrite::Reset { max_health: 20.0 },
+                HealthWrite::Set { health: 0.0 },
+            ],
+            (0.0, true),
+        ),
+    ] {
+        let mut app = scene::app(Executor::Single);
+        let entity = scene::living(&mut app, 1, health);
+        for write in writes {
+            app.world_mut().write_message(HealthRequest {
+                target: entity,
+                order: RequestOrder::Arrival,
+                write,
+            });
+        }
+        scene::tick(&mut app);
+        let world = app.world();
+        let seen = (
+            world
+                .get::<Health>(entity)
+                .expect("a living entity")
+                .state()
+                .health,
+            world.get::<Dying>(entity).is_some(),
+        );
+        assert_eq!(seen, expected, "{case}");
     }
 }

@@ -49,29 +49,35 @@ pub(crate) fn apply_health_requests(
     run.clear();
     run.extend(messages.drain());
     sort_requests(&mut run, |request| (request.target, request.order));
-    for request in run.drain(..) {
-        let Ok((mut health, mut timers, mut record, dying, player)) =
-            targets.get_mut(request.target)
+    for group in run.chunk_by(|left, right| left.target == right.target) {
+        let Some(target) = group.first().map(|request| request.target) else {
+            continue;
+        };
+        let Ok((mut health, mut timers, mut record, dying, player)) = targets.get_mut(target)
         else {
             continue;
         };
         let mut next_health = *health.state();
         let mut next_timers = *timers.state();
-        match request.write {
-            HealthWrite::Reset { max_health } => {
-                next_health = HealthState::new(max_health);
-                next_timers = HurtTimersState::default();
-                record.set_if_neq(HitRecord::new(HitRecordState::default()));
+        let mut next_record = *record.state();
+        for request in group {
+            match request.write {
+                HealthWrite::Reset { max_health } => {
+                    next_health = HealthState::new(max_health);
+                    next_timers = HurtTimersState::default();
+                    next_record = HitRecordState::default();
+                }
+                HealthWrite::Set { health } => next_health.health = health,
             }
-            HealthWrite::Set { health } => next_health.health = health,
         }
         health.set_if_neq(Health::new(next_health));
         timers.set_if_neq(HurtTimers::new(next_timers));
-        follow_health(commands.reborrow(), request.target, &next_health, dying);
+        record.set_if_neq(HitRecord::new(next_record));
+        follow_health(commands.reborrow(), target, &next_health, dying);
         if let Some(work) = work.as_deref_mut()
             && (next_timers.is_counting() || !next_health.has_health())
         {
-            work.add(request.target, player);
+            work.add(target, player);
         }
     }
 }

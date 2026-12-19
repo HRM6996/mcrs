@@ -123,7 +123,7 @@ impl Plugin for DamagePlugin {
                     .run_if(has_health_requests)
                     .in_set(DamageSet::PacketRequests),
                 apply_hits
-                    .with_input(ApplyOrder::Queue)
+                    .with_input(ApplyOrder::Command)
                     .run_if(has_pending_hits)
                     .in_set(DamageSet::PacketApply),
             ),
