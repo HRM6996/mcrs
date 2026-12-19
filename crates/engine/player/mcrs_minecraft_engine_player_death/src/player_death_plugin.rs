@@ -1,5 +1,4 @@
 use crate::hide_dead_players::hide_dead_players;
-use crate::player_invulnerability::fill_player_invulnerability;
 use crate::respawn_players::{HiddenForRespawn, respawn_players, show_respawned_players};
 use crate::send_health::send_health;
 use crate::send_kill::send_kill;
@@ -32,12 +31,6 @@ impl Plugin for PlayerDeathPlugin {
             app.add_plugins(DamagePlugin);
         }
         app.add_observer(give_spawned_player_health);
-        app.add_systems(
-            FixedUpdate,
-            fill_player_invulnerability
-                .after(TickSet::ClientInput)
-                .before(DamageSet::PacketCollect),
-        );
         app.add_systems(
             FixedUpdate,
             send_health

@@ -12,9 +12,10 @@ use mcrs_minecraft_command_effects::{
     Call, CommandOutput, CommandRegistrar, EffectQueue, Feedback, Worlds,
 };
 use mcrs_minecraft_damage::{DamageSource, DamageTypeRules, Defence, Hit, HitOutcome, preview};
-use mcrs_minecraft_engine_damage::{CommandHits, Health, HurtTimers};
+use mcrs_minecraft_engine_damage::{CommandHits, Health, HurtTimers, current_defence};
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_key::WriterKey;
+use mcrs_minecraft_game_mode::PlayerGameMode;
 use mcrs_minecraft_resource::{ResourceLocation, rl};
 use mcrs_minecraft_text::{Text, TranslateArg};
 use mcrs_minecraft_vanilla_command_set::{VanillaCommands, VanillaContext};
@@ -116,7 +117,12 @@ pub(crate) fn run(
     context: VanillaContext,
     mut output: CommandOutput,
     mut hits: ResMut<EffectQueue<HitMob>>,
-    living: Query<(&Health, &HurtTimers, Option<&Defence>)>,
+    living: Query<(
+        &Health,
+        &HurtTimers,
+        Option<&Defence>,
+        Option<&PlayerGameMode>,
+    )>,
     types: Option<Res<DamageTypeRules>>,
     mut found: Local<SelectionBuffers>,
 ) -> CommandResult {
@@ -139,8 +145,8 @@ pub(crate) fn run(
             .ok_or_else(|| CommandFailure::translate("argument.entity.notfound.entity", vec![]))?;
         let Some((target, health, timers, defence)) =
             view.entity().filter(|_| view.alive()).and_then(|entity| {
-                let (health, timers, defence) = living.get(entity).ok()?;
-                let defence = defence.copied().unwrap_or_default();
+                let (health, timers, defence, mode) = living.get(entity).ok()?;
+                let defence = current_defence(defence, mode);
                 Some((entity, health.state(), timers.state(), defence))
             })
         else {

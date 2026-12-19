@@ -15,6 +15,7 @@ use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_key::WriterKey;
+use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode};
 
 use crate::Damaged;
 use crate::Died;
@@ -44,9 +45,19 @@ type Targets<'w, 's> = Query<
         Option<&'static Dying>,
         Has<Player>,
         Option<&'static Defence>,
+        Option<&'static PlayerGameMode>,
     ),
     Or<(With<MotionState>, (With<EntityUuid>, With<Transform>))>,
 >;
+
+#[must_use]
+pub fn current_defence(defence: Option<&Defence>, mode: Option<&PlayerGameMode>) -> Defence {
+    let mut current = defence.copied().unwrap_or_default();
+    if let Some(mode) = mode {
+        current.ability_invulnerable = Abilities::new(mode.0).invulnerable;
+    }
+    current
+}
 
 type Place<'a> = (Option<&'a MotionState>, Option<&'a EntityUuid>);
 
@@ -168,7 +179,7 @@ fn apply_group(
         {
             continue;
         }
-        let Ok((_, mut health, mut timers, mut record, dying, player, defence)) =
+        let Ok((_, mut health, mut timers, mut record, dying, player, defence, mode)) =
             targets.get_mut(request.target)
         else {
             continue;
@@ -180,7 +191,7 @@ fn apply_group(
             &mut next_health,
             &mut next_timers,
             &mut next_record,
-            &defence.copied().unwrap_or_default(),
+            &current_defence(defence, mode),
             types,
             request.hit,
             request.tick,

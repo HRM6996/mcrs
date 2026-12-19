@@ -13,6 +13,7 @@ mod pending_hits;
 mod respawn_request;
 mod spawn_health;
 
+pub use apply_hits::current_defence;
 pub use crowd_count::{Crowd, CrowdMember, Seat};
 pub use damage_plugin::{DamagePlugin, HealthRequestPlugin};
 pub use damage_request::DamageRequest;
