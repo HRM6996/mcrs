@@ -5,6 +5,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::LogLevel;
 use bevy_ecs::schedule::ScheduleBuildSettings;
+use bevy_ecs::system::ResMut;
 use bevy_ecs::system::SystemState;
 use bevy_tasks::ComputeTaskPool;
 use bevy_tasks::TaskPool;
@@ -16,6 +17,7 @@ use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_damage::HitRecord;
 use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
+use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeConfig};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity::Transform;
@@ -23,13 +25,20 @@ use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionKind;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
+use mcrs_minecraft_engine_mob_ai::AiDriver;
+use mcrs_minecraft_engine_mob_ai::MobAiPlugin;
+use mcrs_minecraft_engine_mob_ai::MobAiSet;
 use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
+use mcrs_minecraft_entity_data_key::damage_type_tag_keys::PANIC_CAUSES;
+use mcrs_minecraft_random::WorldSeed;
+
+use crate::still_ai::still_ai;
 use mcrs_minecraft_engine_mob_attributes::MobAttributesPlugin;
 use mcrs_minecraft_engine_physics::mob_body;
 use mcrs_minecraft_engine_physics::mob_row;
 use mcrs_minecraft_engine_physics::mob_vitals;
 use mcrs_minecraft_engine_section::{SectionIndex, SectionStates, Ticking, WorldViewMut};
-use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
+use mcrs_minecraft_engine_tick::{BirthClock, TickSet, tick_runs_normally};
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_attribute::InstanceEdit;
 use mcrs_minecraft_entity_attribute::InstanceModifier;
@@ -297,12 +306,41 @@ const PEN_INSIDE: f64 = 1.0;
 const PIG_HALF_WIDTH: f64 = 0.45;
 const WALL_HEIGHT: i32 = 2;
 const TURN_DEGREES: u32 = 6;
+const DECAYED_SIDEWAYS: f32 = 1.0e-4;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpreadInput {
+    HalfSteered,
+    None,
+    Decayed,
+}
+
+fn advance_game_time(mut time: ResMut<GameTime>) {
+    time.0 = time.0.wrapping_add(1);
+}
 
 impl TestScene {
     #[must_use]
     pub fn spread(half: i32, mobs: u32, seed: u64) -> Self {
+        Self::spread_with(half, mobs, seed, SpreadInput::HalfSteered)
+    }
+
+    #[must_use]
+    pub fn at_rest(half: i32, mobs: u32, seed: u64) -> Self {
+        Self::spread_with(half, mobs, seed, SpreadInput::None)
+    }
+
+    #[must_use]
+    pub fn at_rest_with_input(half: i32, mobs: u32, seed: u64) -> Self {
+        Self::spread_with(half, mobs, seed, SpreadInput::Decayed)
+    }
+
+    fn spread_with(half: i32, mobs: u32, seed: u64, input: SpreadInput) -> Self {
         let mut scene = Self::flat(half);
         scene.app.add_plugins(MobAttributesPlugin);
+        if input == SpreadInput::Decayed {
+            scene.add_still_ai();
+        }
         let range = f64::from(half * 32) - 1.0;
         let mut rng = TestRng(seed);
         let positions: Vec<DVec3> = (0..mobs)
@@ -313,7 +351,11 @@ impl TestScene {
             })
             .collect();
         let pigs = scene.spawn_pigs(&positions);
-        scene.steered = pigs.iter().step_by(2).copied().collect();
+        match input {
+            SpreadInput::HalfSteered => scene.steered = pigs.iter().step_by(2).copied().collect(),
+            SpreadInput::None => {}
+            SpreadInput::Decayed => scene.decay_input(&pigs),
+        }
         let world = scene.app.world_mut();
         for index in 0..PLAYERS {
             let x = rng.range(-range, range);
@@ -413,26 +455,79 @@ impl TestScene {
         pigs.into_iter().map(|(_, entity)| entity).collect()
     }
 
+    fn add_still_ai(&mut self) {
+        self.app
+            .add_plugins(MobAiPlugin::new(still_ai, PANIC_CAUSES))
+            .insert_resource(AiDriver::new(WorldSeed(0), still_ai))
+            .insert_resource(GameTime(0))
+            .add_systems(
+                FixedUpdate,
+                advance_game_time
+                    .before(MobAiSet)
+                    .run_if(tick_runs_normally),
+            );
+    }
+
+    fn decay_input(&mut self, pigs: &[Entity]) {
+        let world = self.app.world_mut();
+        for &pig in pigs {
+            let Some(mut state) = world.get_mut::<MotionState>(pig) else {
+                continue;
+            };
+            if let Some(living) = state.0.living.as_mut() {
+                living.input.sideways = DECAYED_SIDEWAYS;
+            }
+        }
+    }
+
     fn modify(&mut self, pigs: &[Entity]) {
         let modifiers = [
-            ("quick", 0.2, ModifierOperation::AddMultipliedTotal),
-            ("brisk", 0.01, ModifierOperation::AddValue),
+            (
+                Attribute::MovementSpeed,
+                "quick",
+                0.2,
+                ModifierOperation::AddMultipliedTotal,
+            ),
+            (
+                Attribute::MovementSpeed,
+                "brisk",
+                0.01,
+                ModifierOperation::AddValue,
+            ),
+            (
+                Attribute::Gravity,
+                "heavy",
+                0.05,
+                ModifierOperation::AddMultipliedTotal,
+            ),
+            (
+                Attribute::Scale,
+                "small",
+                -0.05,
+                ModifierOperation::AddMultipliedTotal,
+            ),
+            (
+                Attribute::StepHeight,
+                "high",
+                0.1,
+                ModifierOperation::AddValue,
+            ),
         ];
-        let edits: Vec<InstanceEdit> = modifiers
+        let edits: Vec<(Attribute, InstanceEdit)> = modifiers
             .into_iter()
-            .filter_map(|(path, amount, operation)| {
+            .filter_map(|(attribute, path, amount, operation)| {
                 let id = ResourceLocationBuf::new("test", path).ok()?;
                 let modifier =
                     InstanceModifier::new(id, amount, operation, ModifierKind::Transient);
-                Some(InstanceEdit::Put(modifier))
+                Some((attribute, InstanceEdit::Put(modifier)))
             })
             .collect();
         let world = self.app.world_mut();
         for &target in pigs {
-            for edit in &edits {
+            for (attribute, edit) in &edits {
                 world.write_message(AttributeEdit {
                     target,
-                    attribute: Attribute::MovementSpeed,
+                    attribute: *attribute,
                     edit: edit.clone(),
                 });
             }

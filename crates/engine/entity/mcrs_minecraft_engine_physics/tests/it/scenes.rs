@@ -1,20 +1,25 @@
 use std::hash::DefaultHasher;
+use std::hash::Hash;
 use std::hash::Hasher;
 
 use bevy_tasks::ComputeTaskPool;
 use bevy_tasks::TaskPoolBuilder;
 use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
+use mcrs_minecraft_engine_mob_ai::AiBody;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
 use mcrs_minecraft_entity_tick::EntityState;
+use mcrs_minecraft_entity_tick::Rest;
 
 const TICKS: u32 = 200;
 const SEED: u64 = 11;
 const SPREAD_HALF: i32 = 2;
 const SPREAD_MOBS: u32 = 2_000;
 const PENS_MOBS: u32 = 600;
-const SPREAD_GOLDEN: u64 = 16_473_769_572_368_463_139;
-const PENS_GOLDEN: u64 = 11_866_303_468_672_123_396;
+const SPREAD_GOLDEN: u64 = 12_141_512_596_380_587_842;
+const PENS_GOLDEN: u64 = 8_278_904_590_443_404_734;
+const AT_REST_GOLDEN: u64 = 15_126_332_388_632_063_777;
+const AT_REST_WITH_INPUT_GOLDEN: u64 = 9_171_871_183_818_378_308;
 
 fn use_threads(threads: usize) {
     ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
@@ -34,14 +39,31 @@ fn run(mut scene: TestScene, ticks: u32) -> TestScene {
 }
 
 fn assert_golden(scene: TestScene, golden: u64) {
+    let mut scene = run(scene, TICKS);
     assert_eq!(
-        state_hash(run(scene, TICKS)),
+        state_hash(&mut scene),
         golden,
         "the state after {TICKS} ticks is the same on every count of threads"
     );
 }
 
-fn state_hash(mut scene: TestScene) -> u64 {
+fn assert_golden_at_rest(scene: TestScene, golden: u64) {
+    let mut scene = run(scene, TICKS);
+    let states = states(&mut scene);
+    assert!(
+        states
+            .iter()
+            .all(|(state, _)| matches!(state.rest, Rest::Resting(_))),
+        "the scene measures a world in which each body is at rest"
+    );
+    assert_eq!(
+        hash_states(&states),
+        golden,
+        "the state after {TICKS} ticks is the same on every count of threads"
+    );
+}
+
+fn states(scene: &mut TestScene) -> Vec<(EntityState, Option<Vitals>)> {
     let world = scene.app.world_mut();
     let mut query = world.query::<(&MotionState, Option<&Vitals>)>();
     let mut states: Vec<(EntityState, Option<Vitals>)> = query
@@ -49,9 +71,73 @@ fn state_hash(mut scene: TestScene) -> u64 {
         .map(|(state, vitals)| (state.0, vitals.copied()))
         .collect();
     states.sort_by_key(|(state, _)| state.key);
+    states
+}
+
+fn state_hash(scene: &mut TestScene) -> u64 {
+    hash_states(&states(scene))
+}
+
+fn hash_states(states: &[(EntityState, Option<Vitals>)]) -> u64 {
     let mut hasher = DefaultHasher::new();
-    hasher.write(format!("{states:?}").as_bytes());
+    for (state, vitals) in states {
+        hash_state(&mut hasher, state, vitals.as_ref());
+    }
     hasher.finish()
+}
+
+fn hash_state(hasher: &mut DefaultHasher, state: &EntityState, vitals: Option<&Vitals>) {
+    hasher.write_u128(state.key.as_u128());
+    let body = &state.body;
+    for vector in [body.position, body.velocity, body.stuck] {
+        for component in vector.to_array() {
+            hasher.write_u64(component.to_bits());
+        }
+    }
+    let flags = body.flags;
+    for flag in [
+        flags.on_ground,
+        flags.horizontal_collision,
+        flags.vertical_collision,
+        flags.below_collision,
+        flags.minor_collision,
+    ] {
+        flag.hash(hasher);
+    }
+    body.support.map(<[i32; 3]>::from).hash(hasher);
+    body.support_missed.hash(hasher);
+    hasher.write_u64(body.fall_distance.to_bits());
+    state.living.is_some().hash(hasher);
+    if let Some(living) = &state.living {
+        let input = living.input;
+        for component in [input.sideways, input.vertical, input.forward, living.speed] {
+            hasher.write_u32(component.to_bits());
+        }
+        living.jump.hash(hasher);
+        living.jump_delay.hash(hasher);
+        living.in_powder_snow.hash(hasher);
+        let orientation = living.orientation;
+        for angle in [
+            orientation.yaw,
+            orientation.pitch,
+            orientation.head_yaw,
+            orientation.body_yaw,
+        ] {
+            hasher.write_u32(angle.to_bits());
+        }
+        living.travel.hash(hasher);
+    }
+    state.no_gravity.hash(hasher);
+    state.age.hash(hasher);
+    vitals.is_some().hash(hasher);
+    if let Some(vitals) = vitals {
+        for amount in [vitals.health, vitals.absorption, vitals.last_damage] {
+            hasher.write_u32(amount.to_bits());
+        }
+        vitals.damage_cooldown.hash(hasher);
+        vitals.hurt_time.hash(hasher);
+        vitals.death_time.hash(hasher);
+    }
 }
 
 #[test]
@@ -84,13 +170,67 @@ fn the_pens_scene_ends_on_the_golden_state_at_8_threads() {
     assert_golden(TestScene::pens(PENS_MOBS, SEED), PENS_GOLDEN);
 }
 
+#[test]
+fn the_at_rest_scene_ends_on_the_golden_state_at_1_thread() {
+    use_threads(1);
+    assert_golden_at_rest(
+        TestScene::at_rest(SPREAD_HALF, SPREAD_MOBS, SEED),
+        AT_REST_GOLDEN,
+    );
+}
+
+#[test]
+fn the_at_rest_scene_ends_on_the_golden_state_at_8_threads() {
+    use_threads(8);
+    assert_golden_at_rest(
+        TestScene::at_rest(SPREAD_HALF, SPREAD_MOBS, SEED),
+        AT_REST_GOLDEN,
+    );
+}
+
+#[test]
+fn the_at_rest_scene_with_input_ends_on_the_golden_state_at_1_thread() {
+    use_threads(1);
+    assert_golden_at_rest(
+        thinking(TestScene::at_rest_with_input(
+            SPREAD_HALF,
+            SPREAD_MOBS,
+            SEED,
+        )),
+        AT_REST_WITH_INPUT_GOLDEN,
+    );
+}
+
+#[test]
+fn the_at_rest_scene_with_input_ends_on_the_golden_state_at_8_threads() {
+    use_threads(8);
+    assert_golden_at_rest(
+        thinking(TestScene::at_rest_with_input(
+            SPREAD_HALF,
+            SPREAD_MOBS,
+            SEED,
+        )),
+        AT_REST_WITH_INPUT_GOLDEN,
+    );
+}
+
+fn thinking(mut scene: TestScene) -> TestScene {
+    let world = scene.app.world_mut();
+    let minds = world.query::<&AiBody>().iter(world).count();
+    let bodies = world.query::<&MotionState>().iter(world).count();
+    assert_eq!(minds, bodies, "the AI thinks for each mob of the scene");
+    scene
+}
+
 mod exhaustive {
     use super::*;
 
     const HALF: i32 = 16;
     const MOBS: u32 = 100_000;
-    const SPREAD_GOLDEN: u64 = 6_234_518_884_549_682_065;
-    const PENS_GOLDEN: u64 = 7_110_901_799_370_553_351;
+    const SPREAD_GOLDEN: u64 = 7_067_200_554_512_820_009;
+    const PENS_GOLDEN: u64 = 15_449_418_471_964_225_784;
+    const AT_REST_GOLDEN: u64 = 10_741_945_486_867_961_278;
+    const AT_REST_WITH_INPUT_GOLDEN: u64 = 9_775_511_983_779_825_999;
 
     #[test]
     fn the_full_spread_scene_ends_on_the_golden_state_at_1_thread() {
@@ -114,5 +254,35 @@ mod exhaustive {
     fn the_full_pens_scene_ends_on_the_golden_state_at_8_threads() {
         use_threads(8);
         assert_golden(TestScene::pens(MOBS, SEED), PENS_GOLDEN);
+    }
+
+    #[test]
+    fn the_full_at_rest_scene_ends_on_the_golden_state_at_1_thread() {
+        use_threads(1);
+        assert_golden_at_rest(TestScene::at_rest(HALF, MOBS, SEED), AT_REST_GOLDEN);
+    }
+
+    #[test]
+    fn the_full_at_rest_scene_ends_on_the_golden_state_at_8_threads() {
+        use_threads(8);
+        assert_golden_at_rest(TestScene::at_rest(HALF, MOBS, SEED), AT_REST_GOLDEN);
+    }
+
+    #[test]
+    fn the_full_at_rest_scene_with_input_ends_on_the_golden_state_at_1_thread() {
+        use_threads(1);
+        assert_golden_at_rest(
+            thinking(TestScene::at_rest_with_input(HALF, MOBS, SEED)),
+            AT_REST_WITH_INPUT_GOLDEN,
+        );
+    }
+
+    #[test]
+    fn the_full_at_rest_scene_with_input_ends_on_the_golden_state_at_8_threads() {
+        use_threads(8);
+        assert_golden_at_rest(
+            thinking(TestScene::at_rest_with_input(HALF, MOBS, SEED)),
+            AT_REST_WITH_INPUT_GOLDEN,
+        );
     }
 }
