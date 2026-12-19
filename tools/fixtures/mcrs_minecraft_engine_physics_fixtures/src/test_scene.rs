@@ -74,8 +74,8 @@ const HEIGHT: u32 = 4096;
 pub struct TestScene {
     pub app: App,
     pub tick: u64,
-    pub(crate) dimension: Entity,
-    pub(crate) steered: Vec<Entity>,
+    dimension: Entity,
+    steered: Vec<Entity>,
 }
 
 impl TestScene {
@@ -323,7 +323,8 @@ enum SpreadInput {
 }
 
 fn advance_game_time(mut time: ResMut<GameTime>) {
-    time.0 = time.0.wrapping_add(1);
+    let next = GameTime(time.0.saturating_add(1));
+    time.set_if_neq(next);
 }
 
 impl TestScene {
