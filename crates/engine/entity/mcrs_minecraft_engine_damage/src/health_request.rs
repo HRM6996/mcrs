@@ -5,7 +5,7 @@ use bevy_ecs::query::Has;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use mcrs_minecraft_damage::{HealthState, HitRecordState, HurtTimersState};
 use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_entity_key::{RequestOrder, sort_requests};
+use mcrs_minecraft_entity_key::RequestOrder;
 
 use crate::count_timers::TimerWork;
 use crate::health::{Dying, Health, HitRecord, HurtTimers, follow_health};
@@ -48,7 +48,7 @@ pub(crate) fn apply_health_requests(
 ) {
     run.clear();
     run.extend(messages.drain());
-    sort_requests(&mut run, |request| (request.target, request.order));
+    run.sort_by_key(|request| (request.target, request.order));
     for group in run.chunk_by(|left, right| left.target == right.target) {
         let Some(target) = group.first().map(|request| request.target) else {
             continue;
