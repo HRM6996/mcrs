@@ -4,6 +4,7 @@ use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
 use mcrs_minecraft_client_player::{ClientPlayerPlugin, FoodLevel, GameModePlugin, player_at};
 use mcrs_minecraft_client_session_fixtures::{TestSession, stone_floor};
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_volume::ColumnLayout;
 
@@ -31,7 +32,10 @@ pub fn session_with<M>(position: DVec3, extra: impl Plugins<M>) -> TestSession {
         ),
     );
     let world = session.app.world_mut();
-    spawn_health(world.commands().entity(session.player), 20.0);
+    spawn_health(
+        world.commands().entity(session.player),
+        InitialHealth::new(20.0),
+    );
     world.flush();
     stone_floor(&mut session.app, FLOOR);
     session

@@ -1,11 +1,10 @@
 use crate::fixture::saved;
 use crate::fixture::slotted;
-use bevy_app::{App, Update};
+use bevy_app::App;
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
-use mcrs_minecraft_engine_damage::HealthRequestPlugin;
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_item::ItemPlugin;
@@ -38,7 +37,7 @@ const UUID: u128 = 0x1234;
 fn app(dir: &std::path::Path) -> App {
     let mut app = App::new();
     app.insert_resource(CurrentRegistries::new(test_registries().clone()))
-        .add_plugins((PlayerPersistencePlugin, HealthRequestPlugin))
+        .add_plugins(PlayerPersistencePlugin)
         .insert_resource(test_item_table())
         .add_plugins((ItemPlugin::default(), InventoryPersistencePlugin))
         .insert_resource(WorldSave(dir.to_owned()));
@@ -365,7 +364,6 @@ fn a_player_file_with_every_key_writes_back_as_the_same_compound() {
     let mut app = app(&dir);
     let player = spawn_player(&mut app);
     load_player(app.world_mut(), player);
-    app.world_mut().run_schedule(Update);
     let world = app.world();
     assert!(world.get::<UnreadablePlayerDat>(player).is_none());
     assert_eq!(world.get::<PlayerFileState>(player).unwrap().score, 12);

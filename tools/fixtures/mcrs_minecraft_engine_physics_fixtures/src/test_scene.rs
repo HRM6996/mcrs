@@ -17,7 +17,7 @@ use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_bus::GameTime;
-use mcrs_minecraft_engine_damage::spawn_health;
+use mcrs_minecraft_engine_damage::{InitialHealth, spawn_health};
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeConfig};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity::Transform;
@@ -222,7 +222,7 @@ impl TestScene {
     }
 
     pub fn spawn(&mut self, id: EntityId, state: EntityState, motion: MotionRow) -> Entity {
-        self.spawn_with_health(id, state, motion, HealthState::new(0.0))
+        self.spawn_with_health(id, state, motion, mob_health(&EntityTypeData::PIG))
     }
 
     pub fn spawn_with_health(
@@ -252,7 +252,7 @@ impl TestScene {
             let mut commands = world.commands();
             let mut living = commands.entity(entity);
             living.insert(MobIntent::default());
-            spawn_health(living, health.health);
+            spawn_health(living, InitialHealth::new(health.health));
             world.flush();
         }
         entity

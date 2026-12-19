@@ -4,14 +4,11 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{Component, Res, ResMut, Resource, With};
 use bevy_ecs::world::World;
 use mcrs_minecraft_core::VERSION;
-use mcrs_minecraft_engine_damage::{
-    Dying, Health, HealthRequest, HealthWrite, HurtTimers, LoadedHealth, spawn_health,
-};
+use mcrs_minecraft_engine_damage::{Dying, Health, HurtTimers, InitialHealth, spawn_health};
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
 use mcrs_minecraft_entity_attribute::{AttributeInstances, SavedAttributes};
-use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
@@ -239,18 +236,16 @@ fn apply_vitals(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), P
         Some(_) => max_health,
         None => current,
     };
-    spawn_health(world.commands().entity(player), max_health);
-    world.flush();
-    world.write_message(HealthRequest {
-        target: player,
-        order: RequestOrder::Arrival,
-        write: HealthWrite::Load(LoadedHealth {
+    spawn_health(
+        world.commands().entity(player),
+        InitialHealth {
             health,
             absorption: saved.absorption,
             hurt_time: ticks(saved.hurt_time),
             death_time: ticks(saved.death_time),
-        }),
-    });
+        },
+    );
+    world.flush();
     Ok(())
 }
 
@@ -1438,7 +1433,6 @@ mod tests {
     fn a_dimension_change_keeps_a_health_above_the_base_maximum_from_a_transient_modifier() {
         use mcrs_minecraft_attribute_key::ModifierOperation;
         use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-        use mcrs_minecraft_engine_damage::HealthRequestPlugin;
         use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
         use mcrs_minecraft_resource::ResourceLocationBuf;
 
@@ -1456,10 +1450,9 @@ mod tests {
                 )),
             )
             .unwrap();
-        app.add_plugins(HealthRequestPlugin);
         let traveller = app.world_mut().spawn((test_profile(), attributes)).id();
         let world = app.world_mut();
-        spawn_health(world.commands().entity(traveller), 30.0);
+        spawn_health(world.commands().entity(traveller), InitialHealth::new(30.0));
         world.flush();
         let registry = app
             .world_mut()
@@ -1470,7 +1463,6 @@ mod tests {
             .unwrap();
         let arrival = app.world_mut().spawn(test_profile()).id();
         registry.apply(app.world_mut(), arrival, &snapshot).unwrap();
-        app.update();
 
         assert_eq!(
             app.world()

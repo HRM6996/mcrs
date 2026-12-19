@@ -1,6 +1,7 @@
 use bevy::math::DVec3;
 use mcrs_minecraft_client_player::{ClientPlayerPlugin, FoodLevel, GameModePlugin, player_at};
 use mcrs_minecraft_client_session_fixtures::TestSession;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 
 pub fn session(position: DVec3) -> TestSession {
@@ -15,7 +16,10 @@ pub fn session(position: DVec3) -> TestSession {
         ),
     );
     let world = session.app.world_mut();
-    spawn_health(world.commands().entity(session.player), 20.0);
+    spawn_health(
+        world.commands().entity(session.player),
+        InitialHealth::new(20.0),
+    );
     world.flush();
     session
 }

@@ -1,6 +1,7 @@
 use bevy_app::FixedUpdate;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_tick::BirthClock;
@@ -145,7 +146,7 @@ fn pld_dev_008_a_dead_player_sets_no_creative_slot_and_drops_nothing() {
         world
             .entity_mut(player)
             .insert(PlayerGameMode(GameMode::Creative));
-        spawn_health(world.commands().entity(player), 0.0);
+        spawn_health(world.commands().entity(player), InitialHealth::new(0.0));
         world.flush();
 
         send(world, player, slot, STONE, 3);

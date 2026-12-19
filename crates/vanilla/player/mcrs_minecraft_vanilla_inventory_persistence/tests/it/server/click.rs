@@ -10,6 +10,7 @@ use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_enchantment::EnchantmentLevel;
 use mcrs_minecraft_enchantment::Enchantments;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload};
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_item::HolderCommandsExt;
@@ -312,7 +313,7 @@ fn itx_jav_004_a_click_that_the_client_got_wrong_is_corrected() {
             .entity_mut(player)
             .insert(PlayerGameMode(case.game_mode));
         if let Some(health) = case.health {
-            spawn_health(world.commands().entity(player), health);
+            spawn_health(world.commands().entity(player), InitialHealth::new(health));
             world.flush();
         }
 

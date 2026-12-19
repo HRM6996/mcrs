@@ -2,12 +2,10 @@ use bevy_app::FixedUpdate;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use mcrs_minecraft_engine_damage::{
-    Died, Dying, Health, HealthRequest, HealthWrite, HurtTimers, LoadedHealth,
-};
+use mcrs_minecraft_engine_damage::{Died, Dying, Health, HurtTimers, InitialHealth};
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_tick::GameTickSystems;
-use mcrs_minecraft_entity_key::{EntityUuid, RequestOrder, WriterKey};
+use mcrs_minecraft_entity_key::{EntityUuid, WriterKey};
 
 use crate::scene;
 use crate::scene::Executor;
@@ -65,27 +63,31 @@ fn a_lethal_hit_dies_once_and_the_counters_run_down_on_the_hit_mob_only() {
 }
 
 #[test]
-fn a_load_with_a_running_timer_or_a_death_time_enters_the_work_list() {
+fn a_spawn_with_a_running_timer_or_a_death_time_enters_the_work_list() {
     let mut app = scene::app(Executor::Single);
     let hurt = scene::living(&mut app, 1, 10.0);
     let dead = scene::living(&mut app, 2, 10.0);
-    let load = |target, health, hurt_time, death_time| HealthRequest {
-        target,
-        order: RequestOrder::Arrival,
-        write: HealthWrite::Load(LoadedHealth {
-            health,
-            absorption: 0.0,
-            hurt_time,
-            death_time,
-        }),
-    };
-    app.world_mut().write_message(load(hurt, 10.0, 3, 0));
-    app.world_mut().write_message(load(dead, 0.0, 0, 5));
+    scene::with_initial_health(
+        &mut app,
+        hurt,
+        InitialHealth {
+            hurt_time: 3,
+            ..InitialHealth::new(10.0)
+        },
+    );
+    scene::with_initial_health(
+        &mut app,
+        dead,
+        InitialHealth {
+            death_time: 5,
+            ..InitialHealth::new(0.0)
+        },
+    );
     scene::tick(&mut app);
     assert_eq!(
         [counters(&app, hurt), counters(&app, dead)],
         [(2, 0, None), (0, 0, Some(6))],
-        "the tick of the load counts each loaded timer once"
+        "the first tick after the spawn counts each initial timer once"
     );
 }
 

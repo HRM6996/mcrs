@@ -20,6 +20,7 @@ use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_damage::DamagePlugin;
 use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::Dying;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_entity_motion::CrowdCandidates;
@@ -103,7 +104,7 @@ fn mob(app: &mut App, index: u32, position: DVec3) -> Entity {
     let entity = world
         .spawn((MotionState(state), MotionKind(motion), id))
         .id();
-    spawn_health(world.commands().entity(entity), 20.0);
+    spawn_health(world.commands().entity(entity), InitialHealth::new(20.0));
     world.flush();
     entity
 }

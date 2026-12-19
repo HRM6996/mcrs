@@ -130,6 +130,7 @@ fn send_game_mode(
 mod tests {
     use super::*;
     use alloc::vec;
+    use mcrs_minecraft_engine_damage::InitialHealth;
     use mcrs_minecraft_engine_damage::spawn_health;
     use mcrs_minecraft_engine_session::PlayerSession;
 
@@ -146,7 +147,7 @@ mod tests {
                     PlayerGameMode(GameMode::Survival),
                 ))
                 .id();
-            spawn_health(world.commands().entity(player), health);
+            spawn_health(world.commands().entity(player), InitialHealth::new(health));
             world.flush();
 
             world.trigger(Received::<ServerboundChangeGameMode>::new(
@@ -176,7 +177,7 @@ mod tests {
                     PlayerFlying(false),
                 ))
                 .id();
-            spawn_health(world.commands().entity(player), health);
+            spawn_health(world.commands().entity(player), InitialHealth::new(health));
             world.flush();
 
             world.trigger(Received::<ServerboundPlayerAbilities>::new(

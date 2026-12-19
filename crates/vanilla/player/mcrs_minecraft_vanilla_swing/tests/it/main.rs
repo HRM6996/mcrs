@@ -8,7 +8,7 @@ use bevy_ecs::world::World;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bytes::Bytes;
 use mcrs_minecraft_core::Direction;
-use mcrs_minecraft_engine_damage::{HealthRequest, HealthRequestPlugin, HealthWrite, spawn_health};
+use mcrs_minecraft_engine_damage::{InitialHealth, spawn_health};
 use mcrs_minecraft_engine_item::{ItemCommandsExt, ItemPlugin, StackCommandsExt};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_player_state::PlayerFileState;
@@ -17,7 +17,6 @@ use mcrs_minecraft_engine_player_swing::{PlayerSwing, PlayerSwingPlugin};
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_engine_tick::BirthClock;
-use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
@@ -62,7 +61,6 @@ fn test_app() -> App {
         LoadedClientPlugin,
         PlayerSwingPlugin,
         SwingPlugin,
-        HealthRequestPlugin,
     ))
     .insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
     app.update();
@@ -129,14 +127,8 @@ fn punch_requires_loaded_alive_non_spectator_and_reads_attack_animation() {
 
     let dead = spawn_player(app.world_mut(), true, GameMode::Survival);
     let world = app.world_mut();
-    spawn_health(world.commands().entity(dead), 0.0);
+    spawn_health(world.commands().entity(dead), InitialHealth::new(0.0));
     world.flush();
-    world.write_message(HealthRequest {
-        target: dead,
-        order: RequestOrder::Arrival,
-        write: HealthWrite::Set { health: 0.0 },
-    });
-    app.update();
     punch(app.world_mut(), dead);
     app.update();
     assert_eq!(

@@ -10,6 +10,7 @@ use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_damage::DamageRequest;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -142,7 +143,7 @@ impl Run {
                 .id();
             spawn_health(
                 world.commands().entity(entity),
-                mob_health(&EntityTypeData::PIG).health,
+                InitialHealth::new(mob_health(&EntityTypeData::PIG).health),
             );
             world.flush();
             if index < 40 {
@@ -348,7 +349,7 @@ fn two_ai_plugins_share_an_app_and_a_pig_gets_the_first_ai() {
     let world = scene.app.world_mut();
     spawn_health(
         world.commands().entity(pig),
-        mob_health(&EntityTypeData::PIG).health,
+        InitialHealth::new(mob_health(&EntityTypeData::PIG).health),
     );
     world.flush();
     for tick in 1..=5 {
@@ -407,7 +408,7 @@ fn a_held_pig_does_no_ai_step_and_steps_again_in_the_tick_it_is_released() {
     let world = scene.app.world_mut();
     spawn_health(
         world.commands().entity(pig),
-        mob_health(&EntityTypeData::PIG).health,
+        InitialHealth::new(mob_health(&EntityTypeData::PIG).health),
     );
     world.flush();
     let mut idle_times = Vec::new();

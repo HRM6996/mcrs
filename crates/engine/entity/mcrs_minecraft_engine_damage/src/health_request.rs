@@ -21,15 +21,6 @@ pub struct HealthRequest {
 pub enum HealthWrite {
     Reset { max_health: f32 },
     Set { health: f32 },
-    Load(LoadedHealth),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LoadedHealth {
-    pub health: f32,
-    pub absorption: f32,
-    pub hurt_time: u8,
-    pub death_time: u8,
 }
 
 type Targets<'w, 's> = Query<
@@ -66,7 +57,7 @@ pub(crate) fn apply_health_requests(
         };
         let mut next_health = *health.state();
         let mut next_timers = *timers.state();
-        let mut start = dying
+        let start = dying
             .as_ref()
             .map_or(DyingState::default(), |dying| *dying.state());
         match request.write {
@@ -76,16 +67,6 @@ pub(crate) fn apply_health_requests(
                 record.set_if_neq(HitRecord::new(HitRecordState::default()));
             }
             HealthWrite::Set { health } => next_health.health = health,
-            HealthWrite::Load(loaded) => {
-                next_health = HealthState {
-                    health: loaded.health,
-                    absorption: loaded.absorption,
-                };
-                next_timers.hurt_time = loaded.hurt_time;
-                start = DyingState {
-                    death_time: loaded.death_time,
-                };
-            }
         }
         health.set_if_neq(Health::new(next_health));
         timers.set_if_neq(HurtTimers::new(next_timers));

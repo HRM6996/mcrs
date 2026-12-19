@@ -187,7 +187,7 @@ mod tests {
     use crate::in_world_test_app::{Stacked, add_backdrop, backdrop_quads, in_world_app, stacked};
     use crate::pause_screen::PauseScreen;
     use mcrs_minecraft_engine_damage::{
-        HealthRequest, HealthRequestPlugin, HealthWrite, spawn_health,
+        HealthRequest, HealthRequestPlugin, HealthWrite, InitialHealth, spawn_health,
     };
     use mcrs_minecraft_entity_key::RequestOrder;
     use mcrs_minecraft_gui_primitives::gui_test_app::{caption, click, drained, tap_escape};
@@ -198,7 +198,7 @@ mod tests {
 
     fn set_health(app: &mut App, player: Entity, health: f32) {
         let world = app.world_mut();
-        spawn_health(world.commands().entity(player), health);
+        spawn_health(world.commands().entity(player), InitialHealth::new(health));
         world.flush();
         world.write_message(HealthRequest {
             target: player,

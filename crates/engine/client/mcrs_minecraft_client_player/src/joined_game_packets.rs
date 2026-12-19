@@ -1,6 +1,7 @@
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_client_connection::{ConnectionEnd, close_connection_later};
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -102,7 +103,7 @@ fn on_login(
                     InSession(event.entity),
                     PlayerLoad::Loading(LoadProgress::default()),
                 ));
-                spawn_health(player.reborrow(), NEW_PLAYER_HEALTH);
+                spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
                 player.insert((
                     PlayerGameMode(mode),
                     PreviousGameMode(login.player_spawn_info.prev_game_mode.0),

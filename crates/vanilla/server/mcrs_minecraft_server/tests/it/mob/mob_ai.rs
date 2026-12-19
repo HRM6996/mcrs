@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::DVec3;
 use bevy_time::TimeUpdateStrategy;
 use mcrs_minecraft_command_engine::CommandPlugin;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_host::WorldClockHostPlugin;
 use mcrs_minecraft_engine_mob::Mob;
@@ -265,7 +266,7 @@ fn pld_dth_006_a_player_without_health_resets_no_idle_time_of_a_pig() {
         );
         let player = server.player(operator);
         let world = server.world();
-        spawn_health(world.commands().entity(player), health);
+        spawn_health(world.commands().entity(player), InitialHealth::new(health));
         world.flush();
         server.ticks(operator, 40);
         let world = server.world();

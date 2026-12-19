@@ -14,7 +14,7 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Query};
 use mcrs_minecraft_damage::Defence;
 use mcrs_minecraft_engine_damage::{
-    DamagePlugin, DamageSet, Damaged, Died, RespawnRequest, spawn_health,
+    DamagePlugin, DamageSet, Damaged, Died, InitialHealth, RespawnRequest, spawn_health,
 };
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
 use mcrs_minecraft_engine_player::PoseSystems;
@@ -113,5 +113,8 @@ fn give_spawned_player_vitals(
     let player = add.event().entity;
     let mut spawned = commands.entity(player);
     spawned.insert_if_new(Defence::default());
-    spawn_health(spawned, max_health(attributes.get(player).ok()));
+    spawn_health(
+        spawned,
+        InitialHealth::new(max_health(attributes.get(player).ok())),
+    );
 }

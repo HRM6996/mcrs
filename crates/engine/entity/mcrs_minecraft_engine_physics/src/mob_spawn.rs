@@ -8,6 +8,7 @@ use core::mem;
 use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_damage::HealthState;
+use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_dimension::CellEntityIds;
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
@@ -117,7 +118,7 @@ pub(crate) fn spawn_mob_entities(
             mob,
         ));
         let entity = spawned.id();
-        spawn_health(spawned.reborrow(), health.health);
+        spawn_health(spawned.reborrow(), InitialHealth::new(health.health));
         changes.push_spawned(entity, id, state, health);
     }
 }
