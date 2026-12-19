@@ -64,7 +64,6 @@ use crate::Expiry;
 use crate::ExpiryCause;
 use crate::StirredTiles;
 use crate::crowd_candidates::CrowdEntry;
-use crate::crowd_candidates::CrowdList;
 use crate::living_flags::living_flags;
 use crate::motion_collection::MoverQueues;
 use crate::pass_queue::PassQueue;
@@ -149,7 +148,7 @@ impl MotionStep<'_, '_> {
             stirred,
             grid,
             movers: &movers.0,
-            crowds: &crowds.queues,
+            crowds,
             expired: &expired.queues,
         };
         let buffers = &**buffers;
@@ -178,7 +177,7 @@ struct PassInput<'a, W> {
     stirred: &'a StirredTiles,
     grid: &'a BodyGrid,
     movers: &'a PassQueue<Entity>,
-    crowds: &'a Parallel<CrowdList>,
+    crowds: &'a CrowdCandidates,
     expired: &'a PassQueue<Expiry>,
 }
 
@@ -391,7 +390,7 @@ fn simulate<W: CollisionWorld>(
                     Seat::Free
                 },
             });
-        pass.crowds.scope(|list| list.push(crowd, members));
+        pass.crowds.push(crowd, members);
     }
     let view = View::new(cache, pass.grid, pass.tables);
     let moving = mcrs_minecraft_entity_tick::Moving {

@@ -193,11 +193,6 @@
     },
     {
       "rule": "dependency-for-one-item",
-      "key": "mcrs_minecraft_vanilla_mob_ai -> mcrs_minecraft_entity_data_key",
-      "fingerprint": "ac83713e52ff549d"
-    },
-    {
-      "rule": "dependency-for-one-item",
       "key": "mcrs_minecraft_vanilla_worldgen -> mcrs_minecraft_worldgen_structure",
       "fingerprint": "8803e17cdd43ff02"
     },

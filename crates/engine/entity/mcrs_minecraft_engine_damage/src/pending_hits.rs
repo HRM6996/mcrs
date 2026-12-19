@@ -10,7 +10,7 @@ use crate::crowd_count::{Crowd, CrowdCount, CrowdMember};
 
 #[derive(Resource, Clone, Debug, Default)]
 pub struct PendingHits {
-    pub(crate) requests: Vec<DamageRequest>,
+    requests: Vec<DamageRequest>,
     pub(crate) members: Vec<CrowdMember>,
     next_sequence: u32,
 }

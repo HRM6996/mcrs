@@ -17,7 +17,7 @@ pub struct CrowdCandidate {
 }
 
 #[derive(Default)]
-pub(crate) struct CrowdList {
+struct CrowdList {
     entries: Vec<CrowdCandidate>,
     members: Vec<CrowdMember>,
 }
@@ -30,7 +30,7 @@ pub(crate) struct CrowdEntry {
 }
 
 impl CrowdList {
-    pub(crate) fn push(&mut self, entry: CrowdEntry, members: impl Iterator<Item = CrowdMember>) {
+    fn push(&mut self, entry: CrowdEntry, members: impl Iterator<Item = CrowdMember>) {
         let start = self.members.len();
         self.members.extend(members);
         self.entries.push(CrowdCandidate {
@@ -46,7 +46,7 @@ impl CrowdList {
 
 #[derive(Resource, Default)]
 pub struct CrowdCandidates {
-    pub(crate) queues: Parallel<CrowdList>,
+    queues: Parallel<CrowdList>,
     queued: usize,
     sorted: Vec<CrowdCandidate>,
     members: Vec<CrowdMember>,
@@ -63,6 +63,10 @@ impl CrowdCandidates {
         self.members
             .get(candidate.start..candidate.end)
             .unwrap_or_default()
+    }
+
+    pub(crate) fn push(&self, entry: CrowdEntry, members: impl Iterator<Item = CrowdMember>) {
+        self.queues.scope(|list| list.push(entry, members));
     }
 
     pub(crate) fn count(&mut self) {

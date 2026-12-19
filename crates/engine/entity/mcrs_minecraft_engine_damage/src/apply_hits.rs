@@ -85,7 +85,7 @@ pub(crate) fn apply_hits(
     let ApplyScratch { order, dead } = &mut *scratch;
     order.clear();
     dead.clear();
-    for (index, request) in pending.requests.iter().enumerate() {
+    for (index, request) in pending.requests().iter().enumerate() {
         let Some(target) = targets
             .get(request.target)
             .ok()
@@ -132,7 +132,7 @@ fn apply_group(
     reports: &mut Reports<'_, '_, '_, '_, '_>,
 ) {
     for order in group {
-        let Some(request) = pending.requests.get(order.index) else {
+        let Some(request) = pending.requests().get(order.index) else {
             continue;
         };
         let members: &[CrowdMember] = &pending.members;
