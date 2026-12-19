@@ -611,9 +611,16 @@ at 0, the entity dies. The death occurs one time for each entity. It does these 
 6. Set the pose to `dying` (DMG-NET-002).
 
 **DMG-DTH-002** (`source_suggested`, semantic, confidence: medium). The death event is a fact that
-other systems can read. It has the entity, its type, its position, the damage source of the death
-and the last player hit (`player-attack.md`). The game event `entity_die` occurs at the position of
-the entity. Game events are out of scope.
+a user of the library can read. It identifies the entity and its type. It has the damage source of
+the death, the kill credit and the last player hit (`player-attack.md`). The game event
+`entity_die` occurs at the death position. Game events are out of scope.
+
+The death position is the position of the entity when the hit that kills it applies. Each effect
+of the death that has a position uses this position: the loot, the experience
+(XP-DRP-001) and the game event. A user of the library that reads the death event gets this
+position too. A move of the entity after the hit does not change it. Example: an entity dies from
+a hit of its base entity tick and then does its travel step in the same tick (DMG-DTH-004). Its
+loot appears at the position before that travel step.
 
 **DMG-DTH-003** The death time counts the base entity ticks that the entity does in the dying
 state. Each such base entity tick increases the death time by 1, after the decreases of
@@ -944,7 +951,7 @@ hit. The source of the command sets its place in the tick:
 
 | Source of the command | When the command runs | First entity pass that sees the hit |
 |-----------------------|-----------------------|-------------------------------------|
-| a client | in the packet phase, in the order of its packet (PHY-ORD-018) | the pass of the same tick |
+| a client | in the packet phase, before the other packets of the clients, in the order of arrival (PHY-ORD-018) | the pass of the same tick |
 | the server console, the remote console | in the packet phase, before the packets of the clients, in the order of arrival | the pass of the same tick |
 | a function of the tag `#minecraft:tick` | after the packet phase, before the dimensions tick | the pass of the same tick |
 | a function that `schedule` starts | in the time step of the overworld (PHY-ORD-010 step 3) | the pass of the same tick |
@@ -961,16 +968,15 @@ An observer also does not know when a console command arrives relative to the ti
 places give the same result to an observer. In both, the mob moves in the next entity pass after
 the command runs.
 
-A command of a client also sees the hits of the earlier attack packets of the same tick
-(PHY-ORD-018). In mcrs, it reads the state from before these hits (`player-attack.md`,
-ATK-DEV-006).
+A command of a client runs before the attack packets of the same packet phase (PHY-ORD-018). Thus
+it does not see their hits, also when the client sent the attack first.
 
 A user of the library can change or cancel each hit of a command before it applies. The user gets
 the hits of a command together with the other hits of the same apply step, not one command at a
 time.
 
-Provenance: `source_suggested`; `design` for the change of a hit by a user of the library and for
-the order of a command of a client (PHY-DEV-015). Kind: semantic; deviation (ATK-DEV-006).
+Provenance: `source_suggested`; `design` for the change of a hit by a user of the library. Kind:
+semantic.
 Confidence: medium.
 
 ## 12. Out of scope

@@ -2069,8 +2069,8 @@ before its own tick in the same server tick. The exact-parity mode does not use 
 PHY-DEV-003.
 
 **PHY-ORD-018** The action of a client packet takes effect when the server handles that packet, in
-the packet phase. An attack, a block break, a block place, a click in a container and a command are
-such actions. The server handles the packets of one packet phase one after the other, in the order
+the packet phase. An attack, a block break, a block place and a click in a container are such
+actions. The server handles the packets of one packet phase one after the other, in the order
 of their arrival:
 
 - The packets of one connection come in the order in which the client sent them.
@@ -2090,11 +2090,16 @@ this order from the jitter of the arrival times, so it is not a deviation. A pla
 the order of arrival between connections. Thus a differential test does not compare a result that
 depends on that order.
 
-A command that a client sends runs in the order of its packet, as each other action does
-(PHY-DEV-015).
+A command that a client sends has another place. Let a packet phase handle the packets that
+arrived after the previous packet phase. The commands of the clients that arrived in the same
+interval run before these packets, in the order of their arrival. A command of the remote console
+has the same place. Thus a command can run before an earlier packet of the same client.
 
-Provenance: `source_suggested` for the order of the packets, `design` for the order of two packets
-with no order of arrival. Kind: semantic for the order of one connection, unspecified for the order
+Example: a client sends an attack on a mob, and then `damage` on the same mob, in one interval.
+The `damage` hit applies first.
+
+Provenance: `source_suggested` for the order of the packets and for the place of a command,
+`design` for the order of two packets with no order of arrival. Kind: semantic for the order of one connection, unspecified for the order
 between connections; deviation (`player-attack.md`, ATK-DEV-006). Confidence: high.
 
 **PHY-ORD-011** (`source_suggested`, semantic, confidence: medium). In the pass of step 4 of
@@ -3230,9 +3235,20 @@ writes in this order:
 3. the write tick: the tick in which the writer added the write, from the earliest;
 4. the sequence: the order in which one writer added its writes to one target in one tick.
 
-Thus the order does not depend on the thread count or the task split. A write of
-tick `T` changes the target before the server sends the changes of tick `T`. The tick of the target
-in tick `T` does not see the write. The next tick of the target sees it. `entity-damage.md`,
+Thus the order does not depend on the thread count or the task split. The result of the apply
+step must be the result of this order. Some writes read and change only their target, for example
+a knockback. Such a write holds as values each input from another entity, for example the
+position of the attacker. For such writes, only the order on the same target is visible. They can
+apply in each order across targets, if steps 2 to 4 keep their order on each target.
+
+A hit is not such a write, so the hits apply in the full order:
+
+- A crowd hit on one target leaves out the deaths of lower order keys in the same apply step
+  (`entity-damage.md`, DMG-CRW-002).
+- A user of the library reads the hit reports and the death events in this order.
+
+A write of tick `T` changes the target before the server sends the changes of tick `T`. The tick
+of the target in tick `T` does not see the write. The next tick of the target sees it. `entity-damage.md`,
 DMG-ORD-001, states the place of a hit.
 
 The apply step of a tick must contain each write of that tick.
@@ -3489,8 +3505,8 @@ of an entity. Thus this document keeps these rules too.
 
 The rules PHY-CMP-006, PHY-CMP-008, PHY-CMP-009, PHY-CMP-012, PHY-CMP-014 to PHY-CMP-022 permit
 the deviations of this section for server-simulated entities. An implementation that uses one of them must state it.
-PHY-DEV-015 and PHY-DEV-016 are different: each implementation has them. PHY-DEV-015 is a
-deviation of the packet phase. PHY-DEV-016 is a deviation of the tick of a dying entity.
+PHY-DEV-016 is different: each implementation has it. It is a deviation of the tick of a dying
+entity.
 
 ### PHY-DEV-001: Tolerance for server-simulated motion
 
@@ -3672,21 +3688,6 @@ deviation of the packet phase. PHY-DEV-016 is a deviation of the tick of a dying
   shorter than `sqrt(1.0E-7)`. When the item moves again, the removed speed gives at most
   `1.0E-6 / (1 - 0.98)`, `5.0E-5` block. This is less than the unit of `1/4096` block.
 - **Test:** a differential test compares `v.x` and `v.z` of an item on the ground within `1.0E-6`.
-
-### PHY-DEV-015: A command of a client runs in the order of its packet
-
-- **Rule:** PHY-ORD-018.
-- **Reference:** the server runs the commands of the clients between two ticks, before the other
-  packets of the next packet phase. Thus a command can run before an earlier packet of the same
-  client. A command of the remote console has the same place.
-- **Reason:** the packets of one connection keep the order in which the client sent them. A player
-  expects the order of the own actions, and one order for all packets is simpler.
-- **Visible to the client:** yes, only when one client sends a command after another packet in the
-  same tick. Example: an attack on a mob, and then `damage` on the same mob. The reference runs the
-  command first. A player needs two inputs in one tick to do this.
-- **Bug reference:** none.
-- **Test:** a differential test does not send a command and another packet of one client in one
-  tick.
 
 ### PHY-DEV-016: A dead body falls
 

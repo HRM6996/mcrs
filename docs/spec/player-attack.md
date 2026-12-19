@@ -774,7 +774,7 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
 ### ATK-DEV-006: The hits of the client packets of a tick apply after the last packet of the tick
 
 - **Rule:** ATK-ORD-002, ATK-ORD-003, ATK-ORD-004; `entity-physics.md`, PHY-ORD-018;
-  `entity-damage.md`, DMG-ORD-001, DMG-ORD-004.
+  `entity-damage.md`, DMG-ORD-001.
 - **Reference:** each attack packet takes effect when the server handles it. Its hits apply before
   the server handles the next packet. A later packet of the same tick sees each result of the
   earlier attack packets.
@@ -788,8 +788,7 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
     are the live target, the reset of the attack counter and the reach.
   - A user of the library gets the hits of all packets of the tick as one batch, in the order of
     arrival (ATK-ORD-002). The user does not get the hits of one packet at a time.
-  - Another packet of the same tick does not see the hits of the earlier attack packets. For
-    example, a command that reads the health reads the health from before these hits.
+  - Another packet of the same tick does not see the hits of the earlier attack packets.
 - **Reason:** an apply for each packet needs a packet phase that is one serial loop over the
   packets, with the hit pipeline after each packet. That loop waits for the rework of the command
   and packet phase (issues #1099 and #1101).
