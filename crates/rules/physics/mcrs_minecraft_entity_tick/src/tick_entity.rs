@@ -86,8 +86,13 @@ pub fn tick_entity<W: CollisionWorld, B: BodyView>(
     let first_action = actions.len();
     let outcome = match row.category {
         Category::Walker | Category::Omnidirectional => {
-            let living = LivingStep { steering, liveness };
-            tick_living(view, side, row, entity, living, actions, scratch)
+            let moving = Moving {
+                kind: row,
+                state: entity,
+                steering,
+                liveness,
+            };
+            tick_living(view, side, moving, actions, scratch)
         }
         Category::Item | Category::FallingBlock | Category::PrimedTnt | Category::ExperienceOrb => {
             tick_other(view, side, row, entity, actions, scratch)
@@ -122,21 +127,19 @@ fn is_idle(living: &Living, steering: Option<&Steering>) -> bool {
             .is_none_or(|steering| steering.input.length_squared() < 1.0e-7 && !steering.jump)
 }
 
-struct LivingStep<'a> {
-    steering: Option<&'a Steering>,
-    liveness: Liveness,
-}
-
 fn tick_living<W: CollisionWorld, B: BodyView>(
     view: View<'_, W, B>,
     side: Side,
-    row: &MotionRow,
-    entity: &mut EntityState,
-    step: LivingStep<'_>,
+    moving: Moving<'_>,
     actions: &mut Vec<BlockAction>,
     scratch: &mut Scratch,
 ) -> TickOutcome {
-    let LivingStep { steering, liveness } = step;
+    let Moving {
+        kind: row,
+        state: entity,
+        steering,
+        liveness,
+    } = moving;
     let Some(mut living) = entity.living else {
         return TickOutcome::default();
     };
