@@ -133,7 +133,6 @@ fn add_command_settle(app: &mut App) {
     app.configure_sets(
         CommandSettle,
         (
-            DamageSet::PacketRequests.in_set(SettleSet::Health),
             (DamageSet::PacketFilter, DamageSet::PacketApply).in_set(SettleSet::Hits),
             DamageSet::PacketReport.in_set(SettleSet::Report),
         ),
@@ -144,13 +143,8 @@ fn add_command_settle(app: &mut App) {
     );
     app.add_systems(
         CommandSettle,
-        (
-            apply_health_requests
-                .run_if(has_health_requests)
-                .in_set(DamageSet::PacketRequests),
-            apply_command_hits
-                .run_if(has_command_hits)
-                .in_set(DamageSet::PacketApply),
-        ),
+        apply_command_hits
+            .run_if(has_command_hits)
+            .in_set(DamageSet::PacketApply),
     );
 }
