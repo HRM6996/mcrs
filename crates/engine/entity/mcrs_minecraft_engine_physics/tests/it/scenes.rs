@@ -4,7 +4,11 @@ use std::hash::Hasher;
 
 use bevy_tasks::ComputeTaskPool;
 use bevy_tasks::TaskPoolBuilder;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_damage::HealthState;
+use mcrs_minecraft_damage::HurtTimersState;
+use mcrs_minecraft_engine_damage::Dying;
+use mcrs_minecraft_engine_damage::Health;
+use mcrs_minecraft_engine_damage::HurtTimers;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_mob_ai::AiBody;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
@@ -67,18 +71,25 @@ fn assert_golden_at_rest(scene: TestScene, golden: u64) {
 struct Hashed {
     state: EntityState,
     steering: Steering,
-    vitals: Option<Vitals>,
+    health: Option<(HealthState, HurtTimersState)>,
+    death_time: Option<u8>,
 }
 
 fn states(scene: &mut TestScene) -> Vec<Hashed> {
     let world = scene.app.world_mut();
-    let mut query = world.query::<(&MotionState, Option<&Steering>, Option<&Vitals>)>();
+    let mut query = world.query::<(
+        &MotionState,
+        Option<&Steering>,
+        Option<(&Health, &HurtTimers)>,
+        Option<&Dying>,
+    )>();
     let mut states: Vec<Hashed> = query
         .iter(world)
-        .map(|(state, steering, vitals)| Hashed {
+        .map(|(state, steering, health, dying)| Hashed {
             state: state.0,
             steering: steering.copied().unwrap_or_default(),
-            vitals: vitals.copied(),
+            health: health.map(|(health, timers)| (*health.state(), *timers.state())),
+            death_time: dying.map(|dying| dying.state().death_time),
         })
         .collect();
     states.sort_by_key(|hashed| hashed.state.key);
@@ -101,7 +112,8 @@ fn hash_state(hasher: &mut DefaultHasher, hashed: &Hashed) {
     let Hashed {
         state,
         steering,
-        vitals,
+        health,
+        death_time,
     } = hashed;
     hasher.write_u128(state.key.as_u128());
     let body = &state.body;
@@ -150,14 +162,14 @@ fn hash_state(hasher: &mut DefaultHasher, hashed: &Hashed) {
     }
     state.no_gravity.hash(hasher);
     state.age.hash(hasher);
-    vitals.is_some().hash(hasher);
-    if let Some(vitals) = vitals {
-        for amount in [vitals.health, vitals.absorption, vitals.last_damage] {
+    health.is_some().hash(hasher);
+    if let Some((health, timers)) = health {
+        for amount in [health.health, health.absorption, timers.last_damage] {
             hasher.write_u32(amount.to_bits());
         }
-        vitals.damage_cooldown.hash(hasher);
-        vitals.hurt_time.hash(hasher);
-        vitals.death_time.hash(hasher);
+        timers.damage_cooldown.hash(hasher);
+        timers.hurt_time.hash(hasher);
+        death_time.hash(hasher);
     }
 }
 

@@ -1,20 +1,24 @@
 mod apply_hits;
 mod bake_damage_types;
+mod count_timers;
 mod crowd_count;
 mod damage_plugin;
 mod damage_request;
 mod damage_set;
 mod damaged;
 mod died;
+mod health;
+mod health_request;
 mod pending_hits;
 mod respawn_request;
-mod vitals_countdown;
 
 pub use crowd_count::CrowdCount;
-pub use damage_plugin::DamagePlugin;
+pub use damage_plugin::{DamagePlugin, HealthRequestPlugin};
 pub use damage_request::DamageRequest;
 pub use damage_set::DamageSet;
 pub use damaged::Damaged;
 pub use died::Died;
+pub use health::{Dying, Health, HitRecord, HurtTimers, spawn_health};
+pub use health_request::{HealthRequest, HealthWrite, LoadedHealth};
 pub use pending_hits::PendingHits;
 pub use respawn_request::RespawnRequest;

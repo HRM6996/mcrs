@@ -26,8 +26,8 @@ use mcrs_minecraft_engine_mob::MobSpawnRequest;
 use mcrs_minecraft_engine_mob::SpawnSetup;
 use mcrs_minecraft_engine_mob::Spawned;
 use mcrs_minecraft_engine_physics::mob_body;
+use mcrs_minecraft_engine_physics::mob_health;
 use mcrs_minecraft_engine_physics::mob_row;
-use mcrs_minecraft_engine_physics::mob_vitals;
 use mcrs_minecraft_engine_physics_fixtures::FLOOR;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
 use mcrs_minecraft_entity::EntityTypeData;
@@ -40,8 +40,8 @@ fn pig(scene: &mut TestScene, id: u64, position: DVec3) -> Entity {
     let row = mob_row(&EntityTypeData::PIG);
     let key = EntityUuid::from_u128(u128::from(id));
     let state = mob_body(&EntityTypeData::PIG, &row, key, position);
-    let vitals = mob_vitals(&EntityTypeData::PIG);
-    scene.spawn_with_vitals(EntityId(id), state, row, vitals)
+    let health = mob_health(&EntityTypeData::PIG);
+    scene.spawn_with_health(EntityId(id), state, row, health)
 }
 
 fn position(scene: &TestScene, entity: Entity) -> DVec3 {

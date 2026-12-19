@@ -12,8 +12,10 @@ use bevy_ecs::observer::On;
 use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Query};
-use mcrs_minecraft_damage::{Defence, HitRecord, Vitals};
-use mcrs_minecraft_engine_damage::{DamagePlugin, DamageSet, Damaged, Died, RespawnRequest};
+use mcrs_minecraft_damage::Defence;
+use mcrs_minecraft_engine_damage::{
+    DamagePlugin, DamageSet, Damaged, Died, RespawnRequest, spawn_health,
+};
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
 use mcrs_minecraft_engine_player::PoseSystems;
 use mcrs_minecraft_engine_player_flow::max_health;
@@ -97,7 +99,8 @@ impl Plugin for PlayerVitalsPlugin {
             )
                 .chain()
                 .in_set(TickSet::WorldWrite)
-                .after(DamageSet::Report),
+                .after(DamageSet::PlayerCount)
+                .before(DamageSet::Requests),
         );
     }
 }
@@ -108,9 +111,7 @@ fn give_spawned_player_vitals(
     mut commands: Commands,
 ) {
     let player = add.event().entity;
-    commands.entity(player).insert_if_new((
-        Vitals::new(max_health(attributes.get(player).ok())),
-        HitRecord::default(),
-        Defence::default(),
-    ));
+    let mut spawned = commands.entity(player);
+    spawned.insert_if_new(Defence::default());
+    spawn_health(spawned, max_health(attributes.get(player).ok()));
 }

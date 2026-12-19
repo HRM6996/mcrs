@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::{HealthRequest, HealthWrite};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_item::{Text, server_text};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerCombatKill;
@@ -8,6 +8,7 @@ use mcrs_minecraft_registries::Named;
 use crate::request_respawn::RequestRespawn;
 use mcrs_minecraft_client_player::RespawnScreen;
 use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_entity_key::RequestOrder;
 
 #[derive(Message, Clone, Debug)]
 pub struct PlayerKilled {
@@ -19,7 +20,8 @@ pub(crate) fn on_player_combat_kill(
     event: On<Received<ClientboundPlayerCombatKill<'static>>>,
     connections: Query<&JoinedGame>,
     screen: Query<&RespawnScreen, With<Player>>,
-    mut vitals: Query<&mut Vitals, With<Player>>,
+    player: Query<Entity, With<Player>>,
+    mut health: MessageWriter<HealthRequest>,
     mut killed: MessageWriter<PlayerKilled>,
     mut respawn: MessageWriter<RequestRespawn>,
 ) {
@@ -32,10 +34,12 @@ pub(crate) fn on_player_combat_kill(
     {
         return;
     }
-    if let Ok(mut vitals) = vitals.single_mut()
-        && vitals.is_alive()
-    {
-        vitals.death_time = Some(0);
+    if let Ok(target) = player.single() {
+        health.write(HealthRequest {
+            target,
+            order: RequestOrder::Arrival,
+            write: HealthWrite::Set { health: 0.0 },
+        });
     }
     let respawn_screen = match screen.single() {
         Ok(screen) => *screen,
@@ -57,7 +61,7 @@ pub(crate) fn on_player_combat_kill(
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use bevy::math::DVec3;
-    use mcrs_minecraft_damage::Vitals;
+    use mcrs_minecraft_engine_damage::{Dying, spawn_health};
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_item::Text;
     use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
@@ -78,17 +82,20 @@ mod tests {
     };
 
     fn session() -> TestSession {
-        TestSession::new(
+        let mut session = TestSession::new(
             (GameModePlugin, ClientPlayerPlugin, ClientWorldPlugin),
             (
                 player_at(DVec3::ZERO, 0.0, 0.0),
-                Vitals::new(20.0),
                 FoodLevel {
                     food: 20,
                     saturation: 5.0,
                 },
             ),
-        )
+        );
+        let world = session.app.world_mut();
+        spawn_health(world.commands().entity(session.player), 20.0);
+        world.flush();
+        session
     }
 
     #[test]
@@ -127,12 +134,11 @@ mod tests {
     fn a_kill_of_the_own_player_marks_it_dead_until_a_living_health_arrives() {
         let mut session = session();
         let alive = |session: &TestSession| {
-            session
+            !session
                 .app
                 .world()
-                .get::<Vitals>(session.player)
-                .unwrap()
-                .is_alive()
+                .entity(session.player)
+                .contains::<Dying>()
         };
         let kill = |player_id: i32| ClientboundPlayerCombatKill {
             player_id: VarInt(player_id),
@@ -140,8 +146,10 @@ mod tests {
         };
 
         session.receive(kill(OWN_PLAYER + 1)).unwrap();
+        session.app.update();
         assert!(alive(&session), "the kill of another player");
         session.receive(kill(OWN_PLAYER)).unwrap();
+        session.app.update();
         assert!(!alive(&session), "the kill of the own player");
         session
             .receive(ClientboundSetHealth {
@@ -150,6 +158,7 @@ mod tests {
                 saturation: 5.0,
             })
             .unwrap();
+        session.app.update();
         assert!(alive(&session), "a living health after the kill");
     }
 }

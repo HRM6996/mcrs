@@ -14,13 +14,12 @@ use bevy_tasks::TaskPool;
 use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
-use mcrs_minecraft_damage::HitRecord;
-use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_damage::DamagePlugin;
 use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_damage::Damaged;
 use mcrs_minecraft_engine_damage::PendingHits;
+use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_entity_key::EntityUuid;
@@ -74,13 +73,15 @@ pub(crate) fn living(app: &mut App, uuid: u128, health: f32) -> Entity {
         ..Body::default()
     };
     let state = EntityState::new(EntityUuid::from_u128(uuid), body, Some(Living::of(&motion)));
-    app.world_mut()
-        .spawn((
-            MotionState(state),
-            Vitals::new(health),
-            HitRecord::default(),
-        ))
-        .id()
+    let entity = app.world_mut().spawn(MotionState(state)).id();
+    with_health(app, entity, health);
+    entity
+}
+
+pub(crate) fn with_health(app: &mut App, entity: Entity, health: f32) {
+    let world = app.world_mut();
+    spawn_health(world.commands().entity(entity), health);
+    world.flush();
 }
 
 pub(crate) fn request(

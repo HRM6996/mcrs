@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
+use bevy_ecs::query::Has;
 use glam::DVec3;
 use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_body_grid::TileBodies;
 use mcrs_minecraft_body_grid::grid_row;
 use mcrs_minecraft_collision_query::GridFlags;
 use mcrs_minecraft_collision_query::GridRow;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionKind;
@@ -137,14 +138,14 @@ fn the_grid_that_the_pass_keeps_equals_a_rebuild() {
     ] {
         let (_, mut scene) = run(start, WriteOrder::Forward);
         let world = scene.app.world_mut();
-        let mut query = world.query::<(&MotionState, &MotionKind, &MotionId, Option<&Vitals>)>();
+        let mut query = world.query::<(&MotionState, &MotionKind, &MotionId, Has<Dying>)>();
         let rows: Vec<GridRow> = query
             .iter(world)
-            .filter_map(|(state, kind, id, vitals)| {
-                let flags = if vitals.is_none_or(Vitals::is_alive) {
-                    GridFlags::PUSHABLE
-                } else {
+            .filter_map(|(state, kind, id, dying)| {
+                let flags = if dying {
                     GridFlags::empty()
+                } else {
+                    GridFlags::PUSHABLE
                 };
                 grid_row(&state.0, &kind.0, id.0, flags)
             })

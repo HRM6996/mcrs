@@ -1,5 +1,6 @@
 use mcrs_minecraft_damage::HitOutcome;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_damage::{HealthState, HurtTimersState};
+use mcrs_minecraft_engine_damage::{Health, HurtTimers};
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_key::WriterKey;
 
@@ -24,6 +25,8 @@ enum Order {
     Forward,
     Reverse,
 }
+
+type Vitals = (HealthState, HurtTimersState);
 
 fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen>) {
     let mut app = scene::app(executor);
@@ -67,8 +70,13 @@ fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen
     let mut vitals: Vec<(EntityUuid, Vitals)> = targets
         .iter()
         .map(|&entity| {
-            let vitals = app.world().get::<Vitals>(entity).copied();
-            (scene::uuid(&app, entity), vitals.expect("a living entity"))
+            let world = app.world();
+            let health = world.get::<Health>(entity).expect("a living entity");
+            let timers = world.get::<HurtTimers>(entity).expect("a living entity");
+            (
+                scene::uuid(&app, entity),
+                (*health.state(), *timers.state()),
+            )
         })
         .collect();
     vitals.sort_by_key(|(uuid, _)| *uuid);

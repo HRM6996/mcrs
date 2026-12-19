@@ -1,6 +1,7 @@
 use bevy::prelude::*;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::{HealthRequest, HealthWrite};
 use mcrs_minecraft_engine_packet_events::Received;
+use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundRespawn, ClientboundSetEntityData, ClientboundSetHealth,
 };
@@ -15,32 +16,32 @@ pub struct FoodLevel {
     pub saturation: f32,
 }
 
-pub(crate) const NEW_PLAYER_VITALS: Vitals = Vitals::new(20.0);
+pub(crate) const NEW_PLAYER_HEALTH: f32 = 20.0;
 pub(crate) const NEW_PLAYER_FOOD: FoodLevel = FoodLevel {
     food: 20,
     saturation: 5.0,
 };
 
-fn with_health(current: Vitals, health: f32) -> Vitals {
-    Vitals {
-        health,
-        death_time: (health <= 0.0).then_some(0),
-        ..current
+fn set_health(target: Entity, health: f32) -> HealthRequest {
+    HealthRequest {
+        target,
+        order: RequestOrder::Arrival,
+        write: HealthWrite::Set { health },
     }
 }
 
 pub(crate) fn on_set_health(
     event: On<Received<ClientboundSetHealth>>,
-    mut player: Query<(&mut Vitals, &mut FoodLevel), With<Player>>,
+    mut player: Query<(Entity, &mut FoodLevel), With<Player>>,
+    mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(packet) = event.packet() else {
         return;
     };
-    let Ok((mut vitals, mut food_level)) = player.single_mut() else {
+    let Ok((entity, mut food_level)) = player.single_mut() else {
         return;
     };
-    let received = with_health(*vitals, packet.health);
-    vitals.set_if_neq(received);
+    requests.write(set_health(entity, packet.health));
     food_level.set_if_neq(FoodLevel {
         food: packet.food.0,
         saturation: packet.saturation,
@@ -50,7 +51,8 @@ pub(crate) fn on_set_health(
 pub(crate) fn on_set_entity_data(
     event: On<Received<ClientboundSetEntityData<'static>>>,
     connections: Query<&JoinedGame>,
-    mut player: Query<&mut Vitals, With<Player>>,
+    player: Query<Entity, With<Player>>,
+    mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -72,23 +74,29 @@ pub(crate) fn on_set_entity_data(
                 _ => None,
             });
     if let Some(health) = health
-        && let Ok(mut vitals) = player.single_mut()
+        && let Ok(entity) = player.single()
     {
-        let received = with_health(*vitals, health);
-        vitals.set_if_neq(received);
+        requests.write(set_health(entity, health));
     }
 }
 
 pub(crate) fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    mut player: Query<(&mut Vitals, &mut FoodLevel), With<Player>>,
+    mut player: Query<(Entity, &mut FoodLevel), With<Player>>,
+    mut requests: MessageWriter<HealthRequest>,
 ) {
     if event
         .packet()
         .is_some_and(|packet| packet.data_to_keep & ClientboundRespawn::KEEP_ENTITY_DATA == 0)
-        && let Ok((mut vitals, mut food_level)) = player.single_mut()
+        && let Ok((entity, mut food_level)) = player.single_mut()
     {
-        vitals.set_if_neq(NEW_PLAYER_VITALS);
+        requests.write(HealthRequest {
+            target: entity,
+            order: RequestOrder::Arrival,
+            write: HealthWrite::Reset {
+                max_health: NEW_PLAYER_HEALTH,
+            },
+        });
         food_level.set_if_neq(NEW_PLAYER_FOOD);
     }
 }

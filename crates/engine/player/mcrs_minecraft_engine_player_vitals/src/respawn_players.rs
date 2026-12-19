@@ -4,9 +4,8 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::{Has, With};
 use bevy_ecs::system::{Commands, Query, Res};
-use mcrs_minecraft_damage::{HitRecord, Vitals};
 use mcrs_minecraft_engine_bus::{GameTime, OutboundPlayerPacket, PacketPayload};
-use mcrs_minecraft_engine_damage::RespawnRequest;
+use mcrs_minecraft_engine_damage::{Health, HealthRequest, HealthWrite, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_dimension::{RunningDimension, RunningDimensions};
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
@@ -21,6 +20,7 @@ use mcrs_minecraft_engine_player_state::UnloadedClient;
 use mcrs_minecraft_engine_player_state::{KeptPlayerData, respawn_packet};
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_entity_attribute::AttributeInstances;
+use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_game_mode::PlayerGameMode;
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
@@ -32,8 +32,7 @@ use crate::send_health::SentHealth;
 pub(crate) struct HiddenForRespawn;
 
 type RespawnedPlayer<'a> = (
-    &'a mut Vitals,
-    &'a mut HitRecord,
+    &'a Health,
     &'a mut PlayerFileState,
     &'a mut Transform,
     &'a mut TeleportState,
@@ -61,12 +60,12 @@ pub(crate) fn respawn_players(
     time: Res<GameTime>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
     mut changes: MessageWriter<ChangeDimensionRequest>,
+    mut health: MessageWriter<HealthRequest>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         let Ok((
-            mut vitals,
-            mut hits,
+            current,
             mut file_state,
             mut transform,
             mut teleport,
@@ -81,7 +80,7 @@ pub(crate) fn respawn_players(
         else {
             continue;
         };
-        if vitals.has_health() {
+        if current.state().has_health() {
             continue;
         }
         let Some(dimension) = running.as_deref().and_then(|running| {
@@ -96,8 +95,13 @@ pub(crate) fn respawn_players(
             );
             continue;
         };
-        vitals.set_if_neq(Vitals::new(max_health(attributes)));
-        hits.set_if_neq(HitRecord::default());
+        health.write(HealthRequest {
+            target: request.player,
+            order: RequestOrder::Arrival,
+            write: HealthWrite::Reset {
+                max_health: max_health(attributes),
+            },
+        });
         reset_file_state(&mut file_state);
         if let Some(mut sprinting) = sprinting {
             sprinting.set_if_neq(PlayerSprinting(false));

@@ -1,3 +1,4 @@
+use bevy_ecs::query::Has;
 use bevy_ecs::query::With;
 use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
@@ -9,7 +10,7 @@ use bevy_utils::Parallel;
 use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_body_grid::TileRows;
 use mcrs_minecraft_body_grid::grid_row;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionKind;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
@@ -32,7 +33,7 @@ pub(crate) fn rebuild_pending(bodies: Query<(), Bodies>, grid: Res<BodyGrid>) ->
 
 pub(crate) fn rebuild_body_grid(
     mut grid: ResMut<BodyGrid>,
-    bodies: Query<(&MotionState, &MotionKind, &MotionId, Option<&Vitals>)>,
+    bodies: Query<(&MotionState, &MotionKind, &MotionId, Has<Dying>)>,
     mut buffers: Local<RebuildParts>,
 ) {
     let RebuildParts { gathered, parts } = &mut *buffers;
@@ -40,8 +41,8 @@ pub(crate) fn rebuild_body_grid(
     let gathering = &*gathered;
     bodies.par_iter().for_each_init(
         || gathering.borrow_local_mut(),
-        |part, (state, kind, id, vitals)| {
-            if let Some(row) = grid_row(&state.0, &kind.0, id.0, living_flags(vitals)) {
+        |part, (state, kind, id, dying)| {
+            if let Some(row) = grid_row(&state.0, &kind.0, id.0, living_flags(dying)) {
                 located.stage(part, row);
             }
         },

@@ -6,10 +6,10 @@ use bevy_ecs::{
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_collision_shape::Aabb;
-use mcrs_minecraft_damage::{DamageSource, Hit, Knockback, Vitals};
+use mcrs_minecraft_damage::{DamageSource, Hit, Knockback};
 use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
-use mcrs_minecraft_engine_damage::{DamageRequest, PendingHits};
+use mcrs_minecraft_engine_damage::{DamageRequest, Dying, PendingHits};
 use mcrs_minecraft_engine_dimension::GameRules;
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_entity_motion_replication::{Appearance, NetworkIds};
@@ -50,13 +50,13 @@ type Attackers<'w, 's> = Query<
         &'static Transform,
         PlayerBody,
         Ref<'static, PlayerSprinting>,
-        Option<&'static Vitals>,
+        Has<Dying>,
         Has<UnloadedClient>,
     ),
 >;
 
 type PlayerTargets<'w, 's> =
-    Query<'w, 's, (&'static Transform, PlayerBody, Option<&'static Vitals>), With<Owner>>;
+    Query<'w, 's, (&'static Transform, PlayerBody, Has<Dying>), With<Owner>>;
 
 type OtherTargets<'w, 's> = Query<
     'w,
@@ -65,7 +65,7 @@ type OtherTargets<'w, 's> = Query<
         AnyOf<(&'static Appearance, &'static Mob)>,
         &'static MotionState,
         &'static MotionKind,
-        Option<&'static Vitals>,
+        Has<Dying>,
     ),
 >;
 
@@ -98,10 +98,6 @@ fn target_class(kind: EntityType) -> TargetClass {
     }
 }
 
-fn is_alive(vitals: Option<&Vitals>) -> bool {
-    vitals.is_none_or(Vitals::is_alive)
-}
-
 fn find_target(
     id: i32,
     ids: &NetworkIds,
@@ -109,16 +105,16 @@ fn find_target(
     others: &OtherTargets,
 ) -> Option<Target> {
     let entity = ids.get(id)?;
-    if let Ok((transform, body, vitals)) = players.get(entity) {
+    if let Ok((transform, body, dying)) = players.get(entity) {
         let dimensions = body.dimensions();
         return Some(Target {
             entity,
             kind: EntityType::Player,
-            alive: is_alive(vitals),
+            alive: !dying,
             bounds: Aabb::of_body(transform.translation, dimensions.width, dimensions.height),
         });
     }
-    let ((appearance, mob), MotionState(state), MotionKind(row), vitals) =
+    let ((appearance, mob), MotionState(state), MotionKind(row), dying) =
         others.get(entity).ok()?;
     let kind = mob
         .map(|mob| mob.kind)
@@ -126,7 +122,7 @@ fn find_target(
     Some(Target {
         entity,
         kind: kind.entity_type,
-        alive: is_alive(vitals),
+        alive: !dying,
         bounds: Aabb::of_body(
             state.body.position,
             row.dimensions.width,
@@ -170,13 +166,13 @@ pub(crate) fn on_attack(
         transform,
         body,
         sprinting,
-        vitals,
+        dying,
         unloaded,
     )) = attackers.get_mut(attacker)
     else {
         return;
     };
-    if ignores_attacks(unloaded, mode, vitals) {
+    if ignores_attacks(unloaded, mode, dying) {
         return;
     }
     let Some(target) = ids

@@ -89,7 +89,7 @@ impl Plugin for MobAiSetPlugin {
             FixedUpdate,
             MobAiSet
                 .after(TickSet::ClientInput)
-                .after(DamageSet::PacketReport)
+                .after(DamageSet::Count)
                 .before(TickSet::Simulate)
                 .run_if(resource_exists::<PhysicsTables>)
                 .run_if(tick_runs_normally)

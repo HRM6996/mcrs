@@ -6,7 +6,6 @@ use bevy_ecs::world::World;
 use bevy_math::DVec3;
 use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_container_click::{Click, ClickKind, Clicked};
-use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_dimension::GameRules;
@@ -353,7 +352,10 @@ fn a_dying_player_drops_what_the_rules_select() {
 
         let world = server.world();
         assert!(
-            !world.get::<Vitals>(player).unwrap().is_alive(),
+            host_app::health_view(world, player)
+                .unwrap()
+                .death_time
+                .is_some(),
             "{}: the player is dead",
             case.name
         );

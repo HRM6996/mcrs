@@ -7,9 +7,9 @@ use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use bevy_ecs::system::Single;
 use bevy_ecs::world::Mut;
-use mcrs_minecraft_damage::HitRecord;
-use mcrs_minecraft_damage::Vitals;
 use mcrs_minecraft_engine_bus::GameTime;
+use mcrs_minecraft_engine_damage::Dying;
+use mcrs_minecraft_engine_damage::HitRecord;
 use mcrs_minecraft_engine_dimension::Dimension;
 use mcrs_minecraft_engine_entity_motion::takes_step;
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
@@ -43,7 +43,7 @@ type Thinkers<'w, 's, A> = Query<
     (
         &'static MotionId,
         &'static MotionState,
-        Option<&'static Vitals>,
+        Has<Dying>,
         Option<&'static HitRecord>,
         Has<MotionHold>,
         &'static mut AiBody,
@@ -56,7 +56,7 @@ type Thinkers<'w, 's, A> = Query<
 type Thinker<'a, A> = (
     &'a MotionId,
     &'a MotionState,
-    Option<&'a Vitals>,
+    bool,
     Option<&'a HitRecord>,
     bool,
     Mut<'a, AiBody>,
@@ -121,11 +121,11 @@ where
     A: MobAi + Send + Sync + 'static,
 {
     fn think(&self, thinker: Thinker<'_, A>) {
-        let (id, state, vitals, hits, held, body, mut intent, mut steering, mob_ai) = thinker;
+        let (id, state, dying, hits, held, body, mut intent, mut steering, mob_ai) = thinker;
         let sensed = Sensed {
             state: &state.0,
-            vitals,
-            hits,
+            dying,
+            hits: hits.map(HitRecord::state),
         };
         let step = if takes_step(&self.sections, state.0.body.position, held) {
             AiStep::Run {

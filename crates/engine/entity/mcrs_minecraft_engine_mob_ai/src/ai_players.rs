@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::With;
 use bevy_ecs::system::Query;
 use glam::DVec3;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_player_state::PlayerBody;
 use mcrs_minecraft_engine_player_state::player_network_id;
@@ -22,7 +22,7 @@ pub(crate) type Players<'w, 's> = Query<
         &'static EntityUuid,
         &'static Transform,
         Option<&'static PlayerGameMode>,
-        Option<&'static Vitals>,
+        Option<&'static Health>,
         PlayerBody,
     ),
     With<Player>,
@@ -55,8 +55,8 @@ impl PlayerRows for AiPlayers<'_, '_, '_> {
     }
 }
 
-fn player_flags(mode: Option<&PlayerGameMode>, vitals: Option<&Vitals>) -> PlayerFlags {
-    let alive = if vitals.is_none_or(Vitals::has_health) {
+fn player_flags(mode: Option<&PlayerGameMode>, health: Option<&Health>) -> PlayerFlags {
+    let alive = if health.is_none_or(|health| health.state().has_health()) {
         PlayerFlags::ALIVE
     } else {
         PlayerFlags::NONE

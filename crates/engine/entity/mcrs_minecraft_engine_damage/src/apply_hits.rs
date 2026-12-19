@@ -1,6 +1,7 @@
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::message::MessageWriter;
-use bevy_ecs::query::{Or, With};
+use bevy_ecs::query::{Has, Or, With};
+use bevy_ecs::system::Commands;
 use bevy_ecs::system::InMut;
 use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
@@ -11,10 +12,9 @@ use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_collision_query::GridRow;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_damage::Defence;
+use mcrs_minecraft_damage::DyingState;
 use mcrs_minecraft_damage::HitOutcome;
-use mcrs_minecraft_damage::HitRecord;
-use mcrs_minecraft_damage::Vitals;
-use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_entity_motion_state::StepOutcome;
 use mcrs_minecraft_engine_tick::BirthClock;
@@ -25,7 +25,8 @@ use crate::DamageRequest;
 use crate::Damaged;
 use crate::Died;
 use crate::PendingHits;
-use crate::vitals_countdown::VitalsWork;
+use crate::count_timers::TimerWork;
+use crate::health::{Dying, Health, HitRecord, HurtTimers, follow_health};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct HitOrder {
@@ -41,8 +42,11 @@ type Targets<'w, 's> = Query<
     's,
     (
         Place<'static>,
-        &'static mut Vitals,
+        &'static mut Health,
+        &'static mut HurtTimers,
         &'static mut HitRecord,
+        Option<&'static mut Dying>,
+        Has<Player>,
         Option<&'static Defence>,
         Option<&'static StepOutcome>,
     ),
@@ -77,10 +81,11 @@ pub(crate) struct ApplyScratch {
     dead: Vec<GridRow>,
 }
 
-pub(crate) struct Reports<'a, 'd, 'e> {
+pub(crate) struct Reports<'a, 'd, 'e, 'c, 's> {
     damaged: MessageWriter<'d, Damaged>,
     died: MessageWriter<'e, Died>,
-    work: &'a mut VitalsWork,
+    work: &'a mut TimerWork,
+    commands: Commands<'c, 's>,
 }
 
 pub(crate) fn apply_hits(
@@ -92,8 +97,9 @@ pub(crate) fn apply_hits(
     mut targets: Targets,
     damaged: MessageWriter<Damaged>,
     died: MessageWriter<Died>,
-    mut work: ResMut<VitalsWork>,
+    mut work: ResMut<TimerWork>,
     mut scratch: Local<ApplyScratch>,
+    commands: Commands,
 ) {
     let tick = clock.map(|clock| clock.0);
     let ApplyScratch { order, dead } = &mut *scratch;
@@ -123,6 +129,7 @@ pub(crate) fn apply_hits(
         damaged,
         died,
         work: &mut work,
+        commands,
     };
     for group in order.chunk_by(|left, right| left.target == right.target) {
         apply_group(
@@ -136,9 +143,7 @@ pub(crate) fn apply_hits(
             &mut reports,
         );
     }
-    let work = &mut reports.work.0;
-    work.sort_unstable();
-    work.dedup();
+    reports.work.settle();
     pending.requests.clear();
 }
 
@@ -150,7 +155,7 @@ fn apply_group(
     grid: Option<&BodyGrid>,
     mut targets: Targets<'_, '_>,
     dead: &mut Vec<GridRow>,
-    reports: &mut Reports<'_, '_, '_>,
+    reports: &mut Reports<'_, '_, '_, '_, '_>,
 ) {
     let crowd_row = group
         .iter()
@@ -163,28 +168,40 @@ fn apply_group(
         if request.crowd.is_some_and(|crowd| !crowd.overcrowded(dead)) {
             continue;
         }
-        let Ok((place, mut vitals, mut record, defence, outcome)) = targets.get_mut(request.target)
+        let Ok((place, mut health, mut timers, mut record, dying, player, defence, outcome)) =
+            targets.get_mut(request.target)
         else {
             continue;
         };
         let Some(position) = position(place) else {
             continue;
         };
-        let mut next_vitals = *vitals;
-        let mut next_record = *record;
+        let mut next_health = *health.state();
+        let mut next_timers = *timers.state();
+        let mut next_record = *record.state();
         let report = mcrs_minecraft_damage::hurt(
-            &mut next_vitals,
+            &mut next_health,
+            &mut next_timers,
             &mut next_record,
             &defence.copied().unwrap_or_default(),
             types,
             request.hit,
             request.tick,
         );
-        vitals.set_if_neq(next_vitals);
-        record.set_if_neq(next_record);
+        health.set_if_neq(Health::new(next_health));
+        timers.set_if_neq(HurtTimers::new(next_timers));
+        record.set_if_neq(HitRecord::new(next_record));
         if report.outcome == HitOutcome::Rejected {
             continue;
         }
+        follow_health(
+            reports.commands.reborrow(),
+            request.target,
+            &next_health,
+            dying,
+            DyingState::default(),
+        );
+        reports.work.add(request.target, player);
         let source = request.hit.source;
         reports.damaged.write(Damaged {
             target: request.target,
@@ -202,9 +219,6 @@ fn apply_group(
                 dead.push(row);
             }
         }
-    }
-    if let Some(first) = group.first().and_then(|order| requests.get(order.index)) {
-        reports.work.0.push(first.target);
     }
 }
 

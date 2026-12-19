@@ -14,10 +14,10 @@ use mcrs_minecraft_attribute_key::ModifierOperation;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
-use mcrs_minecraft_damage::HitRecord;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_bus::GameTime;
+use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeConfig};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity::Transform;
@@ -35,8 +35,8 @@ use mcrs_minecraft_random::WorldSeed;
 use crate::still_ai::still_ai;
 use mcrs_minecraft_engine_mob_attributes::MobAttributesPlugin;
 use mcrs_minecraft_engine_physics::mob_body;
+use mcrs_minecraft_engine_physics::mob_health;
 use mcrs_minecraft_engine_physics::mob_row;
-use mcrs_minecraft_engine_physics::mob_vitals;
 use mcrs_minecraft_engine_section::{SectionIndex, SectionStates, Ticking, WorldViewMut};
 use mcrs_minecraft_engine_tick::{BirthClock, TickSet, tick_runs_normally};
 use mcrs_minecraft_entity::EntityTypeData;
@@ -222,15 +222,15 @@ impl TestScene {
     }
 
     pub fn spawn(&mut self, id: EntityId, state: EntityState, motion: MotionRow) -> Entity {
-        self.spawn_with_vitals(id, state, motion, Vitals::default())
+        self.spawn_with_health(id, state, motion, HealthState::new(0.0))
     }
 
-    pub fn spawn_with_vitals(
+    pub fn spawn_with_health(
         &mut self,
         id: EntityId,
         state: EntityState,
         motion: MotionRow,
-        vitals: Vitals,
+        health: HealthState,
     ) -> Entity {
         let world = self.app.world_mut();
         let kind = if state.living.is_some() {
@@ -245,11 +245,17 @@ impl TestScene {
             custom_name: None,
             tags: Vec::new(),
         };
-        let mut entity = world.spawn((MotionState(state), MotionKind(motion), MotionId(id), mob));
+        let entity = world
+            .spawn((MotionState(state), MotionKind(motion), MotionId(id), mob))
+            .id();
         if state.living.is_some() {
-            entity.insert((MobIntent::default(), vitals, HitRecord::default()));
+            let mut commands = world.commands();
+            let mut living = commands.entity(entity);
+            living.insert(MobIntent::default());
+            spawn_health(living, health.health);
+            world.flush();
         }
-        entity.id()
+        entity
     }
 
     #[must_use]
@@ -454,7 +460,7 @@ impl TestScene {
                 let id = EntityId(u64::from(index));
                 (
                     index,
-                    self.spawn_with_vitals(id, state, row, mob_vitals(kind)),
+                    self.spawn_with_health(id, state, row, mob_health(kind)),
                 )
             })
             .collect();
@@ -470,6 +476,7 @@ impl TestScene {
             .add_systems(
                 FixedUpdate,
                 advance_game_time
+                    .after(TickSet::DomainInput)
                     .before(MobAiSet)
                     .run_if(tick_runs_normally),
             );

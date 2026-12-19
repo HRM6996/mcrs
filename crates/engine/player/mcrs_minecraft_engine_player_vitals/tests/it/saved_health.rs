@@ -1,14 +1,23 @@
-use bevy_app::App;
-use mcrs_minecraft_damage::Vitals;
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::entity::Entity;
+use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HealthWrite};
 use mcrs_minecraft_engine_dimension::WorldSave;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_player_flow::{PlayerPersistencePlugin, load_player, write_player};
 use mcrs_minecraft_engine_player_vitals::PlayerVitalsPlugin;
 use mcrs_minecraft_engine_shared::{CaptureCause, GameProfile};
+use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_player_file_fixtures::temp_world_dir;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_save::{PlayerDat, read_player_dat, write_player_dat};
+
+fn health(app: &mut App, player: Entity) -> Option<(f32, bool)> {
+    app.world_mut().run_schedule(FixedUpdate);
+    let world = app.world();
+    let health = world.get::<Health>(player)?.state().health;
+    Some((health, !world.entity(player).contains::<Dying>()))
+}
 
 #[test]
 fn a_joining_player_takes_the_saved_health_and_a_save_writes_the_change() {
@@ -33,14 +42,18 @@ fn a_joining_player_takes_the_saved_health_and_a_save_writes_the_change() {
         .id();
     load_player(app.world_mut(), player);
 
-    let vitals = *app.world().get::<Vitals>(player).unwrap();
     assert_eq!(
-        (vitals.health, vitals.is_alive()),
-        (7.0, true),
+        health(&mut app, player),
+        Some((7.0, true)),
         "a joining player takes the health of its player file and stays alive above zero"
     );
 
-    app.world_mut().get_mut::<Vitals>(player).unwrap().health = 3.5;
+    app.world_mut().write_message(HealthRequest {
+        target: player,
+        order: RequestOrder::Arrival,
+        write: HealthWrite::Set { health: 3.5 },
+    });
+    health(&mut app, player);
     write_player(app.world_mut(), player, CaptureCause::Autosave);
     let saved = read_player_dat(&dir, id).unwrap().unwrap();
     assert_eq!(
@@ -65,8 +78,8 @@ fn a_joining_player_takes_the_saved_health_and_a_save_writes_the_change() {
         .id();
     load_player(app.world_mut(), newcomer);
     assert_eq!(
-        app.world().get::<Vitals>(newcomer).map(|v| v.health),
-        Some(20.0),
+        health(&mut app, newcomer),
+        Some((20.0, true)),
         "a player without a player file starts at the maximum health"
     );
     let _ = std::fs::remove_dir_all(dir);
@@ -100,9 +113,7 @@ fn a_saved_health_outside_the_valid_range_loads_as_the_maximum_health() {
             .id();
         load_player(app.world_mut(), player);
         assert_eq!(
-            app.world()
-                .get::<Vitals>(player)
-                .map(|v| (v.health, v.is_alive())),
+            health(&mut app, player),
             Some((20.0, true)),
             "{case} loads as the maximum health of a player"
         );

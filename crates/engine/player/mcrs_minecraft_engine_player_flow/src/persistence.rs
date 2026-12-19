@@ -4,11 +4,14 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{Component, Res, ResMut, Resource, With};
 use bevy_ecs::world::World;
 use mcrs_minecraft_core::VERSION;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::{
+    Dying, Health, HealthRequest, HealthWrite, HurtTimers, LoadedHealth, spawn_health,
+};
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
 use mcrs_minecraft_entity_attribute::{AttributeInstances, SavedAttributes};
+use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
@@ -204,14 +207,16 @@ fn capture_vitals(
     player: Entity,
     _: CaptureCause,
 ) -> Result<Option<NbtTag>, PersistedError> {
-    let Some(vitals) = world.get::<Vitals>(player) else {
+    let Some(health) = world.get::<Health>(player).map(Health::state) else {
         return Ok(None);
     };
+    let timers = world.get::<HurtTimers>(player).map(HurtTimers::state);
+    let dying = world.get::<Dying>(player).map(Dying::state);
     mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&SavedVitals {
-        health: Some(vitals.health),
-        absorption: vitals.absorption,
-        hurt_time: i16::from(vitals.hurt_time),
-        death_time: vitals.death_time.map_or(0, i16::from),
+        health: Some(health.health),
+        absorption: health.absorption,
+        hurt_time: timers.map_or(0, |timers| i16::from(timers.hurt_time)),
+        death_time: dying.map_or(0, |dying| i16::from(dying.death_time)),
     })
     .map(Some)
     .map_err(|source| PersistedError::Encode {
@@ -223,24 +228,29 @@ fn capture_vitals(
 fn apply_vitals(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
     let saved: SavedVitals = decode(HEALTH_KEY, tag)?;
     let max_health = max_health(world.get::<AttributeInstances>(player));
-    let mut vitals = world
-        .get::<Vitals>(player)
-        .copied()
-        .unwrap_or(Vitals::new(max_health));
-    if let Some(health) = saved.health {
-        vitals.health = if health.is_finite() {
-            health.max(0.0).min(max_health)
-        } else {
-            max_health
-        };
+    if world.get_entity(player).is_err() {
+        return Err(PersistedError::NoEntity(player));
     }
-    vitals.absorption = saved.absorption;
-    vitals.hurt_time = ticks(saved.hurt_time);
-    vitals.death_time = (vitals.health <= 0.0).then(|| ticks(saved.death_time));
-    world
-        .get_entity_mut(player)
-        .map_err(|_| PersistedError::NoEntity(player))?
-        .insert(vitals);
+    let current = world
+        .get::<Health>(player)
+        .map_or(max_health, |health| health.state().health);
+    let health = match saved.health {
+        Some(health) if health.is_finite() => health.max(0.0).min(max_health),
+        Some(_) => max_health,
+        None => current,
+    };
+    spawn_health(world.commands().entity(player), max_health);
+    world.flush();
+    world.write_message(HealthRequest {
+        target: player,
+        order: RequestOrder::Arrival,
+        write: HealthWrite::Load(LoadedHealth {
+            health,
+            absorption: saved.absorption,
+            hurt_time: ticks(saved.hurt_time),
+            death_time: ticks(saved.death_time),
+        }),
+    });
     Ok(())
 }
 
@@ -1428,6 +1438,7 @@ mod tests {
     fn a_dimension_change_keeps_a_health_above_the_base_maximum_from_a_transient_modifier() {
         use mcrs_minecraft_attribute_key::ModifierOperation;
         use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
+        use mcrs_minecraft_engine_damage::HealthRequestPlugin;
         use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
         use mcrs_minecraft_resource::ResourceLocationBuf;
 
@@ -1445,12 +1456,11 @@ mod tests {
                 )),
             )
             .unwrap();
-        let mut vitals = Vitals::new(40.0);
-        vitals.health = 30.0;
-        let traveller = app
-            .world_mut()
-            .spawn((test_profile(), attributes, vitals))
-            .id();
+        app.add_plugins(HealthRequestPlugin);
+        let traveller = app.world_mut().spawn((test_profile(), attributes)).id();
+        let world = app.world_mut();
+        spawn_health(world.commands().entity(traveller), 30.0);
+        world.flush();
         let registry = app
             .world_mut()
             .remove_resource::<PersistedRegistry>()
@@ -1460,11 +1470,12 @@ mod tests {
             .unwrap();
         let arrival = app.world_mut().spawn(test_profile()).id();
         registry.apply(app.world_mut(), arrival, &snapshot).unwrap();
+        app.update();
 
         assert_eq!(
             app.world()
-                .get::<Vitals>(arrival)
-                .map(|vitals| vitals.health),
+                .get::<Health>(arrival)
+                .map(|health| health.state().health),
             Some(30.0),
             "the arrival clamps the health to the maximum that the carried modifiers give"
         );

@@ -27,7 +27,8 @@ use mcrs_minecraft_collision_world::SectionLookup;
 use mcrs_minecraft_collision_world::SectionMasks;
 use mcrs_minecraft_collision_world::WorldBorder;
 use mcrs_minecraft_collision_world::block_at;
-use mcrs_minecraft_damage::Vitals;
+use mcrs_minecraft_engine_damage::Dying;
+use mcrs_minecraft_engine_damage::HurtTimers;
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
@@ -78,7 +79,8 @@ type Moving<'a> = (
     Option<Mut<'a, MobIntent>>,
     Option<&'a Steering>,
     Option<&'a MotionId>,
-    Option<&'a Vitals>,
+    Option<&'a HurtTimers>,
+    Option<&'a Dying>,
     bool,
 );
 
@@ -107,7 +109,8 @@ pub struct MotionStep<'w, 's> {
             Option<&'static mut MobIntent>,
             Option<&'static Steering>,
             Option<&'static MotionId>,
-            Option<&'static Vitals>,
+            Option<&'static HurtTimers>,
+            Option<&'static Dying>,
             Has<MotionHold>,
         ),
     >,
@@ -182,7 +185,7 @@ impl<W> PassInput<'_, W> {
 struct Stepping<'a> {
     entity: Entity,
     kind: &'a MotionRow,
-    vitals: Option<Vitals>,
+    death_time: Option<u8>,
     own: Option<GridRow>,
     start: Body,
     looked: Option<[u32; 3]>,
@@ -192,7 +195,7 @@ struct Stepping<'a> {
 }
 
 fn step<W: CollisionWorld>(
-    (entity, mut state, kind, mut outcome, intent, steering, id, vitals, held): Moving<'_>,
+    (entity, mut state, kind, mut outcome, intent, steering, id, timers, dying, held): Moving<'_>,
     pass: &PassInput<'_, W>,
     scratch: &mut Scratch,
     actions: &mut Vec<BlockAction>,
@@ -211,10 +214,12 @@ fn step<W: CollisionWorld>(
     let external = written && !state.is_added();
     let motion = &mut state.bypass_change_detection().0;
     let looked = motion.living.as_ref().map(rotations);
-    let flags = living_flags(vitals);
-    let steering = steering.filter(|_| vitals.is_none_or(Vitals::is_alive));
-    if steer(motion, vitals, intent.as_deref(), steering) || vitals.is_some_and(Vitals::is_counting)
-    {
+    let death_time = dying.map(|dying| dying.state().death_time);
+    let flags = living_flags(death_time.is_some());
+    let steering = steering.filter(|_| death_time.is_none());
+    let counting =
+        death_time.is_some() || timers.is_some_and(|timers| timers.state().is_counting());
+    if steer(motion, death_time.is_some(), intent.as_deref(), steering) || counting {
         motion.rest = Rest::Awake;
     }
     if let Some(mut intent) = intent {
@@ -224,7 +229,7 @@ fn step<W: CollisionWorld>(
     let at = Stepping {
         entity,
         kind: &kind.0,
-        vitals: vitals.copied(),
+        death_time,
         own: id.and_then(|id| grid_row(motion, &kind.0, id.0, flags)),
         start,
         looked,
@@ -244,7 +249,7 @@ fn step<W: CollisionWorld>(
             scratch,
             actions,
         );
-        if let Some(expiry) = expire(&at, motion, vitals) {
+        if let Some(expiry) = expire(&at, motion) {
             pass.expired.push(expiry);
         }
         changed
@@ -412,7 +417,7 @@ fn push<W>(
     if pushed.pushed || crowded {
         motion.rest = Rest::Awake;
     }
-    let alive = motion.living.is_some() && at.vitals.as_ref().is_none_or(Vitals::is_alive);
+    let alive = motion.living.is_some() && at.death_time.is_none();
     (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then_some(
         CrowdCandidate {
             entity: at.entity,
@@ -423,12 +428,12 @@ fn push<W>(
     )
 }
 
-fn expire(at: &Stepping<'_>, motion: &EntityState, vitals: Option<&Vitals>) -> Option<Expiry> {
+fn expire(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {
     let expires = (at.kind.lifetime).is_some_and(|lifetime| motion.age >= lifetime);
     let living = motion.living.is_some();
-    let died = vitals
+    let died = at
+        .death_time
         .filter(|_| living)
-        .and_then(|vitals| vitals.death_time)
         .is_some_and(|ticks| ticks >= CORPSE_REMOVAL_TICKS);
     (died || expires).then_some(Expiry {
         entity: at.entity,
@@ -443,14 +448,14 @@ fn expire(at: &Stepping<'_>, motion: &EntityState, vitals: Option<&Vitals>) -> O
 
 fn steer(
     motion: &mut EntityState,
-    vitals: Option<&Vitals>,
+    dying: bool,
     intent: Option<&MobIntent>,
     steering: Option<&Steering>,
 ) -> bool {
     let Some(living) = motion.living.as_mut() else {
         return false;
     };
-    if vitals.is_some_and(|vitals| !vitals.is_alive()) {
+    if dying {
         return false;
     }
     if let Some(intent) = intent {
