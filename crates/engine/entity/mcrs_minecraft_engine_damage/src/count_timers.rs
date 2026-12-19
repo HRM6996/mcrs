@@ -21,13 +21,11 @@ impl TimerWork {
             self.others.push(entity);
         }
     }
+}
 
-    pub(crate) fn settle(&mut self) {
-        for part in [&mut self.others, &mut self.players] {
-            part.sort_unstable();
-            part.dedup();
-        }
-    }
+fn deduplicate(part: &mut Vec<Entity>) {
+    part.sort_unstable();
+    part.dedup();
 }
 
 pub(crate) fn has_other_timers(work: Res<TimerWork>) -> bool {
@@ -42,6 +40,7 @@ pub(crate) fn count_timers(
     mut work: ResMut<TimerWork>,
     mut counted: Query<(&mut HurtTimers, Option<&mut Dying>, Has<MotionHold>)>,
 ) {
+    deduplicate(&mut work.others);
     work.others.retain(|&entity| {
         let Ok((mut timers, dying, held)) = counted.get_mut(entity) else {
             return false;
@@ -57,7 +56,11 @@ pub(crate) fn count_timers(
     });
 }
 
-pub(crate) fn tick_player_cooldown(work: Res<TimerWork>, mut players: Query<&mut HurtTimers>) {
+pub(crate) fn tick_player_cooldown(
+    mut work: ResMut<TimerWork>,
+    mut players: Query<&mut HurtTimers>,
+) {
+    deduplicate(&mut work.players);
     let mut iter = players.iter_many_mut(&work.players);
     while let Some(next) = iter.fetch_next() {
         let Ok(mut timers) = next else {

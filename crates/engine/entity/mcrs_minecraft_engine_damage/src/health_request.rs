@@ -74,7 +74,4 @@ pub(crate) fn apply_health_requests(
             work.add(request.target, player);
         }
     }
-    if let Some(work) = work.as_deref_mut() {
-        work.settle();
-    }
 }

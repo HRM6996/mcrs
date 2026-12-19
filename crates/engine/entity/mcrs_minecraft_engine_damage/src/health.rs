@@ -148,7 +148,6 @@ fn add_timer_work(mut entity: EntityWorldMut) {
     entity.world_scope(|world| {
         if let Some(mut work) = world.get_resource_mut::<TimerWork>() {
             work.add(target, player);
-            work.settle();
         }
     });
 }

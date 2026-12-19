@@ -120,7 +120,6 @@ pub(crate) fn apply_hits(
             &mut reports,
         );
     }
-    reports.work.settle();
     pending.clear();
 }
 
