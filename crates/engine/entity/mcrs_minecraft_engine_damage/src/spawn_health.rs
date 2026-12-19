@@ -1,9 +1,6 @@
 use bevy_ecs::system::EntityCommands;
-use bevy_ecs::world::EntityWorldMut;
 use mcrs_minecraft_damage::{DyingState, HealthState, HitRecordState, HurtTimersState};
-use mcrs_minecraft_engine_entity::Player;
 
-use crate::count_timers::TimerWork;
 use crate::health::{Dying, DyingCause, Health, HitRecord, HurtTimers};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,9 +39,7 @@ pub fn spawn_health(mut entity: EntityCommands, initial: InitialHealth) {
         HurtTimers::new(timers),
         HitRecord::new(HitRecordState::default()),
     ));
-    if health.has_health() {
-        entity.remove::<Dying>();
-    } else {
+    if !health.has_health() {
         entity.insert(Dying::new(
             DyingState {
                 death_time: initial.death_time,
@@ -52,17 +47,4 @@ pub fn spawn_health(mut entity: EntityCommands, initial: InitialHealth) {
             initial.dying,
         ));
     }
-    if timers.is_counting() || !health.has_health() {
-        entity.queue(add_timer_work);
-    }
-}
-
-fn add_timer_work(mut entity: EntityWorldMut) {
-    let target = entity.id();
-    let player = entity.contains::<Player>();
-    entity.world_scope(|world| {
-        if let Some(mut work) = world.get_resource_mut::<TimerWork>() {
-            work.add(target, player);
-        }
-    });
 }

@@ -89,11 +89,14 @@ pub(crate) fn apply_health_requests(
         health.set_if_neq(Health::new(next_health));
         timers.set_if_neq(HurtTimers::new(next_timers));
         record.set_if_neq(HitRecord::new(next_record));
-        follow_health(commands.reborrow(), target, &next_health, dying);
-        if let Some(work) = work.as_deref_mut()
-            && (next_timers.is_counting() || !next_health.has_health())
-        {
-            work.add(target, player);
-        }
+        follow_health(
+            commands.reborrow(),
+            work.as_deref_mut(),
+            target,
+            player,
+            &next_health,
+            &next_timers,
+            dying,
+        );
     }
 }

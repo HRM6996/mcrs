@@ -249,6 +249,11 @@ fn apply_health(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), P
         },
     );
     world.flush();
+    if let Ok(mut loaded) = world.get_entity_mut(player)
+        && loaded.get::<Health>().is_some_and(Health::has_health)
+    {
+        loaded.remove::<Dying>();
+    }
     Ok(())
 }
 

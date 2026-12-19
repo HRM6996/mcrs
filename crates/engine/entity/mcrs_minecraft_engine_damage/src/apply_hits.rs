@@ -193,11 +193,13 @@ fn apply_group(
         }
         follow_health(
             reports.commands.reborrow(),
+            Some(reports.work),
             request.target,
+            player,
             &next_health,
+            &next_timers,
             dying,
         );
-        reports.work.add(request.target, player);
         let source = request.hit.source;
         reports.damaged.write(Damaged {
             target: request.target,

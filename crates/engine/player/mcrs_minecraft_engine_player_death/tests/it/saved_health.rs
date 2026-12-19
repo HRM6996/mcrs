@@ -3,6 +3,7 @@ use bevy_ecs::entity::Entity;
 use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest};
 use mcrs_minecraft_engine_dimension::WorldSave;
 use mcrs_minecraft_engine_entity::{Player, Transform};
+use mcrs_minecraft_engine_player::PlayerSignal;
 use mcrs_minecraft_engine_player_death::PlayerDeathPlugin;
 use mcrs_minecraft_engine_player_flow::{PlayerPersistencePlugin, load_player, write_player};
 use mcrs_minecraft_engine_shared::{CaptureCause, GameProfile};
@@ -114,5 +115,42 @@ fn a_saved_health_outside_the_valid_range_loads_as_the_maximum_health() {
             "{case} loads as the maximum health of a player"
         );
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_dead_saved_player_loads_dying_and_its_death_time_counts_on() {
+    let dir = temp_world_dir().unwrap();
+    let id = Uuid::from_u128(0x20);
+    let mut dat = PlayerDat::default();
+    dat.root.child_tags.clear();
+    dat.root.put("Health", NbtTag::Float(0.0));
+    dat.root.put("DeathTime", NbtTag::Short(5));
+    write_player_dat(&dir, id, &dat).unwrap();
+    let mut app = App::new();
+    app.add_plugins((PlayerPersistencePlugin, PlayerDeathPlugin))
+        .insert_resource(WorldSave(dir.clone()))
+        .add_message::<PlayerSignal>();
+    let profile = GameProfile {
+        id,
+        username: "dead".to_owned(),
+        properties: Vec::new(),
+    };
+    let player = app
+        .world_mut()
+        .spawn((Player, profile, Transform::default()))
+        .id();
+    load_player(app.world_mut(), player);
+
+    assert_eq!(health(&mut app, player), Some((0.0, false)));
+    let death_time = app
+        .world()
+        .get::<Dying>(player)
+        .map(|dying| (dying.state().death_time, dying.died()));
+    assert_eq!(
+        death_time,
+        Some((6, true)),
+        "the saved death time goes on counting from the value of the save"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }

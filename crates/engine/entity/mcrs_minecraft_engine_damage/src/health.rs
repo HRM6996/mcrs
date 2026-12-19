@@ -1,7 +1,12 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::system::Commands;
+use bevy_ecs::world::DeferredWorld;
 use mcrs_minecraft_damage::{DyingState, HealthState, HitRecordState, HurtTimersState};
+use mcrs_minecraft_engine_entity::Player;
+
+use crate::count_timers::TimerWork;
 
 #[derive(Component, Debug, PartialEq)]
 pub struct Health {
@@ -25,6 +30,7 @@ impl Health {
 }
 
 #[derive(Component, Debug, PartialEq)]
+#[component(on_insert = track_inserted_timers)]
 pub struct HurtTimers {
     state: HurtTimersState,
 }
@@ -94,8 +100,11 @@ impl HitRecord {
 
 pub(crate) fn follow_health(
     mut commands: Commands,
+    work: Option<&mut TimerWork>,
     target: Entity,
+    player: bool,
     health: &HealthState,
+    timers: &HurtTimersState,
     dying: Option<&Dying>,
 ) {
     match (health.has_health(), dying) {
@@ -108,5 +117,30 @@ pub(crate) fn follow_health(
                 .insert(Dying::new(DyingState::default(), DyingCause::Death));
         }
         (true, None) | (false, Some(_)) => {}
+    }
+    if let Some(work) = work
+        && needs_timer_work(health, timers)
+    {
+        work.add(target, player);
+    }
+}
+
+const fn needs_timer_work(health: &HealthState, timers: &HurtTimersState) -> bool {
+    timers.is_counting() || !health.has_health()
+}
+
+fn track_inserted_timers(mut world: DeferredWorld, context: HookContext) {
+    let Ok(entity) = world.get_entity(context.entity) else {
+        return;
+    };
+    let (Some(health), Some(timers)) = (entity.get::<Health>(), entity.get::<HurtTimers>()) else {
+        return;
+    };
+    if !needs_timer_work(health.state(), timers.state()) {
+        return;
+    }
+    let player = entity.contains::<Player>();
+    if let Some(mut work) = world.get_resource_mut::<TimerWork>() {
+        work.add(context.entity, player);
     }
 }
