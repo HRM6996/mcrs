@@ -5,6 +5,7 @@ use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use bevy_tasks::ComputeTaskPool;
+use bevy_tasks::ParallelSliceMut;
 use bevy_tasks::TaskPool;
 use bevy_utils::Parallel;
 use mcrs_minecraft_body_grid::BodyGrid;
@@ -56,22 +57,25 @@ pub(crate) fn rebuild_body_grid(
         }
     }
     let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    let batches = pool.thread_num().saturating_mul(BATCHES_PER_THREAD);
+    let batch = |len: usize| {
+        len.checked_div(batches)
+            .unwrap_or_default()
+            .saturating_add(1)
+    };
     grid.rebuild(
         parts,
-        |parts| in_parallel(pool, parts, TileRows::sort),
-        |tiles, parts| in_parallel(pool, tiles, |tile| tile.fill(parts)),
+        |mut parts| {
+            let chunk = batch(parts.len());
+            parts.par_chunk_map_mut(pool, chunk, |_, parts| {
+                parts.iter_mut().for_each(TileRows::sort);
+            });
+        },
+        |mut tiles, parts| {
+            let chunk = batch(tiles.len());
+            tiles.par_chunk_map_mut(pool, chunk, |_, tiles| {
+                tiles.iter_mut().for_each(|tile| tile.fill(parts));
+            });
+        },
     );
-}
-
-fn in_parallel<T: Send>(pool: &TaskPool, items: &mut [T], work: impl Fn(&mut T) + Sync) {
-    let batches = pool.thread_num().saturating_mul(BATCHES_PER_THREAD);
-    let batch = (items.len().checked_div(batches))
-        .unwrap_or_default()
-        .saturating_add(1);
-    let work = &work;
-    pool.scope(|scope| {
-        for items in items.chunks_mut(batch) {
-            scope.spawn(async move { items.iter_mut().for_each(work) });
-        }
-    });
 }
