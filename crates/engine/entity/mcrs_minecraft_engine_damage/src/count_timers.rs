@@ -9,23 +9,64 @@ use crate::health::{Dying, HurtTimers};
 
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TimerWork {
-    others: Vec<Entity>,
-    players: Vec<Entity>,
+    others: WorkList,
+    players: WorkList,
+    merged: Vec<Entity>,
+}
+
+#[derive(Debug, Default)]
+struct WorkList {
+    entities: Vec<Entity>,
+    sorted: usize,
 }
 
 impl TimerWork {
     pub(crate) fn add(&mut self, entity: Entity, player: bool) {
         if player {
-            self.players.push(entity);
+            self.players.entities.push(entity);
         } else {
-            self.others.push(entity);
+            self.others.entities.push(entity);
         }
     }
 }
 
-fn deduplicate(part: &mut Vec<Entity>) {
-    part.sort_unstable();
-    part.dedup();
+impl WorkList {
+    fn is_empty(&self) -> bool {
+        self.entities.is_empty()
+    }
+
+    fn deduplicate(&mut self, merged: &mut Vec<Entity>) {
+        let Some((carried, added)) = self.entities.split_at_mut_checked(self.sorted) else {
+            return;
+        };
+        if added.is_empty() {
+            return;
+        }
+        added.sort_unstable();
+        merged.clear();
+        let mut carried = carried.iter().copied().peekable();
+        let mut added = added.iter().copied().peekable();
+        loop {
+            let next = match (carried.peek(), added.peek()) {
+                (Some(&left), Some(&right)) if right < left => added.next(),
+                (Some(_), _) => carried.next(),
+                (None, _) => added.next(),
+            };
+            let Some(next) = next else {
+                break;
+            };
+            if merged.last() != Some(&next) {
+                merged.push(next);
+            }
+        }
+        core::mem::swap(&mut self.entities, merged);
+        self.sorted = self.entities.len();
+    }
+
+    fn retain(&mut self, keep: impl FnMut(&Entity) -> bool) {
+        self.entities.retain(keep);
+        self.sorted = self.entities.len();
+    }
 }
 
 pub(crate) fn has_other_timers(work: Res<TimerWork>) -> bool {
@@ -40,8 +81,9 @@ pub(crate) fn count_timers(
     mut work: ResMut<TimerWork>,
     mut counted: Query<(&mut HurtTimers, Option<&mut Dying>, Has<MotionHold>)>,
 ) {
-    deduplicate(&mut work.others);
-    work.others.retain(|&entity| {
+    let TimerWork { others, merged, .. } = &mut *work;
+    others.deduplicate(merged);
+    others.retain(|&entity| {
         let Ok((mut timers, dying, held)) = counted.get_mut(entity) else {
             return false;
         };
@@ -60,8 +102,13 @@ pub(crate) fn tick_player_cooldown(
     mut work: ResMut<TimerWork>,
     mut players: Query<&mut HurtTimers>,
 ) {
-    deduplicate(&mut work.players);
-    let mut iter = players.iter_many_mut(&work.players);
+    let TimerWork {
+        players: list,
+        merged,
+        ..
+    } = &mut *work;
+    list.deduplicate(merged);
+    let mut iter = players.iter_many_mut(&list.entities);
     while let Some(next) = iter.fetch_next() {
         let Ok(mut timers) = next else {
             continue;

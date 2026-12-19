@@ -273,3 +273,25 @@ fn the_requests_of_one_target_in_one_run_end_in_one_dying_state() {
         assert_eq!(seen, expected, "{case}");
     }
 }
+
+#[test]
+fn an_entity_queued_again_while_it_counts_counts_once_per_tick() {
+    let mut app = scene::app(Executor::Single);
+    let first = scene::living(&mut app, 1, 10.0);
+    let second = scene::living(&mut app, 2, 10.0);
+    let command = WriterKey::Command { sequence: 0 };
+    scene::push(&mut app, scene::request(second, 1.0, 0, command));
+    for _ in 0..3 {
+        scene::tick(&mut app);
+    }
+    scene::push(&mut app, scene::request(first, 1.0, 0, command));
+    scene::push(&mut app, scene::request(second, 2.0, 0, command));
+    for _ in 0..3 {
+        scene::tick(&mut app);
+    }
+    assert_eq!(
+        (counters(&app, first), counters(&app, second)),
+        ((7, 17, None), (4, 14, None)),
+        "a second hit inside the cooldown keeps one decrement for each tick"
+    );
+}
