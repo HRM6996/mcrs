@@ -2,7 +2,7 @@ use glam::DVec3;
 use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_body_grid::TileRows;
 use mcrs_minecraft_collision_query::GridRow;
-use mcrs_minecraft_entity_key::EntityUuid;
+use mcrs_minecraft_entity_key::{EntityUuid, TileKey};
 use mcrs_minecraft_physics_fixtures::TestFixture;
 
 fn rebuild(grid: &mut BodyGrid, rows: &[GridRow]) {
@@ -24,7 +24,7 @@ fn built(rows: &[GridRow]) -> BodyGrid {
 }
 
 #[test]
-fn a_row_is_found_by_its_key_in_the_bucket_of_its_position() {
+fn a_row_is_found_by_its_key_in_the_tile_of_its_position() {
     let rows = [
         TestFixture::mob(1, 0.5, 0.5),
         TestFixture::mob(2, 0.6, 0.5),
@@ -45,11 +45,15 @@ fn a_row_is_found_by_its_key_in_the_bucket_of_its_position() {
             Some(2),
         ),
         ("a key of another tile", DVec3::new(0.5, 0.0, 0.5), 3, None),
-        ("a neighbouring bucket", DVec3::new(1.5, 0.0, 0.5), 1, None),
         ("a key with no row", DVec3::new(0.5, 0.0, 0.5), 9, None),
     ];
     for (case, position, key, expected) in cases {
-        let found = grid.row(position, EntityUuid::from_u128(key));
+        let key = EntityUuid::from_u128(key);
+        let found = grid
+            .tile(TileKey::at(position))
+            .rows()
+            .iter()
+            .find(|row| row.key == key);
         assert_eq!(found, expected.map(|index: usize| &rows[index]), "{case}");
     }
 }

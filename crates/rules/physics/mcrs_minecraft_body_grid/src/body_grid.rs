@@ -32,16 +32,6 @@ impl BodyGrid {
     }
 
     #[must_use]
-    pub fn row(&self, position: DVec3, key: EntityUuid) -> Option<&GridRow> {
-        let tile = TileKey::at(position);
-        let [x, z] = bucket_xz(tile, position);
-        let bucket = z * BUCKETS + x;
-        let rows = self.tile(tile).cells(bucket, bucket);
-        let found = rows.binary_search_by_key(&key, |row| row.key).ok()?;
-        rows.get(found)
-    }
-
-    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.tiles.is_empty()
     }
