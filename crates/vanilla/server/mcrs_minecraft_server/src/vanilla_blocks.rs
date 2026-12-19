@@ -68,24 +68,30 @@ fn rebuild_drop_rules(
     items: Option<Res<ItemTable>>,
     mut commands: Commands,
 ) {
-    let (Some(blocks), Some(registries), Some(items)) = (blocks, registries, items) else {
+    let (Some(blocks), Some(registries)) = (blocks, registries) else {
+        return;
+    };
+    let (support, issues) = BlockSupport::bake(&blocks, &registries);
+    for issue in &issues {
+        tracing::warn!("{issue}");
+    }
+    let connections = BlockConnections::bake(&blocks, &registries);
+    commands.insert_resource(support.clone());
+    commands.insert_resource(connections.clone());
+    commands.insert_resource(BlockRules(SupportAndConnections {
+        support,
+        connections,
+    }));
+    let Some(items) = items else {
         return;
     };
     match bake_drops(&blocks, &registries, &items) {
         Ok(baked) => {
-            let (support, issues) = BlockSupport::bake(&blocks, &registries);
-            for issue in &issues {
-                tracing::warn!("{issue}");
+            for issue in &baked.issues {
+                tracing::error!("{issue}");
             }
-            let connections = BlockConnections::bake(&blocks, &registries);
             commands.insert_resource(baked.loot);
             commands.insert_resource(BlockDropRules(baked.drops));
-            commands.insert_resource(support.clone());
-            commands.insert_resource(connections.clone());
-            commands.insert_resource(BlockRules(SupportAndConnections {
-                support,
-                connections,
-            }));
         }
         Err(error) => tracing::error!("{error}; the loot checks are unavailable"),
     }

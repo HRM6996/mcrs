@@ -194,6 +194,7 @@ fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
     ));
     let (mut server, placer, ground) = placer_in(app, on_the_ground);
     let world = server.world();
+    world.remove_resource::<mcrs_minecraft_item_table::ItemTable>();
     world.remove_resource::<BlockConnections>();
     world.remove_resource::<BlockSupport>();
     world.remove_resource::<BlockRules<SupportAndConnections>>();
@@ -206,6 +207,7 @@ fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
     assert!(world.contains_resource::<BlockConnections>());
     assert!(world.contains_resource::<BlockSupport>());
     assert!(world.contains_resource::<BlockRules<SupportAndConnections>>());
+    world.insert_resource(test_item_table());
 
     let dimension = world.get::<InDimension>(placer.player).unwrap().0;
     let blocks = world.resource::<Blocks>();
@@ -254,7 +256,7 @@ fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
         VanillaBlockPlacePlugin,
     ));
     let (mut server, placer, ground) =
-        placer_in(app, |cfg| mcrs_voxel::BlockPos::new(15, cfg.min_y + 1, 0));
+        placer_in(app, |cfg| mcrs_voxel::BlockPos::new(15, cfg.min_y + 1, 8));
     let world = server.world();
     let dimension = world.get::<InDimension>(placer.player).unwrap().0;
     let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
@@ -263,6 +265,17 @@ fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
         .insert(Kind(Item::OakFence.id().number()));
     let target = ground + Direction::Up.normal();
     let east = target + Direction::East.normal();
+    for loaded_dir in [Direction::North, Direction::South, Direction::West] {
+        assert!(
+            server
+                .world()
+                .get::<SectionIndex>(dimension)
+                .unwrap()
+                .blocks(SectionPos::from(target + loaded_dir.normal()))
+                .is_some(),
+            "{loaded_dir:?} neighbour section must be loaded"
+        );
+    }
     assert!(
         server
             .world()
@@ -282,4 +295,41 @@ fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
         .unwrap()
         .get(LocalPos::from(target));
     assert_eq!(actual, BlockStateId::AIR);
+
+    let loaded_ground = mcrs_voxel::BlockPos::new(14, ground.y, 8);
+    let loaded_target = loaded_ground + Direction::Up.normal();
+    let loaded_east = loaded_target + Direction::East.normal();
+    let blocks = server.world().resource::<Blocks>();
+    let stone = blocks.default_state("minecraft:stone").unwrap();
+    let fence = blocks.default_state("minecraft:oak_fence").unwrap();
+    server
+        .world()
+        .resource_mut::<Messages<BlockSetRequest>>()
+        .write(BlockSetRequest {
+            dimension,
+            pos: loaded_ground,
+            new_state: stone,
+            flags: KEEP_SHAPE,
+            recursion_left: 1,
+        });
+    ticks(&mut server, 2);
+    assert!(
+        server
+            .world()
+            .get::<SectionIndex>(dimension)
+            .unwrap()
+            .blocks(SectionPos::from(loaded_east))
+            .is_some(),
+        "east neighbour section must be loaded for the positive control"
+    );
+    server.queue(placer.anchor, &use_on(loaded_ground, Direction::Up, 2));
+    ticks(&mut server, 2);
+    let placed = server
+        .world()
+        .get::<SectionIndex>(dimension)
+        .unwrap()
+        .blocks(SectionPos::from(loaded_target))
+        .unwrap()
+        .get(LocalPos::from(loaded_target));
+    assert_eq!(placed, fence);
 }
