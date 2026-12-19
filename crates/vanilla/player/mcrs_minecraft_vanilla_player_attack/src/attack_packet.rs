@@ -6,7 +6,7 @@ use bevy_ecs::{
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_collision_shape::Aabb;
-use mcrs_minecraft_damage::{DamageSource, Hit, Vitals};
+use mcrs_minecraft_damage::{DamageSource, Hit, Knockback, Vitals};
 use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_damage::{DamageRequest, PendingHits};
@@ -135,6 +135,15 @@ fn find_target(
     })
 }
 
+fn attack_knockback(attributes: &AttributeInstances, sprint: bool) -> f32 {
+    let base = attributes.value(Attribute::AttackKnockback).unwrap_or(0.0) as f32 / 2.0;
+    if sprint {
+        base + SPRINT_KNOCKBACK
+    } else {
+        base
+    }
+}
+
 pub(crate) fn on_attack(
     received: On<Received<ServerboundAttack>>,
     mut attackers: Attackers,
@@ -234,17 +243,15 @@ pub(crate) fn on_attack(
         now,
         sequence,
     ));
-    let mut knockback = attributes.value(Attribute::AttackKnockback).unwrap_or(0.0) as f32 / 2.0;
-    if sprinting.0 && strength > FULL_STRENGTH {
-        knockback += SPRINT_KNOCKBACK;
-    }
     knockbacks.0.push(AttackKnockback {
         attacker,
         attacker_uuid: *uuid,
         target: target.entity,
-        strength: knockback,
-        yaw: transform.rotation.yaw(),
-        position: transform.translation,
+        knockback: Knockback {
+            strength: attack_knockback(attributes, sprinting.0 && strength > FULL_STRENGTH),
+            yaw: transform.rotation.yaw(),
+            position: transform.translation,
+        },
         sprint_changed: sprinting.last_changed(),
     });
 }
