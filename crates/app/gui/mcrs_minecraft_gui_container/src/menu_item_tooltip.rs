@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_container_click::Clicked;
+use mcrs_minecraft_enchantment::file::EnchantmentFile;
+use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_engine_inventory_menu::{MenuParts, Menus};
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_slots::{SlotRef, Slots};
@@ -13,11 +15,14 @@ use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_tooltip::{
-    AttackBases, TooltipDetail, TooltipInputs, TooltipView, append_tooltip_parts, splits_lines,
+    AttackBases, EnchantmentClass, EnchantmentEntry, TooltipDetail, TooltipInputs, TooltipView,
+    append_tooltip_parts, splits_lines,
 };
 use mcrs_minecraft_menu_geometry::MenuGeometry;
 use mcrs_minecraft_player_holders::PlayerHolders;
 use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_resource::{TagKey, rl};
+use mcrs_minecraft_resource_id::{Id, Resolve};
 use mcrs_minecraft_text::Text;
 use mcrs_minecraft_widget_kernel::{TooltipAnchor, TooltipRequest, WidgetId};
 
@@ -32,6 +37,73 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::WHITE;
 
 const GRID_WIDGETS: u32 = 1 << 16;
+const CURSE_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:curse"));
+const TOOLTIP_ORDER_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:tooltip_order"));
+
+struct OwnedEnchantment {
+    description: Text,
+    max_level: u8,
+    class: EnchantmentClass,
+}
+
+#[derive(Default)]
+struct CachedEnchantments {
+    entries: Vec<OwnedEnchantment>,
+    tooltip_order: Vec<Id<Enchantment>>,
+}
+
+fn load_enchantments(registries: &CurrentRegistries) -> CachedEnchantments {
+    let tags = registries.tags::<Enchantment>();
+    let curse = tags.as_ref().and_then(|tags| tags.id(CURSE_TAG));
+    let tooltip_order = tags
+        .as_ref()
+        .and_then(|tags| {
+            let tag = tags.id(TOOLTIP_ORDER_TAG)?;
+            Some(tags.members(tag).collect())
+        })
+        .unwrap_or_default();
+    let entries = registries
+        .registry::<EnchantmentFile>()
+        .map(|registry| {
+            registry
+                .iter()
+                .map(|(id, name, file)| {
+                    let description = match file
+                        .description
+                        .clone()
+                        .name(&**registries)
+                        .and_then(|text| text.map(&ItemHoverMap))
+                    {
+                        Ok(text) => text,
+                        Err(error) => {
+                            bevy::log::warn!(
+                                %error,
+                                enchantment = %name,
+                                "enchantment description failed to resolve; using its id"
+                            );
+                            Text::text(name.to_string())
+                        }
+                    };
+                    let class = match (tags.as_ref(), curse) {
+                        (Some(tags), Some(tag)) if tags.contains(tag, id) => {
+                            EnchantmentClass::Curse
+                        }
+                        _ => EnchantmentClass::Other,
+                    };
+                    OwnedEnchantment {
+                        description,
+                        max_level: u8::try_from(file.max_level).unwrap_or(u8::MAX),
+                        class,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    CachedEnchantments {
+        entries,
+        tooltip_order,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TooltipSlot {
@@ -81,6 +153,7 @@ struct ShownStack {
 #[derive(Default)]
 pub struct MenuItemTooltip {
     shown: Option<ShownStack>,
+    enchantments: Option<CachedEnchantments>,
     gap_rows: usize,
     parts: Vec<Text>,
     added: Vec<Text>,
@@ -98,6 +171,10 @@ pub struct LineSources<'a> {
 impl MenuItemTooltip {
     pub fn forget(&mut self) {
         self.shown = None;
+    }
+
+    pub fn forget_enchantments(&mut self) {
+        self.enchantments = None;
     }
 
     pub fn follow(
@@ -148,9 +225,23 @@ impl MenuItemTooltip {
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
         let items = sources.items;
+        let cached = self
+            .enchantments
+            .get_or_insert_with(|| load_enchantments(sources.registries));
+        let enchantments: Vec<EnchantmentEntry<'_>> = cached
+            .entries
+            .iter()
+            .map(|entry| EnchantmentEntry {
+                description: &entry.description,
+                max_level: entry.max_level,
+                class: entry.class,
+            })
+            .collect();
         let mut inputs = TooltipInputs::new(style.attack);
         inputs.view = style.view;
         inputs.detail = style.detail;
+        inputs.enchantments = &enchantments;
+        inputs.tooltip_order = &cached.tooltip_order;
         self.parts.clear();
         let names = RegistryNames::new(sources.registries, items);
         append_tooltip_parts(stack, items, &names, &inputs, &mut self.parts);
@@ -295,20 +386,23 @@ pub(crate) fn request_menu_item_tooltip(
     mut request: Single<&mut Tooltip, With<ContainerLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
+    if registries.as_ref().is_some_and(DetectChanges::is_changed) {
+        tooltip.forget_enchantments();
+    }
+    if language.as_ref().is_some_and(DetectChanges::is_changed)
+        || items.is_changed()
+        || registries.as_ref().is_some_and(DetectChanges::is_changed)
+        || atlas.as_ref().is_some_and(DetectChanges::is_changed)
+        || font.as_ref().is_some_and(DetectChanges::is_changed)
+    {
+        tooltip.forget();
+    }
     let shown = (player.single().ok()).and_then(|(_, menus, _)| screens.on_top(menus));
-    let (Some(language), Some(atlas), Some(font), Some(registries), Some(_)) =
+    let (Some(language), Some(_), Some(font), Some(registries), Some(_)) =
         (language, atlas, font, registries, shown)
     else {
         return;
     };
-    if language.is_changed()
-        || items.is_changed()
-        || registries.is_changed()
-        || atlas.is_changed()
-        || font.is_changed()
-    {
-        tooltip.forget();
-    }
     let occupant = |slot: SlotRef| holders.get(slot.holder).ok()?.get(usize::from(slot.index));
     let pointer = pointer.point();
     let player = player.single().ok();
@@ -549,9 +643,231 @@ mod tests {
         );
     }
 
+    fn shown_rows(app: &App) -> Vec<(String, Vec<u32>)> {
+        let request = app
+            .world()
+            .try_query::<&Tooltip>()
+            .unwrap()
+            .single(app.world())
+            .unwrap();
+        let lines = request.lines().unwrap_or_default();
+        lines
+            .iter()
+            .map(|line| {
+                let text = line.iter().map(|span| span.text.as_str()).collect();
+                let colors = line.iter().map(|span| span.color).collect();
+                (text, colors)
+            })
+            .collect()
+    }
+
+    fn empty_registries() -> CurrentRegistries {
+        use mcrs_minecraft_registries::{
+            Coverage, Declaration, Entry, RegistriesBuilder, RegistryInput,
+        };
+        struct Empty;
+        impl<'s> RegistryInput<'s> for Empty {
+            const COVERAGE: Coverage = Coverage::Synced;
+            fn entries(&mut self, _declaration: &Declaration) -> Vec<Entry<'s>> {
+                Vec::new()
+            }
+        }
+        let (registries, _) = RegistriesBuilder::new(Vec::new())
+            .unwrap()
+            .build(Empty)
+            .unwrap();
+        CurrentRegistries::new(registries)
+    }
+
+    fn enchanted_sword(
+        items: &ItemTable,
+        registries: &CurrentRegistries,
+        entries: &[(&str, u8)],
+    ) -> ItemStack {
+        let registry = registries.registry::<EnchantmentFile>().unwrap();
+        let levels: Vec<mcrs_minecraft_enchantment::EnchantmentLevel> = entries
+            .iter()
+            .map(
+                |(name, level)| mcrs_minecraft_enchantment::EnchantmentLevel {
+                    enchantment: registry
+                        .by_name(ResourceLocation::read(name).unwrap())
+                        .unwrap(),
+                    level: std::num::NonZeroU8::new(*level).unwrap(),
+                },
+            )
+            .collect();
+        let names = RegistryNames::new(registries, items);
+        stack(items, "minecraft:diamond_sword")
+            .set_typed(
+                mcrs_minecraft_enchantment::Enchantments::new(&levels).unwrap(),
+                &names,
+                items,
+            )
+            .unwrap()
+    }
+
+    fn enchantment_label(
+        registries: &CurrentRegistries,
+        language: &ClientLanguage,
+        id: Id<Enchantment>,
+    ) -> String {
+        let desc = registries
+            .registry::<EnchantmentFile>()
+            .unwrap()
+            .get(id)
+            .unwrap()
+            .description
+            .clone()
+            .name(&**registries)
+            .unwrap()
+            .map(&ItemHoverMap)
+            .unwrap();
+        language.plain_text(&desc)
+    }
+
+    fn chest_holder(world: &World, player: Entity) -> Entity {
+        let chest = world.get::<Menus>(player).unwrap().open().unwrap();
+        let first = MenuLayout::of(MenuType::Generic9x3)
+            .unwrap()
+            .entry(0)
+            .unwrap();
+        world
+            .get::<MenuParts>(chest)
+            .unwrap()
+            .slot(first)
+            .unwrap()
+            .holder
+    }
+
+    #[test]
+    fn enchanted_items_show_sharpness_curses_and_tooltip_order() {
+        let (mut app, player) = chest_app();
+        let items = *app.world().resource::<ItemTable>();
+        let registries = app.world().resource::<CurrentRegistries>().clone();
+        let language = ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap();
+        let sharp_sword = enchanted_sword(&items, &registries, &[("minecraft:sharpness", 5)]);
+        let cursed_sword = enchanted_sword(&items, &registries, &[("minecraft:binding_curse", 1)]);
+        let tags = registries.tags::<Enchantment>().unwrap();
+        let order_tag = tags.id(TOOLTIP_ORDER_TAG).unwrap();
+        let registry = registries.registry::<EnchantmentFile>().unwrap();
+        let order: Vec<_> = tags.members(order_tag).collect();
+        let (first_id, second_id) = order
+            .iter()
+            .enumerate()
+            .find_map(|(i, &first)| {
+                order[i + 1..]
+                    .iter()
+                    .copied()
+                    .find(|&second| first.index() > second.index())
+                    .map(|second| (first, second))
+            })
+            .expect("tooltip_order should contain a pair opposing registry id order");
+        let first_name = registry.name(first_id).unwrap().to_string();
+        let second_name = registry.name(second_id).unwrap().to_string();
+        let first_label = enchantment_label(&registries, &language, first_id);
+        let second_label = enchantment_label(&registries, &language, second_id);
+        let ordered_sword = enchanted_sword(
+            &items,
+            &registries,
+            &[(second_name.as_str(), 1), (first_name.as_str(), 1)],
+        );
+
+        let world = app.world_mut();
+        let chest = chest_holder(world, player);
+        world.commands().spawn_stack(sharp_sword).put_at(chest, 3);
+        world.commands().spawn_stack(cursed_sword).put_at(chest, 4);
+        world.commands().spawn_stack(ordered_sword).put_at(chest, 5);
+        world.flush();
+
+        hover(&mut app, 3);
+        let sharp_rows = shown_rows(&app);
+        let (_, sharp_colors) = sharp_rows
+            .iter()
+            .find(|(text, _)| text == "Sharpness V")
+            .expect("expected Sharpness V line");
+        assert!(
+            !sharp_colors.is_empty() && sharp_colors.iter().all(|&c| c == 0xFFAA_AAAA),
+            "{sharp_rows:?}"
+        );
+
+        hover(&mut app, 4);
+        let cursed_rows = shown_rows(&app);
+        let (_, cursed_colors) = cursed_rows
+            .iter()
+            .find(|(text, _)| text == "Curse of Binding")
+            .expect("expected Curse of Binding line");
+        assert!(
+            !cursed_colors.is_empty() && cursed_colors.iter().all(|&c| c == 0xFFFF_5555),
+            "{cursed_rows:?}"
+        );
+
+        hover(&mut app, 5);
+        let ordered_rows = shown_rows(&app);
+        let row_of = |label: &str| {
+            ordered_rows
+                .iter()
+                .position(|(text, _)| text == label || text.starts_with(&format!("{label} ")))
+                .unwrap_or_else(|| panic!("missing {label} in {ordered_rows:?}"))
+        };
+        assert!(
+            row_of(&first_label) < row_of(&second_label),
+            "expected {first_label} before {second_label} in {ordered_rows:?}"
+        );
+    }
+
+    #[test]
+    fn enchantment_cache_invalidates_across_an_early_return_frame() {
+        let (mut app, player) = chest_app();
+        let items = *app.world().resource::<ItemTable>();
+        let registries = app.world().resource::<CurrentRegistries>().clone();
+        let sharp_sword = enchanted_sword(&items, &registries, &[("minecraft:sharpness", 5)]);
+        let world = app.world_mut();
+        let chest = chest_holder(world, player);
+        world.commands().spawn_stack(sharp_sword).put_at(chest, 3);
+        world.flush();
+
+        hover(&mut app, 3);
+        assert!(
+            shown_rows(&app)
+                .iter()
+                .any(|(text, _)| text == "Sharpness V")
+        );
+
+        let menu = open_menu(&mut app, player);
+        app.world_mut().entity_mut(menu).remove::<ContainerScreen>();
+        app.insert_resource(empty_registries());
+        frame(&mut app);
+        app.world_mut().entity_mut(menu).insert(ContainerScreen);
+        hover(&mut app, 3);
+        let invalidated_rows = shown_rows(&app);
+        assert!(
+            invalidated_rows
+                .iter()
+                .all(|(text, _)| text != "Sharpness V"),
+            "cache stayed stale across early return: {invalidated_rows:?}"
+        );
+    }
+
     #[test]
     fn a_steady_hover_frame_allocates_nothing() {
-        let (mut app, _) = chest_app();
+        let (mut app, player) = chest_app();
+        let items = *app.world().resource::<ItemTable>();
+        let registries = app.world().resource::<CurrentRegistries>().clone();
+        let sharp_sword = enchanted_sword(&items, &registries, &[("minecraft:sharpness", 5)]);
+        let world = app.world_mut();
+        let menu = world.get::<Menus>(player).unwrap().open().unwrap();
+        let first = MenuLayout::of(MenuType::Generic9x3)
+            .unwrap()
+            .entry(0)
+            .unwrap();
+        let chest = world
+            .get::<MenuParts>(menu)
+            .unwrap()
+            .slot(first)
+            .unwrap()
+            .holder;
+        world.commands().spawn_stack(sharp_sword).put_at(chest, 3);
+        world.flush();
         assert_eq!(hover(&mut app, 0).as_deref(), Some("Rock"));
         let world = app.world_mut();
         let system = world.register_system(request_menu_item_tooltip);
@@ -575,5 +891,33 @@ mod tests {
             "the hovered entry and its stack did not change"
         );
         assert_eq!(shown_lines(&app).first().map(String::as_str), Some("Rock"));
+
+        hover(&mut app, 3);
+        assert!(
+            shown_lines(&app).contains(&String::from("Sharpness V")),
+            "{:?}",
+            shown_lines(&app)
+        );
+        let world = app.world_mut();
+        let system = world.register_system(request_menu_item_tooltip);
+        let mut tooltips = world.query::<&mut Tooltip>();
+        let mut run = |world: &mut World| {
+            for mut tooltip in tooltips.iter_mut(world) {
+                tooltip.clear();
+            }
+            world
+                .resource_mut::<Time<Real>>()
+                .update_with_duration(Duration::from_millis(5));
+            world.run_system(system).unwrap();
+        };
+        run(world);
+        run(world);
+        let before = mcrs_test_alloc::allocations();
+        run(world);
+        let allocations = mcrs_test_alloc::allocations() - before;
+        assert_eq!(
+            allocations, 0,
+            "the hovered enchanted entry and its stack did not change"
+        );
     }
 }

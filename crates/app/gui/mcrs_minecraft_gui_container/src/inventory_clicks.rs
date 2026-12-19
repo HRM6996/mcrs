@@ -37,6 +37,7 @@ use mcrs_minecraft_gui_slots::MenuStacks;
 use mcrs_minecraft_gui_slots::ShownDragPreview;
 use mcrs_minecraft_gui_slots::redraws_on;
 use mcrs_minecraft_gui_slots::slot_view_changed;
+use mcrs_minecraft_registries::CurrentRegistries;
 
 pub struct InventoryClicksPlugin;
 
@@ -97,6 +98,7 @@ impl Plugin for InventoryClicksPlugin {
                                         MenuTitle,
                                     )>,
                                 )
+                                .or_else(resource_exists_and_changed::<CurrentRegistries>)
                                 .or_else(slot_view_changed()),
                         ),
                 ),

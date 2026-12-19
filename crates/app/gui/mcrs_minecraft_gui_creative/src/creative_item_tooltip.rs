@@ -57,9 +57,22 @@ pub(crate) fn request_creative_item_tooltip(
     mut request: Single<&mut Tooltip, With<CreativeLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
+    if registries.as_ref().is_some_and(DetectChanges::is_changed) {
+        tooltip.forget_enchantments();
+    }
+    if language.as_ref().is_some_and(DetectChanges::is_changed)
+        || items.is_changed()
+        || registries.as_ref().is_some_and(DetectChanges::is_changed)
+        || atlas.as_ref().is_some_and(DetectChanges::is_changed)
+        || font.as_ref().is_some_and(DetectChanges::is_changed)
+        || creative.is_changed()
+        || content.is_changed()
+    {
+        tooltip.forget();
+    }
     let (
         Some(language),
-        Some(atlas),
+        Some(_),
         Some(font),
         Some(registries),
         Ok((player, player_menus, instances)),
@@ -69,16 +82,6 @@ pub(crate) fn request_creative_item_tooltip(
     };
     if screens.on_top(player_menus) != Some(MenuScreenKind::Creative) {
         return;
-    }
-    if language.is_changed()
-        || items.is_changed()
-        || registries.is_changed()
-        || atlas.is_changed()
-        || font.is_changed()
-        || creative.is_changed()
-        || content.is_changed()
-    {
-        tooltip.forget();
     }
     let occupant = |slot: SlotRef| holders.get(slot.holder).ok()?.get(usize::from(slot.index));
     let cursor = SlotRef {
