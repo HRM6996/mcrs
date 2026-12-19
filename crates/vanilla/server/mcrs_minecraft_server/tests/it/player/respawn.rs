@@ -42,6 +42,7 @@ const PLAYER: Uuid = Uuid::from_u128(1);
 struct Case {
     name: &'static str,
     killed: bool,
+    requests: usize,
 }
 
 #[test]
@@ -50,10 +51,17 @@ fn perform_respawn_respawns_a_dead_player_at_the_world_spawn_and_ignores_a_livin
         Case {
             name: "dead",
             killed: true,
+            requests: 1,
+        },
+        Case {
+            name: "dead, two requests in one tick",
+            killed: true,
+            requests: 2,
         },
         Case {
             name: "alive",
             killed: false,
+            requests: 1,
         },
     ] {
         let mut app = host_app::make_host_app();
@@ -82,12 +90,14 @@ fn perform_respawn_respawns_a_dead_player_at_the_world_spawn_and_ignores_a_livin
         let before = host_app::health_view(server.world(), player).unwrap();
         let from = server.world().get::<Transform>(player).unwrap().translation;
 
-        server.queue(
-            anchor,
-            &ServerboundClientCommand {
-                action: ClientCommandAction::PerformRespawn,
-            },
-        );
+        for _ in 0..case.requests {
+            server.queue(
+                anchor,
+                &ServerboundClientCommand {
+                    action: ClientCommandAction::PerformRespawn,
+                },
+            );
+        }
         let sent = sent_to(session, server.ticks_all(2));
         let respawns = sent
             .iter()
