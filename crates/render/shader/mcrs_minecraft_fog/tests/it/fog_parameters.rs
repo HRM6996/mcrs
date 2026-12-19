@@ -179,14 +179,70 @@ fn environmental_fog_limits_and_rain_floor() {
         assert_near(name, "se", fog.sky_end, 192.0, DISTANCE_TOLERANCE);
         assert_near(name, "ce", fog.cloud_end, 2048.0, DISTANCE_TOLERANCE);
     }
+    let zero = FogParameters::from_inputs(&FogInputs {
+        rain_fog_factor: 0.0,
+        ..parity_scene(12)
+    });
+    assert_ramp("CFOG-DEV-003 zero q", zero.environmental, FogRamp::NONE);
+    let nan = FogParameters::from_inputs(&FogInputs {
+        rain_fog_factor: f32::NAN,
+        ..parity_scene(12)
+    });
+    assert_ramp("CFOG-DEV-003 nan q", nan.environmental, FogRamp::NONE);
+    let neg = FogParameters::from_inputs(&FogInputs {
+        rain_fog_factor: -0.5,
+        ..parity_scene(12)
+    });
+    assert_ramp("CFOG-DEV-003 neg q", neg.environmental, FogRamp::NONE);
+    let over = FogParameters::from_inputs(&FogInputs {
+        rain_fog_factor: 2.0,
+        ..parity_scene(12)
+    });
+    assert_ramp(
+        "CFOG-DEV-003 clamped q=1",
+        over.environmental,
+        FogRamp {
+            start: -160.0,
+            end: 768.0,
+        },
+    );
     let tiny = FogParameters::from_inputs(&FogInputs {
         rain_level: 1e-4,
         rain_fog_factor: 1e-4,
         ..parity_scene(12)
     });
-    assert_eq!(
+    assert_near(
+        "CFOG-DEV-003 tiny q",
+        "ve",
         ramp(512.0, tiny.environmental.start, tiny.environmental.end),
-        0.0
+        1e-4 * ramp(512.0, -0.016, 1023.9744),
+        1e-6,
+    );
+    let desert = FogParameters::from_inputs(&FogInputs {
+        rain_level: 1.0,
+        rain_fog_factor: 0.5,
+        ..parity_scene(12)
+    });
+    assert_near(
+        "CFOG-ENV-002 desert q=0.5 d=20",
+        "ve",
+        ramp(20.0, desert.environmental.start, desert.environmental.end),
+        0.5 * ramp(20.0, -80.0, 896.0),
+        DISTANCE_TOLERANCE,
+    );
+    let dense_half = FogParameters::from_inputs(&FogInputs {
+        fog_start_distance: 10.0,
+        fog_end_distance: 96.0,
+        rain_fog_factor: 0.5,
+        ..parity_scene(12)
+    });
+    assert_ramp(
+        "CFOG-ENV-001 E<=512 q=0.5 unscaled",
+        dense_half.environmental,
+        FogRamp {
+            start: -70.0,
+            end: 96.0,
+        },
     );
 }
 

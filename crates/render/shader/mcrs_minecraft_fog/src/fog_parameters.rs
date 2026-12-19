@@ -218,19 +218,26 @@ impl FogParameters {
             }
             CameraMedium::Air => {
                 let color = void_darkness(air_color(inputs), inputs);
-                let q = inputs.rain_fog_factor;
-                let env = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END && q <= 0.0 {
+                let q = if inputs.rain_fog_factor.is_finite() {
+                    inputs.rain_fog_factor.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let env = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END && q <= 1e-6 {
                     FogRamp::NONE
                 } else {
                     let raw_es = inputs.fog_start_distance - 160.0 * q;
-                    let start = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END && q < 1.0 {
-                        inputs.fog_end_distance + (raw_es - inputs.fog_end_distance) * q
-                    } else {
-                        raw_es
-                    };
-                    let end = (inputs.fog_end_distance - 256.0 * q)
+                    let raw_ee = (inputs.fog_end_distance - 256.0 * q)
                         .max(inputs.fog_end_distance.min(96.0));
-                    FogRamp { start, end }
+                    let end = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END
+                        && q < 1.0
+                        && raw_ee > raw_es
+                    {
+                        raw_es + (raw_ee - raw_es) / q
+                    } else {
+                        raw_ee
+                    };
+                    FogRamp { start: raw_es, end }
                 };
                 let cloud_end = BLOCKS_PER_CHUNK * f32::from(inputs.cloud_distance);
                 (
