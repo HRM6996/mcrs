@@ -130,9 +130,16 @@ sweep hit names its primary hit. `apply_hits` applies the primary hit first. Whe
 `apply_hits` then applies its sweep hits, in the order of PHY-CMP-015 (ATK-ORD-003). It drops the
 sweep hits of a rejected primary hit.
 
-`tick_vitals` runs in `TickSet::Simulate`. It decreases `damage_cooldown` and `hurt_time` and
-advances `death_time`. It is gated on a set of entities with a non-zero counter, not on the
-population.
+Each of the three counters has one function: the decrease of `damage_cooldown`, the decrease of
+`hurt_time`, and the advance of `death_time`. For an entity that is not a player, `tick_vitals`
+calls the three in the base entity tick of that entity, before the AI (DMG-HIT-006, DMG-DTH-003).
+A player counts in two places of each server tick (DMG-PLR-002). Its `damage_cooldown` decreases
+after the apply of the hits of other entities. Its `hurt_time` and its `death_time` count later,
+in its server part, after its own hits. Each system is gated on a set of entities with a non-zero
+counter, not on the population.
+
+In a frozen game, a player counts in both places, and an entity that does not tick keeps its
+counters (CMD-TICK-012). RFD 58 states the systems and their sets.
 
 Rules:
 
@@ -151,9 +158,10 @@ Rules:
   each change before the pass. The hit comes before the effect tick of its step (ENV-ORD-001,
   EFX-TCK-001), so no later change of the same tick reaches it in the reference either.
 - The order of the queue does not depend on the thread order or on the spawn order.
-- A death removes nothing by itself. A layer 6 plugin appends a mob to the sorted despawn queue when its death
-  time reaches 20 (DMG-DTH-003). A
-  player stays until a `RespawnRequest` arrives.
+- A death removes nothing by itself. A layer 6 plugin appends a mob to the sorted despawn queue
+  when its death time reaches 20 (DMG-DTH-003). A dead player keeps its entity and its connection. When its death time reaches
+  20, the server removes it from its viewers, also in a frozen game (PLD-DTH-002, CMD-TICK-012).
+  It respawns only from a `RespawnRequest`.
 - A respawn starts only from a `RespawnRequest`. The engine never writes one.
 - The owner of a player gets the health packet when the health, the food level or the state "the
   saturation is 0" changes (DMG-NET-005), on players only. Viewers get

@@ -97,15 +97,25 @@ The rows below are a read of the code at `origin/main`, commit `a8989180b1`.
 | The prediction log | no crate outside `mcrs_minecraft_move_predict` depends on that crate; `walk` calls `tick_player` with no log. The search of the log tries each tick at which the server can have applied a kept change (`candidates.rs:281` to `:288`) | `grep -rl mcrs_minecraft_move_predict crates --include=Cargo.toml` |
 | What `tick_player` writes in `PlayerState` | the body, the pose, the timers and the previous inputs; it only reads the key, the attributes, the sprint speed, the effects, the two flight rules and the item use | `grep -n 'out\.' crates/rules/physics/mcrs_minecraft_player_tick/src/tick_player.rs` |
 | The pose of the local player | `on_set_entity_data` writes the received pose into `SyncedData` and into `LocalMotion` | `sed -n 37,69p crates/engine/client/mcrs_minecraft_client_player/src/local_motion.rs` |
-| The key of a mob | `Mob::uuid` and the component `EntityUuid` hold it; `mob_index.rs:32` and `:43` read the field | `grep -rn 'mob.uuid' crates --include='*.rs'` |
-| The motion row of an entity | `mob_row` computes it from the type data; an item, a falling block, a primed TNT and an experience orb take a fixed row. One field differs by side: the item of the server sets `lifetime` to `None` | `grep -rn 'MotionKind(' crates --include='*.rs'` |
+| The key of a mob | `Mob::uuid` and the key in `MotionState` hold it. No body of the server has the component `EntityUuid`: only a player has it, and the spawn of a mob does not insert it (`mob_spawn.rs:111` to `:119`). `index_mob` observes the add of `Mob` and reads the field (`mob_index.rs:29` to `:33`) | `grep -rn 'mob.uuid\|EntityUuid(' crates/engine --include='*.rs'` |
+| The motion row of an entity | `mob_row` computes it from the type data; an item, a falling block, a primed TNT and an experience orb take a fixed row. One field differs by side: the item spawner of the server sets `lifetime` to `None` (`spawn_motions.rs:46`). Only the expiry test of the pass reads the field (`motion_step.rs:329`, `:424`); the kernel does not | `grep -rn '\.lifetime\|lifetime: None' crates/engine crates/vanilla --include='*.rs'` |
 | `Rest` | the variants `Candidate` and `Resting` each hold a second `Body` | `sed -n 4,9p crates/rules/physics/mcrs_minecraft_entity_tick/src/rest.rs` |
 | The copies in `MobControl` | it holds `BodyRotation` and the `LookDefaults` that `AiBody::new` builds from the type data | `grep -n 'LookDefaults\|BodyRotation' crates/rules/mob/mcrs_minecraft_mob_control/src/mob_control.rs` |
 | The run conditions of the client | `tick_entities` has `run_world_ticks`; `step_simulated_entities` has two `resource_exists` conditions and not that one | `sed -n 53,61p crates/engine/client/mcrs_minecraft_client_entity/src/plugin.rs` |
 | The hit of `/damage` | `apply` takes the sequence from the length of `PendingHits` and pushes a `DamageRequest` itself | `sed -n 31,48p crates/vanilla/command/mcrs_minecraft_vanilla_command/src/damage.rs` |
 | The health in the view of a mob | `publish_motion.rs:250` reads the health, in `MobPublish` | `sed -n 236,255p crates/engine/entity/mcrs_minecraft_engine_entity_motion_replication/src/publish_motion.rs` |
 | `static_registry!` | the macro and `static_registry_core!` take no attribute; the keys generator writes the file of `EntityType` | `sed -n 1,6p crates/data/registry/mcrs_minecraft_static_registry/src/static_registry_core.rs` |
-| `mcrs_minecraft_engine_player_state` | 14 entries in `src/`; `game_mode.rs` (192 lines) and `player_dimensions.rs` (29 lines) name neither the teleport nor the sprint | `grep -c 'Teleport\|Sprint' crates/engine/player/mcrs_minecraft_engine_player_state/src/*.rs` |
+| `mcrs_minecraft_engine_player_state` | 14 entries in `src/`; `game_mode.rs` (192 lines) and `player_dimensions.rs` (29 lines) name neither the teleport nor the sprint. `loaded_client.rs:52` to `:77` and `game_mode.rs:41` and `:65` read `Vitals` | `grep -c 'Teleport\|Sprint\|Vitals' crates/engine/player/mcrs_minecraft_engine_player_state/src/*.rs` |
+| `OwnAttributesSet` | its home is `mcrs_minecraft_engine_player_state`. Its one member is `send_own_attributes` of `mcrs_minecraft_engine_player` (`dim_player_plugin.rs:84`). The attribute crate depends on the home crate only for the edge `AttributeEdits.before(OwnAttributesSet)` (`mob_attributes_plugin.rs:39`). Three more crates name the set for an edge: the replication crate, `mcrs_minecraft_engine_player_vitals` and `mcrs_minecraft_vanilla_attributes` | `grep -rn OwnAttributesSet crates --include='*.rs'` |
+| The game mode table | `abilities` of `game_mode.rs:82` to `:97` repeats the table of `Abilities::changed_to` and the two speeds of `Abilities::new`, both of `mcrs_minecraft_game_mode`. It has five call sites in three crates | `grep -rn 'abilities(' crates/engine --include='*.rs'` |
+| `ClientOnGround` | `client_on_ground.rs` holds only the type, in 5 lines. Outside tests, only `movement.rs` of `mcrs_minecraft_engine_player` writes it (`:37`, `:134`, `:153`) | `grep -rn ClientOnGround crates --include='*.rs'` |
+| The end of a spawn search | `finish_spawn_searches` sets only the `Transform`; it starts no teleport and sends no packet. It runs before `DamageSet::Collect` (`respawn_plugin.rs:46` to `:49`). `respawn_players` runs after `DamageSet::Report` (`player_vitals_plugin.rs:94` to `:100`) | `sed -n 41,55p crates/vanilla/player/mcrs_minecraft_vanilla_respawn/src/pending_spawn_search.rs` |
+| The attributes in the prediction log | `Change::Attributes` holds a `MotionAttributes` and the sprint speed (`change.rs:19` to `:22`). `tick_player` reads `movement_speed` and `sneaking_speed` from that `MotionAttributes` (`tick_player.rs:265` to `:294`) | `grep -n 'movement_speed\|sneaking_speed\|sprint_speed' crates/rules/physics/mcrs_minecraft_player_tick/src/tick_player.rs` |
+| The rotation of the local player | the `Transform` holds it. `apply_mouse_look` of the client application writes it in each frame (`input.rs:283` to `:298`), and the teleport packet writes it (`local_player_plugin.rs:89` to `:97`) | `grep -n rotation crates/app/mcrs_minecraft_client/src/input.rs` |
+| The pose in the third-person view | `place_local_player_body` reads the pose of the `SyncedData` of the local player and writes it to the view body (`local_player_body.rs:94`, `:117` to `:119`). That pose is the received one, not the pose that `walk` selects in `LocalMotion` | `sed -n 89,120p crates/app/client/mcrs_minecraft_client_entity_view/src/local_player_body.rs` |
+| The pass of the client | `step_simulated_entities` of `mcrs_minecraft_client_entity` builds the block view and calls `MotionStep::run`, a public system parameter of the motion crate. `motion_row` of `receive.rs:420` to `:428` gives a row only for the four types that the client steps | `sed -n 68,85p crates/engine/client/mcrs_minecraft_client_entity/src/simulated_step.rs` |
+| A passenger | no crate has a component or a relation for a passenger or for a vehicle. `movement.rs` handles the vehicle move packet, and the player file keeps the vehicle as a value of the file | `grep -rln 'Passenger\|Vehicle\|Riding' crates --include='*.rs'` |
+| The order of the two attribute sends | `send_own_attributes` and `publish_mob_attributes` both append to `TileEvents`. The edge `OwnAttributesSet.before(MobPublish)` of the replication crate fixes the order of their events | `grep -n TileEvents crates/engine/player/mcrs_minecraft_engine_player/src/send_own_attributes.rs crates/engine/entity/mcrs_minecraft_engine_entity_motion_replication/src/publish_mob_attributes.rs` |
 | The game mode in the gate of a hit | `fill_player_invulnerability` reads `PlayerGameMode`; no server code reads `Abilities::invulnerable` for a hit | `grep -rn '\.invulnerable' crates/engine crates/vanilla --include='*.rs'` |
 | The count of a player | one `tick_vitals` counts for each entity, also a player, before the pass and inside `GameTickSystems` | `grep -n -B2 -A6 tick_vitals crates/engine/entity/mcrs_minecraft_engine_damage/src/damage_plugin.rs` |
 
@@ -147,18 +157,19 @@ Each value has one class from the skill `bevy-ecs`. This table is a proposal of 
 | Value | Class | Owner | Cost |
 |---|---|---|---|
 | `Body`, `Gait`, `Orientation`, `NoGravity`, `Travel` | authoritative | the motion plugin | none |
-| `PlayerGait`: the pose, the timers and the previous inputs of the local player | authoritative | the local player motion plugin, from step 3b | none |
+| `PlayerGait`: the pose, the timers and the previous inputs of the local player | authoritative | the motion plugin, from step 3b | none |
 | `Age` | authoritative | the motion plugin on the server; the visual tick on the client | none |
 | the entity type of an entity | authoritative, set at the spawn | none after the spawn | one key for each entity |
 | the motion row of an entity | derived from the entity type | one function, called at each step, from commit 14 | one `match` for each stepped body |
 | `Health`: the health and the absorption | authoritative | the damage plugin | none |
-| `HurtTimers`: the last amount, the damage cooldown, the hurt time | authoritative, with a count | the damage plugin | `tick_vitals` visits only the entities that count |
+| `HurtTimers`: the last amount, the damage cooldown, the hurt time | authoritative, with a count | the damage plugin | each count system visits only the entities that count |
 | `Dying`: the death time | authoritative count; the component exists exactly while the health is 0 or less | the damage plugin | one structural change for each death and for each revival |
 | the gate of a hit: the immunity and the invulnerability | derived | the damage plugin computes it at each hit | one table row and one read of the game mode for each hit |
 | `Defence`: the armor, the toughness, the resistance | derived | the damage plugin computes it for each hit that the gate accepts | two attribute reads for each accepted hit |
 | the immunity of each entity type | materialized from the registries | the damage plugin | one build for each change of the registries |
 | the state of the AI of a mob | authoritative, private to the AI crate | the driver of the mob | none |
 | `Steering`: the input of the mob and its wanted rotation | authoritative | the driver of the mob | none |
+| `LocalInput`: the keys and the wanted rotation of the local player | authoritative | the input plugin of the client, from step 3b | none |
 | crowd hit with its candidate list, removal | temporal facts of one tick | the pass appends to the outbox | capacity is kept between ticks |
 | hit, body request, player request | requests to the owner of a component | the lists of the owners | capacity is kept between ticks |
 | `Movers` | materialized work queue for replication | the motion plugin | one entry for each body that moved or took a request |
@@ -181,8 +192,8 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
    damage plugin applies the hits in the order of the packets (ATK-ORD-002). Then
    `apply_body_requests` and `apply_player_requests` apply what the hits sent. These apply points
    stay outside `GameTickSystems`: a packet hit applies also when the tick command freezes the tick.
-   Then `tick_vitals` runs for each entity that is not a player, inside `GameTickSystems`
-   (DMG-ORD-001 step 1).
+   Then `tick_vitals` runs for each entity that is not a player, in the public set
+   `DamageSet::Count` and inside `GameTickSystems` (DMG-ORD-001 step 1).
 3. **AI**, after `ClientInput` and before `Simulate`: each mob decays and writes its own
    `Steering`. It reads blocks in place, as the pass does.
    The effect tick of a later domain runs before the AI (PHY-ATT-004).
@@ -196,9 +207,10 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
    No rule of the specifications needs another order (PHY-BLK-001 only puts block writes after the
    pass).
 8. **`WorldWrite`, apply step**: the sets `DamageSet::Collect` to `DamageSet::Apply`. The apply step
-   sorts its part of the queue, then applies it. Then `tick_player_vitals` counts for each player
-   (DMG-DTH-003). Then `apply_body_requests`, `apply_player_requests` and `apply_vital_requests`
-   run, before `Project`.
+   sorts its part of the queue, then applies it. Then `tick_player_cooldown` and
+   `tick_player_vitals` count for each player, in this order and outside `GameTickSystems`
+   (DMG-PLR-002, DMG-DTH-003). Then `apply_body_requests`, `apply_player_requests` and
+   `apply_vital_requests` run, before `Project`.
 9. **`WorldWrite`, merge point**: the grants of the AI proposals (AIT-CPL-002) and the claim
    arbitration (PHY-CMP-017). Grants and claims are not entries of the write queue. This RFD
    does not build them.
@@ -266,13 +278,25 @@ No type closes these holes, and the review holds them:
 - `Age` has no wrapper, because crates of layers 4 and 7 query it. It has one owner crate on each
   side (see "The client"), and the check `component-owner` holds that rule.
 
-One public function of the motion crate takes a mutable wrapper: `step_player`, from step 3b. It
-runs the player kernel on the `Motion<Body>` of the local player. A caller cannot set a value
-through it, so it is not a hole of the list above. Section "The local player of the client" states
-it, and open question 16 has the alternative.
+No public function of an owner crate takes a mutable wrapper as an argument. A step needs the
+block view of its side. On the client that view is `ColumnStore` of
+`mcrs_minecraft_client_column_cache` with `ClientPhysicsTables` of `mcrs_minecraft_client_session`,
+and the motion crate of the server cannot depend on a client crate. So the step cannot be a
+private system of the owner. The owner gives a public system parameter with private fields, and a
+system of the side lends it the block view. `MotionStep` is that parameter for the pass today, and
+`LocalStep` is that parameter for the local player from step 3b. Its method `run` is public, but
+the caller passes no value of the state, so it cannot set one.
 
 The crates of the owners depend in one direction: the motion plugin reads `Vital<T>` and
 `Attributes`, and neither the damage plugin nor the attribute plugin names a `Motion<T>`.
+
+- The attribute crate is the lowest of the three. The damage crate depends on it from commit 14.
+  The mob crate depends on the damage crate. `mcrs_minecraft_engine_player_state` reads the vitals,
+  so it depends on the damage crate from commit 5.
+- So the attribute crate depends on none of these crates. Today it depends on the player state
+  crate, only to name `OwnAttributesSet`, and on the mob crate.
+- The set `AttributeEdits` names no consumer. Each consumer puts its own set after
+  `AttributeEdits`, in its own crate.
 
 - `StepOutcome` stays in `mcrs_minecraft_engine_entity_motion_state`, below the owners. `BodyGrid`
   is a type of the rules crate `mcrs_minecraft_body_grid`.
@@ -302,24 +326,25 @@ The crates of the owners depend in one direction: the motion plugin reads `Vital
 
 | Component | Owner plugin (crate) | Its systems that write, in the order of one tick |
 |---|---|---|
-| `Motion<Body>`, `Motion<Orientation>`, `Motion<NoGravity>`, `Motion<Travel>` | the motion plugin (`mcrs_minecraft_engine_entity_motion`) | `apply_body_requests` after the packet phase; the pass; `apply_body_requests` in `WorldWrite`. The settle of a command calls the same apply function. For the local player of the client, `step_player` takes the place of the pass |
+| `Motion<Body>`, `Motion<Orientation>`, `Motion<NoGravity>`, `Motion<Travel>` | the motion plugin (`mcrs_minecraft_engine_entity_motion`) | `apply_body_requests` after the packet phase; the pass; `apply_body_requests` in `WorldWrite`. The settle of a command calls the same apply function. For the local player of the client, the local step takes the place of the pass |
 | `Motion<Gait>`, `Motion<Rest>`, `StepOutcome`, `Movers` | the motion plugin | the pass; `apply_body_requests` sets `Rest` to awake and appends its targets to `Movers`; `spawn_body` sets the first `StepOutcome` |
+| `Motion<PlayerGait>`, from step 3b | the motion plugin | `apply_local_requests`; the local step |
 | `Age` | on the server, the motion plugin; on the client, the visual tick plugin (`mcrs_minecraft_engine_entity_visual`) | on the server, the pass; on the client, `tick_entities`. The pass of the client only reads it |
 | `BodyGrid` (resource) | the motion plugin | the rebuild |
-| `Vital<Health>`, `Vital<HurtTimers>`, `Vital<Dying>` | the damage plugin (`mcrs_minecraft_engine_damage`) | `apply_vital_requests` and the apply of the hits, at each of their two call points; `tick_vitals`, before the AI, for an entity that is not a player; `tick_player_vitals`, after the apply of `WorldWrite`; `clamp_health`, only on the server, in `DamageSet::Clamp` |
+| `Vital<Health>`, `Vital<HurtTimers>`, `Vital<Dying>` | the damage plugin (`mcrs_minecraft_engine_damage`) | `apply_vital_requests` and the apply of the hits, at each of their two call points; `tick_vitals`, before the AI, for an entity that is not a player; `tick_player_cooldown` and then `tick_player_vitals`, after the apply of `WorldWrite`; `clamp_health`, only on the server, in `DamageSet::Clamp` |
 | `TeleportState`, `PlayerSprinting` and the `Transform` of a player | the player motion plugin (`mcrs_minecraft_engine_player_state`) | the packet observers `handle_player_command` and `handle_accept_teleportation`; `process_movement`; `apply_player_requests` at its three call points; `teleport` |
 | `Attributes` (holds `AttributeInstances`) | the attribute plugin (`mcrs_minecraft_engine_mob_attributes`) | `apply_attribute_edits`, from `AttributeEdit` messages, on both sides |
-| `PlayerGait` | the local player motion plugin (`mcrs_minecraft_client_local_player`), from step 3b | the apply of the local requests; `walk` |
 | `EntityUuid`, `EntityType` | none after spawn | |
 
-Four components are commands. A command is a request that stays: its one source writes it, and
+Five components are commands. A command is a request that stays: its one source writes it, and
 the owner of the state reads it. It is open by design, because its source is a plugin point:
 
 | Command | Its one source | Read by |
 |---|---|---|
 | `Steering` (`engine_entity_motion_state`) | the driver of the mob: `think_mobs<A>` with the AI of the game or of a host | the pass, in each step |
 | `OrbTarget` (new, `client_entity`) | the receive system of the client | the pass of the client, which does the interpolation step |
-| `MoveRules` (new, `player_motion_state`) | a system of the host | the walk step and the server code that checks a move |
+| `MoveRules` (new, `player_motion_state`) | a system of the host | the local step and the server code that checks a move |
+| `LocalInput` (new in step 3b, `player_motion_state`) | the input plugin of the client or of a bot | the local step, in each step |
 | `MotionHold` (`engine_entity_motion_state`) | the replication plugin, for a body that waits for its first announce | the pass, the AI and `tick_vitals` |
 
 Each writer of today that is not a system of the owner becomes a request:
@@ -341,7 +366,8 @@ Each writer of today that is not a system of the owner becomes a request:
 | `persistence.rs:240`, which inserts the loaded `Vitals` | a vital request: load | the damage plugin |
 | the client: `health_packets.rs:34`, `:53`, `:84`, `player_killed.rs:22` | a vital request: set | the request part of the damage plugin, on the client |
 | `knock_back.rs:204`, which stops the sprint of the attacker | a player request: sprint stop | the player motion plugin |
-| `player_order.rs:139` (an exclusive system), `respawn_players.rs:38`, `:39`, `:103`, `pending_spawn_search.rs:41` | a player request: placement, sprint | the player motion plugin |
+| `player_order.rs:139` (an exclusive system), `respawn_players.rs:38`, `:39`, `:103` | a player request: placement, sprint | the player motion plugin |
+| `pending_spawn_search.rs:41`, which sets only the `Transform` today | a player request: placement. It also starts a teleport and sends its packet, which is new behaviour | the player motion plugin |
 | `movement.rs:152`, `:217`, `:249` and `player_sprinting.rs:28` | none: they become systems of the owner | |
 
 `death_screen_plugin.rs:334`, `local_player_plugin.rs:283` and `persistence.rs:1436` are test code.
@@ -410,10 +436,24 @@ for it.
 - A respawn sends a vital request and a placement request. `apply_vital_requests` also runs at the
   third call point, so both act in the tick of the respawn, as today.
 - `mcrs_minecraft_engine_player_state` has 14 entries in `src/` today. `movement.rs` and the file of
-  the requests make 16, above the limit of the check `wide-directory`. Open question 6 proposes a
-  cut of that crate, and commit 7 waits for the answer.
+  the requests make 16, above the limit of 15 of the check `wide-directory`. Commit 7 does three
+  steps of the redesign of RFD 51, in its order. None is a merge for the count.
+  1. Delete `abilities` of `game_mode.rs`. It repeats the game mode table and the two speeds of
+     `Abilities` of `mcrs_minecraft_game_mode`. Each of its five call sites builds the packet from
+     `Abilities::new` and the flying flag. The rule of that flag is one small function of
+     `mcrs_minecraft_game_mode`, beside `Abilities`: a spectator always flies, and a mode that
+     cannot fly never flies. `game_mode.rs` stays.
+  2. `ClientOnGround` joins its one writer. `movement.rs` moves into this crate, and the type of
+     `client_on_ground.rs` moves into that file. A reader follows the type and its writer together.
+  3. `OwnAttributesSet` moves to `mcrs_minecraft_engine_player`, the crate of its one member
+     `send_own_attributes`. This step is in commit 9, where the attribute crate no longer names it.
+  The count: 14, plus `movement.rs`, plus the file of the requests, minus `client_on_ground.rs`,
+  is 15 after commit 7. Minus `own_attributes_set.rs`, it is 14 after commit 9.
 - A placement request sets the `Transform`, starts the teleport and sends its packet. The source
   does not read the `Transform` back.
+- The end of a spawn search sets only the `Transform` today. As a placement request, it also starts
+  a teleport and sends the position packet. Commit 7 names this change of behaviour, with a test.
+  The client of a player that waits for its spawn gets one more position packet, which it accepts.
 - `TeleportState` has private fields today; its three mutators become `pub(crate)`.
   `PlayerSprinting` gets a private field. The save reads them through the value, and the load is a
   placement request.
@@ -456,8 +496,8 @@ splits it by kind. The three value types are in the rules crate `mcrs_minecraft_
 | Component | Holds | Written by | Size |
 |---|---|---|---|
 | `Vital<Health>` | the health, the absorption | a hit, a heal, a vital request | 8 bytes |
-| `Vital<HurtTimers>` | the last amount, the damage cooldown, the hurt time | a hit sets; the vitals tick counts down | 8 bytes |
-| `Vital<Dying>` | the death time | the owner inserts it when the health becomes 0 or less, and removes it when the health becomes more than 0; the vitals tick counts up | 1 byte, only in the dying state |
+| `Vital<HurtTimers>` | the last amount, the damage cooldown, the hurt time | a hit sets; the count systems count down | 8 bytes |
+| `Vital<Dying>` | the death time | the owner inserts it when the health becomes 0 or less, and removes it when the health becomes more than 0; the count systems count up | 1 byte, only in the dying state |
 
 - The hurt time stays on the server, because the save keeps it (DMG-HIT-006). No other server code
   reads it.
@@ -466,7 +506,7 @@ splits it by kind. The three value types are in the rules crate `mcrs_minecraft_
   on a hot path. Inside one apply, a later hit and the crowd count see the death through the health
   and through the list of the dead that the apply keeps, as today (DMG-CRW-002). A sync point
   follows each apply of the hits and each `apply_vital_requests`. So `Dying` is current before
-  `tick_vitals`, the AI, the pass and `Project`.
+  each count system, the AI, the pass and `Project`.
 - The existence of `Dying` follows the health in both directions, and the damage plugin is the one
   owner of that rule. The apply of a hit inserts the component at a death. `apply_vital_requests`
   inserts it for a set or a load with a health of 0 or less. It removes it for a reset, a set or a
@@ -474,16 +514,19 @@ splits it by kind. The three value types are in the rules crate `mcrs_minecraft_
   write of the health. A load takes the death time from the file. Today the load computes the rule
   itself (`persistence.rs:239`).
 - The dying test is `Has<Vital<Dying>>`, for the pass, the AI and the pose.
-- The vitals tick is one function with two systems. `tick_vitals` counts for an entity that is not a
-  player, and `tick_player_vitals` counts for a player. Each visits only its part of the work list:
-  the entities with a timer above 0 or with `Dying`. The apply of a hit and the apply of a vital
-  request add an entity to the part that its component `Player` selects. A load with a timer above 0
-  or with a death time is such a request. The observer `track_inserted_vitals` goes.
+- Each counter has one function in the rules crate: the decrease of the damage cooldown, the
+  decrease of the hurt time, and the advance of the death time. Three systems call them.
+  `tick_vitals` calls the three for an entity that is not a player. `tick_player_cooldown` calls
+  the first for a player. `tick_player_vitals` calls the second and the third for a player.
+- Each system visits only its part of the work list: the entities with a timer above 0 or with
+  `Dying`. The apply of a hit and the apply of a vital request add an entity to the part that its
+  component `Player` selects. A load with a timer above 0 or with a death time is such a request.
+  The observer `track_inserted_vitals` goes.
 - `tick_vitals` skips an entity with `MotionHold`. That component of
-  `mcrs_minecraft_engine_entity_motion_state` is the one datum for "this entity does not tick"
-  (PHY-ORD-011), and the damage plugin depends on that crate today. A player never has it. Today
-  `tick_vitals` counts for a held entity. Section "The other components of the same domains" gives
-  the marker its one source.
+  `mcrs_minecraft_engine_entity_motion_state` is the one datum for "the replication holds this
+  entity" (PHY-ORD-011), and the damage plugin depends on that crate today. A player never has it.
+  Today `tick_vitals` counts for a held entity. Section "The other components of the same domains"
+  gives the marker its one source.
 - The owner writes a value only when it differs. So `Changed<Vital<Health>>` is a real change of the
   health. `send_health` and the health display read it. `publish_pose` and the death screen read
   `Added<Vital<Dying>>` and the removal. `hide_dead_players` reads `Changed<Vital<Dying>>`, which
@@ -498,43 +541,82 @@ The order of one tick follows the specifications:
 1. `apply_vital_requests`.
 2. The apply of the packet hits (ATK-ORD-002). The target then does its tick with the health after
    the hit (DMG-ORD-001).
-3. `tick_vitals`, after the packet phase and before the AI, inside `GameTickSystems`. It is the base
-   entity tick of an entity that is not a player. It does the decreases and then the death time
-   (DMG-ORD-001 step 1, DMG-HIT-006, DMG-DTH-003). Today it runs after the AI, and also for a
-   player.
+3. `tick_vitals`, after the packet phase and before the AI, in the public set `DamageSet::Count`
+   and inside `GameTickSystems`. It is the base entity tick of an entity that is not a player. It
+   decreases the hurt time, then the damage cooldown, and then advances the death time (DMG-ORD-001
+   step 1, DMG-HIT-006, DMG-DTH-003). Today it runs after the AI, and also for a player. The AI
+   crate puts its set after `DamageSet::Count`.
 4. The apply of `WorldWrite`, after the step of each entity (DMG-ORD-001, DMG-ORD-002), and the sync
    point after it.
-5. `tick_player_vitals`, after that sync point and before `respawn_players`. A player does its base
-   entity tick in its server part, which comes after the apply step (DMG-DTH-003).
-6. `apply_vital_requests`, for the reset of a respawn.
-7. `clamp_health`, in `DamageSet::Clamp`.
+5. `tick_player_cooldown`, after that sync point, in the public set `DamageSet::PlayerCooldown`. It
+   is the part of the tick of a player in the tick list of its dimension (DMG-PLR-002 part 1).
+6. The own hits of the server part of a player: the hits of its base entity tick, the block effects
+   and the hunger. No source of such a hit exists today. The domain that adds one applies its hits
+   between the two sets of the player.
+7. `tick_player_vitals`, in the public set `DamageSet::PlayerCount`, before `respawn_players`. It
+   is the base entity tick of a player in its server part: the decrease of the hurt time, and then
+   the death time (DMG-PLR-002 part 2, DMG-DTH-003).
+8. `apply_vital_requests`, for the reset of a respawn.
+9. `clamp_health`, in `DamageSet::Clamp`.
 
-The two systems give the removal ticks of DMG-DTH-003. Let `D` be the tick in which the hit that
-kills applies.
+The names of the three sets can change in review. Steps 5 and 7 are adjacent until step 6 has a
+source. They are two systems in two sets, because the specification puts hits between them.
+
+The systems give the removal ticks of DMG-DTH-003. Let `D` be the tick in which the hit that kills
+applies.
 
 | Target | Place of the hit in tick `D` | First count | Removal |
 |---|---|---|---|
 | not a player | the packet phase, or a command | step 3 of tick `D` | `D + 19` |
 | not a player | the apply of `WorldWrite` | step 3 of tick `D + 1` | `D + 20` |
-| a player | each place | step 5 of tick `D` | `D + 19` |
+| a player | each place | step 7 of tick `D` | `D + 19` |
 
 - The removal of a body that is not a player is a test of the pass: a body with a death time of 20
   or more does no step, and the pass appends its removal before the kernel runs (PHY-ORD-019 step
   1). Today such a body does one more step. The pass runs after step 3, so the removal is in the
   tick in which the death time reaches 20.
-- The pass does not step a player. `hide_dead_players` runs after step 5 in the same tick, and
-  removes a player whose death time reached 20 (PLD-DTH-002). The set of step 5 is public, so that
+- The pass does not step a player. `hide_dead_players` runs after step 7 in the same tick, and
+  removes a player whose death time reached 20 (PLD-DTH-002). The set of step 7 is public, so that
   the crate of that system can name it.
 - The seventh text counted for each entity before the AI. A hit of the pass then gave a player the
   removal in `D + 20`.
-- DMG-DTH-003 names a third place: a hit in the base entity tick of the target, before its death
-  time step. No source of such a hit exists today. The domain that adds one applies its hit before
-  the count, in the same system set. This RFD builds no apply point for it.
-- `tick_vitals` is inside `GameTickSystems`. `tick_player_vitals` is outside it, so a player counts
-  also in a frozen tick. CENTS-TIME-003 of `client-entities.md` states for the client that only an
-  entity that is not a player stops in a frozen world. No specification states it for the server
-  part of a player. Today the one system counts for a player inside `GameTickSystems`. Open question
-  15 asks the spec author to confirm.
+- DMG-DTH-003 names a third place for an entity that is not a player: a hit in its base entity
+  tick, before its death time step. No source of such a hit exists today. The domain that adds one
+  applies its hit before the count, in the same system set. This RFD builds no apply point for it.
+
+**The damage cooldown of a player.** The order of steps 2 to 7 gives the intervals of DMG-PLR-002.
+A full hit sets the damage cooldown to 20, and a hit is full when the cooldown is 10 or less.
+
+- A full hit of step 2 or of step 4 in tick `T` lets an own hit of step 6 be full in tick `T + 9`:
+  step 5 ran ten times.
+- A full own hit of step 6 in tick `T` lets a hit of step 2 or of step 4 be full in tick `T + 11`
+  at the earliest: in tick `T + 10`, step 5 ran only nine times before that hit.
+- Two full hits of the same step are 10 ticks apart at the least.
+- The 9 and the 11 are the game. They follow from the two parts of the tick of a player, so they
+  are no deviation. This is the answer to U6 of `entity-damage.md`.
+- A hit of another entity on a player applies in step 4, before step 5. In the game, such a hit
+  reads the cooldown before or after the decrease, by the place of the two entities in the tick
+  list. That place is the order in which the entities entered the list. The pass has no such
+  order, so the apply step has one fixed place: before the decrease. This is a deviation, and it
+  answers U7. The author of the specification records it beside ATK-DEV-006.
+
+**The frozen game.** CMD-TICK-012 states which entities tick while the tick command freezes the
+game: each player, each entity that a player rides, and each passenger of such an entity.
+
+- A player does both parts of its tick in a frozen tick (DMG-PLR-002). So `tick_player_cooldown`
+  and `tick_player_vitals` are outside `GameTickSystems`. A hit on a player is a full hit again
+  after the same ticks, and a player that dies in a frozen game leaves its viewers after 20 ticks
+  (PLD-DTH-002). Today the one system counts for a player inside `GameTickSystems`.
+- An entity that does not tick keeps its three counters. A mob that dies in a frozen game stays in
+  the world with the death time 0 (CMD-TICK-012). So `tick_vitals`, the AI and the pass are inside
+  `GameTickSystems`.
+- The gate of `GameTickSystems` is one condition for the whole world. It is exact today, because
+  no entity rides another: no crate has a passenger component. The predicate "this entity ticks in
+  a frozen game" is then "it is a player", and no player is in `tick_vitals`, the AI or the pass.
+- With the first mount, the gate is wrong for a passenger tree that holds a player. The RFD of the
+  mounts replaces the condition with one predicate for each entity, over the mount relation.
+  `tick_vitals`, the AI and the pass call that one predicate. A gate for one of the three alone is
+  a defect. This RFD builds no part of it, because it has no relation to read.
 
 The second text of this amendment stored end ticks, so that no system counted down. Section "The
 other components of the same domains" compares the two forms again and keeps the count.
@@ -661,10 +743,18 @@ impl MotionAttributes {
   three speeds to `PlayerStats`. So the function builds only what each kernel reads: `gravity`,
   `step_height`, `jump_strength`, `scale`, `movement_efficiency`, `bounciness`, `friction_modifier`
   and `air_drag_modifier`.
+- The prediction log follows in the same commit. `Change::Attributes` of
+  `mcrs_minecraft_move_predict` holds a `MotionAttributes` and the sprint speed today, and
+  `tick_player` reads the two other speeds from that `MotionAttributes`. From commit 10 the change
+  holds the `MotionAttributes` and the three speeds. Without this, a replay keeps the walking speed
+  and the sneaking speed of the first candidate. Commit 10 thus changes a public type of a rules
+  crate and is a `fix`. It adds a test: a replay over a change of `movement_speed` and of
+  `sneaking_speed`.
 - On the client, `write_motion_inputs` writes these values into `LocalMotion` until step 3b. In step
   3 it calls the same function when an `AttributeChanged` message of the local player arrives, and
   the function replaces `motion_attributes` of `mcrs_minecraft_client_player`. Step 3b deletes the
-  system and the stored values: `walk` calls the function in each tick, as the pass does for a mob.
+  system and the stored values: the local step calls the function in each tick, as the pass does
+  for a mob.
 - The AI reads `step_height`, `movement_speed` and `flying_speed` from `AttributeInstances` at its
   own step, not from a copy. The rebuild reads `scale` the same way, for each living body.
 - A field has a reader in the kernel. `flying_speed`, `safe_fall_distance` and
@@ -701,7 +791,7 @@ kernel takes: `slow_falling`, `levitation`, `jump_boost`, `weaving` and `blindne
   attributes. No `MotionEffects` component exists on a mob.
 - `speed`, `slowness` and the frozen ticks are modifiers of `movement_speed` (EFX-ATT-002). They
   are not fields of `MotionEffects`.
-- From step 3b the walk step of the client passes `MotionEffects` in `PlayerStats`, as it does for
+- From step 3b the local step of the client passes `MotionEffects` in `PlayerStats`, as it does for
   the attributes. Until then `LocalMotion` holds the value.
 - The system set `MotionEffects` of `engine_entity_motion_state` is not this value. Step 5 gives
   the set another name, when the drain replaces its systems.
@@ -757,9 +847,16 @@ holds it. `Mob::kind` is in `mcrs_minecraft_engine_mob`, which depends on the da
 - The spawner inserts the component, and no system writes it after the spawn. `spawn_mob_entities`
   sets it for a mob. A player gets `EntityType::Player` as a required component of `Player`, so
   `mcrs_minecraft_engine_entity` takes a dependency on the key crate.
-- `Mob::kind` holds the same fact as a reference to the type data. `Mob::uuid` holds the key that
-  `EntityUuid` holds. Commit 11b deletes both fields. It is a `refactor` commit of its own, before
-  the body turn and before commit 14. `Mob` keeps `looks`, `custom_name` and `tags`.
+- `Mob::kind` holds the same fact as a reference to the type data. `Mob::uuid` holds the key of the
+  mob, and `MotionState` holds it a second time. No body of the server has the component
+  `EntityUuid` today.
+- Commit 11 deletes `MotionState`, so it gives each body the component. `spawn_body` takes the key
+  and inserts `EntityUuid` with `insert_if_new`. `spawn_mob_entities` puts `EntityUuid` into the
+  spawn bundle beside `Mob`, so the observer on the add of `Mob` finds it. Until commit 11, a
+  system that needs the key of a target reads `MotionState` for a body and `EntityUuid` for a
+  player, as the damage apply does today.
+- Commit 11b deletes both fields of `Mob`. It is a `refactor` commit of its own, before the body
+  turn and before commit 14. `Mob` keeps `looks`, `custom_name` and `tags`.
 - A reader takes the type data with `EntityTypeData::of`, which gives `None` for a type with no row.
   The policy is one: no entity is admitted as a mob without type data. The spawn request already
   holds the type data, so its source refuses such a type, and `spawn_mob_entities` inserts the type
@@ -784,9 +881,14 @@ from the type data, and an item, a falling block, a primed TNT and an experience
 row. So the component is a stored projection of `EntityType`, and no measurement asks for it.
 
 - Commit 14 deletes `MotionKind`. The row comes from one function of the motion crate, from the
-  entity type to the row. It replaces `mob_row` of `mcrs_minecraft_engine_physics` and the `match`
-  of `receive.rs:422` of the client. The motion crate takes a dependency on `mcrs_minecraft_entity`,
-  for the type data, and on `mcrs_minecraft_entity_type_key`.
+  entity type to the row. It gives no row for the type of a player. It replaces `mob_row` of
+  `mcrs_minecraft_engine_physics` and the `match` of `receive.rs:420` to `:428` of the client. The
+  motion crate takes a dependency on `mcrs_minecraft_entity`, for the type data, and on
+  `mcrs_minecraft_entity_type_key`.
+- The function gives a mob a row on both sides. The `match` of the client gives a row only for the
+  four types that the client steps, and so a mob of the client gets no body. That gate stays, as
+  its own function of `mcrs_minecraft_client_entity`: "the client steps this type". The receive
+  system calls `spawn_body` only for such a type. The row function is not that gate.
 - The function builds the row at each step, with no table: one `match` and one value on the stack.
   `Moving::kind` borrows that value.
 - On the server, the system of the pass reads the component `EntityType`, and each spawner of a body
@@ -794,12 +896,15 @@ row. So the component is a stored projection of `EntityType`, and no measurement
   `ClientEntity::kind`, which holds the type today. A client entity gets no `EntityType` component
   in this RFD, so the client has no second copy. The type is no column of the shared parameter of
   the pass, as `Age` is not.
-- One field differs by side, not by entity. The item of the server sets `lifetime` to `None`, and
-  the item of the client keeps the lifetime of the row. That is one of the two ages of an item (see
-  "Out of scope"). Until its issue closes, the function takes the side and gives the item of the
-  server no lifetime, as today. This is a choice of the author for the maintainer to see.
-- A body with no entity type, or with a type that has no row, is not a body of the pass. No spawner
-  of this workspace makes one. A host that needs a row of its own reopens this with its use.
+- The row has no field that differs by side, and the function takes no side. Today the item
+  spawner of the server sets `lifetime` to `None`, and the item of the client keeps the lifetime of
+  the row. That is one of the two ages of an item (see "Out of scope"). Only the expiry test of the
+  pass reads the field, and the pass takes the side. Until the issue of the two ages closes, that
+  test does not apply the lifetime to an item on the server, as today. The kernel does not read
+  the field. This is a choice of the author for the maintainer to see.
+- The pass steps each body whose type has a row and that has no `Motion<PlayerGait>`. A body with
+  no entity type, or with a type that has no row, is not a body of the pass. No spawner of this
+  workspace makes one. A host that needs a row of its own reopens this with its use.
 - The bench of commit 14 compares the function with the stored row. A loss above the noise goes to
   the maintainer with the numbers. A stored row then needs the cost model that the skill `bevy-ecs`
   asks for.
@@ -853,13 +958,32 @@ pub fn hurt(
   `fill_player_invulnerability`, the default `Defence` of a player and the `Component` derive.
 - The damage plugin then reads `Attributes`, so `mcrs_minecraft_engine_damage` depends on
   `mcrs_minecraft_engine_mob_attributes`. Today that crate depends on `mcrs_minecraft_engine_mob`,
-  which depends on the damage crate. After commit 11b the attribute crate uses only the filter `Mob`
-  and the set `MobPublish` of the mob crate. Commit 14 removes both: `apply_attribute_edits` serves
-  each entity with `Attributes`, and `mcrs_minecraft_engine_physics`, which adds the plugins, sets
-  the order. Open question 8 has the case where the dependency cannot go.
-- That order has two edges. `AttributeEdits` runs before `MobPublish`, as today. `DamageSet::Clamp`
-  also runs before `MobPublish`, because the view of a mob holds its health
-  (`publish_motion.rs:250`).
+  which depends on the damage crate. Its uses of the mob crate are four, and each goes. The filter
+  `Mob` and the required component `MobAttributes` go in commit 9, where `apply_attribute_edits`
+  serves each entity with `Attributes`. `Mob::kind` goes in commit 11b. The required component
+  `Defence`, with `mob_defence.rs`, goes in commit 14. The edge to `MobPublish` goes in commit 9.
+  So commit 14 removes the dependency, and no fallback is necessary.
+- Each edge of the order is in the crate of the consumer, from commit 9. `AttributeEdits` names no
+  other set.
+  - `mcrs_minecraft_engine_entity_motion_replication` puts `MobPublish` after `AttributeEdits`: its
+    system `publish_mob_attributes` reads the message. From commit 14 it also puts `MobPublish`
+    after `DamageSet::Clamp`, because the view of a mob holds its health (`publish_motion.rs:250`).
+  - `mcrs_minecraft_engine_player` puts `OwnAttributesSet` after `AttributeEdits`. The set moves
+    into that crate, which holds its one member `send_own_attributes`. `own_attributes_set.rs` of
+    `mcrs_minecraft_engine_player_state` goes. The crates above that name the set take it from
+    the new home: `mcrs_minecraft_engine_player_vitals` and `mcrs_minecraft_vanilla_attributes`.
+  - The damage plugin puts `DamageSet::Clamp` after `AttributeEdits`.
+  - The replication crate also has the edge `OwnAttributesSet.before(MobPublish)` today. Both sets
+    append to `TileEvents`, and the edge fixes the order of their events. The replication crate
+    cannot name the set after the move. The crate that adds both plugins states the edge: in this
+    workspace, `mcrs_minecraft_server`. A host of layer 5 that adds both plugins states it too.
+  - This home is a choice of the author for the maintainer to see. The other home is
+    `mcrs_minecraft_engine_player`, with a dependency on `mcrs_minecraft_engine_mob` only for the
+    name of `MobPublish`. A dependency for one set name is the cause of the cycle that this text
+    removes.
+- Without the move, the crates make a cycle from commit 14: the damage crate depends on the
+  attribute crate, the attribute crate on the player state crate, and the player state crate reads
+  the vitals of the damage crate.
 
 **The max health.** One function gives it: `max_health(&AttributeInstances) -> f32` of
 `mcrs_minecraft_damage`. That crate then depends on `mcrs_minecraft_entity_attribute`, a crate of
@@ -1023,9 +1147,11 @@ seventh text gave these two request types no tag.
 A placement has three sources: `obey_orders`, `respawn_players` and the spawn search. Each is one
 serial system, and `WriterKey` has no variant that tells them apart. So each sends `Arrival`
 requests, and a later placement of the buffer replaces an earlier one. `obey_orders` runs before the
-first call point of `apply_player_requests`, and `respawn_players` runs before the third. The
-implementer states the set of the spawn search in commit 7. It gets a schedule edge against the
-source that shares its call point, so that the winner is the winner of today.
+first call point of `apply_player_requests`, and `respawn_players` runs before the third. The spawn
+search shares the third call point with `respawn_players`, and the edge between them exists
+today. `finish_spawn_searches` runs before `DamageSet::Collect`, and `respawn_players` runs after
+`DamageSet::Report`. So the placement of the respawn is the later one of the buffer, and the
+respawn wins, as today. Commit 7 keeps both edges.
 
 **The hold.** `MotionHold` is a marker with two uses today. On the server, the replication
 plugin holds a new body until the body has its `MotionId`. On the client, a system inserts and
@@ -1080,19 +1206,20 @@ only reads. Each fact is a copy of another component: the key, the attributes, t
 effects, the flight rules of `Abilities` and the item use. `write_motion_inputs` keeps the copies
 current. `Sprint` and `Velocity` are two more copies. Step 3b deletes `LocalMotion` and each copy.
 
-- The body is `Motion<Body>`, the type of a mob, and the motion plugin owns it. The local player has
-  no `Motion<Rest>`, so the pass does not step it.
-- The state from tick to tick is one new component, `PlayerGait`, a value type of
-  `mcrs_minecraft_player_motion_state`. It holds the pose, the timers `jump_delay`, `sprint_timer`
-  and `jump_timer`, the previous inputs `sprint0`, `flight0`, `shift0`, `jump0`, `forward0` and
-  `in_powder_snow0`, and the flags `crouching` and `swimming`. The kernel reads and writes these
-  fields in each tick, so they have one access pattern.
-- The owner of `PlayerGait` is the local player motion plugin, in
-  `mcrs_minecraft_client_local_player`. The component has the wrapper shape of section "Components
-  and owners".
+- The body is `Motion<Body>`, and the rotation is `Motion<Orientation>`. They are the types of a
+  mob, and the motion plugin owns them. So one type holds the rotation of each body. Today the
+  `Transform` holds the yaw and the pitch of the local player.
+- The state from tick to tick is one new component, `Motion<PlayerGait>`, beside the `Motion<Gait>`
+  of a mob. `PlayerGait` is a value type of `mcrs_minecraft_player_motion_state`. It holds the
+  pose, the timers `jump_delay`, `sprint_timer` and `jump_timer`, the previous inputs `sprint0`,
+  `flight0`, `shift0`, `jump0`, `forward0` and `in_powder_snow0`, and the flags `crouching` and
+  `swimming`. The kernel reads and writes these fields in each tick, so they have one access
+  pattern.
+- The motion plugin owns `Motion<PlayerGait>` too. So `Motion<Body>` has one writer crate for each
+  body, and no crate outside the motion crate runs a kernel on a body.
 - `PlayerState` stays the value that the kernel reads and writes. It has three fields: the key, the
   body and the gait. No component holds it. The step builds it for one call from `EntityUuid`,
-  `Motion<Body>` and `PlayerGait`.
+  `Motion<Body>` and `Motion<PlayerGait>`.
 - Each fact that the kernel only reads is a field of one new value, `PlayerStats`: the attributes,
   the speeds, the effects, the flight rules and the item use. The server sets each of them, and no
   component holds the value. `PlayerInput` keeps what the player and the host give: the keys, the
@@ -1106,42 +1233,79 @@ pub struct PlayerState {
     pub gait: PlayerGait,
 }
 
-pub fn step_player<W: CollisionWorld, B: BodyView>(
-    view: View<'_, W, B>,
-    side: Side,
-    key: EntityUuid,
-    body: Mut<'_, Motion<Body>>,
-    gait: &mut PlayerGait,
-    stats: &PlayerStats,
-    input: &PlayerInput,
-    actions: &mut Vec<BlockAction>,
-    scratch: &mut Scratch,
-);
+pub struct LocalInput {
+    pub keys: Keys,
+    pub rotation: Orientation,
+}
+
+impl LocalStep<'_, '_> {
+    pub fn run<W: CollisionWorld, B: BodyView>(
+        &mut self,
+        view: View<'_, W, B>,
+        side: Side,
+        actions: &mut Vec<BlockAction>,
+        scratch: &mut Scratch,
+    );
+}
 ```
 
-- `walk` builds `PlayerStats` in each tick. The attributes are `MotionAttributes::of` of
-  `Attributes`. The flight rules are `may_fly` and `flying_speed` of `Abilities`. The effects and
-  the item use come from their components, and they are the defaults until their domains exist.
+**The local step.** `LocalStep` is a public system parameter of the motion crate with private
+fields. It selects the entity that has `Motion<PlayerGait>`.
+
+- `run` builds `PlayerStats`. The attributes are `MotionAttributes::of` of `Attributes`. The flight
+  rules are `may_fly` and `flying_speed` of `Abilities`. The effects and the item use come from
+  their components, and they are the defaults until their domains exist.
 - The speeds come from the function `speeds` of today, as a call in each tick. It reads the
   instances and gives the walking speed and the sprint speed: the value with the sprint modifier
   removed, and the value with it put. It needs no sprint flag. So the kernel has both speeds before
   an edit of the sprint modifier acts.
-- `walk` then calls `step_player` of the motion crate. That function builds `PlayerState`, runs
-  `tick_player`, and writes the body and the gait back, each only when it differs.
-  `Motion<T>::write` is `pub(crate)`, so `walk` cannot write the body itself. `walk` lends the gait
-  through the write of its own wrapper. The motion crate takes a dependency on
-  `mcrs_minecraft_player_tick`, a crate of layer 4.
-- The body of the local player comes from a spawn function of the motion crate that gives no
-  `Motion<Rest>`. The pass selects a body by that component, so it does not step the local player.
-  This is a choice of the author; the pass of today selects by `MotionState`.
+- `run` builds the `PlayerInput` of the tick from the commands `LocalInput` and `MoveRules`. It
+  builds `PlayerState`, runs `tick_player`, and writes the body, the gait and the rotation back,
+  each only when it differs. The motion crate takes a dependency on `mcrs_minecraft_player_tick`,
+  a crate of layer 4.
+- `walk` of `mcrs_minecraft_client_local_player` is the system of the side. It builds the block
+  view from `ColumnStore` and `ClientPhysicsTables`, which the motion crate cannot name, and calls
+  `run`. `step_simulated_entities` does the same with `MotionStep` for the pass. `walk` passes no
+  value of the state, so it cannot set one.
+- The motion crate has a plugin for this step, which only a client or a bot adds. It holds
+  `apply_local_requests`. The server adds no part of it.
+- The pass does not step the local player. The row function gives no row for the type of a
+  player, and the query of the pass has the filter "no `Motion<PlayerGait>`". So the selection does
+  not need `Motion<Rest>`, which step 8 can delete. The filter also shows Bevy that the pass and
+  the local step take different entities.
 - `write_motion_inputs` goes. No system pushes a value into the state of the kernel.
+
+**The input of the local player.** `LocalInput` is a command, as `Steering` is for a mob. It holds
+the keys and the wanted rotation. Its one source is the input plugin of the client, in
+`mcrs_minecraft_client_local_player`. A bot writes the command with its own plugin.
+
+- The look system of the source adds the turn of the mouse to one resource of the source, the
+  pending turn, in each frame. `apply_mouse_look` of the application writes no rotation. It sends
+  the turn of the frame to the source as a message.
+- The tick system of the source runs after `apply_body_requests` and before the local step. It
+  writes the keys from the input resources of the application. It sets the wanted rotation to
+  `Motion<Orientation>` turned by the pending turn, and then sets the pending turn to zero. So the
+  source makes the wanted rotation from the current rotation in each step, as the AI does.
+- The local step sets `Motion<Orientation>` to the wanted rotation, as the pass does from
+  `Steering`.
+- A teleport with a rotation sends `BodyWrite::Rotation`, and `apply_body_requests` writes
+  `Motion<Orientation>`. The tick system of that tick reads the new value, so the step keeps the
+  rotation of the teleport. No system uses change detection to tell a request from a step.
+- A frame of the camera reads `Motion<Orientation>` and turns it by the pending turn. Each reader
+  of a tick reads `Motion<Orientation>`.
+- `MoveRules` is not a field of `LocalInput`. It stays its own command with its own source, and no
+  component holds a copy of it.
+
+**The other writers.**
+
 - `Sprint` goes. The truth of the sprint state is `sprint0` of `PlayerGait`, and the camera reads
-  `PlayerGait`. The owner has one private function that takes `sprint0` before and after a write of
-  the gait. On a difference, it sends the `AttributeEdit` that puts or removes the sprint modifier.
-  `walk` calls it after the step, and the apply of a local request calls it. `give_sprint_modifier`
-  goes.
+  `Motion<PlayerGait>`. `give_sprint_modifier` stays the one sender of the sprint modifier. It runs
+  after the local step and reads `sprint0`. It keeps the value that it sent last in a `Local`, and
+  on a difference it sends the `AttributeEdit` that puts or removes the modifier. So it serves each
+  writer of the gait: the step and a local request. Today it reads `Changed<Sprint>`.
 - The seventh text kept `Sprint` as a projection for two readers of `Changed<Sprint>`:
-  `give_sprint_modifier` and `write_motion_inputs`. Both go, so no reader needs the projection.
+  `give_sprint_modifier` and `write_motion_inputs`. The first reads the gait, and the second goes,
+  so no reader needs the projection.
 - The flight state is one: `flight0` of `PlayerGait`. The velocity is one: the velocity of
   `Motion<Body>`. `Velocity` goes from the local player. So a slow of the attacker and a reset
   cannot change one copy and not the other.
@@ -1149,24 +1313,32 @@ pub fn step_player<W: CollisionWorld, B: BodyView>(
   entity: a teleport, and the slow of an attacker. A login or a respawn sends a body request of a
   new kind, `BodyWrite::Reset`, which gives a new body at a position. This is the first source of
   that kind.
-- Each other writer of the gait sends a local request to the owner: the reset of the gait at a login
-  or a respawn, the flight state from the abilities packet, from the game mode event and from the
-  developer tool, the stop of the sprint of an attacker, and a received pose. A local request holds
-  the order tag of each request.
+- Each other writer of the gait sends a local request: the reset of the gait at a login or a
+  respawn, the flight state from the abilities packet, from the game mode event and from the
+  developer tool, the stop of the sprint of an attacker, and a received pose. A local request is a
+  message of `mcrs_minecraft_engine_entity_motion_state`, and it holds the order tag of each
+  request. `apply_local_requests` of the motion plugin applies it.
 - The pose has two sources, and the later write wins (POSE-CLI-001). A pose in the entity data of
-  the local player is a local request. The owner applies it after the receive systems and before
-  `walk`, so the move of that tick uses the received pose. The selection of `walk` at the end of the
-  tick then replaces it. So the received pose is an input of the owner, not a second writer. Today
-  the packet observer writes the pose into `LocalMotion` itself.
-- The systems of the owner, in the order of one tick: the capture of the previous position; the
-  apply of the local requests; `walk`. `apply_body_requests` of the motion plugin runs before
-  `walk`.
-- `eye_height` takes the pose and the scale as values, from `PlayerGait` and `Attributes`.
-- `PreviousPosition` is the position at the start of the tick, for the interpolation of a frame. The
-  owner is its one writer: the capture system writes it, and the apply of a reset sets it. It gets a
-  private field and a public read. Step 6 deletes it.
-- The `Transform` of the local player is a copy of the position until step 6. The local player
-  motion plugin is its one writer.
+  the local player is a local request. The motion plugin applies it after the receive systems and
+  before the local step, so the move of that tick uses the received pose. The selection of the step
+  at the end of the tick then replaces it. So the received pose is an input of the owner, not a
+  second writer.
+- The pose of the local player has one place: `Motion<PlayerGait>`. Today the packet observer
+  writes the received pose into `SyncedData` and into `LocalMotion`, and `walk` then selects a pose
+  only in `LocalMotion`. The third-person view reads the pose of `SyncedData`, so it shows the
+  received pose and not the selected one. After step 3b the receive path writes no pose into
+  `SyncedData` for the local player, and `place_local_player_body` reads `Motion<PlayerGait>`.
+- The systems of one tick, in order: the receive systems; `apply_body_requests`;
+  `apply_local_requests`; the tick system of the input plugin; the capture of the previous
+  position; `walk` with the local step; `give_sprint_modifier`.
+- `eye_height` takes the pose and the scale as values, from `Motion<PlayerGait>` and `Attributes`.
+- `PreviousPosition` is the position at the start of the step, for the interpolation of a frame.
+  The capture system of `mcrs_minecraft_client_local_player` is its one writer. It runs after the
+  two apply systems. So a teleport or a reset is in the value, and no frame interpolates over it.
+  The component gets a private field and a public read. Step 6 deletes it.
+- The `Transform` of the local player is a copy of the position and of the rotation until step 6.
+  One system of `mcrs_minecraft_client_local_player` writes it after the local step, from
+  `Motion<Body>` and `Motion<Orientation>`.
 
 The prediction log follows the same split. No crate uses `mcrs_minecraft_move_predict` yet.
 
@@ -1181,9 +1353,9 @@ The prediction log follows the same split. No crate uses `mcrs_minecraft_move_pr
   the client reported, and the search tries it against the value of the candidate.
 - `Change::Motion` and `Change::Impulse` stay: they change the body.
 
-Step 3b deletes `LocalMotion`, `Sprint`, `write_motion_inputs`, `give_sprint_modifier`, the
-`Velocity` of the local player, and each write of `PlayerGait` and `PreviousPosition` outside the
-owner.
+Step 3b deletes `LocalMotion`, `Sprint`, `write_motion_inputs`, the `Velocity` of the local player,
+the write of the received pose into the `SyncedData` of the local player, and the write of a
+rotation by `apply_mouse_look`.
 
 **A check for the owner rule.** The author proposes one lint of `mcrs_lint`, `component-owner`.
 This text states the rule only.
@@ -1200,8 +1372,10 @@ This text states the rule only.
 - The set has one crate for an owned type. It has two crates where the owner differs by side or by
   entity, and the line says which: `Age` has the motion crate and the visual tick crate, by side.
   `Transform` has the player motion crate for a player and the local player crate for the local
-  player, by entity. `Motion<Body>` has the motion crate, and the local player crate for the call of
-  `step_player`. The lint checks the crate, and the review holds the side and the entity.
+  player, by entity. The lint checks the crate, and the review holds the side and the entity.
+- A system parameter of an owner crate with private fields counts as access of that crate.
+  `MotionStep` and `LocalStep` are such parameters. So `Motion<Body>` has one crate in its set,
+  although a system of a client crate takes the parameter.
 - A command has its one source and the crate of the owner in its set.
 - A request message has three roles. The owner drains it: its apply function takes
   `ResMut<Messages<T>>` in the owner crate. A source sends it: a `MessageWriter<T>` is a source in
@@ -1268,9 +1442,9 @@ pub enum Lever {
 - A `pose` replaces the pose that PHY-BOX-006 selects.
 - `MoveRules` is a command: its one source is a system of the host, and the component is on the
   player entity.
-- `MoveRules` is a field of `PlayerInput`. The walk step copies the component into the input of
-  the tick. The prediction log holds the inputs (`ClientTick::input`), so a replay uses the rules
-  of each past tick.
+- `MoveRules` is a field of `PlayerInput`, the value of one call of the kernel. The step of the
+  local player puts the component into the input of the tick. The prediction log holds the inputs
+  (`ClientTick::input`), so a replay uses the rules of each past tick.
 - It is not a part of `AttributeInstances`. `update_attributes` replaces the modifiers of an
   instance on the client, so a modifier that only the client adds does not last. A
   `jump_strength` of 0 does not stop a jump with `jump_boost` (PHY-INP-005).
@@ -1602,39 +1776,42 @@ scene, and the pull request body has both numbers.
 
 ### Crates
 
-This RFD adds no crate. Open question 6 proposes one cut of a crate, which waits for the maintainer.
+This RFD adds no crate and cuts none.
 The layers are those of AGENTS.md.
 
 | Crate | Layer | Change |
 |---|---|---|
-| `mcrs_minecraft_motion_state` | 4 rules | `Gait`, `NoGravity`, `Age`, `MotionAttributes::of`; `Steering` gets the rotations; the `bevy` feature derives `Component` only on `Age` and on the commands `Steering` and `MoveRules`; `Living` and `MotionRow::step_height` of a living type go. It depends on `mcrs_minecraft_entity_attribute` |
+| `mcrs_minecraft_motion_state` | 4 rules | `Gait`, `NoGravity`, `Age`, `MotionAttributes::of`; `Steering` gets the rotations; the `bevy` feature derives `Component` only on `Age` and on the command `Steering`; `Living` and `MotionRow::step_height` of a living type go. It depends on `mcrs_minecraft_entity_attribute` |
 | `mcrs_minecraft_entity_tick` | 4 rules | `Moving`, `Age`; the new `tick_entity`; `EntityState` goes |
 | `mcrs_minecraft_body_grid` | 4 rules | the rebuild function; `ColliderEnds` goes |
 | `mcrs_minecraft_engine_entity_motion_state` | 5 engine | `MotionState`, `MobIntent`, `GridSlot` go; `MotionKind` goes in commit 14; it keeps the open data: `Steering`, `StepOutcome`, the message `BodyRequest`, the system sets |
-| `mcrs_minecraft_engine_entity_motion` | 5 engine | the motion plugin: `Motion<T>`, `spawn_body`, `apply_body_requests`, the rebuild system, the pass with the body turn, the outbox with the candidate lists, the drain; the upkeep goes. It depends on `mcrs_minecraft_mob_control`. Commit 14: the function from an entity type to its motion row, with a dependency on `mcrs_minecraft_entity` and on `mcrs_minecraft_entity_type_key`. Step 3b: `step_player`, and a dependency on `mcrs_minecraft_player_tick` |
-| `mcrs_minecraft_engine_physics` | 5 engine | the plugins, the bench; it orders `MobPublish` after `AttributeEdits` and after `DamageSet::Clamp` |
+| `mcrs_minecraft_engine_entity_motion` | 5 engine | the motion plugin: `Motion<T>`, `spawn_body`, `apply_body_requests`, the rebuild system, the pass with the body turn, the outbox with the candidate lists, the drain; the upkeep goes. It depends on `mcrs_minecraft_mob_control`. Commit 14: the function from an entity type to its motion row, with a dependency on `mcrs_minecraft_entity` and on `mcrs_minecraft_entity_type_key`. Step 3b: `Motion<PlayerGait>`, the system parameter `LocalStep`, `apply_local_requests` in a plugin that only a client adds, and a dependency on `mcrs_minecraft_player_tick` |
+| `mcrs_minecraft_engine_physics` | 5 engine | the plugins, the bench |
 | `mcrs_minecraft_engine_damage` | 5 engine | the write queue and the apply step; `ApplyOrder` goes |
-| `mcrs_minecraft_engine_mob` | 5 engine | `apply_entity_writes` goes; `EntityWrites` moves out; `MobChanges` becomes the messages `MobSpawned` and `MobSwung`; `Mob::kind` and `Mob::uuid` go; `MobIndex` stays and reads `EntityUuid` |
+| `mcrs_minecraft_engine_mob` | 5 engine | `apply_entity_writes` goes; `EntityWrites` moves out; `MobChanges` becomes the messages `MobSpawned` and `MobSwung`; `Mob::kind` and `Mob::uuid` go; `MobIndex` stays and reads `EntityUuid`, which the spawn bundle of a mob holds from commit 11 |
 | `mcrs_minecraft_entity_type_key` | 4 data | a new `bevy` feature derives `Component` on `EntityType` |
 | `mcrs_minecraft_static_registry`, `tools/mcrs_minecraft_keys_generator` | 4 data, tools | `static_registry!` and `static_registry_core!` put a list of attributes on the enum; the generator writes the derive of `EntityType` |
 | `mcrs_minecraft_entity_key` | 4 data | `RequestOrder` and the one sort function of the requests, beside `WriterKey` |
-| `mcrs_minecraft_damage`, `mcrs_minecraft_engine_damage` | 4, 5 | `Knockback` and the knockback function move to the rules crate; `Vitals` becomes `Health`, `HurtTimers` and `Dying` with no `Component` derive; `Defence` splits into `HitGate` and `Defence` with no `Component` derive; `hurt` and `preview` take the gate and a closure for the defence; `max_health`; the damage plugin owns `Vital<T>`, the vital requests, the immunity table, the parameter `Defences`, the set `DamageSet::Clamp` and `clamp_health`; the one push function of the hit list, with the buffer of the candidate lists; `tick_vitals` runs before the AI for an entity that is not a player and skips a held entity; `tick_player_vitals` runs after the apply of `WorldWrite`. The engine crate has a request plugin for the client. It depends on `mcrs_minecraft_engine_mob_attributes`, on `mcrs_minecraft_entity_type_key` and on `mcrs_minecraft_game_mode` |
-| `mcrs_minecraft_engine_player_state` | 5 engine | the player motion plugin: the movement systems of `mcrs_minecraft_engine_player`, the player requests, private mutators of `TeleportState` and `PlayerSprinting` |
-| `mcrs_minecraft_engine_player`, `_engine_player_vitals`, `_engine_player_flow`, `mcrs_minecraft_vanilla_respawn` | 5, 6 | `movement.rs` moves out; `PlayerAttributesPlugin` goes; `send_health` runs after `DamageSet::Clamp`; they send player requests and vital requests, and read the split vitals |
-| `mcrs_minecraft_player_motion_state`, `mcrs_minecraft_player_tick` | 4 rules | `MoveRules`, a field of `PlayerInput`. Step 3b: `PlayerGait`; `PlayerState` is the key, the body and the gait; the attributes, the speeds, the effects, the flight rules and the item use are the new value `PlayerStats` |
-| `mcrs_minecraft_move_predict` | 4 rules | step 3b: a candidate holds a `PlayerStats` beside its state, and a change of the attributes, the effects or the flight rules acts on it |
-| `mcrs_minecraft_client_local_player` | 5 engine | the walk step copies `MoveRules` into the input; its packet observers send attribute edits. Step 3b: the local player motion plugin owns `PlayerGait` and `PreviousPosition`; `walk` builds the input and calls `step_player`; `give_sprint_modifier` goes |
+| `mcrs_minecraft_damage`, `mcrs_minecraft_engine_damage` | 4, 5 | `Knockback` and the knockback function move to the rules crate; `Vitals` becomes `Health`, `HurtTimers` and `Dying` with no `Component` derive; `Defence` splits into `HitGate` and `Defence` with no `Component` derive; `hurt` and `preview` take the gate and a closure for the defence; `max_health`; the damage plugin owns `Vital<T>`, the vital requests, the immunity table, the parameter `Defences`, the set `DamageSet::Clamp` and `clamp_health`; the one push function of the hit list, with the buffer of the candidate lists; one function for each of the three counters; `tick_vitals` runs before the AI, in `DamageSet::Count`, for an entity that is not a player, and skips a held entity; `tick_player_cooldown` and `tick_player_vitals` run after the apply of `WorldWrite`, outside `GameTickSystems`. The engine crate has a request plugin for the client. It depends on `mcrs_minecraft_engine_mob_attributes`, on `mcrs_minecraft_entity_type_key` and on `mcrs_minecraft_game_mode` |
+| `mcrs_minecraft_engine_player_state` | 5 engine | the player motion plugin: the movement systems of `mcrs_minecraft_engine_player` with `ClientOnGround`, the player requests, private mutators of `TeleportState` and `PlayerSprinting`; `abilities`, `client_on_ground.rs` and `own_attributes_set.rs` go; it depends on `mcrs_minecraft_engine_damage` |
+| `mcrs_minecraft_engine_player`, `_engine_player_vitals`, `_engine_player_flow`, `mcrs_minecraft_engine_edge`, `mcrs_minecraft_vanilla_respawn`, `mcrs_minecraft_vanilla_attributes` | 5, 6 | `movement.rs` moves out; `OwnAttributesSet` moves into `mcrs_minecraft_engine_player`, which puts it after `AttributeEdits`; `PlayerAttributesPlugin` goes; `send_health` runs after `DamageSet::Clamp`; they send player requests and vital requests, read the split vitals, and build the abilities packet from `Abilities`. `mcrs_minecraft_engine_player` takes a dependency on `mcrs_minecraft_engine_mob_attributes` |
+| `mcrs_minecraft_game_mode` | 4 data | the function of the flying flag, beside `Abilities` |
+| `mcrs_minecraft_server` | 6 vanilla | the edge `OwnAttributesSet.before(MobPublish)` |
+| `mcrs_minecraft_player_motion_state`, `mcrs_minecraft_player_tick` | 4 rules | `MoveRules` is a value type of `mcrs_minecraft_player_motion_state`, a command under its `bevy` feature, and a field of `PlayerInput`. Commit 10: the two speeds become fields of `PlayerState`. Step 3b: `PlayerGait` and the command `LocalInput`; `PlayerState` is the key, the body and the gait; the attributes, the speeds, the effects, the flight rules and the item use are the new value `PlayerStats` |
+| `mcrs_minecraft_move_predict` | 4 rules | commit 10: `Change::Attributes` holds the three speeds. Step 3b: a candidate holds a `PlayerStats` beside its state, and a change of the attributes, the effects or the flight rules acts on it |
+| `mcrs_minecraft_client_local_player` | 5 engine | its packet observers send attribute edits. Step 3b: the input plugin, the one source of `LocalInput`; `walk` builds the block view and calls `LocalStep::run`; the capture system is the one writer of `PreviousPosition`; `give_sprint_modifier` reads `sprint0` of the gait; it sends body requests and local requests |
+| `mcrs_minecraft_client`, `mcrs_minecraft_client_entity_view` | 8 app | step 3b: `apply_mouse_look` sends the turn of a frame and writes no rotation; the third-person view reads the pose of `Motion<PlayerGait>` |
 | `mcrs_minecraft_mob_control` | 4 rules | `MobControl` loses `BodyRotation` in commit 12 and `LookDefaults` in commit 15 |
 | `mcrs_minecraft_engine_mob_ai` | 5 engine | writes `Steering`; reads `AttributeInstances`, and the look defaults from the entity type; its body turn goes to the pass; `AiBody` becomes the private `AiState`; `AiDriver` keeps one field |
-| `mcrs_minecraft_engine_mob_attributes` | 5 engine | the attribute plugin owns `Attributes`; `MobAttributes`, `project_motion`, `motion_field` and `mob_defence.rs` go; it registers the required component of `Player`; the edit kinds "clear each modifier" and "reset to the bases"; a request plugin for the client; the dependency on `mcrs_minecraft_engine_mob` goes |
+| `mcrs_minecraft_engine_mob_attributes` | 5 engine | the attribute plugin owns `Attributes`; `MobAttributes`, `project_motion`, `motion_field` and `mob_defence.rs` go; it registers the required component of `Player`; the edit kinds "clear each modifier" and "reset to the bases"; a request plugin for the client; `AttributeEdits` names no consumer set; the dependency on `mcrs_minecraft_engine_player_state` goes in commit 9, and the dependency on `mcrs_minecraft_engine_mob` goes in commit 14 |
 | `mcrs_minecraft_entity_visual`, `mcrs_minecraft_engine_entity_visual` | 4, 5 | the `Age` of the visual crate goes; the visual tick is the one writer of `Age` on the client; `tick_entities` and the pass of the client are in one set with `run_world_ticks` |
 | `mcrs_minecraft_gui_hud`, `mcrs_minecraft_gui_slots` | 8 app | three run conditions read `Changed<Attributes>` |
 | `mcrs_minecraft_vanilla_command` | 6 vanilla | the preview of `/damage` calls `Defences`, and its hit goes through the push function of the hit list |
-| `mcrs_minecraft_client_camera` | 8 app | step 3b: reads `sprint0` of `PlayerGait` |
+| `mcrs_minecraft_client_camera` | 8 app | step 3b: reads `sprint0` of `Motion<PlayerGait>`, and `Motion<Orientation>` with the pending turn |
 | `lints/` (`mcrs_lint`) | tools | the lint `component-owner` and its list |
 | `mcrs_minecraft_client_player`, `mcrs_minecraft_client_world` | 5 engine | `motion_attributes` goes; they send vital requests and attribute edits, and add the request plugin of each of the two owner crates. Step 3b: `LocalMotion`, `Sprint` and `write_motion_inputs` go; the packet observers send body requests and local requests |
-| `mcrs_minecraft_engine_entity_motion_replication` | 5 engine | reads the split components and `EntityType`; the announce of a spawn reads the components; it is the one source of `MotionHold` |
-| `mcrs_minecraft_client_entity` | 5 engine | its receive systems send body requests and write `OrbTarget`; its pass takes `Ref<Age>` and the type of `ClientEntity::kind`, and returns early with no column store or no tables |
+| `mcrs_minecraft_engine_entity_motion_replication` | 5 engine | reads the split components and `EntityType`; the announce of a spawn reads the components; it is the one source of `MotionHold`; it puts `MobPublish` after `AttributeEdits` and after `DamageSet::Clamp`, and loses its edge to `OwnAttributesSet` |
+| `mcrs_minecraft_client_entity` | 5 engine | its receive systems send body requests and write `OrbTarget`; its pass takes `Ref<Age>` and the type of `ClientEntity::kind`, and returns early with no column store or no tables; the gate "the client steps this type" stays its own function |
 | `mcrs_minecraft_vanilla_falling_block`, `_item_entity`, `_player_attack`, `_command_set`, `_death` | 6 vanilla | read the split components and `EntityType`; a spawner of a body inserts `EntityType`; knockback is a field of the hit entry; the attack crate keeps the packet of a player knockback |
 
 ## Migration
@@ -1663,34 +1840,38 @@ passes its tests. A step deletes the types it names.
    | 2 | `fix` | spawn gives each movement attribute the base of the entity type; a table test for the types of PHY-STP-001 and the `jump_strength` row of PHY-ATT-001 | 3 | the same: the scenes have only pigs, whose bases are the defaults |
    | 3 | `fix` | the driver owns `Steering`: it decays, then sets (PHY-ORD-002 step 4). The pass reads it and keeps no copy. `Living.input`, `Living.steering` and the steering of `MobIntent` go | 12 | the same: `TestScene::steer` sets the input in each tick, as the pass did |
    | 4 | `refactor` | `Knockback` and the knockback function move to `mcrs_minecraft_damage` | 5 | the same |
-   | 5 | `fix` | the vitals split into `Health`, `HurtTimers` and `Dying`, owned by the damage plugin, which inserts and removes `Dying` in both directions; the vital requests, with `RequestOrder` and the one sort; `tick_vitals` runs before the AI for an entity that is not a player and skips a held entity; `tick_player_vitals` runs after the apply of `WorldWrite` (DMG-ORD-001, DMG-DTH-003). Deletes `Vitals` and `track_inserted_vitals`. A test of the load path for the work list | 34 | the same: the scenes run no AI and hit no player, and `tick_vitals` stays before the pass |
+   | 5 | `fix` | the vitals split into `Health`, `HurtTimers` and `Dying`, owned by the damage plugin, which inserts and removes `Dying` in both directions; the vital requests, with `RequestOrder` and the one sort; one function for each counter; `tick_vitals` runs before the AI, in `DamageSet::Count`, for an entity that is not a player and skips a held entity; `tick_player_cooldown` and `tick_player_vitals` run after the apply of `WorldWrite`, also in a frozen tick (DMG-ORD-001, DMG-DTH-003, DMG-PLR-002, CMD-TICK-012). `mcrs_minecraft_engine_player_state` reads the split vitals. Deletes `Vitals` and `track_inserted_vitals`. A test of the load path for the work list, and a test of a player that counts in a frozen tick | 34 | the same: the scenes run no AI and hit no player, and `tick_vitals` stays before the pass |
    | 6 | `fix` | the dying state: no input, the travel step of a walker with gravity, no step at a death time of 20; the removals are sorted by key (PHY-DEV-016, PHY-ORD-019 step 1). A crowd hit carries its candidate list, a body that is dying at the start of the tick is no candidate, and the apply reads no position (DMG-CRW-002). The first bench of criterion 5 | 8 | new for the pens scene, which has deaths |
-   | 7 | `fix` | the player motion plugin in `mcrs_minecraft_engine_player_state` owns the teleport state, the sprint state and the position of a player; player requests for a placement and a sprint stop, with the same order tag; deletes the dead `Velocity` borrow of the attack crate. It waits for the answer to open question 6 | 18 | the same |
+   | 7 | `fix` | the player motion plugin in `mcrs_minecraft_engine_player_state` owns the teleport state, the sprint state and the position of a player; player requests for a placement and a sprint stop, with the same order tag. The end of a spawn search becomes a placement request, which now starts a teleport and sends its packet; a test shows it, and a test shows that a respawn of the same tick wins. `movement.rs` moves in with `ClientOnGround`. Deletes `abilities` of `game_mode.rs`, `client_on_ground.rs` and the dead `Velocity` borrow of the attack crate | 22 | the same |
    | 8 | `fix` | body requests: `EntityWrites` moves to `mcrs_minecraft_engine_entity_motion_state`; it is the message `BodyRequest`; `apply_body_requests` at its two places, each a public set; the order tag and the sort of commit 5; `retain_requests`; one request for each target and kind; `Movers` is cleared and sorted with no gate. Deletes `apply_entity_writes`. A test of a knockback in a frozen tick | 12 | the same: the scenes have no request |
-   | 9 | `refactor` | the attribute plugin owns `Attributes` on both sides, and a server mob holds it; each other source sends an `AttributeEdit`; `AttributeSources` runs before `AttributeEdits`, so an edit acts in the tick of its source, as today. The attribute plugin registers the required component of `Player`; the edit kinds for the respawn and the login of the client; the interface reads `Changed<Attributes>`. Deletes `MobAttributes`, `PlayerAttributesPlugin`, the second branch of `apply_attribute_edits` and the dirty mask | 32 | the same |
-   | 10 | `refactor` | the kernel takes borrows: `Gait`, `Moving`, the new `tick_entity`, `MotionAttributes::of`. `EntityState` holds the new parts as fields. Deletes `Living`, the attribute copy, `project_motion`, `motion_field`, `motion_attributes` of the client and `MotionRow::step_height` of a living type | 45 | the same |
-   | 11 | `refactor` | each part of `EntityState` becomes a `Motion<T>` of the motion plugin, with `spawn_body`; one `Age`, which is no column of the shared parameter of the pass; `StepOutcome` keeps its fields and gets no position after the step. Deletes `MotionState`, `EntityState`, `MobIntent`, `apply_intent` and `steer`, with each `bypass_change_detection` and `set_changed` pair on `MotionState`. The receive systems of the client send body requests and write `OrbTarget`. The copy of the state in `MobChanges` holds the new parts as values | 72 | the same |
+   | 9 | `refactor` | the attribute plugin owns `Attributes` on both sides, and a server mob holds it; each other source sends an `AttributeEdit`; `AttributeSources` runs before `AttributeEdits`, so an edit acts in the tick of its source, as today. `AttributeEdits` names no consumer: the replication crate puts `MobPublish` after it, and `mcrs_minecraft_engine_player` puts `OwnAttributesSet` after it. That set moves to `mcrs_minecraft_engine_player`, `mcrs_minecraft_server` states its edge before `MobPublish`, and the attribute crate loses its dependency on `mcrs_minecraft_engine_player_state`. The attribute plugin registers the required component of `Player`; the edit kinds for the respawn and the login of the client; the interface reads `Changed<Attributes>`. Deletes `MobAttributes`, `PlayerAttributesPlugin`, `own_attributes_set.rs`, the second branch of `apply_attribute_edits` and the dirty mask | 36 | the same |
+   | 10 | `fix` | the kernel takes borrows: `Gait`, `Moving`, the new `tick_entity`, `MotionAttributes::of`. `EntityState` holds the new parts as fields. The walking speed and the sneaking speed leave `MotionAttributes`, and `Change::Attributes` of the prediction log holds the three speeds (PHY-ATT-001); a test of a replay over a change of each speed. Deletes `Living`, the attribute copy, `project_motion`, `motion_field`, `motion_attributes` of the client and `MotionRow::step_height` of a living type | 48 | the same |
+   | 11 | `refactor` | each part of `EntityState` becomes a `Motion<T>` of the motion plugin, with `spawn_body`; one `Age`, which is no column of the shared parameter of the pass; `StepOutcome` keeps its fields and gets no position after the step. `spawn_body` inserts `EntityUuid`, and the spawn bundle of a mob holds it beside `Mob`. Deletes `MotionState`, `EntityState`, `MobIntent`, `apply_intent` and `steer`, with each `bypass_change_detection` and `set_changed` pair on `MotionState`. The receive systems of the client send body requests and write `OrbTarget`. The copy of the state in `MobChanges` holds the new parts as values | 72 | the same |
    | 11b | `refactor` | the component `EntityType`, set at the spawn of a mob and as a required component of `Player`; `static_registry!` puts attributes on the enum, and the generator writes the derive. Each reader of `Mob::kind` reads `EntityType`, and each reader of `Mob::uuid` reads `EntityUuid`. The spawner admits no mob whose type has no type data. Deletes `Mob::kind` and `Mob::uuid` | 22 | the same |
    | 12 | `fix` | the body turn is a step of the pass (GOAL-CTL-006). Deletes `BodyRotation` of `MobControl` | 6 | new for each scene: two fields of `Gait` join the hash |
    | 13 | `feat` | `MoveRules` of a player, with a test in a crate outside its owner (#1295) | 8 | the same |
-   | 14 | `fix` | `HitGate` and `Defence` are values that `Defences` builds at each hit, in two stages; the gate of a player reads only `PlayerGameMode`; the immunity table by entity type; `/damage` calls the same builder and the push function of the hit list; one `max_health`, and `clamp_health` in `DamageSet::Clamp`, before `MobPublish` (DMG-RED-001, DMG-ATT-001, DMG-ATT-003). The motion row comes from one function of the entity type, and each spawner of a body on the server inserts the type. The attribute crate loses its dependency on the mob crate. Deletes `MotionKind`, `refresh_defence`, `fill_player_invulnerability`, `mob_vitals` and `max_health` of the player flow crate. The second bench of criterion 5 | 60 | the same: a pig has no armor and no immunity, no scene changes a max health, and the function gives the row that the component held |
+   | 14 | `fix` | `HitGate` and `Defence` are values that `Defences` builds at each hit, in two stages; the gate of a player reads only `PlayerGameMode`; the immunity table by entity type; `/damage` calls the same builder and the push function of the hit list; one `max_health`, and `clamp_health` in `DamageSet::Clamp`, before `MobPublish` (DMG-RED-001, DMG-ATT-001, DMG-ATT-003). The motion row comes from one function of the entity type, with no side; the expiry test of the pass does not apply the lifetime to an item of the server; each spawner of a body on the server inserts the type. The replication crate puts `MobPublish` after `DamageSet::Clamp`. The attribute crate loses its dependency on the mob crate. Deletes `MotionKind`, `refresh_defence`, `fill_player_invulnerability`, `mob_vitals` and `max_health` of the player flow crate. The second bench of criterion 5 | 60 | the same: a pig has no armor and no immunity, no scene changes a max health, and the function gives the row that the component held |
    | 15 | `fix` | `AiBody` becomes the private state of the AI, which reads the tick of the hit record; `AiDriver` keeps one field; `think_mobs` reads the look defaults from the entity type. Deletes `hit_tick`, the seed and the stamp of `AiDriver`, the type copies of `AiBody`, the `LookDefaults` of `MobControl`, and each second copy of the panic state and of "no AI" | 12 | the same: the scenes run no AI |
    | 16 | `fix` | `MobChanges` becomes the messages `MobSpawned` and `MobSwung`, and the announce of a spawn reads the components. The hold is a test of the pass. The pass of the client reads `Ref<Age>` and computes its step test with `ticked`; it and `tick_entities` are in one set with `run_world_ticks`, and its two resource conditions become an early return. A test shows that a body of the client steps one time for each visual tick, and not in a run in which the world does not tick. Deletes the copy of the state at the spawn and `hold_entities_that_do_not_step`. A test of a mob that moves in the tick of its spawn | 12 | the same: the hash has no packet, and no scene has a client |
 
    Commit 11 is not a `refactor` for the client when a packet then acts at another time than today.
    The implementer checks it, and cuts the client part into a `fix` commit if it does. Commit 9 is a
    `refactor` only with the order of its two sets; with another order it is a `fix` with a test.
+   Commits 5 and 8 sort by the key of a target before commit 11 gives each body the component
+   `EntityUuid`. Until then they read the key from `MotionState` for a body and from `EntityUuid`
+   for a player, as the damage apply does today.
    `LocalMotion` and the components of the local player of the client (`walk.rs`, `input.rs:287`,
    `dev_flight.rs:27`, `local_player_plugin.rs`) are not in this pull request. Step 3b has them. The
    pull request body has the bench of the split. Commits 9 and 16 change crates of the client and of
    the interface. So the pull request needs a run of the client before it is done. The review bot
    skips a pull request of more than 100 files. The maintainer merges this one by hand.
    **3b. The local player of the client.** A pull request of its own, after step 3. The local player
-   gets `Motion<Body>` of the motion plugin, and `PlayerGait` of the local player motion plugin in
-   `mcrs_minecraft_client_local_player`. `walk` builds `PlayerStats` in each tick and calls
-   `step_player`. Each other source sends a body request or a local request. Deletes `LocalMotion`,
-   `Sprint`, `write_motion_inputs`, `give_sprint_modifier` and the `Velocity` of the local player.
-   The change needs a run of the client before it is done.
+   gets `Motion<Body>`, `Motion<Orientation>` and `Motion<PlayerGait>` of the motion plugin. The
+   input plugin of `mcrs_minecraft_client_local_player` writes the command `LocalInput`, and `walk`
+   lends the block view to `LocalStep`. Each other source sends a body request or a local request.
+   Deletes `LocalMotion`, `Sprint`, `write_motion_inputs`, the `Velocity` of the local player, the
+   write of the received pose into the `SyncedData` of the local player and the write of a rotation
+   by `apply_mouse_look`. The change needs a run of the client before it is done.
 4. **One step path.** Deletes `Drifting` and `drift`.
 5. **One write queue.** Add the outbox, the drain and the knockback field of the hit entry. The
    body requests of step 3 stay as they are. Deletes `CrowdCandidates`,
@@ -1704,10 +1885,12 @@ passes its tests. A step deletes the types it names.
    - The position in the visual `Motion` of each entity that the pass of the client steps, with
      `project_simulated_positions`, which copies it from the body.
    - `Dropped::pos` of an item stack.
+   - `Transform::rotation` of the local player of the client. `Motion<Orientation>` holds the
+     rotation from step 3b, and the copy system of that step goes.
    - `PreviousPosition` of the local player. It and `StepOutcome::start` are one fact: the position
-     at the start of the last step. `step_player` writes `StepOutcome` for the local player, as the
-     pass does for a mob, and a frame reads `start`. A position request or a reset sets `start` to
-     the new position, so that no frame interpolates over a teleport.
+     at the start of the last step. The local step writes `StepOutcome` for the local player, as the
+     pass does for a mob, and a frame reads `start`. The step runs after each apply of a request, so
+     `start` holds the position of a teleport, and no frame interpolates over it.
 
    The issue of this step lists the readers of each copy.
 7. **Players in the grid.** The rebuild writes a row for each player. Deletes nothing. A test shows
@@ -1770,8 +1953,13 @@ issue for them.
   category. PHY-ORD-016, PHY-ORD-019, PHY-ATT-002 and DMG-DTH-004 name the deviation, and the
   postcondition of a dead `allay` changes.
 - DMG-DTH-003, DMG-CRW-002 and POSE-CLI-001 already state the rules that this text uses for the
-  death time, the crowd count and the pose of the local player. One question stays with the spec
-  author: whether a player counts its death time and its timers in a frozen tick (open question 15).
+  death time, the crowd count and the pose of the local player. DMG-PLR-002 and CMD-TICK-012 state
+  the two parts of the tick of a player and its counters in a frozen game.
+- The author of the specification closes U6 and U7 of `entity-damage.md`. U6: as the game. The 9
+  and the 11 ticks between two full hits of different parts are a rule of the kind semantic. U7: a
+  new deviation, recorded beside ATK-DEV-006. A hit of another entity on a player applies before
+  the decrease of the damage cooldown of that tick. In the game the order of the two entities in
+  the tick list decides it.
 
 ## Options not chosen
 
@@ -1817,7 +2005,11 @@ issue for them.
   copies of the key, the attributes, the effects and the flight rules, and a system must keep them
   current.
 - **A stored `Sprint` projection.** Its two readers of `Changed<Sprint>` were the system that sends
-  the sprint modifier and the system that keeps the copies current. Both go.
+  the sprint modifier and the system that keeps the copies current. The first reads the gait and
+  keeps the value that it sent last. The second goes.
+- **A wanted rotation that follows a change of `Motion<Orientation>`.** Change detection cannot
+  tell the write of the step from the write of a request, so each second step loses the turn of
+  the mouse. The pending turn needs no detection.
 - **The position after the step in `StepOutcome`.** It is a copy of `Body` for the damage apply.
   DMG-CRW-002 gives the apply the candidate list.
 - **A `MotionKind` for each body.** It is a projection of the entity type, and no measurement asks
@@ -1826,6 +2018,16 @@ issue for them.
   one fact, in a crate that the damage crate cannot name.
 - **One vitals tick for each entity before the AI.** A hit of the pass then gives a player the
   removal in `D + 20`, against DMG-DTH-003.
+- **One count system for the three counters of a player.** DMG-PLR-002 puts the own hits of the
+  server part between the decrease of the damage cooldown and the base entity tick.
+- **A public function `step_player` that takes a mutable `Motion<Body>`.** The eighth text had it,
+  with `PlayerGait` in the local player crate. The kernel then runs outside the owner of the body,
+  and `Motion<Body>` has two writer crates.
+- **The whole body as a body request after the step.** The body is copied one more time in each
+  tick, and the kernel still runs outside the owner.
+- **`OwnAttributesSet` stays in the player state crate.** The owner crates then make a cycle.
+- **A side in the function of the motion row.** The row is a fact of the type. Only the expiry
+  test reads the field that differs, and it has the side.
 - **The grid row of a dead body in the apply.** The apply then reads a position, which DMG-CRW-002
   does not allow.
 - **The pass of the client writes `Age`.** Then `Age` has two writers on the client, and the test
@@ -1869,18 +2071,22 @@ issue for them.
   requests for one target give an order that the schedule decides. The review holds it.
 - The candidate lists of the crowd hits copy keys in each tick of a full pen. Criterion 5 measures
   it.
-- `step_player` is a public function that takes a mutable `Motion<Body>`. The check
-  `component-owner` lists its one caller crate.
+- `LocalStep` and `MotionStep` are public system parameters that hold mutable wrappers. A system of
+  another crate can take one and run a step at a wrong place of the schedule. It cannot set a
+  value. The review holds the one system of each side.
+- The gate of a frozen game is one condition for the world. It is exact only while no entity rides
+  another. The RFD of the mounts must replace it for the vitals, the AI and the pass together.
+- The view of a frame is `Motion<Orientation>` turned by the pending turn. A reader of a frame
+  that reads only the component shows the rotation of the last step.
 - The function of the motion row builds one row in each step. The bench of commit 14 measures it.
 - The bucket index costs `O(t × 1025)`. A spread of few bodies over many tiles makes the index
   larger than the rows.
 
 ## Open questions
 
-The maintainer answered question 5 again. The spec author answered questions 3 and 4 in the
-specifications. For each other question up to 14, this text takes the answer that the author
-recommends, and the maintainer can override it. Question 6 needs an answer before commit 7, and
-questions 15 and 16 need one before their code.
+The maintainer answered question 5 again. The spec author answered questions 3, 4 and 15 in the
+specifications. For each other question, this text takes the answer that the author recommends,
+and the maintainer can override it. Only question 7 waits, for its two measurements.
 
 1. **The holes of the type guard.** Answer taken: accept `mem::swap`, the `remove` before a spawn
    function, and `Age` with one owner crate on each side. The public `Transform` of a player is
@@ -1895,30 +2101,27 @@ questions 15 and 16 need one before their code.
 5. **The size of the pull request.** Closed. About 290 files in the physics, damage, attribute, AI,
    player and client domains. The maintainer confirmed one pull request for steps 1 to 3, as an
    exception to the split rule of AGENTS.md, and merges it by hand.
-6. **The entry limit of `mcrs_minecraft_engine_player_state`.** The move of `movement.rs` gives 16
-   entries in `src/`. Answer taken: no public mutators of `TeleportState` for another crate, and no
-   merge of files. The answer follows the redesign of RFD 51, section "A 16th entry", in its order.
-   The crate holds several concepts today: the teleport, the sprint, the game mode, the client
-   information, the loaded client, the player file and the respawn packet. Step 4 of that redesign
-   moves code to the crate that owns its concept. `game_mode.rs` (192 lines) holds the game mode
-   plugin and its packet, and it names neither the teleport nor the sprint. It moves to the crate
-   that owns the game mode. This RFD names no such crate, because the owner of the game mode is out
-   of its scope. A cut of a new crate only for the count is an evasion by RFD 51. So the maintainer
-   names the destination. The author did not try steps 2 and 3 of the redesign.
+6. **The entry limit of `mcrs_minecraft_engine_player_state`.** Closed. `game_mode.rs` stays. The
+   redesign of RFD 51 gives three steps, in its order: delete the function `abilities`, which
+   repeats a table of the data crate; put `ClientOnGround` into `movement.rs`, its one writer; move
+   `OwnAttributesSet` to the crate of its one member. The crate has 15 entries after commit 7 and
+   14 after commit 9. Section "Components and owners" has the count. No public mutator of
+   `TeleportState` leaves the crate, and no crate is cut.
 7. **The full visit of bodies at rest.** Answer taken: no list of awake bodies, and no exception
    now. The author measures the scenes "At rest" and "At rest, with input" first, and then asks with
    the two numbers.
-8. **The damage crate reads `Attributes` and the entity type.** Answer taken: `Mob::kind` and
-   `Mob::uuid` go in commit 11b, a `refactor` commit of its own before commit 14. One part stays
-   open: the fallback when the dependency of the attribute crate on the mob crate cannot go. It
-   moves `Attributes` and its plugin to a crate below both.
+8. **The damage crate reads `Attributes` and the entity type.** Closed. `Mob::kind` and `Mob::uuid`
+   go in commit 11b, a `refactor` commit of its own before commit 14. No fallback is necessary. The
+   attribute crate uses the mob crate for the filter `Mob`, two required components, `Mob::kind`
+   and one edge to `MobPublish`. Commits 9, 11b and 14 delete each use. Each edge of the order is
+   in the crate of its consumer, after `AttributeEdits`.
 9. **The count in `HurtTimers`.** Answer taken: keep the count. Commit 5 adds a test of the load
    path: a loaded entity with a timer above 0 or with a death time is in the work list.
 10. **The game mode in the damage apply.** Answer taken: the builder reads `PlayerGameMode` at the
     hit through one function of `mcrs_minecraft_game_mode`, and no copy is stored.
-11. **The owner crate of the state of the local player.** Answer taken:
-    `mcrs_minecraft_client_local_player` owns `PlayerGait`, and the motion plugin owns the body.
-    `LocalMotion` goes.
+11. **The owner crate of the state of the local player.** Answer taken: the motion plugin owns the
+    body, the rotation and `Motion<PlayerGait>`. `mcrs_minecraft_client_local_player` is the source
+    of the command `LocalInput` and of requests. `LocalMotion` goes.
 12. **The check `component-owner`.** Answer taken: a lint of `mcrs_lint`. The driver generates the
     list of exceptions, the maintainer approves each line, and a pull request only removes lines.
 13. **The deferred `Vital<Invulnerable>`.** Answer taken: defer it. The field of the player file
@@ -1926,15 +2129,12 @@ questions 15 and 16 need one before their code.
 14. **The filter of a request.** Answer taken: a filter system over `Messages<T>` before a public
     set. The hits keep their filter sets on the resource. The reason: the push function gives each
     hit its sequence, and the sets exist today.
-15. **A player in a frozen tick.** `tick_player_vitals` is outside `GameTickSystems`, on the rule of
-    CENTS-TIME-003 for the client. Today a player counts inside it. No specification states whether
-    the server counts the death time and the timers of a player in a frozen tick. The spec author
-    confirms or corrects.
-16. **The step of the local player.** `step_player` is a public function of the motion crate that
-    takes a mutable `Motion<Body>`. The alternative is a body request with the whole body after the
-    step, which `walk` sends in each tick. The write then stays inside the apply function, but the
-    body is copied one more time in each tick, and the kernel runs outside the owner. The author
-    recommends the function.
+15. **A player in a frozen tick.** Closed. CMD-TICK-012 and DMG-PLR-002 state it: a player does
+    both parts of its tick in a frozen tick, and an entity that does not tick keeps its counters.
+    Section "The vitals" has the systems, and the gate for a passenger of a later mount.
+16. **The step of the local player.** Closed. The motion plugin owns the step. `LocalStep` is a
+    system parameter with private fields, and the system of the side lends it the block view. No
+    public function takes a mutable wrapper, and no body is copied.
 
 ## Resolved questions
 
@@ -1949,10 +2149,10 @@ questions 15 and 16 need one before their code.
 6. **`Rest`.** Delete it, unless the spread bench, the scene "At rest" or the scene "At rest, with
    input" shows a gain above the noise.
 7. **Two apply points.** Accepted: one apply function at two places in the schedule, as ATK-ORD-002
-   requires. The damage plugin has five systems that write: the apply of the hits,
-   `apply_vital_requests`, `tick_vitals`, `tick_player_vitals` and `clamp_health`. The first two
-   have two places each, so the schedule of the server has seven places. The settle of a command
-   calls the first two as functions.
+   requires. The damage plugin has six systems that write: the apply of the hits,
+   `apply_vital_requests`, `tick_vitals`, `tick_player_cooldown`, `tick_player_vitals` and
+   `clamp_health`. The first two have two places each, so the schedule of the server has eight
+   places. The settle of a command calls the first two as functions.
 8. **Budget.** 100,000 mobs run in 10 ms of the 50 ms tick on 8 threads, in the spread scene and
    in the pens scene. This is a pass criterion of the bench.
 9. **Players and the push.** The server does not push a player. Only the own client of the player
@@ -1993,8 +2193,15 @@ duplicate, and no component holds several kinds of data. The eighth text applies
 `LocalMotion`, `Sprint`, `MotionKind`, `Mob::kind`, `Mob::uuid` and the copies in `MobControl` go,
 and `StepOutcome` gets no position after the step. The vitals tick has one system for a player and
 one for each other entity. Each request type has the same order tag and the same sort. The
-maintainer confirmed one pull request for steps 1 to 3. No review pass read the eighth text yet.
-Open questions 6, 15 and 16 wait for an answer.
+maintainer confirmed one pull request for steps 1 to 3. A third red-team pass read the eighth
+text against the same commit, and the spec author stated the tick of a player in two parts and
+its counters in a frozen game (DMG-PLR-002, CMD-TICK-012). The ninth text applies both. The
+attribute crate names no consumer, so the owner crates make no cycle. A body gets `EntityUuid` at
+its spawn. The motion plugin owns the step of the local player, its gait and its rotation, and the
+pose and the rotation of the local player have one place each. The prediction log holds the three
+speeds. The motion row has no side. The player counts its damage cooldown apart from its hurt
+time and its death time, also in a frozen tick. Open questions 6, 8, 15 and 16 are closed. No
+review pass read the ninth text yet.
 
 ## References
 
