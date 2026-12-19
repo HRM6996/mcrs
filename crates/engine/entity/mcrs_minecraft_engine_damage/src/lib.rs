@@ -12,7 +12,7 @@ mod health_request;
 mod pending_hits;
 mod respawn_request;
 
-pub use crowd_count::CrowdCount;
+pub use crowd_count::{Crowd, CrowdMember, Seat};
 pub use damage_plugin::{DamagePlugin, HealthRequestPlugin};
 pub use damage_request::DamageRequest;
 pub use damage_set::DamageSet;

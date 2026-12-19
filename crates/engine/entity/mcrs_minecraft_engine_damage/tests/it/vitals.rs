@@ -2,6 +2,7 @@ use bevy_app::FixedUpdate;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::schedule::IntoScheduleConfigs;
+use glam::DVec3;
 use mcrs_minecraft_engine_damage::{Died, Dying, Health, HurtTimers, InitialHealth};
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_tick::GameTickSystems;
@@ -116,7 +117,7 @@ fn a_player_counts_in_a_frozen_tick_and_a_mob_does_not() {
 }
 
 #[test]
-fn an_entity_without_motion_state_takes_hits_and_dies_at_its_transform() {
+fn an_entity_without_motion_state_takes_hits_and_dies_at_the_position_of_the_hit_entry() {
     let mut app = scene::app(Executor::Single);
     let transform = Transform::from_xyz(3.5, 70.0, -2.5);
     let player = app
@@ -135,7 +136,14 @@ fn an_entity_without_motion_state_takes_hits_and_dies_at_its_transform() {
     for _ in 0..10 {
         scene::tick(&mut app);
     }
-    scene::push(&mut app, scene::request(player, 100.0, 0, writer));
+    let entry = DVec3::new(-8.5, 71.0, 12.5);
+    scene::push(
+        &mut app,
+        scene::Request {
+            position: Some(entry),
+            ..scene::request(player, 100.0, 0, writer)
+        },
+    );
     scene::tick(&mut app);
     let deaths: Vec<_> = app
         .world()
@@ -145,8 +153,8 @@ fn an_entity_without_motion_state_takes_hits_and_dies_at_its_transform() {
         .collect();
     assert_eq!(
         deaths,
-        [(player, transform.translation)],
-        "a lethal hit reports the death at the transform"
+        [(player, entry)],
+        "a lethal hit reports the death at the position of its entry, not at the transform"
     );
 }
 

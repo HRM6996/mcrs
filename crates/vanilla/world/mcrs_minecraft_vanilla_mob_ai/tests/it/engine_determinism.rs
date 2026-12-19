@@ -9,7 +9,6 @@ use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_bus::GameTime;
-use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_damage::spawn_health;
@@ -155,15 +154,22 @@ impl Run {
 
     fn tick(&mut self, tick: u64) -> u64 {
         if tick + 1 == HIT_TICK {
-            let mut pending = self.scene.app.world_mut().resource_mut::<PendingHits>();
+            let world = self.scene.app.world_mut();
             for &entity in &self.struck {
-                pending.push(DamageRequest::new(
+                let position = world
+                    .get::<MotionState>(entity)
+                    .expect("a body")
+                    .0
+                    .body
+                    .position;
+                world.resource_mut::<PendingHits>().push(
                     entity,
-                    Hit::new(1.0, DamageSource::of(CACTUS)),
+                    position,
                     WriterKey::Command { sequence: 0 },
                     HIT_TICK,
-                    0,
-                ));
+                    Hit::new(1.0, DamageSource::of(CACTUS)),
+                    None,
+                );
             }
         }
         self.scene

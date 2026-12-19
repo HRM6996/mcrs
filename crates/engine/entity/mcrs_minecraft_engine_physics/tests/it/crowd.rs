@@ -12,7 +12,6 @@ use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_damage::Hit;
-use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_damage::Damaged;
 use mcrs_minecraft_engine_damage::Dying;
@@ -286,19 +285,20 @@ fn strike_the_first_pig_outside_the_crowd(
     let first = (pending.requests().iter())
         .filter_map(|request| Some((states.get(request.target).ok()?.0.key, request)))
         .min_by_key(|(key, _)| *key)
-        .map(|(_, request)| (request.target, request.tick));
-    let Some((victim, tick)) = first else {
+        .map(|(_, request)| (request.target, request.position, request.tick));
+    let Some((victim, position, tick)) = first else {
         return;
     };
     pending.retain(|request| request.target != victim);
     let hit = Hit::new(100.0, DamageSource::of(*CRAMMING));
-    pending.push(DamageRequest::new(
+    pending.push(
         victim,
-        hit,
+        position,
         WriterKey::Command { sequence: 0 },
         tick,
-        0,
-    ));
+        hit,
+        None,
+    );
 }
 
 const VICTIM: EntityUuid = EntityUuid::from_u128(2);

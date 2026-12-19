@@ -10,7 +10,6 @@ use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_damage::HitOutcome;
-use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::Damaged;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_dimension::{CellEntityIds, EntityIdRange};
@@ -355,17 +354,21 @@ fn a_spawn_request_makes_one_mob_per_uuid_and_a_death_despawns_it() {
     );
 
     let tick = scene.tick;
-    scene
-        .app
-        .world_mut()
-        .resource_mut::<PendingHits>()
-        .push(DamageRequest::new(
-            first,
-            Hit::new(100.0, DamageSource::of(0)),
-            WriterKey::Command { sequence: 0 },
-            tick,
-            0,
-        ));
+    let world = scene.app.world_mut();
+    let position = world
+        .get::<MotionState>(first)
+        .expect("a body")
+        .0
+        .body
+        .position;
+    world.resource_mut::<PendingHits>().push(
+        first,
+        position,
+        WriterKey::Command { sequence: 0 },
+        tick,
+        Hit::new(100.0, DamageSource::of(0)),
+        None,
+    );
     scene.step();
     let outcome = (scene.app.world().resource::<Messages<Damaged>>())
         .iter_current_update_messages()

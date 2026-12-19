@@ -18,7 +18,6 @@ use mcrs_minecraft_collision_query::GridRow;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_damage::DamagePlugin;
-use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::PendingHits;
@@ -245,15 +244,15 @@ fn an_intent_turns_a_mob_once() {
 }
 
 fn kill(app: &mut App, entity: Entity) {
-    app.world_mut()
-        .resource_mut::<PendingHits>()
-        .push(DamageRequest::new(
-            entity,
-            Hit::new(f32::MAX, DamageSource::of(0)),
-            WriterKey::Command { sequence: 0 },
-            0,
-            0,
-        ));
+    let position = state(app, entity).body.position;
+    app.world_mut().resource_mut::<PendingHits>().push(
+        entity,
+        position,
+        WriterKey::Command { sequence: 0 },
+        0,
+        Hit::new(f32::MAX, DamageSource::of(0)),
+        None,
+    );
 }
 
 #[test]
@@ -378,7 +377,7 @@ fn a_dying_body_falls_as_a_walker_without_input() {
 }
 
 #[test]
-fn crowd_candidates_come_out_in_uuid_order() {
+fn crowd_candidates_come_out_in_uuid_order_and_list_only_lower_keys_alive_at_the_start() {
     let crowding = Crowding {
         rules: PushRules {
             max_entity_cramming: 3,
@@ -387,20 +386,41 @@ fn crowd_candidates_come_out_in_uuid_order() {
         damage_type: Some(0),
     };
     let mut app = app(crowding);
-    for index in (1..=8).rev() {
-        mob(&mut app, index, DVec3::new(0.5, 64.0, 0.5));
-    }
+    let mobs: Vec<Entity> = (1..=8)
+        .rev()
+        .map(|index| mob(&mut app, index, DVec3::new(0.5, 64.0, 0.5)))
+        .collect();
     let mut most = 0;
-    for _ in 0..20 {
+    let mut listed = 0;
+    for step in 0..20 {
+        if step == 10
+            && let Some(&lowest) = mobs.last()
+        {
+            kill(&mut app, lowest);
+            tick(&mut app);
+        }
         tick(&mut app);
-        let keys: Vec<EntityUuid> = (app.world().resource::<CrowdCandidates>().entries())
+        let crowds = app.world().resource::<CrowdCandidates>();
+        let keys: Vec<EntityUuid> = crowds
+            .entries()
             .iter()
-            .map(|candidate| candidate.own.key)
+            .map(|candidate| candidate.key)
             .collect();
         assert!(keys.is_sorted(), "{keys:?}");
         most = most.max(keys.len());
+        for candidate in crowds.entries() {
+            for member in crowds.members(candidate) {
+                assert!(member.key < candidate.key, "{member:?} of {candidate:?}");
+                assert!(
+                    step < 10 || member.key != EntityUuid::from_u128(1),
+                    "a body that is dying at the start of the tick is no candidate"
+                );
+                listed += 1;
+            }
+        }
     }
     assert!(most >= 2, "a crowded tick has two candidates or more");
+    assert!(listed > 0, "a crowd lists the lower keys that it counted");
 }
 
 #[test]

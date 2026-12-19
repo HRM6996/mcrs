@@ -16,6 +16,8 @@ use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_body_grid::PushRules;
 use mcrs_minecraft_body_grid::grid_row;
 use mcrs_minecraft_body_grid::push_entity;
+use mcrs_minecraft_body_grid::pushes;
+use mcrs_minecraft_collision_query::GridFlags;
 use mcrs_minecraft_collision_query::GridRow;
 use mcrs_minecraft_collision_query::NoBodies;
 use mcrs_minecraft_collision_query::Scratch;
@@ -27,8 +29,10 @@ use mcrs_minecraft_collision_world::SectionLookup;
 use mcrs_minecraft_collision_world::SectionMasks;
 use mcrs_minecraft_collision_world::WorldBorder;
 use mcrs_minecraft_collision_world::block_at;
+use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_damage::HurtTimers;
+use mcrs_minecraft_engine_damage::Seat;
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
@@ -54,12 +58,13 @@ use mcrs_voxel::BlockStateId;
 use mcrs_voxel::LocalPos;
 use mcrs_voxel::SectionPos;
 
-use crate::CrowdCandidate;
 use crate::CrowdCandidates;
 use crate::Expired;
 use crate::Expiry;
 use crate::ExpiryCause;
 use crate::StirredTiles;
+use crate::crowd_candidates::CrowdEntry;
+use crate::crowd_candidates::CrowdList;
 use crate::living_flags::living_flags;
 use crate::motion_collection::MoverQueues;
 use crate::pass_queue::PassQueue;
@@ -159,7 +164,7 @@ impl MotionStep<'_, '_> {
                 },
             );
         movers.0.count();
-        crowds.queues.count();
+        crowds.count();
         expired.queues.count();
     }
 }
@@ -173,7 +178,7 @@ struct PassInput<'a, W> {
     stirred: &'a StirredTiles,
     grid: &'a BodyGrid,
     movers: &'a PassQueue<Entity>,
-    crowds: &'a PassQueue<CrowdCandidate>,
+    crowds: &'a Parallel<CrowdList>,
     expired: &'a PassQueue<Expiry>,
 }
 
@@ -374,7 +379,19 @@ fn simulate<W: CollisionWorld>(
     if let Some(own) = at.own
         && let Some(crowd) = push(pass, at, &own, motion, scratch)
     {
-        pass.crowds.push(crowd);
+        let members = scratch
+            .neighbours
+            .iter()
+            .filter(|other| other.key < own.key && pushes(&own, other))
+            .map(|other| CrowdMember {
+                key: other.key,
+                seat: if other.flags.contains(GridFlags::IS_PASSENGER) {
+                    Seat::Passenger
+                } else {
+                    Seat::Free
+                },
+            });
+        pass.crowds.scope(|list| list.push(crowd, members));
     }
     let view = View::new(cache, pass.grid, pass.tables);
     let moving = mcrs_minecraft_entity_tick::Moving {
@@ -419,7 +436,7 @@ fn push<W>(
     own: &GridRow,
     motion: &mut EntityState,
     scratch: &mut Scratch,
-) -> Option<CrowdCandidate> {
+) -> Option<CrowdEntry> {
     let rules = &pass.crowding.rules;
     let stream = KeyedStream::new(&motion.key, pass.tick);
     let velocity = &mut motion.body.velocity;
@@ -430,14 +447,12 @@ fn push<W>(
         motion.rest = Rest::Awake;
     }
     let alive = motion.living.is_some() && at.death_time.is_none();
-    (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then_some(
-        CrowdCandidate {
-            entity: at.entity,
-            own: *own,
-            candidates: pushed.candidates,
-            free: pushed.free_candidates,
-        },
-    )
+    (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then_some(CrowdEntry {
+        entity: at.entity,
+        key: own.key,
+        candidates: pushed.candidates,
+        free: pushed.free_candidates,
+    })
 }
 
 fn removed(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {

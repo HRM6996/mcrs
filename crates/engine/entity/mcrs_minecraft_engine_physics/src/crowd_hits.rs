@@ -1,14 +1,15 @@
+use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use mcrs_minecraft_body_grid::CROWD_DAMAGE;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
-use mcrs_minecraft_engine_damage::CrowdCount;
-use mcrs_minecraft_engine_damage::DamageRequest;
+use mcrs_minecraft_engine_damage::Crowd;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_dimension::GameRules;
 use mcrs_minecraft_engine_entity_motion::CrowdCandidates;
 use mcrs_minecraft_engine_entity_motion::Expired;
+use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_key::WriterKey;
 
@@ -26,6 +27,7 @@ pub(crate) fn hit_crowds(
     clock: Res<BirthClock>,
     rules: Option<Res<GameRules>>,
     mut pending: ResMut<PendingHits>,
+    bodies: Query<&MotionState>,
 ) {
     let Some(damage_type) = damage_type.0 else {
         return;
@@ -34,20 +36,28 @@ pub(crate) fn hit_crowds(
     let limit = i64::from(push_rules(rules.as_deref()).max_entity_cramming) - 1;
     let gone = expired.entries();
     for candidate in crowds.entries() {
-        let own = candidate.own;
         if gone
-            .binary_search_by_key(&own.key, |expiry| expiry.key)
+            .binary_search_by_key(&candidate.key, |expiry| expiry.key)
             .is_ok()
         {
             continue;
         }
-        let writer = WriterKey::Entity { key: own.key };
-        let crowd = CrowdCount {
-            own,
+        let Ok(body) = bodies.get(candidate.entity) else {
+            continue;
+        };
+        let crowd = Crowd {
+            members: crowds.members(candidate),
             candidates: candidate.candidates,
             free: candidate.free,
             limit,
         };
-        pending.push(DamageRequest::new(candidate.entity, hit, writer, clock.0, 0).in_crowd(crowd));
+        pending.push(
+            candidate.entity,
+            body.0.body.position,
+            WriterKey::Entity { key: candidate.key },
+            clock.0,
+            hit,
+            Some(crowd),
+        );
     }
 }

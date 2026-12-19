@@ -50,19 +50,21 @@ fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen
         key: EntityUuid::from_u128(key),
     };
     let command = WriterKey::Command { sequence: 0 };
-    let mut requests = vec![
+    let struck_hits = [
         scene::request(struck, 6.0, LARGE, entity(20)),
         scene::request(struck, 2.0, SMALL, entity(3)),
-        {
-            let mut second = scene::request(commanded, 5.0, SECOND_COMMAND, command);
-            second.sequence = 1;
-            second
-        },
-        scene::request(commanded, 1.0, FIRST_COMMAND, command),
     ];
-    if order == Order::Reverse {
-        requests.reverse();
-    }
+    let command_hits = [
+        scene::request(commanded, 1.0, FIRST_COMMAND, command),
+        scene::request(commanded, 5.0, SECOND_COMMAND, command),
+    ];
+    let requests: Vec<_> = match order {
+        Order::Forward => struck_hits.into_iter().chain(command_hits).collect(),
+        Order::Reverse => command_hits
+            .into_iter()
+            .chain(struck_hits.into_iter().rev())
+            .collect(),
+    };
     for request in requests {
         scene::push_in_pass(&mut app, request);
     }
@@ -109,7 +111,7 @@ fn the_hit_order_depends_on_neither_the_spawn_order_nor_the_thread_count() {
     });
     assert_eq!(
         seen, expected,
-        "the lower writer key and then the lower sequence give the full hit, targets in UUID order"
+        "the lower writer key and then the earlier push of one writer give the full hit, targets in UUID order"
     );
     for (order, executor) in [
         (Order::Reverse, Executor::Single),

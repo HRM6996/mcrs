@@ -1,23 +1,55 @@
 use core::fmt;
 
-use crate::pass_queue::PassQueue;
-
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
-use mcrs_minecraft_collision_query::GridRow;
+use bevy_utils::Parallel;
+use mcrs_minecraft_engine_damage::CrowdMember;
+use mcrs_minecraft_entity_key::EntityUuid;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CrowdCandidate {
     pub entity: Entity,
-    pub own: GridRow,
+    pub key: EntityUuid,
     pub candidates: u32,
     pub free: u32,
+    start: usize,
+    end: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct CrowdList {
+    entries: Vec<CrowdCandidate>,
+    members: Vec<CrowdMember>,
+}
+
+pub(crate) struct CrowdEntry {
+    pub(crate) entity: Entity,
+    pub(crate) key: EntityUuid,
+    pub(crate) candidates: u32,
+    pub(crate) free: u32,
+}
+
+impl CrowdList {
+    pub(crate) fn push(&mut self, entry: CrowdEntry, members: impl Iterator<Item = CrowdMember>) {
+        let start = self.members.len();
+        self.members.extend(members);
+        self.entries.push(CrowdCandidate {
+            entity: entry.entity,
+            key: entry.key,
+            candidates: entry.candidates,
+            free: entry.free,
+            start,
+            end: self.members.len(),
+        });
+    }
 }
 
 #[derive(Resource, Default)]
 pub struct CrowdCandidates {
-    pub(crate) queues: PassQueue<CrowdCandidate>,
+    pub(crate) queues: Parallel<CrowdList>,
+    queued: usize,
     sorted: Vec<CrowdCandidate>,
+    members: Vec<CrowdMember>,
 }
 
 impl CrowdCandidates {
@@ -26,11 +58,41 @@ impl CrowdCandidates {
         &self.sorted
     }
 
+    #[must_use]
+    pub fn members(&self, candidate: &CrowdCandidate) -> &[CrowdMember] {
+        self.members
+            .get(candidate.start..candidate.end)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn count(&mut self) {
+        self.queued = self.queues.iter_mut().map(|list| list.entries.len()).sum();
+    }
+
+    pub(crate) fn is_queued(&self) -> bool {
+        self.queued != 0
+    }
+
     pub(crate) fn collect(&mut self) {
-        let Self { queues, sorted } = self;
+        let Self {
+            queues,
+            queued,
+            sorted,
+            members,
+        } = self;
+        *queued = 0;
         sorted.clear();
-        sorted.extend(queues.drain());
-        sorted.sort_unstable_by_key(|candidate| candidate.own.key);
+        members.clear();
+        for list in queues.iter_mut() {
+            let base = members.len();
+            members.append(&mut list.members);
+            sorted.extend(list.entries.drain(..).map(|entry| CrowdCandidate {
+                start: entry.start + base,
+                end: entry.end + base,
+                ..entry
+            }));
+        }
+        sorted.sort_unstable_by_key(|candidate| candidate.key);
     }
 }
 
@@ -39,6 +101,7 @@ impl fmt::Debug for CrowdCandidates {
         formatter
             .debug_struct("CrowdCandidates")
             .field("sorted", &self.sorted)
+            .field("members", &self.members)
             .finish_non_exhaustive()
     }
 }

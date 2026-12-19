@@ -1,6 +1,7 @@
 use crate::select::{DeadPlayers, SelectionBuffers, select};
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::World;
+use bevy_math::DVec3;
 use mcrs_command_graph::{ArgumentHandle, BuildError, NodeId};
 use mcrs_command_reader::FloatArgument;
 use mcrs_minecraft_command::{CommandLevel, PermissionCheck};
@@ -11,7 +12,7 @@ use mcrs_minecraft_command_effects::{
     Call, CommandOutput, CommandRegistrar, EffectQueue, Feedback, Worlds,
 };
 use mcrs_minecraft_damage::{DamageSource, DamageTypeRules, Defence, Hit, HitOutcome, preview};
-use mcrs_minecraft_engine_damage::{DamageRequest, Dying, Health, HurtTimers, PendingHits};
+use mcrs_minecraft_engine_damage::{Dying, Health, HurtTimers, PendingHits};
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_key::WriterKey;
 use mcrs_minecraft_resource::{ResourceLocation, rl};
@@ -23,10 +24,18 @@ const DAMAGE_TYPE: ResourceLocation<'static> = rl!("minecraft:damage_type");
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HitMob {
     pub target: Entity,
+    pub position: DVec3,
     pub hit: Hit,
 }
 
-pub(crate) fn apply(worlds: &mut Worlds, HitMob { target, hit }: HitMob) {
+pub(crate) fn apply(
+    worlds: &mut Worlds,
+    HitMob {
+        target,
+        position,
+        hit,
+    }: HitMob,
+) {
     let world: &mut World = worlds.world_mut();
     let tick = world
         .get_resource::<BirthClock>()
@@ -35,14 +44,14 @@ pub(crate) fn apply(worlds: &mut Worlds, HitMob { target, hit }: HitMob) {
         tracing::debug!(?target, "a command hit finds no hit queue; it does nothing");
         return;
     };
-    let sequence = u32::try_from(pending.len()).unwrap_or(u32::MAX);
-    pending.push(DamageRequest::new(
+    pending.push(
         target,
-        hit,
+        position,
         WriterKey::Command { sequence: 0 },
         tick,
-        sequence,
-    ));
+        hit,
+        None,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -141,7 +150,15 @@ pub(crate) fn run(
             ));
         };
         let hit = Hit::new(amount, DamageSource::of(damage_type));
-        output.effect(&mut hits, HitMob { target, hit });
+        let position = view.position();
+        output.effect(
+            &mut hits,
+            HitMob {
+                target,
+                position,
+                hit,
+            },
+        );
         let no_rules = DamageTypeRules::default();
         let types = types.as_deref().unwrap_or(&no_rules);
         let report = preview(health, timers, &defence, types, hit);

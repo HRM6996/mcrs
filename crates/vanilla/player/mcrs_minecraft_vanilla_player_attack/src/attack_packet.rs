@@ -3,13 +3,14 @@ use bevy_ecs::{
     entity::Entity, message::MessageWriter, observer::On, query::AnyOf, query::Has, query::With,
     system::Query, system::Res, system::ResMut,
 };
+use glam::DVec3;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_damage::{DamageSource, Hit, Knockback};
 use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
-use mcrs_minecraft_engine_damage::{DamageRequest, Dying, PendingHits};
+use mcrs_minecraft_engine_damage::{Dying, PendingHits};
 use mcrs_minecraft_engine_dimension::GameRules;
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_entity_motion_replication::{Appearance, NetworkIds};
@@ -81,6 +82,7 @@ struct Target {
     entity: Entity,
     kind: EntityType,
     alive: bool,
+    position: DVec3,
     bounds: Aabb,
 }
 
@@ -111,6 +113,7 @@ fn find_target(
             entity,
             kind: EntityType::Player,
             alive: !dying,
+            position: transform.translation,
             bounds: Aabb::of_body(transform.translation, dimensions.width, dimensions.height),
         });
     }
@@ -123,6 +126,7 @@ fn find_target(
         entity,
         kind: kind.entity_type,
         alive: !dying,
+        position: state.body.position,
         bounds: Aabb::of_body(
             state.body.position,
             row.dimensions.width,
@@ -231,14 +235,14 @@ pub(crate) fn on_attack(
         direct: Some(*uuid),
     };
     source.by_creative_player = mode.0 == GameMode::Creative;
-    let sequence = u32::try_from(pending.len()).unwrap_or(u32::MAX);
-    pending.push(DamageRequest::new(
+    pending.push(
         target.entity,
-        Hit::new(amount, source),
+        target.position,
         WriterKey::Entity { key: *uuid },
         now,
-        sequence,
-    ));
+        Hit::new(amount, source),
+        None,
+    );
     knockbacks.0.push(AttackKnockback {
         attacker,
         attacker_uuid: *uuid,

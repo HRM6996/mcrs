@@ -10,7 +10,6 @@ use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_damage::HitOutcome;
-use mcrs_minecraft_engine_damage::DamageRequest;
 use mcrs_minecraft_engine_damage::Damaged;
 use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_damage::PendingHits;
@@ -171,15 +170,21 @@ fn ticks(scene: &mut TestScene, count: usize) -> Vec<Seen> {
 
 fn hurt(scene: &mut TestScene, pig: Entity, amount: f32) {
     let tick = scene.tick;
-    let mut pending = scene.app.world_mut().resource_mut::<PendingHits>();
-    let sequence = u32::try_from(pending.len()).expect("a short queue");
-    pending.push(DamageRequest::new(
+    let world = scene.app.world_mut();
+    let position = world
+        .get::<MotionState>(pig)
+        .expect("a body")
+        .0
+        .body
+        .position;
+    world.resource_mut::<PendingHits>().push(
         pig,
-        Hit::new(amount, DamageSource::of(7)),
+        position,
         WriterKey::Command { sequence: 0 },
         tick,
-        sequence,
-    ));
+        Hit::new(amount, DamageSource::of(7)),
+        None,
+    );
 }
 
 fn outcome(scene: &TestScene, pig: Entity) -> Option<HitOutcome> {

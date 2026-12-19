@@ -21,7 +21,7 @@ pub(crate) fn collect_movers(mut movers: ResMut<Movers>, mut queues: ResMut<Move
 pub(crate) fn step_effects_pending(crowds: Res<CrowdCandidates>, expired: Res<Expired>) -> bool {
     !crowds.entries().is_empty()
         || !expired.entries().is_empty()
-        || !crowds.queues.is_empty()
+        || crowds.is_queued()
         || !expired.queues.is_empty()
 }
 

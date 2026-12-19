@@ -6503,8 +6503,6 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "glam",
- "mcrs_minecraft_body_grid",
- "mcrs_minecraft_collision_query",
  "mcrs_minecraft_damage",
  "mcrs_minecraft_engine_entity",
  "mcrs_minecraft_engine_entity_motion_state",
