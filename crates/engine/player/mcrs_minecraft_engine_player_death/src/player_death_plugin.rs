@@ -8,12 +8,13 @@ use crate::{DeathMessage, PlayerDeathSet};
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::lifecycle::Add;
 use bevy_ecs::observer::On;
+use bevy_ecs::query::With;
 use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Query};
 use mcrs_minecraft_damage::Defence;
 use mcrs_minecraft_engine_damage::{
-    DamagePlugin, DamageSet, Damaged, Died, InitialHealth, RespawnRequest, spawn_health,
+    DamagePlugin, DamageSet, Damaged, Died, Health, InitialHealth, RespawnRequest, spawn_health,
 };
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
 use mcrs_minecraft_engine_player::PoseSystems;
@@ -101,11 +102,15 @@ impl Plugin for PlayerDeathPlugin {
 fn give_spawned_player_health(
     add: On<Add<Player>>,
     attributes: Query<&AttributeInstances>,
+    healthy: Query<(), With<Health>>,
     mut commands: Commands,
 ) {
     let player = add.event().entity;
     let mut spawned = commands.entity(player);
     spawned.insert_if_new(Defence::default());
+    if healthy.contains(player) {
+        return;
+    }
     spawn_health(
         spawned,
         InitialHealth::new(max_health(attributes.get(player).ok())),
