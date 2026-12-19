@@ -212,10 +212,12 @@ axis, and a wall at P + U or P + D keep `in_wall` false. With walls at both side
 `setblock` calculates each side that the command does not give, from the neighbours at that time. A
 side that the command gives stays as given. A set with `strict` calculates no side.
 
-Observed (fixture, sections 2.1 and F7): `oak_fence` with no properties next to stone gets
+Observed (fixture, sections 2.1, F7 and J): `oak_fence` with no properties next to stone gets
 `east=true`; `oak_fence[east=false]` next to stone keeps `east=false`; `oak_fence[north=true]` with
 nothing at the north keeps `north=true`; `oak_fence` with `strict` next to stone keeps `east=false`.
-The sides that a placement by a player gives are PLC-STA-006 and U5.
+Hand placement by a player of a fence, a pane, bars, a wall and a gate next to air, stone and a
+wall computes the same sides and `in_wall` state (section J, E11). The sides that a placement by a
+player gives are also in PLC-STA-006.
 
 **CON-RUN-002** (`black_box_confirmed`, semantic, confidence high). A shape update from a side
 calculates that side again, from the neighbour at that side. The other three sides stay as they are.
@@ -251,10 +253,10 @@ of the behaviour, with the tags read from the data pack. The leaves have an empt
 (SUP-FACE-001), so their faces give no connection also without this set; the set names them so that a
 data pack that gives leaves a support shape keeps the vanilla result.
 
-Observed (fixture, sections 1, 3 and 4.1): a fence, a pane, bars and a wall next to `barrier`,
-`pumpkin`, `carved_pumpkin`, `jack_o_lantern`, `melon`, `shulker_box`, `white_shulker_box`,
-`oak_leaves` and `azalea_leaves` have no connection at that side. A `conduit` gives no connection
-either, because its faces are not full.
+Observed (fixture, sections 1, 3, 4.1 and J): a fence, a pane, bars and a wall next to `barrier`,
+`pumpkin`, `carved_pumpkin`, `jack_o_lantern`, `melon`, `shulker_box` (closed and open),
+`white_shulker_box`, `oak_leaves` and `azalea_leaves` have no connection at that side. A `conduit`
+gives no connection either, because its faces are not full.
 
 **CON-DATA-002** (`design`, data, confidence high). The tags `#minecraft:fences`,
 `#minecraft:wooden_fences`, `#minecraft:fence_gates`, `#minecraft:walls`, `#minecraft:bars`,
@@ -269,12 +271,7 @@ signs, the banners and the pressure plates. `#minecraft:bars` holds `iron_bars` 
 
 ## 7. Unresolved
 
-Each item names the experiment that decides it.
-
-- **U2**: an open shulker box. CON-DATA-001 excepts it in both states, and the author's knowledge of
-  the game says the same. The experiments ran without a player and could not open a box. Experiment E9.
-- **U5**: the sides of a subject that a player places by hand. CON-RUN-001 shows a set with
-  `setblock` and no properties. Experiment E11.
+None.
 
 ## 8. Experiments
 
@@ -301,7 +298,8 @@ line of the fixture: the subject, the step and the full state.
 
 E1, E2, E4 to E7 ran on 2026-11-22, and E3 ran without the powered gate; their records are the
 fixture. E3 (powered gate), E6 (`honey_block` on 26.4), E8 and E10 ran on 2026-12-19 on vanilla 26.4;
-their records are section I of the fixture. E9 and E11 have not run.
+their records are section I of the fixture. E9 (open `shulker_box`) and E11 (hand placement) ran on
+2026-12-19 on a live vanilla 26.4 server and client; their records are section J of the fixture.
 
 ## 9. Intentional deviations
 
