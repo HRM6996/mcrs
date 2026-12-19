@@ -78,10 +78,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 - **Behavior:**
   1. Do one hit on the target with the damage source of CMD-DMG-002 and the amount
-     (`entity-damage.md`, section 3). The hit occurs when the command runs, before the next
-     entity pass of the dimension.
+     (`entity-damage.md`, section 3). CMD-DMG-005 states when the hit applies, and which state of
+     the target the hit reads.
   2. If the hit is a rejected hit, fail with `commands.damage.invulnerable`. The command sends no
-     success message.
+     success message. The result is 0.
   3. Else send the success message of CMD-DMG-004. The result is 1.
 - **Postconditions:**
   - A hit is rejected by a test of DMG-HIT-001, or by the cooldown when the amount is not more
@@ -98,10 +98,73 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
     within 10 ticks is a rejected hit, because the amount 0 is not more than the last amount 0.
   - A hit that leaves the health at 0 kills the target (DMG-DTH-001).
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: summon a pig. Run
-`damage @n[type=pig] 1 minecraft:cactus`, and record its position in each tick. The pig starts to
-run at 0.215 blocks in each tick within 3 ticks (`mob-goals.md`, E-G2). Run the same command again
-in the same tick. It fails with `commands.damage.invulnerable`.
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high.
+Experiments:
+
+- Summon a pig. Run `damage @n[type=pig] 1 minecraft:cactus`, and record its position in each
+  tick. The pig starts to run at 0.215 blocks in each tick within 3 ticks (`mob-goals.md`, E-G2).
+- In a flat world, summon a pig with `NoAI` and the health 10, and freeze the tick. From the
+  console, run `damage @n[type=minecraft:pig] 1 minecraft:cactus` two times, then the same
+  command with the amount 3. Read `Health` after each command. The first run sends the success
+  message, and the health is 9. The second run fails with `commands.damage.invulnerable`, and the
+  health stays 9. The third run is a partial hit: it sends the success message with the amount
+  3.0, and the health is 7.
+
+### CMD-DMG-005: Two hits of commands on one target in one tick
+
+- **Behavior:**
+  1. The commands of one tick run one after the other, in the order of `entity-damage.md`,
+     DMG-ORD-004.
+  2. Each `damage` does its hit against the state of the target after the hits of the earlier
+     commands of the same tick. This state includes the health, the damage cooldown, the last
+     amount and the dying state.
+  3. The command sends its message and gives its result from that hit (CMD-DMG-003).
+  4. The hit applies in the first apply step after the command (DMG-ORD-004). That apply step
+     applies the hits of the commands in the order of the commands. It does each hit again, against
+     the state of the target at that step.
+- **Postconditions:**
+  - When only `damage` commands change the target in the tick, each hit of the apply step has the
+    outcome that its command reported. After that apply step, the health, the damage cooldown, the
+    last amount, the hurt time, the damage record and the death of the target are then those of
+    the hits one after the other, in the order of the commands.
+  - In that case, the result of each `damage` is that of the reference. Its message is that of the
+    reference, with one exception: the error on a target that an earlier command of the tick
+    killed, when a selector with the alive test finds that target.
+  - A different command of the same tick reads the target as it was before these hits. Examples
+    are `data get entity`, a selector with the option `nbt` and the alive test of a selector.
+    `entity-damage.md`, DMG-DEV-005, states this difference from the reference.
+  - A different command of the same tick that writes the target after a `damage` comes before the
+    hit of that `damage`. Examples are `data merge entity` of `Health` or `Invulnerable`, and
+    `effect give` of `resistance`. The hit then applies against the state after the write. Its
+    outcome can differ from the outcome that the command reported (DMG-DEV-005).
+  - A user of the library that changes or cancels the hit of a command before it applies
+    (DMG-ORD-004) does not change the result of that command, or the result of a later command.
+    The apply step does the remaining hits against the state of the target at that step. Example:
+    the user cancels the first of two hits of 1. The second hit, which its command reported as a
+    rejected hit, then applies as a full hit.
+- **Edge cases:** a pig has the health 10 and no damage cooldown. These commands run in one tick,
+  in this order:
+  1. `damage <pig> 1 minecraft:cactus`: a full hit. The result is 1, with the success message.
+  2. `damage <pig> 1 minecraft:cactus`: a rejected hit by the cooldown, because the amount 1 is
+     not more than the last amount 1 (DMG-HIT-003). The command fails with
+     `commands.damage.invulnerable`, and the result is 0.
+  3. `damage <pig> 3 minecraft:cactus`: a partial hit of 2. The result is 1, with the success
+     message and the amount 3.0.
+  4. `damage <pig> 20 minecraft:cactus`: a partial hit that kills the pig.
+  5. `damage <uuid> 1 minecraft:cactus`, with the UUID of the pig: a rejected hit, because the pig
+     is in the dying state (DMG-HIT-001, test 6). The command fails with
+     `commands.damage.invulnerable`.
+  6. `damage @n[type=pig] 1 minecraft:cactus`: the selector reads the pig as it was before the
+     hits, so it finds the pig. The command fails as in item 5. In the reference, the alive test
+     of the selector rejects the pig, and the command fails with
+     `argument.entity.notfound.entity` (DMG-DEV-005).
+
+  After the tick, the health of the pig is 0.
+
+Provenance: `source_suggested_black_box_confirmed` for the results of the reference; `design` for
+the apply step and for the change of a hit by a user of the library. Kind: semantic; deviation
+(`entity-damage.md`, DMG-DEV-005). Confidence: high. The observations of the reference are in
+DMG-DEV-005.
 
 ### CMD-DMG-004: Feedback
 
