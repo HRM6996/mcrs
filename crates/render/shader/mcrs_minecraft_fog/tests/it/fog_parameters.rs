@@ -179,6 +179,10 @@ fn environmental_fog_limits_and_rain_floor() {
         assert_near(name, "se", fog.sky_end, 192.0, DISTANCE_TOLERANCE);
         assert_near(name, "ce", fog.cloud_end, 2048.0, DISTANCE_TOLERANCE);
     }
+}
+
+#[test]
+fn partial_rain_fog_scaling_and_sanitization() {
     let zero = FogParameters::from_inputs(&FogInputs {
         rain_fog_factor: 0.0,
         ..parity_scene(12)
