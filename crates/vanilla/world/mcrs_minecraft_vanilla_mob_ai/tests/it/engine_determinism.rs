@@ -3,8 +3,6 @@ use std::hash::Hash;
 use std::hash::Hasher;
 
 use bevy_ecs::entity::Entity;
-use bevy_tasks::ComputeTaskPool;
-use bevy_tasks::TaskPoolBuilder;
 use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
@@ -29,6 +27,7 @@ use mcrs_minecraft_engine_physics::mob_health;
 use mcrs_minecraft_engine_physics::mob_row;
 use mcrs_minecraft_engine_physics_fixtures::FLOOR;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
+use mcrs_minecraft_engine_physics_fixtures::use_threads;
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_data_key::damage_type_tag_keys::PANIC_CAUSES;
@@ -76,15 +75,6 @@ fn positions() -> Vec<DVec3> {
             DVec3::new(x, f64::from(FLOOR), z)
         })
         .collect()
-}
-
-fn use_threads(threads: usize) {
-    ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
-    assert_eq!(
-        ComputeTaskPool::get().thread_num(),
-        threads,
-        "each test runs in its own process, so it sets the size of the pool"
-    );
 }
 
 struct Run {

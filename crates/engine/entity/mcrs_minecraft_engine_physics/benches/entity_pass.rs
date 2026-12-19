@@ -5,8 +5,6 @@ use bevy_app::FixedUpdate;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::ResMut;
-use bevy_tasks::ComputeTaskPool;
-use bevy_tasks::TaskPoolBuilder;
 use bevy_tasks::available_parallelism;
 use criterion::Criterion;
 use criterion::criterion_group;
@@ -14,6 +12,7 @@ use criterion::criterion_main;
 use mcrs_minecraft_engine_entity_motion_state::MotionRelease;
 use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
+use mcrs_minecraft_engine_physics_fixtures::use_threads;
 
 const WARM_UP_TICKS: u32 = 100;
 const SEED: u64 = 11;
@@ -25,8 +24,8 @@ fn threads() -> usize {
         .ok()
         .and_then(|threads| threads.parse().ok())
         .unwrap_or_else(available_parallelism);
-    ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
-    ComputeTaskPool::get().thread_num()
+    use_threads(threads);
+    threads
 }
 
 fn warm(mut scene: TestScene) -> TestScene {

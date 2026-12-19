@@ -2,8 +2,6 @@ use std::hash::DefaultHasher;
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use bevy_tasks::ComputeTaskPool;
-use bevy_tasks::TaskPoolBuilder;
 use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_damage::HurtTimersState;
 use mcrs_minecraft_engine_damage::Dying;
@@ -12,6 +10,7 @@ use mcrs_minecraft_engine_damage::HurtTimers;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_mob_ai::AiBody;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
+use mcrs_minecraft_engine_physics_fixtures::use_threads;
 use mcrs_minecraft_entity_tick::EntityState;
 use mcrs_minecraft_entity_tick::Rest;
 use mcrs_minecraft_motion_state::Steering;
@@ -25,15 +24,6 @@ const SPREAD_GOLDEN: u64 = 12_141_512_596_380_587_842;
 const PENS_GOLDEN: u64 = 8_278_904_590_443_404_734;
 const AT_REST_GOLDEN: u64 = 15_126_332_388_632_063_777;
 const AT_REST_WITH_INPUT_GOLDEN: u64 = 8_334_989_143_493_114_934;
-
-fn use_threads(threads: usize) {
-    ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
-    assert_eq!(
-        ComputeTaskPool::get().thread_num(),
-        threads,
-        "each test runs in its own process, so it sets the size of the pool"
-    );
-}
 
 fn run(mut scene: TestScene, ticks: u32) -> TestScene {
     for _ in 0..ticks {
