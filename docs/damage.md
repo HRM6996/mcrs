@@ -118,9 +118,10 @@ The pass chain:
 3. `Apply`. `apply_hits` sorts the queue by (`EntityUuid` of the target, `WriterKey`, write tick,
    sequence). It calls `hurt` for each request. It writes `Vitals` only on a real change.
 4. `Report`. `apply_hits` has written one `Damaged { target, source, report }` for each accepted hit
-   and one `Died { target, source }` for each death. Consumers run here. A consumer that needs the
-   position of the target reads it from the target in this set (DMG-DTH-002). `Died` holds no
-   copy of it (RFD 58, section "The other components of the same domains").
+   and one `Died { target, source }` for each death. Consumers run here. The death position is the
+   position of the target when the hit that kills it applies (DMG-DTH-002). A consumer reads it
+   from the target in this set, which runs before a system moves the target. `Died` holds no copy
+   of it (RFD 58, section "The other components of the same domains").
 
 `PacketFilter` and `Filter` take a mutable queue, not an observer: the order is stable, each chain
 gives one batch, and no dispatch runs for each hit.
