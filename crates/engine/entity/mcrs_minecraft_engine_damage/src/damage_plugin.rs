@@ -152,13 +152,7 @@ fn add_command_settle(app: &mut App) {
     );
     app.configure_sets(
         CommandSettle,
-        (
-            DamageSet::PacketRequests,
-            DamageSet::PacketFilter,
-            DamageSet::PacketApply,
-            DamageSet::PacketReport,
-        )
-            .chain(),
+        DamageSet::PacketFilter.before(DamageSet::PacketApply),
     );
     app.add_systems(
         CommandSettle,
