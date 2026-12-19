@@ -199,7 +199,7 @@ fn the_settle_of_a_command_applies_the_hits_of_commands_and_keeps_the_others() {
         key: EntityUuid::from_u128(3),
     };
     scene::push(&mut app, scene::request(struck, 1.0, 0, attacker));
-    scene::push(
+    scene::push_command(
         &mut app,
         scene::request(commanded, 1.0, 0, WriterKey::Command { sequence: 0 }),
     );

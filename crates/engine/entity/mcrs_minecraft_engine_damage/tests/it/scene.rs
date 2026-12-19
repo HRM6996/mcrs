@@ -16,6 +16,7 @@ use bevy_tasks::TaskPool;
 use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
+use mcrs_minecraft_engine_damage::CommandHits;
 use mcrs_minecraft_engine_damage::Crowd;
 use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_engine_damage::DamagePlugin;
@@ -151,6 +152,13 @@ pub(crate) fn push(app: &mut App, request: Request) {
     let mut state = SystemState::<(ResMut<PendingHits>, Places)>::new(world);
     let (mut pending, places) = state.get_mut(world).expect("the hit queue exists");
     push_to(&mut pending, &places, &request);
+}
+
+pub(crate) fn push_command(app: &mut App, request: Request) {
+    let world = app.world_mut();
+    let mut state = SystemState::<(ResMut<CommandHits>, Places)>::new(world);
+    let (mut hits, places) = state.get_mut(world).expect("the command hit list exists");
+    push_to(&mut hits.0, &places, &request);
 }
 
 #[derive(Resource, Default)]

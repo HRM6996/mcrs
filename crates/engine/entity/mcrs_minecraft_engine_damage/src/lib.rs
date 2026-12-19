@@ -21,6 +21,6 @@ pub use damaged::Damaged;
 pub use died::Died;
 pub use health::{Dying, DyingCause, Health, HitRecord, HurtTimers};
 pub use health_request::{HealthRequest, HealthWrite};
-pub use pending_hits::PendingHits;
+pub use pending_hits::{CommandHits, PendingHits};
 pub use respawn_request::RespawnRequest;
 pub use spawn_health::{InitialHealth, spawn_health};

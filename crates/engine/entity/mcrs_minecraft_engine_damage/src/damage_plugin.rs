@@ -17,14 +17,14 @@ use crate::HealthRequest;
 use crate::PendingHits;
 use crate::RespawnRequest;
 use crate::apply_hits::ApplyOrder;
-use crate::apply_hits::apply_hits;
+use crate::apply_hits::{apply_command_hits, apply_hits};
 use crate::bake_damage_types::bake_damage_types;
 use crate::count_timers::{
     TimerWork, count_player_timers, count_timers, has_other_timers, has_player_timers,
     tick_player_cooldown,
 };
 use crate::health_request::{apply_health_requests, has_health_requests};
-use crate::pending_hits::has_pending_hits;
+use crate::pending_hits::{CommandHits, has_command_hits, has_pending_hits};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HealthRequestPlugin;
@@ -47,6 +47,7 @@ pub struct DamagePlugin;
 impl Plugin for DamagePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PendingHits>();
+        app.init_resource::<CommandHits>();
         app.init_resource::<DamageTypeRules>();
         app.init_resource::<TimerWork>();
         app.add_message::<Damaged>();
@@ -122,9 +123,8 @@ impl Plugin for DamagePlugin {
                 apply_health_requests
                     .run_if(has_health_requests)
                     .in_set(DamageSet::PacketRequests),
-                apply_hits
-                    .with_input(ApplyOrder::Command)
-                    .run_if(has_pending_hits)
+                apply_command_hits
+                    .run_if(has_command_hits)
                     .in_set(DamageSet::PacketApply),
             ),
         );

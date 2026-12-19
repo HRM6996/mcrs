@@ -7,6 +7,7 @@ use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
+use bevy_ecs::system::SystemParam;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_damage::Defence;
 use mcrs_minecraft_damage::HitOutcome;
@@ -21,6 +22,7 @@ use crate::PendingHits;
 use crate::count_timers::TimerWork;
 use crate::crowd_count::CrowdMember;
 use crate::health::{Dying, Health, HitRecord, HurtTimers, follow_health};
+use crate::pending_hits::CommandHits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct HitOrder {
@@ -54,7 +56,6 @@ fn key((motion, uuid): Place) -> Option<EntityUuid> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ApplyOrder {
-    Command,
     Queue,
     Target,
 }
@@ -72,61 +73,78 @@ pub(crate) struct Reports<'a, 'd, 'e, 'c, 's> {
     commands: Commands<'c, 's>,
 }
 
+#[derive(SystemParam)]
+pub(crate) struct HitApply<'w, 's> {
+    types: Res<'w, DamageTypeRules>,
+    targets: Targets<'w, 's>,
+    damaged: MessageWriter<'w, Damaged>,
+    died: MessageWriter<'w, Died>,
+    work: ResMut<'w, TimerWork>,
+    scratch: Local<'s, ApplyScratch>,
+    commands: Commands<'w, 's>,
+}
+
 pub(crate) fn apply_hits(
     InMut(apply_order): InMut<ApplyOrder>,
     mut pending: ResMut<PendingHits>,
-    types: Res<DamageTypeRules>,
-    mut targets: Targets,
-    damaged: MessageWriter<Damaged>,
-    died: MessageWriter<Died>,
-    mut work: ResMut<TimerWork>,
-    mut scratch: Local<ApplyScratch>,
-    commands: Commands,
+    apply: HitApply,
 ) {
-    let ApplyScratch { order, dead } = &mut *scratch;
-    order.clear();
-    dead.clear();
-    for (index, request) in pending.requests().iter().enumerate() {
-        if *apply_order == ApplyOrder::Command && !request.of_command() {
-            continue;
+    apply.apply(&mut pending, *apply_order);
+}
+
+pub(crate) fn apply_command_hits(mut hits: ResMut<CommandHits>, apply: HitApply) {
+    apply.apply(&mut hits.0, ApplyOrder::Queue);
+}
+
+impl HitApply<'_, '_> {
+    fn apply(self, pending: &mut PendingHits, apply_order: ApplyOrder) {
+        let HitApply {
+            types,
+            mut targets,
+            damaged,
+            died,
+            mut work,
+            mut scratch,
+            commands,
+        } = self;
+        let ApplyScratch { order, dead } = &mut *scratch;
+        order.clear();
+        dead.clear();
+        for (index, request) in pending.requests().iter().enumerate() {
+            let Some(target) = targets
+                .get(request.target)
+                .ok()
+                .and_then(|(place, ..)| key(place))
+            else {
+                continue;
+            };
+            order.push(HitOrder {
+                target,
+                writer: request.writer,
+                tick: request.tick,
+                sequence: request.sequence,
+                index,
+            });
         }
-        let Some(target) = targets
-            .get(request.target)
-            .ok()
-            .and_then(|(place, ..)| key(place))
-        else {
-            continue;
+        if apply_order == ApplyOrder::Target {
+            order.sort_unstable();
+        }
+        let mut reports = Reports {
+            damaged,
+            died,
+            work: &mut work,
+            commands,
         };
-        order.push(HitOrder {
-            target,
-            writer: request.writer,
-            tick: request.tick,
-            sequence: request.sequence,
-            index,
-        });
-    }
-    if *apply_order == ApplyOrder::Target {
-        order.sort_unstable();
-    }
-    let mut reports = Reports {
-        damaged,
-        died,
-        work: &mut work,
-        commands,
-    };
-    for group in order.chunk_by(|left, right| left.target == right.target) {
-        apply_group(
-            group,
-            &pending,
-            &types,
-            targets.reborrow(),
-            dead,
-            &mut reports,
-        );
-    }
-    if *apply_order == ApplyOrder::Command {
-        pending.remove_commands();
-    } else {
+        for group in order.chunk_by(|left, right| left.target == right.target) {
+            apply_group(
+                group,
+                pending,
+                &types,
+                targets.reborrow(),
+                dead,
+                &mut reports,
+            );
+        }
         pending.clear();
     }
 }

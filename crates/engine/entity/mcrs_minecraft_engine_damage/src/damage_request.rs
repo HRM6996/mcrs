@@ -16,9 +16,3 @@ pub struct DamageRequest {
     pub sequence: u32,
     pub(crate) crowd: Option<CrowdCount>,
 }
-
-impl DamageRequest {
-    pub(crate) fn of_command(&self) -> bool {
-        matches!(self.writer, WriterKey::Command { .. })
-    }
-}

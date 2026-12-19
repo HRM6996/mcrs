@@ -12,7 +12,7 @@ use mcrs_minecraft_command_effects::{
     Call, CommandOutput, CommandRegistrar, EffectQueue, Feedback, Worlds,
 };
 use mcrs_minecraft_damage::{DamageSource, DamageTypeRules, Defence, Hit, HitOutcome, preview};
-use mcrs_minecraft_engine_damage::{Dying, Health, HurtTimers, PendingHits};
+use mcrs_minecraft_engine_damage::{CommandHits, Health, HurtTimers};
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_key::WriterKey;
 use mcrs_minecraft_resource::{ResourceLocation, rl};
@@ -40,11 +40,11 @@ pub(crate) fn apply(
     let tick = world
         .get_resource::<BirthClock>()
         .map_or(0, |clock| clock.0);
-    let Some(mut pending) = world.get_resource_mut::<PendingHits>() else {
+    let Some(mut hits) = world.get_resource_mut::<CommandHits>() else {
         tracing::debug!(?target, "a command hit finds no hit queue; it does nothing");
         return;
     };
-    pending.push(
+    hits.0.push(
         target,
         position,
         WriterKey::Command { sequence: 0 },
@@ -116,7 +116,7 @@ pub(crate) fn run(
     context: VanillaContext,
     mut output: CommandOutput,
     mut hits: ResMut<EffectQueue<HitMob>>,
-    living: Query<(&Health, &HurtTimers, Option<&Defence>, Has<Dying>)>,
+    living: Query<(&Health, &HurtTimers, Option<&Defence>)>,
     types: Option<Res<DamageTypeRules>>,
     mut found: Local<SelectionBuffers>,
 ) -> CommandResult {
@@ -139,9 +139,9 @@ pub(crate) fn run(
             .ok_or_else(|| CommandFailure::translate("argument.entity.notfound.entity", vec![]))?;
         let Some((target, health, timers, defence)) =
             view.entity().filter(|_| view.alive()).and_then(|entity| {
-                let (health, timers, defence, dying) = living.get(entity).ok()?;
+                let (health, timers, defence) = living.get(entity).ok()?;
                 let defence = defence.copied().unwrap_or_default();
-                (!dying).then_some((entity, health.state(), timers.state(), defence))
+                Some((entity, health.state(), timers.state(), defence))
             })
         else {
             return Err(CommandFailure::translate(

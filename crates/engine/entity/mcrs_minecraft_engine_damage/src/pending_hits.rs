@@ -15,6 +15,9 @@ pub struct PendingHits {
     next_sequence: u32,
 }
 
+#[derive(Resource, Clone, Debug, Default)]
+pub struct CommandHits(pub PendingHits);
+
 impl PendingHits {
     pub fn push(
         &mut self,
@@ -59,20 +62,8 @@ impl PendingHits {
     }
 
     #[must_use]
-    pub fn len(&self) -> usize {
-        self.requests.len()
-    }
-
-    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.requests.is_empty()
-    }
-
-    pub(crate) fn remove_commands(&mut self) {
-        self.requests.retain(|request| !request.of_command());
-        if self.requests.is_empty() {
-            self.clear();
-        }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -84,4 +75,8 @@ impl PendingHits {
 
 pub(crate) fn has_pending_hits(pending: Res<PendingHits>) -> bool {
     !pending.is_empty()
+}
+
+pub(crate) fn has_command_hits(hits: Res<CommandHits>) -> bool {
+    !hits.0.is_empty()
 }
