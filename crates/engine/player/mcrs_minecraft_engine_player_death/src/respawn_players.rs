@@ -68,7 +68,7 @@ pub(crate) fn respawn_players(
     batch.extend(requests.read().copied());
     batch.sort_by_key(|request| request.player);
     let mut respawned = None;
-    for request in batch.iter() {
+    for request in &batch {
         let Ok((
             current,
             mut file_state,
