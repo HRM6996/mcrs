@@ -1,5 +1,5 @@
 use glam::DVec3;
-use mcrs_minecraft_engine_damage::{CrowdMember, Seat};
+use mcrs_minecraft_engine_damage::{CrowdCounts, CrowdMember, Seat};
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_entity_key::{EntityUuid, WriterKey};
 
@@ -41,8 +41,7 @@ fn crowd_hit_lands(members: &[(u128, Seat)], killed: &[u128], candidates: u32, f
         scene::Request {
             crowd: Some(CrowdHit {
                 members,
-                candidates,
-                free,
+                counts: CrowdCounts { candidates, free },
                 limit: LIMIT,
             }),
             ..scene::request(crowded, 1.0, 0, writer)
@@ -136,8 +135,10 @@ fn a_packet_crowd_hit_leaves_out_a_listed_key_that_died_before_a_lower_key() {
                     key: EntityUuid::from_u128(3),
                     seat: Seat::Free,
                 }],
-                candidates: 24,
-                free: 24,
+                counts: CrowdCounts {
+                    candidates: 24,
+                    free: 24,
+                },
                 limit: LIMIT,
             }),
             ..scene::request(crowded, 1.0, 0, writer)

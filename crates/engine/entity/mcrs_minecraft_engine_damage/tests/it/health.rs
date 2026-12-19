@@ -154,11 +154,11 @@ fn an_entity_without_motion_state_takes_hits_and_dies_at_the_position_of_the_hit
     let writer = WriterKey::Command { sequence: 0 };
     scene::push(&mut app, scene::request(player, 4.0, 0, writer));
     scene::tick(&mut app);
-    let health = app
-        .world()
-        .get::<Health>(player)
-        .map(|health| health.state().health);
-    assert_eq!(health, Some(16.0), "a hit of 4 lowers 20 health to 16");
+    assert_eq!(
+        scene::health(&app, player),
+        Some(16.0),
+        "a hit of 4 lowers 20 health to 16"
+    );
     for _ in 0..10 {
         scene::tick(&mut app);
     }
@@ -240,16 +240,14 @@ fn the_settle_of_a_command_applies_the_hits_of_commands_and_keeps_the_others() {
         .map(|request| request.target)
         .collect();
     scene::tick(&mut app);
-    let health = |entity| {
-        app.world()
-            .get::<Health>(entity)
-            .expect("a living entity")
-            .state()
-            .health
-    };
     assert_eq!(
-        (settled, waiting, health(struck), health(commanded)),
-        (vec![commanded], vec![struck], 9.0, 9.0),
+        (
+            settled,
+            waiting,
+            scene::health(&app, struck),
+            scene::health(&app, commanded)
+        ),
+        (vec![commanded], vec![struck], Some(9.0), Some(9.0)),
         "the settle applies only the hit of the command, and the tick applies the other hit"
     );
 }
@@ -264,7 +262,7 @@ fn the_requests_of_one_target_in_one_run_end_in_one_dying_state() {
                 HealthWrite::Set { health: 0.0 },
                 HealthWrite::Reset { max_health: 20.0 },
             ],
-            (20.0, false),
+            (Some(20.0), false),
         ),
         (
             "reset then set to zero on a dying target",
@@ -273,7 +271,7 @@ fn the_requests_of_one_target_in_one_run_end_in_one_dying_state() {
                 HealthWrite::Reset { max_health: 20.0 },
                 HealthWrite::Set { health: 0.0 },
             ],
-            (0.0, true),
+            (Some(0.0), true),
         ),
     ] {
         let mut app = scene::app(Executor::Single);
@@ -285,14 +283,9 @@ fn the_requests_of_one_target_in_one_run_end_in_one_dying_state() {
             });
         }
         scene::tick(&mut app);
-        let world = app.world();
         let seen = (
-            world
-                .get::<Health>(entity)
-                .expect("a living entity")
-                .state()
-                .health,
-            world.get::<Dying>(entity).is_some(),
+            scene::health(&app, entity),
+            app.world().get::<Dying>(entity).is_some(),
         );
         assert_eq!(seen, expected, "{case}");
     }

@@ -66,24 +66,21 @@ struct Hashed {
 }
 
 fn states(scene: &mut TestScene) -> Vec<Hashed> {
-    let world = scene.app.world_mut();
-    let mut query = world.query::<(
-        &MotionState,
-        Option<&Steering>,
-        Option<(&Health, &HurtTimers)>,
-        Option<&Dying>,
-    )>();
-    let mut states: Vec<Hashed> = query
-        .iter(world)
-        .map(|(state, steering, health, dying)| Hashed {
-            state: state.0,
-            steering: steering.copied().unwrap_or_default(),
-            health: health.map(|(health, timers)| (*health.state(), *timers.state())),
-            death_time: dying.map(|dying| dying.state().death_time),
-        })
-        .collect();
-    states.sort_by_key(|hashed| hashed.state.key);
+    let states = scene.states();
+    let world = scene.app.world();
     states
+        .into_iter()
+        .map(|(entity, state)| {
+            let entity = world.entity(entity);
+            let health = entity.get::<Health>().zip(entity.get::<HurtTimers>());
+            Hashed {
+                state,
+                steering: entity.get::<Steering>().copied().unwrap_or_default(),
+                health: health.map(|(health, timers)| (*health.state(), *timers.state())),
+                death_time: entity.get::<Dying>().map(|dying| dying.state().death_time),
+            }
+        })
+        .collect()
 }
 
 fn state_hash(scene: &mut TestScene) -> u64 {

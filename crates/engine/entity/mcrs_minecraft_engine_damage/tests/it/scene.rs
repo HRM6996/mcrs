@@ -23,6 +23,7 @@ use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_engine_damage::DamagePlugin;
 use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_damage::Damaged;
+use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_damage::spawn_health_now;
@@ -106,8 +107,7 @@ pub(crate) struct Request {
 #[derive(Clone, Debug)]
 pub(crate) struct CrowdHit {
     pub(crate) members: Vec<CrowdMember>,
-    pub(crate) candidates: u32,
-    pub(crate) free: u32,
+    pub(crate) counts: CrowdCounts,
     pub(crate) limit: i64,
 }
 
@@ -133,10 +133,7 @@ fn push_to(pending: &mut PendingHits, places: &Places, request: &Request) {
     });
     let crowd = request.crowd.as_ref().map(|crowd| Crowd {
         members: &crowd.members,
-        counts: CrowdCounts {
-            candidates: crowd.candidates,
-            free: crowd.free,
-        },
+        counts: crowd.counts,
         limit: crowd.limit,
     });
     pending.push(
@@ -178,6 +175,12 @@ pub(crate) fn push_in_pass(app: &mut App, request: Request) {
 
 pub(crate) fn tick(app: &mut App) {
     app.world_mut().run_schedule(FixedUpdate);
+}
+
+pub(crate) fn health(app: &App, entity: Entity) -> Option<f32> {
+    app.world()
+        .get::<Health>(entity)
+        .map(|health| health.state().health)
 }
 
 pub(crate) fn uuid(app: &App, entity: Entity) -> EntityUuid {
