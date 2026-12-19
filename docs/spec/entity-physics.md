@@ -1288,7 +1288,7 @@ Here `i.x` is the sideways component and `i.z` is the forward component.
 
 **PHY-INP-003** (`source_suggested`, client agreement, confidence: medium). In step 4 of
 PHY-ORD-002, a living entity that is not a player multiplies its sideways and forward input by
-`0.98F`. Its AI then can set new values.
+`0.98F`. Its AI then can set new values. PHY-INP-026 states the ticks in which this decay occurs.
 
 **PHY-INP-004** (`source_suggested`, client agreement, confidence: medium). A living entity has a
 jump delay. The jump delay decreases by 1 in step 9 of PHY-ORD-001 and step 3 of PHY-ORD-002, when
@@ -1526,8 +1526,8 @@ state. PHY-INP-001 step 4 applies the multiplier when the player is not a passen
 **PHY-INP-020** (`source_suggested`, client agreement, confidence: medium). The movement input of
 a living entity that is not a player decays in this way:
 
-1. At the start of each AI step, the entity multiplies its sideways and forward input by `0.98F`
-   (PHY-INP-003). The vertical input does not decay.
+1. At the start of step 4 of PHY-ORD-002, the entity multiplies its sideways and forward input by
+   `0.98F` (PHY-INP-003, PHY-INP-026). The vertical input does not decay.
 2. The AI then can set new values. A move control without a move target sets the forward input to
    exactly 0. It sets the sideways input only for a side step.
 3. A value that only decays never reaches exactly zero. The f32 product stops at a small
@@ -1537,6 +1537,38 @@ a living entity that is not a player decays in this way:
 
 The input is not in the saved data of the entity and the server does not send it. Thus its value
 below the limit of step 4 is not observable.
+
+**PHY-INP-026** (`source_suggested`, semantic, confidence: medium). The decay of PHY-INP-003 is a
+step of the tick of the entity. It is not a step of the AI. It occurs one time in each tick in
+which the entity ticks (PHY-ORD-011). It also occurs in these ticks:
+
+- a tick of a mob with `NoAI` true (PHY-ORD-016);
+- a tick in which the travel gate of the entity is closed (PHY-ORD-009);
+- a tick in which the AI of the mob computes no new decision (AIT-CDN-001).
+
+In the first two cases, no AI sets the input after the decay, and no travel step reads it. The
+input keeps the decayed value to the next tick.
+
+In a tick in which the entity does not tick, the input does not decay. Examples are a tick in
+which the chunk of the entity does not tick entities, and a tick that the tick command freezes.
+The input then keeps its value. PHY-SKIP-007 permits a skip of the physics part that keeps an input
+below the limit of PHY-INP-020. PHY-ORD-019 states the input of an entity in the dying state.
+
+Let a mob have the sideways input `x` at the end of a tick, after a side step of its move control.
+Let its AI set no new sideways input after that tick (PHY-INP-020, step 2). The next travel step of
+the mob then reads this sideways input:
+
+| Ticks between the side step and the next travel step | Sideways input of that travel step |
+|-------------------------------------------------------|------------------------------------|
+| none | `x × 0.98F` |
+| `n` ticks with `NoAI` true, then `NoAI` changes to false | `x`, multiplied `n + 1` times by `0.98F` |
+| `n` ticks that the tick command freezes | `x × 0.98F` |
+| `n` ticks in which the chunk of the mob does not tick entities | `x × 0.98F` |
+
+Each multiplication is in f32. The position of the mob after that travel step and its save field
+`Motion` show the input.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 **PHY-INP-021** (`source_suggested`, client agreement, confidence: medium). A block state causes
 suffocation (PHY-INP-011) in these cases:
@@ -1788,7 +1820,8 @@ authority, a living entity that is not a player does these steps in one tick:
 1. Keep the old position and rotation.
 2. Do the base entity tick.
 3. Decrease the jump delay. Set small velocity components to zero (PHY-GRV-008).
-4. Multiply the input by `0.98F` (PHY-INP-003). Run the AI, which can set the input, the jump input
+4. Multiply the input by `0.98F` (PHY-INP-003), also when the AI does not run (PHY-INP-026). Run
+   the AI, which can set the input, the jump input
    and the speed. When the travel gate of the entity type is closed (PHY-ORD-009), the entity
    does not do the travel step. PHY-ORD-016 states the tick of a mob with `NoAI` true, and
    PHY-ORD-019 states the tick of a mob in the dying state.
@@ -1826,6 +1859,8 @@ the server, it does these steps of PHY-ORD-002 in each tick:
 - steps 1 and 2: it keeps the old position, and it does the base entity tick;
 - step 3: the jump delay decreases, and the small velocity components change to zero
   (PHY-GRV-008);
+- step 4, the decay only: the sideways and forward input decay (PHY-INP-026). The vertical input
+  keeps its value;
 - step 6: an effect `slow_falling` or `levitation` sets the fall distance to 0;
 - step 8: it applies the block effects, as in step 14 of PHY-ORD-001. The path of the blocks
   inside the box goes from the old position to the position;
@@ -1833,9 +1868,10 @@ the server, it does these steps of PHY-ORD-002 in each tick:
 
 It does not do these steps:
 
-- step 4: the AI does not run. No rule sets the input or the jump input, so step 5 gives no jump;
+- step 4, the AI: the AI does not run. No rule sets the input or the jump input, so step 5 gives
+  no jump;
 - step 7: the travel step. Thus there is no input acceleration, no move procedure, no gravity and
-  no drag.
+  no drag. The input has no effect on the motion.
 
 The mob does not fall, and it does not move by its velocity. The move procedure does not run, so
 the five result flags keep their values (PHY-ORD-017). An external impulse still changes the
@@ -1844,13 +1880,15 @@ velocity, for example a knockback (`entity-damage.md`, DMG-KB-001) or the push o
 field `Motion` and the `set_entity_motion` packets show that velocity.
 
 When the field `NoAI` changes to false, the next travel step of the mob starts from the kept
-velocity. The ride of a mob that a player controls is out of scope (section 12).
+velocity. In that tick, the kept input decays again, and then the AI can set new values
+(PHY-INP-026). The ride of a mob that a player controls is out of scope (section 12).
 
 This rule does not apply to a mob in the dying state. PHY-ORD-019 states its tick, also with
 `NoAI` true.
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiment:
-ATK-E9 of `player-attack.md`. The push and the last paragraph come from the reference alone.
+ATK-E9 of `player-attack.md`. The decay of step 4, the push and the last paragraph come from the
+reference alone.
 
 **PHY-ORD-017** The on-ground flag of a new entity is the value of the save field `OnGround`. When
 the data has no such field, the flag is false. This applies to each way of birth, for example a
@@ -1885,7 +1923,10 @@ each tick, with these changes:
    death time reaches 20, the server removes the entity in this step. The entity does no other
    step in that tick.
 2. Step 4: the AI does not run: no goal, no navigation, no move control, no look control and no
-   jump control. The input of the entity is 0 on each axis, and the jump input is false.
+   jump control. The input of the entity is 0 on each axis, and the jump input is false. The
+   travel step of item 4 reads this input, also for the vertical axis. No observer sees the
+   stored input of a dying entity, because the dying state ends only with the removal
+   (DMG-DTH-001, DMG-DTH-003). Thus an implementation can set the stored input to 0 or keep it.
 3. Step 5: the jump input is false, so the jump delay changes to 0 and the entity does not jump.
 4. Step 7: the entity does the travel step of PHY-ORD-004, after the model selection of
    PHY-ORD-003. This applies also when its travel gate is closed (PHY-ORD-016) and to a type of
