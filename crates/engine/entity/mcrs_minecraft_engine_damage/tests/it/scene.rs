@@ -18,6 +18,7 @@ use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_damage::CommandHits;
 use mcrs_minecraft_engine_damage::Crowd;
+use mcrs_minecraft_engine_damage::CrowdCounts;
 use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_engine_damage::DamagePlugin;
 use mcrs_minecraft_engine_damage::DamageSet;
@@ -133,8 +134,10 @@ fn push_to(pending: &mut PendingHits, places: &Places, request: &Request) {
     });
     let crowd = request.crowd.as_ref().map(|crowd| Crowd {
         members: &crowd.members,
-        candidates: crowd.candidates,
-        free: crowd.free,
+        counts: CrowdCounts {
+            candidates: crowd.candidates,
+            free: crowd.free,
+        },
         limit: crowd.limit,
     });
     pending.push(

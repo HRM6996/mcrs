@@ -30,10 +30,10 @@ use mcrs_minecraft_collision_world::SectionLookup;
 use mcrs_minecraft_collision_world::SectionMasks;
 use mcrs_minecraft_collision_world::WorldBorder;
 use mcrs_minecraft_collision_world::block_at;
-use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_damage::HurtTimers;
 use mcrs_minecraft_engine_damage::Seat;
+use mcrs_minecraft_engine_damage::{CrowdCounts, CrowdMember};
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
@@ -59,7 +59,6 @@ use mcrs_voxel::BlockStateId;
 use mcrs_voxel::LocalPos;
 use mcrs_voxel::SectionPos;
 
-use crate::CrowdCandidate;
 use crate::CrowdCandidates;
 use crate::Expired;
 use crate::Expiry;
@@ -68,7 +67,7 @@ use crate::StirredTiles;
 use crate::crowd_candidates::CrowdList;
 use crate::living_flags::{liveness, living_flags};
 use crate::motion_collection::MoverQueues;
-use crate::pass_queue::QueueWriter;
+use crate::pass_queue::PassQueue;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Crowding {
@@ -141,9 +140,6 @@ impl MotionStep<'_, '_> {
             buffers,
             entities,
         } = self;
-        let movers = movers.0.writer();
-        let crowds = crowds.writer();
-        let expired = expired.queues.writer();
         let pass = &PassInput {
             world,
             tables,
@@ -152,9 +148,9 @@ impl MotionStep<'_, '_> {
             crowding,
             stirred,
             grid,
-            movers: &movers,
-            crowds: &crowds,
-            expired: &expired,
+            movers: &movers.0,
+            crowds: crowds.queues(),
+            expired: &expired.queues,
         };
         let buffers = &**buffers;
         entities
@@ -167,6 +163,9 @@ impl MotionStep<'_, '_> {
                     step(moving, pass, scratch, actions);
                 },
             );
+        movers.0.recount();
+        crowds.recount();
+        expired.queues.recount();
     }
 }
 
@@ -178,9 +177,9 @@ struct PassInput<'a, W> {
     crowding: &'a Crowding,
     stirred: &'a StirredTiles,
     grid: &'a BodyGrid,
-    movers: &'a QueueWriter<'a, Vec<Entity>>,
-    crowds: &'a QueueWriter<'a, CrowdList>,
-    expired: &'a QueueWriter<'a, Vec<Expiry>>,
+    movers: &'a PassQueue<Vec<Entity>>,
+    crowds: &'a PassQueue<CrowdList>,
+    expired: &'a PassQueue<Vec<Expiry>>,
 }
 
 impl<W> PassInput<'_, W> {
@@ -405,15 +404,13 @@ fn simulate<W: CollisionWorld>(
                     Seat::Free
                 },
             });
+        let counts = CrowdCounts {
+            candidates: crowd.candidates,
+            free: crowd.free_candidates,
+        };
         let position = motion.body.position;
-        let candidate = CrowdCandidate::new(
-            at.entity,
-            own.key,
-            position,
-            crowd.candidates,
-            crowd.free_candidates,
-        );
-        pass.crowds.scope(|list| list.push(candidate, members));
+        pass.crowds
+            .scope(|list| list.push(at.entity, own.key, position, counts, members));
     }
     let body = motion.body;
     let changed = !same_bits(&at.start, &body) || turned(at, motion);

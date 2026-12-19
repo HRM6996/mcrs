@@ -32,10 +32,8 @@ impl PendingHits {
             let start = self.members.len();
             self.members.extend_from_slice(crowd.members);
             CrowdCount {
-                start,
-                end: self.members.len(),
-                candidates: crowd.candidates,
-                free: crowd.free,
+                members: start..self.members.len(),
+                counts: crowd.counts,
                 limit: crowd.limit,
             }
         });

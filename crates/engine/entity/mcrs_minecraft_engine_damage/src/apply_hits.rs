@@ -175,6 +175,7 @@ fn apply_group(
         let members: &[CrowdMember] = &pending.members;
         if request
             .crowd
+            .as_ref()
             .is_some_and(|crowd| !crowd.overcrowded(members, dead))
         {
             continue;
