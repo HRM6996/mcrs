@@ -16,6 +16,7 @@ use mcrs_minecraft_engine_entity_motion_state::MobIntent;
 use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
+use mcrs_minecraft_engine_mob::Mob;
 use mcrs_minecraft_engine_mob::PhysicsTables;
 use mcrs_minecraft_engine_section::DimensionView;
 use mcrs_minecraft_engine_section::WorldView;
@@ -72,6 +73,24 @@ struct ThinkPass<'a, A: 'static> {
     world: BlockGoalWorld<'a, DimensionView<'a>>,
     sections: SightBlocks<'a, DimensionView<'a>>,
     panic_causes: &'a AiPanicCauses<A>,
+}
+
+pub(crate) fn decay_steering(
+    dimension: Single<Entity, With<Dimension>>,
+    world: WorldView,
+    mut mobs: Query<(&MotionState, Has<MotionHold>, &mut Steering), With<Mob>>,
+) {
+    let Some(blocks) = world.get(*dimension) else {
+        return;
+    };
+    let sections = SightBlocks(&blocks);
+    mobs.par_iter_mut().for_each(|(state, held, mut steering)| {
+        if takes_step(&sections, state.0.body.position, held) {
+            let mut next = *steering;
+            next.decay();
+            steering.set_if_neq(next);
+        }
+    });
 }
 
 pub(crate) fn think_mobs<A>(

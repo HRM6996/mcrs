@@ -1,6 +1,7 @@
 use bevy_app::FixedUpdate;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
+use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Res;
@@ -14,6 +15,7 @@ use mcrs_minecraft_engine_damage::Damaged;
 use mcrs_minecraft_engine_damage::PendingHits;
 use mcrs_minecraft_engine_dimension::{CellEntityIds, EntityIdRange};
 use mcrs_minecraft_engine_entity_motion_state::MobIntent;
+use mcrs_minecraft_engine_entity_motion_state::MotionHold;
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_entity_motion_state::Movers;
@@ -25,11 +27,14 @@ use mcrs_minecraft_engine_mob::MobPublish;
 use mcrs_minecraft_engine_mob::MobSpawnRequest;
 use mcrs_minecraft_engine_mob::SpawnSetup;
 use mcrs_minecraft_engine_mob::Spawned;
+use mcrs_minecraft_engine_mob_ai::AiBody;
 use mcrs_minecraft_engine_physics::mob_body;
 use mcrs_minecraft_engine_physics::mob_health;
 use mcrs_minecraft_engine_physics::mob_row;
 use mcrs_minecraft_engine_physics_fixtures::FLOOR;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
+use mcrs_minecraft_engine_tick::PaceEdit;
+use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_key::{EntityId, EntityUuid, WriterKey};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -57,6 +62,87 @@ fn turn(scene: &mut TestScene, entity: Entity, intent: MobIntent) {
 
 fn steer(scene: &mut TestScene, entity: Entity, steering: Steering) {
     scene.app.world_mut().entity_mut(entity).insert(steering);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum DecayCase {
+    NoAi,
+    Frozen,
+    Held,
+    StillAi,
+}
+
+#[test]
+fn the_input_of_a_mob_decays_in_each_tick_in_which_the_mob_ticks() {
+    const DECAY: f32 = 0.98;
+    let full = MoveInput {
+        sideways: 0.5,
+        vertical: 0.25,
+        forward: 0.75,
+    };
+    let cases = [
+        (
+            DecayCase::NoAi,
+            full,
+            MoveInput {
+                sideways: 0.5 * DECAY,
+                vertical: 0.25,
+                forward: 0.75 * DECAY,
+            },
+        ),
+        (DecayCase::Frozen, full, full),
+        (DecayCase::Held, full, full),
+        (
+            DecayCase::StillAi,
+            MoveInput {
+                sideways: 0.5,
+                ..MoveInput::default()
+            },
+            MoveInput {
+                sideways: 0.5 * DECAY,
+                ..MoveInput::default()
+            },
+        ),
+    ];
+    for (case, start, decayed) in cases {
+        let mut scene = TestScene::at_rest_with_input(1, 1, 3);
+        let world = scene.app.world_mut();
+        let mob = world
+            .query_filtered::<Entity, With<AiBody>>()
+            .single(world)
+            .expect("the scene has one mob with an AI");
+        world.entity_mut(mob).insert(Steering {
+            input: start,
+            ..Steering::default()
+        });
+        match case {
+            DecayCase::NoAi => {
+                let mut entity = world.entity_mut(mob);
+                entity.remove::<AiBody>();
+                if let Some(mut mob) = entity.get_mut::<Mob>() {
+                    mob.looks.no_ai = true;
+                }
+            }
+            DecayCase::Frozen => {
+                let mut pace = TickPace::new(20);
+                pace.edit(PaceEdit::Freeze);
+                pace.begin_tick();
+                world.insert_resource(pace);
+            }
+            DecayCase::Held => {
+                world.entity_mut(mob).remove::<AiBody>().insert(MotionHold);
+            }
+            DecayCase::StillAi => {}
+        }
+        scene.step();
+        let steering = scene
+            .app
+            .world()
+            .get::<Steering>(mob)
+            .copied()
+            .expect("the mob keeps its input");
+        assert_eq!(steering.input, decayed, "{case:?}");
+    }
 }
 
 fn walker(scene: &mut TestScene, key: u128) -> Entity {

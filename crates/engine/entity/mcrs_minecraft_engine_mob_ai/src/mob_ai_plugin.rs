@@ -35,6 +35,7 @@ use crate::AiBody;
 use crate::AiDriver;
 use crate::MobAiState;
 use crate::ai_panic_causes::AiPanicCauses;
+use crate::think_mobs::decay_steering;
 use crate::think_mobs::think_mobs;
 
 #[derive(Clone, Copy, Debug)]
@@ -94,7 +95,8 @@ impl Plugin for MobAiSetPlugin {
                 .run_if(resource_exists::<PhysicsTables>)
                 .run_if(tick_runs_normally)
                 .in_set(GameTickSystems),
-        );
+        )
+        .add_systems(FixedUpdate, decay_steering.in_set(MobAiSet));
     }
 }
 
@@ -129,6 +131,7 @@ where
                 think_mobs::<A>
                     .in_set(MobAiSet)
                     .in_set(ThinkSlot(slot))
+                    .after(decay_steering)
                     .run_if(resource_exists::<AiDriver<A>>)
                     .run_if(resource_exists::<GameTime>),
             ),

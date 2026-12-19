@@ -158,7 +158,6 @@ impl AiBody {
         let state = sensed.state;
         let living = state.living.filter(|_| sensed.is_alive())?;
         let head_yaw_limit = self.kind.mob()?.head_yaw_limit;
-        steering.decay();
         let position = state.body.position;
         let turned = self.turned.take();
         let on_ground = state.body.flags.on_ground;
