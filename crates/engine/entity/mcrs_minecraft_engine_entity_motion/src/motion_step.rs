@@ -66,7 +66,7 @@ use crate::Expiry;
 use crate::ExpiryCause;
 use crate::StirredTiles;
 use crate::crowd_candidates::CrowdList;
-use crate::living_flags::living_flags;
+use crate::living_flags::{liveness, living_flags};
 use crate::motion_collection::MoverQueues;
 use crate::pass_queue::QueueWriter;
 
@@ -193,6 +193,7 @@ struct Stepping<'a> {
     entity: Entity,
     kind: &'a MotionRow,
     death_time: Option<u8>,
+    liveness: Liveness,
     own: Option<GridRow>,
     start: Body,
     looked: Option<[u32; 3]>,
@@ -222,11 +223,12 @@ fn step<W: CollisionWorld>(
     let motion = &mut state.bypass_change_detection().0;
     let looked = motion.living.as_ref().map(rotations);
     let death_time = dying.map(|dying| dying.state().death_time);
-    let flags = living_flags(death_time.is_some());
-    let steering = steering.filter(|_| death_time.is_none());
+    let liveness = liveness(dying);
+    let flags = living_flags(liveness);
+    let steering = steering.filter(|_| liveness == Liveness::Alive);
     let counting =
-        death_time.is_some() || timers.is_some_and(|timers| timers.state().is_counting());
-    if steer(motion, death_time.is_some(), intent.as_deref(), steering) || counting {
+        liveness == Liveness::Dying || timers.is_some_and(|timers| timers.state().is_counting());
+    if steer(motion, liveness, intent.as_deref(), steering) || counting {
         motion.rest = Rest::Awake;
     }
     if let Some(mut intent) = intent {
@@ -237,6 +239,7 @@ fn step<W: CollisionWorld>(
         entity,
         kind: &kind.0,
         death_time,
+        liveness,
         own: id.and_then(|id| grid_row(motion, &kind.0, id.0, flags)),
         start,
         looked,
@@ -385,11 +388,7 @@ fn simulate<W: CollisionWorld>(
         kind: at.kind,
         state: motion,
         steering: at.steering,
-        liveness: if at.death_time.is_some() {
-            Liveness::Dying
-        } else {
-            Liveness::Alive
-        },
+        liveness: at.liveness,
     };
     let kernel = tick_entity(view, pass.side, moving, at.wake, actions, scratch);
     actions.clear();
@@ -456,7 +455,7 @@ fn push<W>(
     if pushed.pushed || crowded {
         motion.rest = Rest::Awake;
     }
-    let alive = motion.living.is_some() && at.death_time.is_none();
+    let alive = motion.living.is_some() && at.liveness == Liveness::Alive;
     (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then_some(pushed)
 }
 
@@ -484,14 +483,14 @@ fn expire(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {
 
 fn steer(
     motion: &mut EntityState,
-    dying: bool,
+    liveness: Liveness,
     intent: Option<&MobIntent>,
     steering: Option<&Steering>,
 ) -> bool {
     let Some(living) = motion.living.as_mut() else {
         return false;
     };
-    if dying {
+    if liveness == Liveness::Dying {
         return false;
     }
     if let Some(intent) = intent {

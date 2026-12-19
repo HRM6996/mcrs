@@ -53,9 +53,8 @@ pub struct Moving<'a> {
     pub liveness: Liveness,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Liveness {
-    #[default]
     Alive,
     Dying,
 }
