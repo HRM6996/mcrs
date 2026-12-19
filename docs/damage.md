@@ -191,7 +191,7 @@ Rules:
   before the motion pass. A hit of the pass applies in `Apply`, in the same tick.
 - A hit of a command applies in the run of `CommandSettle` after that command, before the next
   command (DMG-ORD-004). A command writes its hit to `CommandHits`, its own hit list, and that run
-  applies only this list. The run starts only when a command queued a hit or a health request.
+  applies only this list. The run starts when the outbox of a command had an effect, and it names no damage type.
 - The handlers of the client packets run in the order of PHY-ORD-018. A handler of one packet kind
   must not run for all packets of that kind before the packets of another kind.
 - Every hit source writes a request to a hit list. A command writes to `CommandHits`. Each other
