@@ -25,7 +25,7 @@ use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_damage::Damaged;
 use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::PendingHits;
-use mcrs_minecraft_engine_damage::spawn_health;
+use mcrs_minecraft_engine_damage::spawn_health_now;
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
 use mcrs_minecraft_engine_tick::TickSet;
@@ -91,8 +91,7 @@ pub(crate) fn with_health(app: &mut App, entity: Entity, health: f32) {
 
 pub(crate) fn with_initial_health(app: &mut App, entity: Entity, initial: InitialHealth) {
     let world = app.world_mut();
-    spawn_health(world.commands().entity(entity), initial);
-    world.flush();
+    spawn_health_now(&mut world.entity_mut(entity), initial);
 }
 
 #[derive(Clone, Debug)]

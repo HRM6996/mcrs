@@ -17,7 +17,7 @@ use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_bus::GameTime;
-use mcrs_minecraft_engine_damage::{Dying, InitialHealth, spawn_health};
+use mcrs_minecraft_engine_damage::{Dying, InitialHealth, spawn_health_now};
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeConfig};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity::Transform;
@@ -249,11 +249,9 @@ impl TestScene {
             .spawn((MotionState(state), MotionKind(motion), MotionId(id), mob))
             .id();
         if state.living.is_some() {
-            let mut commands = world.commands();
-            let mut living = commands.entity(entity);
+            let mut living = world.entity_mut(entity);
             living.insert(MobIntent::default());
-            spawn_health(living, InitialHealth::new(health.health));
-            world.flush();
+            spawn_health_now(&mut living, InitialHealth::new(health.health));
         }
         entity
     }

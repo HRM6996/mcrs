@@ -1,6 +1,6 @@
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::Entity;
-use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, InitialHealth, spawn_health};
+use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, InitialHealth, spawn_health_now};
 use mcrs_minecraft_engine_dimension::WorldSave;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_player::PlayerSignal;
@@ -161,8 +161,7 @@ fn an_entity_that_becomes_a_player_keeps_the_health_it_has() {
     app.add_plugins(PlayerDeathPlugin);
     let entity = app.world_mut().spawn(Transform::default()).id();
     let world = app.world_mut();
-    spawn_health(world.commands().entity(entity), InitialHealth::new(7.0));
-    world.flush();
+    spawn_health_now(&mut world.entity_mut(entity), InitialHealth::new(7.0));
     world.entity_mut(entity).insert(Player);
     world.flush();
     assert_eq!(
