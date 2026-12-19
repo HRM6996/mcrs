@@ -193,11 +193,14 @@ mod tests {
 
     const RESPAWN_BUTTON: (i32, i32) = (200, 140);
 
-    fn set_health(app: &mut App, player: Entity, health: f32) {
+    fn give_health(app: &mut App, player: Entity, health: f32) {
         let world = app.world_mut();
         spawn_health(world.commands().entity(player), InitialHealth::new(health));
         world.flush();
-        world.write_message(HealthRequest {
+    }
+
+    fn set_health(app: &mut App, player: Entity, health: f32) {
+        app.world_mut().write_message(HealthRequest {
             target: player,
             order: RequestOrder::Arrival,
             write: HealthWrite::Set { health },
@@ -214,7 +217,7 @@ mod tests {
             .query_filtered::<Entity, With<Player>>()
             .single(app.world())
             .unwrap();
-        set_health(&mut app, player, 0.0);
+        give_health(&mut app, player, 0.0);
         app.world_mut().write_message(PlayerKilled {
             message: Text::text("Steve fell from a high place"),
             respawn_screen: RespawnScreen::Shown,
@@ -272,7 +275,7 @@ mod tests {
             message: Text::text("Steve fell from a high place"),
             respawn_screen: RespawnScreen::Shown,
         });
-        set_health(&mut app, player, 20.0);
+        give_health(&mut app, player, 20.0);
         app.update();
         app.update();
         assert!(stacked(&app).is_empty());
@@ -330,7 +333,7 @@ mod tests {
             .single(app.world())
             .unwrap();
         app.world_mut().entity_mut(player).insert(respawn_screen);
-        set_health(&mut app, player, 0.0);
+        give_health(&mut app, player, 0.0);
         app.update();
         app.update();
         app
