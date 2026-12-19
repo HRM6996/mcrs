@@ -2,10 +2,13 @@ use core::fmt;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
-use bevy_utils::Parallel;
 use glam::DVec3;
 use mcrs_minecraft_engine_damage::CrowdMember;
 use mcrs_minecraft_entity_key::EntityUuid;
+
+use crate::pass_queue::PassQueue;
+use crate::pass_queue::QueueList;
+use crate::pass_queue::QueueWriter;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrowdCandidate {
@@ -19,7 +22,7 @@ pub struct CrowdCandidate {
 }
 
 #[derive(Default)]
-struct CrowdList {
+pub(crate) struct CrowdList {
     entries: Vec<CrowdCandidate>,
     members: Vec<CrowdMember>,
 }
@@ -44,8 +47,18 @@ impl CrowdCandidate {
     }
 }
 
+impl QueueList for CrowdList {
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
 impl CrowdList {
-    fn push(&mut self, candidate: CrowdCandidate, members: impl Iterator<Item = CrowdMember>) {
+    pub(crate) fn push(
+        &mut self,
+        candidate: CrowdCandidate,
+        members: impl Iterator<Item = CrowdMember>,
+    ) {
         let start = self.members.len();
         self.members.extend(members);
         self.entries.push(CrowdCandidate {
@@ -58,8 +71,7 @@ impl CrowdList {
 
 #[derive(Resource, Default)]
 pub struct CrowdCandidates {
-    queues: Parallel<CrowdList>,
-    queued: usize,
+    queues: PassQueue<CrowdList>,
     sorted: Vec<CrowdCandidate>,
     members: Vec<CrowdMember>,
 }
@@ -77,33 +89,23 @@ impl CrowdCandidates {
             .unwrap_or_default()
     }
 
-    pub(crate) fn push(
-        &self,
-        candidate: CrowdCandidate,
-        members: impl Iterator<Item = CrowdMember>,
-    ) {
-        self.queues.scope(|list| list.push(candidate, members));
-    }
-
-    pub(crate) fn count(&mut self) {
-        self.queued = self.queues.iter_mut().map(|list| list.entries.len()).sum();
+    pub(crate) fn writer(&mut self) -> QueueWriter<'_, CrowdList> {
+        self.queues.writer()
     }
 
     pub(crate) fn is_queued(&self) -> bool {
-        self.queued != 0
+        !self.queues.is_empty()
     }
 
     pub(crate) fn collect(&mut self) {
         let Self {
             queues,
-            queued,
             sorted,
             members,
         } = self;
-        *queued = 0;
         sorted.clear();
         members.clear();
-        for list in queues.iter_mut() {
+        for list in queues.drain_lists() {
             let base = members.len();
             members.append(&mut list.members);
             sorted.extend(list.entries.drain(..).map(|entry| CrowdCandidate {

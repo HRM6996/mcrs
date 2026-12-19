@@ -65,9 +65,10 @@ use crate::Expired;
 use crate::Expiry;
 use crate::ExpiryCause;
 use crate::StirredTiles;
+use crate::crowd_candidates::CrowdList;
 use crate::living_flags::living_flags;
 use crate::motion_collection::MoverQueues;
-use crate::pass_queue::PassQueue;
+use crate::pass_queue::QueueWriter;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Crowding {
@@ -140,6 +141,9 @@ impl MotionStep<'_, '_> {
             buffers,
             entities,
         } = self;
+        let movers = movers.0.writer();
+        let crowds = crowds.writer();
+        let expired = expired.queues.writer();
         let pass = &PassInput {
             world,
             tables,
@@ -148,9 +152,9 @@ impl MotionStep<'_, '_> {
             crowding,
             stirred,
             grid,
-            movers: &movers.0,
-            crowds,
-            expired: &expired.queues,
+            movers: &movers,
+            crowds: &crowds,
+            expired: &expired,
         };
         let buffers = &**buffers;
         entities
@@ -163,9 +167,6 @@ impl MotionStep<'_, '_> {
                     step(moving, pass, scratch, actions);
                 },
             );
-        movers.0.count();
-        crowds.count();
-        expired.queues.count();
     }
 }
 
@@ -177,9 +178,9 @@ struct PassInput<'a, W> {
     crowding: &'a Crowding,
     stirred: &'a StirredTiles,
     grid: &'a BodyGrid,
-    movers: &'a PassQueue<Entity>,
-    crowds: &'a CrowdCandidates,
-    expired: &'a PassQueue<Expiry>,
+    movers: &'a QueueWriter<'a, Vec<Entity>>,
+    crowds: &'a QueueWriter<'a, CrowdList>,
+    expired: &'a QueueWriter<'a, Vec<Expiry>>,
 }
 
 impl<W> PassInput<'_, W> {
@@ -413,7 +414,7 @@ fn simulate<W: CollisionWorld>(
             crowd.candidates,
             crowd.free_candidates,
         );
-        pass.crowds.push(candidate, members);
+        pass.crowds.scope(|list| list.push(candidate, members));
     }
     let body = motion.body;
     let changed = !same_bits(&at.start, &body) || turned(at, motion);

@@ -8,7 +8,7 @@ use bevy_ecs::system::ResMut;
 use mcrs_minecraft_engine_entity_motion_state::Movers;
 
 #[derive(Resource, Default)]
-pub(crate) struct MoverQueues(pub(crate) PassQueue<Entity>);
+pub(crate) struct MoverQueues(pub(crate) PassQueue<Vec<Entity>>);
 
 pub(crate) fn movers_pending(movers: Res<Movers>, queues: Res<MoverQueues>) -> bool {
     !movers.entities().is_empty() || !queues.0.is_empty()

@@ -21,7 +21,7 @@ pub enum ExpiryCause {
 
 #[derive(Resource, Default)]
 pub struct Expired {
-    pub(crate) queues: PassQueue<Expiry>,
+    pub(crate) queues: PassQueue<Vec<Expiry>>,
     sorted: Vec<Expiry>,
 }
 
