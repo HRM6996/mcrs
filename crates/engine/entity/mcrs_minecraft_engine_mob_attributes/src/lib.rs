@@ -11,4 +11,3 @@ pub use attribute_edit::AttributeEdit;
 pub use mob_attributes::MobAttributes;
 pub use mob_attributes_plugin::AttributeEdits;
 pub use mob_attributes_plugin::MobAttributesPlugin;
-pub use project_motion::motion_field;
