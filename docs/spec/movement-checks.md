@@ -275,7 +275,9 @@ The load ends in the first client tick in which one of these conditions is true:
    - the `y` of the position is below the minimum height or above the maximum height of the
      dimension;
    - `player_info_update` gave the player the game mode spectator;
-   - the player is dead: the health of `set_health` is 0 or less, or `player_combat_kill` came.
+   - the player is dead: its health is 0 or less, from `set_health` or from the entity data.
+     `player_combat_kill` does not change the health (`player-death.md`, PLD-SCR-002), so it does
+     not end the load. This condition is `source_suggested`.
 2. The client sent 60 `client_tick_end` packets after the packet.
 
 When condition 1 ends the load, the client sends `player_loaded` in that client tick. The packet

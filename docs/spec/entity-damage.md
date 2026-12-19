@@ -199,7 +199,8 @@ true, the hit is rejected and the procedure stops.
 4. The damage type has the tag `is_fall` and the entity type is in `fall_damage_immune`.
 5. For a player, a test of DMG-PLR-001 is true. Two of these tests read the causing entity: the
    game rule `pvp` and the friendly fire of a team (`player-attack.md`, ATK-TGT-004).
-6. The entity is in the dying state (section 8).
+6. The entity is in the dying state (section 8). This includes an entity with the health 0 that
+   no hit killed (DMG-DTH-006).
 7. The damage type has the tag `is_fire` and the entity has the effect `fire_resistance`.
 
 Provenance: `source_suggested_black_box_confirmed`; step 5 as DMG-PLR-001. Kind: semantic.
@@ -686,8 +687,23 @@ Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: 
 is the only authority for the health and the dying state. This state holds the health, the
 absorption, the last amount, the damage cooldown, the hurt time and the death time. No second copy
 of the health or of the pose exists. The tracker reads the entity data entries 6 (pose) and 9
-(health) from this state. The pose `dying` follows from the dying state. The grid tests the alive
+(health) from this state. The pose `dying` follows from the death of DMG-DTH-001, not from the
+health 0 alone (DMG-DTH-006). The grid tests the alive
 state for the flag `pushable`.
+
+**DMG-DTH-006** (`source_suggested_black_box_confirmed`, semantic, confidence: high). A living
+entity with the health 0 is in the dying state, also when no hit killed it. An example is an
+entity that a command summons with `Health:0f`. Such an entity:
+
+- rejects each hit, also before its first tick (DMG-HIT-001 step 6). The rejected hit changes no
+  health, no idle time, no damage cooldown, no hurt time and no record. It sends no packet and
+  plays no sound;
+- does none of the steps of DMG-DTH-001. It gives no kill credit, sends no death event, drops no
+  loot and no experience, and sends no entity event 3. Its pose does not change to `dying`;
+- counts its death time and is removed as DMG-DTH-003 states.
+
+Observer: the reply of `/damage`, the health, the hurt time, the packets of the entity and the
+item entities after the removal. Experiment D18.
 
 ## 9. Packets that a client sees
 
@@ -857,9 +873,14 @@ part are 10 ticks apart at the least.
 The intervals of 9 and 11 ticks are the behaviour of the game, and mcrs keeps them. They follow
 from the two parts of the tick of a player, so they are not a deviation.
 
-Provenance: `source_suggested`; `black_box_confirmed` for a frozen tick (D16, the probe scenario
-`tools/mcrs_minecraft_probe/scenarios/frozen_vitals.json`). Kind: semantic; deviation for a hit of another entity (`player-attack.md`, ATK-DEV-007).
-Confidence: medium; high for a frozen tick.
+Experiment D17 shows both intervals. In D17, a hit of a tick function has the place of a hit of
+the packet phase: it comes before both parts of the tick of the player (DMG-ORD-004). A mob in the
+same experiment shows the interval 10 in both directions (DMG-HIT-006).
+
+Provenance: `source_suggested_black_box_confirmed` (D17); `black_box_confirmed` for a frozen tick
+(D16, the probe scenario `tools/mcrs_minecraft_probe/scenarios/frozen_vitals.json`). Kind:
+semantic; deviation for a hit of another entity (`player-attack.md`, ATK-DEV-007). Confidence:
+high.
 
 ## 11. The place of damage in the tick
 
@@ -1108,7 +1129,9 @@ Kind: semantic. Confidence: medium.
 ## 15. Experiments
 
 The experiments ran on a vanilla dedicated server. D1 to D15 ran through its console. D16 ran in
-a probe scenario with two clients. The rules cite the experiments as D1 to D16.
+a probe scenario with two clients. D17 and D18 ran through the console, with one offline client
+that answers only the keep-alive. D17 also used a data pack with a tick function. The rules cite
+the experiments as D1 to D18.
 
 | Id | Steps | Rules |
 |----|-------|-------|
@@ -1128,3 +1151,5 @@ a probe scenario with two clients. The rules cite the experiments as D1 to D16.
 | D14 | Freeze the tick. Kill a pig with `/damage … 100 minecraft:generic`. Put a pig with `Health:1f` on `magma_block` in a cell of 1 × 1 blocks, and summon a pig with `Health:1f` inside `stone`. Step one tick at a time. Read `Health` and `DeathTime` by UUID. The pig of the command has the death time 1 after the first step and is gone after the 20th step. The pig on magma dies in the second step with the death time 0, has 1 after the third step and is gone after the 22nd step. The pig in the stone dies in the first step with the death time 1. | DMG-DTH-003 |
 | D15 | Freeze the tick. Summon 25 pigs into each of two cells of 1 × 1 blocks on `honey_block`, with `max_entity_cramming` 24. Kill one pig of the first cell with `/damage … 100 minecraft:generic`. Step 18 ticks. Read `Health` of each pig. In the first cell, each of the 24 live pigs keeps 10 health. In the second cell, each pig took at least one crowd hit. | DMG-CRW-002 |
 | D16 | Join two clients A and B, and put B in survival mode. Set `natural_health_regeneration` to false. Summon a pig with `NoAI`. Freeze the tick. Hit B and the pig with `/damage … 2 minecraft:generic`. Wait 2.5 seconds, read `HurtTime`, and hit both again. Then kill both. Wait for `remove_entities` for B at A, then wait 2.5 seconds more. Read the pig by UUID. The hurt time of B is 0, and the second hit on B is accepted. The hurt time of the pig stays 10, and the second hit on the pig is rejected. A receives `remove_entities` for B. The pig stays in the world with health 0 and the death time 0. The scenario is `tools/mcrs_minecraft_probe/scenarios/frozen_vitals.json`, and the trace is `tools/mcrs_minecraft_probe/traces/frozen_vitals.json`. | DMG-PLR-002, DMG-DTH-003, `command-tick.md` CMD-TICK-012 |
+| D17 | Join a client P in survival mode, set `natural_health_regeneration` to false, and summon a pig with `NoAI` near P. Add a data pack whose tick function counts the ticks, then reads `Health` and `HurtTime` of P and of the pig, then acts at set counts. In tick 20, fill the two blocks of P and the block of the pig with stone. Both blocks of P keep its pose, so its eye stays in the stone. In tick 21, clear the blocks, and from tick 21 to 40 hit P and the pig with `/damage … 1 minecraft:generic` in each tick. In tick 60, hit both with `/damage … 2 minecraft:generic`, then fill the blocks with stone until tick 72. P takes the wall hit in tick 20 and the first accepted function hit in tick 31. The pig takes them in tick 20 and in tick 30. After the function hit in tick 60, P takes the first accepted wall hit in tick 69, and the pig in tick 70. | DMG-PLR-002, DMG-HIT-006 |
+| D18 | After D17, summon a pig with `NoAI` and `Health:0f`. In the same console batch, hit it with `/damage … 2 minecraft:generic`, and read `Health`, `HurtTime` and `DeathTime`. After 0.4 seconds, read `DeathTime` and hit it again. After 2 seconds, test for the pig, for item entities and for experience orbs. Record the packets of the pig at the client of D17. Both hits fail with the reply of an invulnerable target. The health and the hurt time stay 0, and the death time counts. The client gets no `damage_event`, no entity event 3 and no change of the pose. It gets the entity event 60 and `remove_entities` about 1 second after the summon. No item entity and no experience orb exist. | DMG-DTH-006, DMG-HIT-001 |
