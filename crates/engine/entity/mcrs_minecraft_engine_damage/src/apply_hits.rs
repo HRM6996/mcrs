@@ -223,7 +223,12 @@ fn apply_group(
                 position: request.position,
                 source,
             });
-            dead.push(order.target);
+            if let Err(at) = dead.binary_search(&order.target) {
+                dead.push(order.target);
+                if let Some(tail) = dead.get_mut(at..) {
+                    tail.rotate_right(1);
+                }
+            }
         }
     }
 }
