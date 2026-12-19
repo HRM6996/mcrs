@@ -1,10 +1,9 @@
-use alloc::vec::Vec;
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::{Has, With};
-use bevy_ecs::system::{Commands, Local, Query, Res};
+use bevy_ecs::system::{Commands, Query, Res};
 use mcrs_minecraft_engine_bus::{GameTime, OutboundPlayerPacket, PacketPayload};
 use mcrs_minecraft_engine_damage::{Health, HealthRequest, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
@@ -62,13 +61,8 @@ pub(crate) fn respawn_players(
     mut changes: MessageWriter<ChangeDimensionRequest>,
     mut health: MessageWriter<HealthRequest>,
     mut commands: Commands,
-    mut batch: Local<Vec<RespawnRequest>>,
 ) {
-    batch.clear();
-    batch.extend(requests.read().copied());
-    batch.sort_by_key(|request| request.player);
-    let mut respawned = None;
-    for request in &batch {
+    for request in requests.read() {
         let Ok((
             current,
             mut file_state,
@@ -100,10 +94,6 @@ pub(crate) fn respawn_players(
             );
             continue;
         };
-        if respawned == Some(request.player) {
-            continue;
-        }
-        respawned = Some(request.player);
         health.write(HealthRequest::reset(request.player, max_health(attributes)));
         reset_file_state(&mut file_state);
         if let Some(mut sprinting) = sprinting {
