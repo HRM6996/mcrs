@@ -23,6 +23,7 @@ use mcrs_minecraft_mob_ai::MobAi;
 use mcrs_minecraft_mob_ai::Turn;
 use mcrs_minecraft_mob_ai::is_full_evaluation;
 use mcrs_minecraft_mob_view::Intents;
+use mcrs_minecraft_motion_state::Steering;
 use mcrs_minecraft_random::WorldSeed;
 
 use crate::AiBody;
@@ -47,6 +48,7 @@ type Thinkers<'w, 's, A> = Query<
         Has<MotionHold>,
         &'static mut AiBody,
         &'static mut MobIntent,
+        &'static mut Steering,
         &'static mut MobAiState<A>,
     ),
 >;
@@ -59,6 +61,7 @@ type Thinker<'a, A> = (
     bool,
     Mut<'a, AiBody>,
     Mut<'a, MobIntent>,
+    Mut<'a, Steering>,
     Mut<'a, MobAiState<A>>,
 );
 
@@ -118,7 +121,7 @@ where
     A: MobAi + Send + Sync + 'static,
 {
     fn think(&self, thinker: Thinker<'_, A>) {
-        let (id, state, vitals, hits, held, body, mut intent, mob_ai) = thinker;
+        let (id, state, vitals, hits, held, body, mut intent, mut steering, mob_ai) = thinker;
         let sensed = Sensed {
             state: &state.0,
             vitals,
@@ -155,8 +158,10 @@ where
             mob_ai.into_inner().0.evaluate(&turn, &mut intents);
             body.apply(&intents, sensed.state);
         }
-        if let Some(steered) = body.steer(&self.world, self.tick, sensed) {
+        let mut next = *steering;
+        if let Some(steered) = body.steer(&self.world, self.tick, sensed, &mut next) {
             intent.set_if_neq(steered);
         }
+        steering.set_if_neq(next);
     }
 }

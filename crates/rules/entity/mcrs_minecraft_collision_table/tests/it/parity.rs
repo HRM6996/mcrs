@@ -14,6 +14,7 @@ use mcrs_minecraft_entity_key::EntityId;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_key::KeyedStream;
 use mcrs_minecraft_entity_tick::EntityState;
+use mcrs_minecraft_entity_tick::Moving;
 use mcrs_minecraft_entity_tick::Side;
 use mcrs_minecraft_entity_tick::tick_entity;
 use mcrs_minecraft_motion_state::MotionRow;
@@ -77,8 +78,11 @@ fn replay(
             tick_entity(
                 view,
                 SERVER,
-                &entity.row,
-                &mut entity.state,
+                Moving {
+                    kind: &entity.row,
+                    state: &mut entity.state,
+                    steering: None,
+                },
                 true,
                 &mut actions,
                 &mut scratch,

@@ -48,11 +48,15 @@ fn position(scene: &TestScene, entity: Entity) -> DVec3 {
     scene.state(entity).expect("the pig stays").body.position
 }
 
-fn steer(scene: &mut TestScene, entity: Entity, intent: MobIntent) {
+fn turn(scene: &mut TestScene, entity: Entity, intent: MobIntent) {
     let world = scene.app.world_mut();
     *world
         .get_mut::<MobIntent>(entity)
         .expect("a mob takes intents") = intent;
+}
+
+fn steer(scene: &mut TestScene, entity: Entity, steering: Steering) {
+    scene.app.world_mut().entity_mut(entity).insert(steering);
 }
 
 fn walker(scene: &mut TestScene, key: u128) -> Entity {
@@ -127,7 +131,7 @@ fn psh_two_pigs_in_one_point_push_each_other_apart_on_the_floor() {
 }
 
 #[test]
-fn an_intent_steers_a_pig_before_its_step() {
+fn steering_moves_a_pig_in_its_step() {
     let mut scene = TestScene::new(1, 0, 0, 1);
     let start = DVec3::new(5.5, f64::from(FLOOR), 5.5);
     let pig = pig(&mut scene, 2, start);
@@ -142,11 +146,11 @@ fn an_intent_steers_a_pig_before_its_step() {
 
     for _ in 0..20 {
         let intent = MobIntent {
-            steering: Some(forward),
             yaw: Some(0.0),
             ..MobIntent::default()
         };
-        steer(&mut scene, pig, intent);
+        turn(&mut scene, pig, intent);
+        steer(&mut scene, pig, forward);
         scene.step();
     }
 
@@ -158,25 +162,22 @@ fn an_intent_steers_a_pig_before_its_step() {
 }
 
 #[test]
-fn an_intent_that_steers_a_resting_walker_wakes_it() {
+fn steering_wakes_a_resting_walker() {
     let mut scene = TestScene::new(1, 2, 0, 7);
     let standing = walker(&mut scene, 1);
     for _ in 0..60 {
         scene.step();
     }
     let start = position(&scene, standing);
-    let intent = MobIntent {
-        steering: Some(Steering {
-            input: MoveInput {
-                forward: 1.0,
-                ..MoveInput::default()
-            },
-            jump: false,
-            speed: 0.1,
-        }),
-        ..MobIntent::default()
+    let steering = Steering {
+        input: MoveInput {
+            forward: 1.0,
+            ..MoveInput::default()
+        },
+        jump: false,
+        speed: 0.1,
     };
-    steer(&mut scene, standing, intent);
+    steer(&mut scene, standing, steering);
     for _ in 0..5 {
         scene.step();
     }
@@ -203,7 +204,7 @@ fn an_intent_that_only_turns_the_head_publishes_a_move() {
         head_yaw: Some(45.0),
         ..MobIntent::default()
     };
-    steer(&mut scene, standing, intent);
+    turn(&mut scene, standing, intent);
     scene.step();
     assert!(moved(&scene), "the turn of the head reaches the viewers");
 }

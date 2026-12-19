@@ -90,40 +90,41 @@ impl TestScene {
             let key = EntityUuid::from_u128(u128::from(index));
             let x = rng.range(-range, range);
             let z = rng.range(-range, range);
-            let (motion, body, living) = if index < walkers {
+            let (motion, body, living, steering) = if index < walkers {
                 let motion = MotionRow::zombie();
                 let mut living = Living::of(&motion);
                 living.orientation.yaw = rng.range(0.0, 360.0) as f32;
-                if index % 2 == 0 {
-                    living.steering = Some(Steering {
-                        input: MoveInput {
-                            forward: 1.0,
-                            ..MoveInput::default()
-                        },
-                        jump: false,
-                        speed: 0.1,
-                    });
-                }
+                let steering = (index % 2 == 0).then_some(Steering {
+                    input: MoveInput {
+                        forward: 1.0,
+                        ..MoveInput::default()
+                    },
+                    jump: false,
+                    speed: 0.1,
+                });
                 let body = Body {
                     position: DVec3::new(x, f64::from(FLOOR), z),
                     ..Body::default()
                 };
-                (motion, body, Some(living))
+                (motion, body, Some(living), steering)
             } else {
                 let body = Body {
                     position: DVec3::new(x, f64::from(FLOOR) + rng.range(0.0, 8.0), z),
                     velocity: DVec3::new(rng.range(-0.1, 0.1), 0.2, rng.range(-0.1, 0.1)),
                     ..Body::default()
                 };
-                (MotionRow::item(), body, None)
+                (MotionRow::item(), body, None, None)
             };
             let mut state = EntityState::new(key, body, living);
             state.phase = (index % 4) as u8;
-            spawns.push((EntityId(u64::from(index)), state, motion));
+            spawns.push((EntityId(u64::from(index)), state, motion, steering));
         }
-        spawns.sort_by_key(|(_, state, _)| (TileKey::at(state.body.position), state.key));
-        for (id, state, motion) in spawns {
-            scene.spawn(id, state, motion);
+        spawns.sort_by_key(|(_, state, _, _)| (TileKey::at(state.body.position), state.key));
+        for (id, state, motion, steering) in spawns {
+            let entity = scene.spawn(id, state, motion);
+            if let Some(steering) = steering {
+                scene.app.world_mut().entity_mut(entity).insert(steering);
+            }
         }
         scene
     }
@@ -352,7 +353,13 @@ impl TestScene {
             .collect();
         let pigs = scene.spawn_pigs(&positions);
         match input {
-            SpreadInput::HalfSteered => scene.steered = pigs.iter().step_by(2).copied().collect(),
+            SpreadInput::HalfSteered => {
+                scene.steered = pigs.iter().step_by(2).copied().collect();
+                let world = scene.app.world_mut();
+                for &pig in &scene.steered {
+                    world.entity_mut(pig).insert(Steering::default());
+                }
+            }
             SpreadInput::None => {}
             SpreadInput::Decayed => scene.decay_input(&pigs),
         }
@@ -415,19 +422,19 @@ impl TestScene {
             let Some(living) = state.living else {
                 continue;
             };
+            if let Some(mut steering) = world.get_mut::<Steering>(entity) {
+                let mut next = *steering;
+                next.decay();
+                next.input.forward = 1.0;
+                next.jump = false;
+                next.speed = living.attributes.movement_speed as f32;
+                steering.set_if_neq(next);
+            }
             let Some(mut intent) = world.get_mut::<MobIntent>(entity) else {
                 continue;
             };
             let yaw = (state.key.as_u128() % 360) as u32 + turn;
             intent.set_if_neq(MobIntent {
-                steering: Some(Steering {
-                    input: MoveInput {
-                        forward: 1.0,
-                        ..MoveInput::default()
-                    },
-                    jump: false,
-                    speed: living.attributes.movement_speed as f32,
-                }),
                 yaw: Some((yaw % 360) as f32),
                 ..MobIntent::default()
             });
@@ -471,12 +478,13 @@ impl TestScene {
     fn decay_input(&mut self, pigs: &[Entity]) {
         let world = self.app.world_mut();
         for &pig in pigs {
-            let Some(mut state) = world.get_mut::<MotionState>(pig) else {
-                continue;
-            };
-            if let Some(living) = state.0.living.as_mut() {
-                living.input.sideways = DECAYED_SIDEWAYS;
-            }
+            world.entity_mut(pig).insert(Steering {
+                input: MoveInput {
+                    sideways: DECAYED_SIDEWAYS,
+                    ..MoveInput::default()
+                },
+                ..Steering::default()
+            });
         }
     }
 

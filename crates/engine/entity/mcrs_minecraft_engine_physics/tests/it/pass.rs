@@ -19,6 +19,7 @@ use mcrs_minecraft_entity_key::TileKey;
 use mcrs_minecraft_entity_key::WriterKey;
 use mcrs_minecraft_entity_tick::EntityState;
 use mcrs_minecraft_entity_tick::Rest;
+use mcrs_minecraft_motion_state::Steering;
 
 const TICKS: u64 = 60;
 
@@ -38,12 +39,12 @@ fn dense_scene(order: SpawnOrder) -> TestScene {
     let mut scene = TestScene::new(2, 400, 400, 7);
     if order == SpawnOrder::Reverse {
         let world = scene.app.world_mut();
-        let mut query = world.query::<(&MotionState, &MotionKind, &MotionId)>();
+        let mut query = world.query::<(&MotionState, &MotionKind, &MotionId, Option<&Steering>)>();
         let mut bodies: Vec<_> = query
             .iter(world)
-            .map(|(state, kind, id)| (state.0, kind.0, id.0))
+            .map(|(state, kind, id, steering)| (state.0, kind.0, id.0, steering.copied()))
             .collect();
-        bodies.sort_by_key(|(state, _, _)| std::cmp::Reverse(state.key));
+        bodies.sort_by_key(|(state, _, _, _)| std::cmp::Reverse(state.key));
         let entities: Vec<_> = scene
             .states()
             .into_iter()
@@ -52,8 +53,11 @@ fn dense_scene(order: SpawnOrder) -> TestScene {
         for entity in entities {
             scene.app.world_mut().despawn(entity);
         }
-        for (state, kind, id) in bodies {
-            scene.spawn(id, state, kind);
+        for (state, kind, id, steering) in bodies {
+            let entity = scene.spawn(id, state, kind);
+            if let Some(steering) = steering {
+                scene.app.world_mut().entity_mut(entity).insert(steering);
+            }
         }
     }
     scene

@@ -26,6 +26,7 @@ use mcrs_minecraft_engine_tick::tick_runs_normally;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_data_key::registry_keys::DamageType;
 use mcrs_minecraft_mob_ai::MobAi;
+use mcrs_minecraft_motion_state::Steering;
 use mcrs_minecraft_random::WorldSeed;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource::TagKey;
@@ -187,7 +188,7 @@ fn admit_ai<A>(
                 Some((_, release)) => release(&mut mob),
                 None => {}
             }
-            mob.insert(bundle);
+            mob.insert(bundle).insert_if_new(Steering::default());
         });
 }
 

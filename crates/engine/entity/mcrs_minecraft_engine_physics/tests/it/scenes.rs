@@ -10,6 +10,7 @@ use mcrs_minecraft_engine_mob_ai::AiBody;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
 use mcrs_minecraft_entity_tick::EntityState;
 use mcrs_minecraft_entity_tick::Rest;
+use mcrs_minecraft_motion_state::Steering;
 
 const TICKS: u32 = 200;
 const SEED: u64 = 11;
@@ -19,7 +20,7 @@ const PENS_MOBS: u32 = 600;
 const SPREAD_GOLDEN: u64 = 12_141_512_596_380_587_842;
 const PENS_GOLDEN: u64 = 8_278_904_590_443_404_734;
 const AT_REST_GOLDEN: u64 = 15_126_332_388_632_063_777;
-const AT_REST_WITH_INPUT_GOLDEN: u64 = 9_171_871_183_818_378_308;
+const AT_REST_WITH_INPUT_GOLDEN: u64 = 8_334_989_143_493_114_934;
 
 fn use_threads(threads: usize) {
     ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(threads).build());
@@ -53,7 +54,7 @@ fn assert_golden_at_rest(scene: TestScene, golden: u64) {
     assert!(
         states
             .iter()
-            .all(|(state, _)| matches!(state.rest, Rest::Resting(_))),
+            .all(|hashed| matches!(hashed.state.rest, Rest::Resting(_))),
         "the scene measures a world in which each body is at rest"
     );
     assert_eq!(
@@ -63,14 +64,24 @@ fn assert_golden_at_rest(scene: TestScene, golden: u64) {
     );
 }
 
-fn states(scene: &mut TestScene) -> Vec<(EntityState, Option<Vitals>)> {
+struct Hashed {
+    state: EntityState,
+    steering: Steering,
+    vitals: Option<Vitals>,
+}
+
+fn states(scene: &mut TestScene) -> Vec<Hashed> {
     let world = scene.app.world_mut();
-    let mut query = world.query::<(&MotionState, Option<&Vitals>)>();
-    let mut states: Vec<(EntityState, Option<Vitals>)> = query
+    let mut query = world.query::<(&MotionState, Option<&Steering>, Option<&Vitals>)>();
+    let mut states: Vec<Hashed> = query
         .iter(world)
-        .map(|(state, vitals)| (state.0, vitals.copied()))
+        .map(|(state, steering, vitals)| Hashed {
+            state: state.0,
+            steering: steering.copied().unwrap_or_default(),
+            vitals: vitals.copied(),
+        })
         .collect();
-    states.sort_by_key(|(state, _)| state.key);
+    states.sort_by_key(|hashed| hashed.state.key);
     states
 }
 
@@ -78,15 +89,20 @@ fn state_hash(scene: &mut TestScene) -> u64 {
     hash_states(&states(scene))
 }
 
-fn hash_states(states: &[(EntityState, Option<Vitals>)]) -> u64 {
+fn hash_states(states: &[Hashed]) -> u64 {
     let mut hasher = DefaultHasher::new();
-    for (state, vitals) in states {
-        hash_state(&mut hasher, state, vitals.as_ref());
+    for hashed in states {
+        hash_state(&mut hasher, hashed);
     }
     hasher.finish()
 }
 
-fn hash_state(hasher: &mut DefaultHasher, state: &EntityState, vitals: Option<&Vitals>) {
+fn hash_state(hasher: &mut DefaultHasher, hashed: &Hashed) {
+    let Hashed {
+        state,
+        steering,
+        vitals,
+    } = hashed;
     hasher.write_u128(state.key.as_u128());
     let body = &state.body;
     for vector in [body.position, body.velocity, body.stuck] {
@@ -109,11 +125,16 @@ fn hash_state(hasher: &mut DefaultHasher, state: &EntityState, vitals: Option<&V
     hasher.write_u64(body.fall_distance.to_bits());
     state.living.is_some().hash(hasher);
     if let Some(living) = &state.living {
-        let input = living.input;
-        for component in [input.sideways, input.vertical, input.forward, living.speed] {
+        let input = steering.input;
+        for component in [
+            input.sideways,
+            input.vertical,
+            input.forward,
+            steering.speed,
+        ] {
             hasher.write_u32(component.to_bits());
         }
-        living.jump.hash(hasher);
+        steering.jump.hash(hasher);
         living.jump_delay.hash(hasher);
         living.in_powder_snow.hash(hasher);
         let orientation = living.orientation;
@@ -230,7 +251,7 @@ mod exhaustive {
     const SPREAD_GOLDEN: u64 = 7_067_200_554_512_820_009;
     const PENS_GOLDEN: u64 = 15_449_418_471_964_225_784;
     const AT_REST_GOLDEN: u64 = 10_741_945_486_867_961_278;
-    const AT_REST_WITH_INPUT_GOLDEN: u64 = 9_775_511_983_779_825_999;
+    const AT_REST_WITH_INPUT_GOLDEN: u64 = 14_421_071_785_520_566_388;
 
     #[test]
     fn the_full_spread_scene_ends_on_the_golden_state_at_1_thread() {

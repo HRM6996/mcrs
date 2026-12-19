@@ -47,7 +47,7 @@ use mcrs_minecraft_motion_state::Body;
 use mcrs_minecraft_motion_state::CORPSE_REMOVAL_TICKS;
 use mcrs_minecraft_motion_state::Living;
 use mcrs_minecraft_motion_state::MotionRow;
-use mcrs_minecraft_motion_state::MoveInput;
+use mcrs_minecraft_motion_state::Steering;
 use mcrs_voxel::BlockStateId;
 use mcrs_voxel::LocalPos;
 use mcrs_voxel::SectionPos;
@@ -76,6 +76,7 @@ type Moving<'a> = (
     &'a MotionKind,
     Mut<'a, StepOutcome>,
     Option<Mut<'a, MobIntent>>,
+    Option<&'a Steering>,
     Option<&'a MotionId>,
     Option<&'a Vitals>,
     bool,
@@ -104,6 +105,7 @@ pub struct MotionStep<'w, 's> {
             &'static MotionKind,
             &'static mut StepOutcome,
             Option<&'static mut MobIntent>,
+            Option<&'static Steering>,
             Option<&'static MotionId>,
             Option<&'static Vitals>,
             Has<MotionHold>,
@@ -184,12 +186,13 @@ struct Stepping<'a> {
     own: Option<GridRow>,
     start: Body,
     looked: Option<[u32; 3]>,
+    steering: Option<&'a Steering>,
     wake: bool,
     external: bool,
 }
 
 fn step<W: CollisionWorld>(
-    (entity, mut state, kind, mut outcome, intent, id, vitals, held): Moving<'_>,
+    (entity, mut state, kind, mut outcome, intent, steering, id, vitals, held): Moving<'_>,
     pass: &PassInput<'_, W>,
     scratch: &mut Scratch,
     actions: &mut Vec<BlockAction>,
@@ -209,7 +212,9 @@ fn step<W: CollisionWorld>(
     let motion = &mut state.bypass_change_detection().0;
     let looked = motion.living.as_ref().map(rotations);
     let flags = living_flags(vitals);
-    if steer(motion, vitals, intent.as_deref()) || vitals.is_some_and(Vitals::is_counting) {
+    let steering = steering.filter(|_| vitals.is_none_or(Vitals::is_alive));
+    if steer(motion, vitals, intent.as_deref(), steering) || vitals.is_some_and(Vitals::is_counting)
+    {
         motion.rest = Rest::Awake;
     }
     if let Some(mut intent) = intent {
@@ -223,6 +228,7 @@ fn step<W: CollisionWorld>(
         own: id.and_then(|id| grid_row(motion, &kind.0, id.0, flags)),
         start,
         looked,
+        steering,
         wake: written || pass.stirred.wakes(TileKey::at(start.position)),
         external,
     };
@@ -303,7 +309,12 @@ fn drift<W: CollisionWorld>(
         return skipped(motion);
     }
     let view = View::new(&cache, &NoBodies, pass.tables);
-    let kernel = tick_entity(view, pass.side, &kind.0, motion, wake, actions, scratch);
+    let moving = mcrs_minecraft_entity_tick::Moving {
+        kind: &kind.0,
+        state: motion,
+        steering: None,
+    };
+    let kernel = tick_entity(view, pass.side, moving, wake, actions, scratch);
     actions.clear();
     motion.age = motion.age.wrapping_add(1);
     let stepped_at = Some(pass.tick);
@@ -354,7 +365,12 @@ fn simulate<W: CollisionWorld>(
         pass.crowds.push(crowd);
     }
     let view = View::new(cache, pass.grid, pass.tables);
-    let kernel = tick_entity(view, pass.side, at.kind, motion, at.wake, actions, scratch);
+    let moving = mcrs_minecraft_entity_tick::Moving {
+        kind: at.kind,
+        state: motion,
+        steering: at.steering,
+    };
+    let kernel = tick_entity(view, pass.side, moving, at.wake, actions, scratch);
     actions.clear();
     let body = motion.body;
     let changed = !same_bits(&at.start, &body) || turned(at, motion);
@@ -425,29 +441,25 @@ fn expire(at: &Stepping<'_>, motion: &EntityState, vitals: Option<&Vitals>) -> O
     })
 }
 
-fn steer(motion: &mut EntityState, vitals: Option<&Vitals>, intent: Option<&MobIntent>) -> bool {
+fn steer(
+    motion: &mut EntityState,
+    vitals: Option<&Vitals>,
+    intent: Option<&MobIntent>,
+    steering: Option<&Steering>,
+) -> bool {
     let Some(living) = motion.living.as_mut() else {
         return false;
     };
     if vitals.is_some_and(|vitals| !vitals.is_alive()) {
-        living.steering = None;
-        living.input = MoveInput::default();
-        living.jump = false;
         return false;
     }
-    let Some(intent) = intent else {
-        return false;
-    };
-    apply_intent(intent, living);
-    intent
-        .steering
-        .is_some_and(|steering| steering.input.length_squared() >= STILL_INPUT || steering.jump)
+    if let Some(intent) = intent {
+        apply_intent(intent, living);
+    }
+    steering.is_some_and(|steering| steering.input.length_squared() >= STILL_INPUT || steering.jump)
 }
 
 fn apply_intent(intent: &MobIntent, living: &mut Living) {
-    if intent.steering.is_some() {
-        living.steering = intent.steering;
-    }
     let turns = [
         (intent.yaw, &mut living.orientation.yaw),
         (intent.pitch, &mut living.orientation.pitch),
