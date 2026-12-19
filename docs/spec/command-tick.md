@@ -295,7 +295,8 @@ on a new server, run `tick step stop`. The reply is "No tick step in progress".
 
 Provenance: `source_suggested`; `black_box_confirmed` for the counters of a player and of a mob.
 Kind: semantic. Confidence: high. Experiment: see CMD-TICK-010. A pig that falls keeps its
-position while the game is frozen. Experiment D16 of `entity-damage.md` gives the counters.
+position while the game is frozen. Experiment D16 of `entity-damage.md` gives the counters, in the probe scenario
+`tools/mcrs_minecraft_probe/scenarios/frozen_vitals.json`.
 
 ### CMD-TICK-013: The tick state packets
 

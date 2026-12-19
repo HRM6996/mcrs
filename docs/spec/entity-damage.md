@@ -836,14 +836,20 @@ Both parts run in each server tick, also when the client sends no move. Both par
 frozen tick (`command-tick.md`, CMD-TICK-012). Thus, in one server tick, the decrease of the
 damage cooldown comes after the hits of the packet phase. It comes before each own hit of the
 server part. Examples are the hits of the base entity tick (`environment-damage.md`, ENV-ORD-001),
-the block effects and the hunger.
+the block effects and the hunger. In mcrs, the decrease also comes after each hit of another
+entity on the player (`player-attack.md`, ATK-DEV-007). Such a hit thus has the place of a hit of
+the packet phase in the intervals below.
 
 Let a full hit of the packet phase occur in tick `T`. Then an own hit of the server part can be a
 full hit in tick `T + 9`. Let a full own hit of the server part occur in tick `T`. Then a hit of
 the packet phase can be a full hit in tick `T + 11` at the earliest. Two full hits of the same
 part are 10 ticks apart at the least.
 
-Provenance: `source_suggested`; `black_box_confirmed` for a frozen tick (D16). Kind: semantic.
+The intervals of 9 and 11 ticks are the behaviour of the game, and mcrs keeps them. They follow
+from the two parts of the tick of a player, so they are not a deviation.
+
+Provenance: `source_suggested`; `black_box_confirmed` for a frozen tick (D16, the probe scenario
+`tools/mcrs_minecraft_probe/scenarios/frozen_vitals.json`). Kind: semantic; deviation for a hit of another entity (`player-attack.md`, ATK-DEV-007).
 Confidence: medium; high for a frozen tick.
 
 ## 11. The place of damage in the tick
@@ -867,7 +873,9 @@ states the place of a hit of a command.
 In the pass, a hit from another entity applies in the apply step of the tick that wrote it
 (PHY-CMP-015, AIT-RFX-006). That apply step comes after the tick of each entity of the pass, and
 before the server sends the changes of the tick. Thus the target does its own tick with the health
-from before such a hit. The update of the same tick sends the new health.
+from before such a hit. The update of the same tick sends the new health. On a player, that apply
+step comes before the decrease of the damage cooldown of DMG-PLR-002 (`player-attack.md`,
+ATK-DEV-007).
 
 The order is visible. An entity that lands on magma takes the `hot_floor` hit first, as a full
 hit. The fall hit of the same tick is then a partial hit, so the damage event names `hot_floor`.
@@ -1058,8 +1066,10 @@ Confidence: medium.
   on the order of the births and the loads. The writer key is total and fixed.
   Thus, for the writes that reach the same apply step, the result does not depend on the thread
   count.
-  In the reference, a hit from an entity that ticks before the target sees the damage cooldown
-  before the decrease of DMG-HIT-006. In mcrs, it sees the cooldown after that decrease. Example:
+  For a target that is not a player, a hit from an entity that ticks before the target sees the
+  damage cooldown before the decrease of DMG-HIT-006 in the reference. In mcrs, it sees the
+  cooldown after that decrease. `player-attack.md`, ATK-DEV-007, states the case of a player
+  target. Example:
   the cooldown is 11 and the last amount is 10. In the reference, an external hit of 5 is rejected,
   and the own hit of 2 is then full: the health changes by 2. In mcrs, both hits see the cooldown
   10: the health changes by 5.
@@ -1086,17 +1096,11 @@ Confidence: medium.
   `trident` and `wind_charge`. The own hit procedure of the ender dragon reads it. No rule states it.
 - **U5.** The hoglin, the zoglin, the ravager and the player change the reaction of DMG-SHD-003
   step 2. No rule states these changes. The disable of a shield by an attack is also not stated.
-- **U6.** In the reference, the two parts of the tick of a player (DMG-PLR-002) give 9 or 11 ticks
-  between two full hits of different parts. Is this interval a rule of the kind semantic, or a
-  deviation with one decrease before each hit of the tick? The owner decides.
-- **U7.** In the reference, a hit on a player from another entity of the tick list reads the damage
-  cooldown before the decrease of DMG-PLR-002 when that entity ticks before the player. It reads
-  the cooldown after the decrease when that entity ticks after the player. In the pass, does the
-  apply step come before or after that decrease? DMG-DEV-004 does not decide it for a player.
 
 ## 15. Experiments
 
-The experiments ran on a vanilla dedicated server through its console. The rules cite them as D1 to D16.
+The experiments ran on a vanilla dedicated server. D1 to D15 ran through its console. D16 ran in
+a probe scenario with two clients. The rules cite the experiments as D1 to D16.
 
 | Id | Steps | Rules |
 |----|-------|-------|
@@ -1115,4 +1119,4 @@ The experiments ran on a vanilla dedicated server through its console. The rules
 | D13 | With the client of D9, hit a zombified piglin with `cramming` 6, then kill it with `cramming` 100. Decode each `sound` packet by the registry `minecraft:sound_event`. | DMG-NET-003, DMG-NET-007 |
 | D14 | Freeze the tick. Kill a pig with `/damage … 100 minecraft:generic`. Put a pig with `Health:1f` on `magma_block` in a cell of 1 × 1 blocks, and summon a pig with `Health:1f` inside `stone`. Step one tick at a time. Read `Health` and `DeathTime` by UUID. The pig of the command has the death time 1 after the first step and is gone after the 20th step. The pig on magma dies in the second step with the death time 0, has 1 after the third step and is gone after the 22nd step. The pig in the stone dies in the first step with the death time 1. | DMG-DTH-003 |
 | D15 | Freeze the tick. Summon 25 pigs into each of two cells of 1 × 1 blocks on `honey_block`, with `max_entity_cramming` 24. Kill one pig of the first cell with `/damage … 100 minecraft:generic`. Step 18 ticks. Read `Health` of each pig. In the first cell, each of the 24 live pigs keeps 10 health. In the second cell, each pig took at least one crowd hit. | DMG-CRW-002 |
-| D16 | Join two clients A and B, and put B in survival mode. Set `natural_health_regeneration` to false. Summon a pig with `NoAI`. Freeze the tick. Hit B and the pig with `/damage … 2 minecraft:generic`. Wait 2.5 seconds, read `HurtTime`, and hit both again. Then kill both. Wait for `remove_entities` for B at A, then wait 2.5 seconds more. Read the pig by UUID. The hurt time of B is 0, and the second hit on B is accepted. The hurt time of the pig stays 10, and the second hit on the pig is rejected. A receives `remove_entities` for B. The pig stays in the world with health 0 and the death time 0. | DMG-PLR-002, DMG-DTH-003, `command-tick.md` CMD-TICK-012 |
+| D16 | Join two clients A and B, and put B in survival mode. Set `natural_health_regeneration` to false. Summon a pig with `NoAI`. Freeze the tick. Hit B and the pig with `/damage … 2 minecraft:generic`. Wait 2.5 seconds, read `HurtTime`, and hit both again. Then kill both. Wait for `remove_entities` for B at A, then wait 2.5 seconds more. Read the pig by UUID. The hurt time of B is 0, and the second hit on B is accepted. The hurt time of the pig stays 10, and the second hit on the pig is rejected. A receives `remove_entities` for B. The pig stays in the world with health 0 and the death time 0. The scenario is `tools/mcrs_minecraft_probe/scenarios/frozen_vitals.json`, and the trace is `tools/mcrs_minecraft_probe/traces/frozen_vitals.json`. | DMG-PLR-002, DMG-DTH-003, `command-tick.md` CMD-TICK-012 |

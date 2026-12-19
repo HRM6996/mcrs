@@ -804,6 +804,33 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
 - **Test:** a differential test does not send, in one tick, an attack packet and a later packet that
   reads the target or the attacker of that attack.
 
+### ATK-DEV-007: A hit of another entity on a player applies before the decrease of its damage cooldown
+
+- **Rule:** `entity-damage.md`, DMG-PLR-002, DMG-ORD-001, DMG-DEV-004.
+- **Reference:** a player decreases its damage cooldown in the tick list of its dimension
+  (DMG-PLR-002 part 1). Another entity of that list hits the player in its own tick. When that
+  entity ticks before the player, the hit reads the cooldown before the decrease of that tick.
+  When that entity ticks after the player, the hit reads the cooldown after the decrease. The
+  order of the list is the order in which the entities entered it (PHY-ORD-010).
+- **mcrs:** the apply step of the pass applies each hit of another entity on a player
+  (DMG-ORD-001). The decrease of the damage cooldown of the player comes after that apply step in
+  each tick. Thus each such hit reads the cooldown before the decrease of the tick, as a hit of the
+  packet phase does. The order of the two entities does not change the result.
+- **Reason:** the pass has no tick list. The order of entry into the list depends on the births
+  and the loads of the entities. One fixed place gives the same result for each count of threads
+  and for each order of the loads.
+- **Visible to the client:** yes, only when the damage cooldown of the player is 11 before the
+  decrease of the tick. Example: a player takes a full hit of the packet phase in tick `T`. A mob
+  that ticks after the player attacks it in tick `T + 9`. In the reference, the hit reads the
+  cooldown 10 and is a full hit. In mcrs, the hit reads the cooldown 11 and is a partial hit or a
+  rejected hit (DMG-HIT-003). Thus the health, the knockback, the `hurt_animation` packet, the hurt
+  sound and the damage type of `damage_event` can differ. A mob that ticks before the player gives
+  the result of mcrs in the reference too.
+- **Bug reference:** none.
+- **Test:** a differential test does not let another entity hit a player in a tick where the
+  damage cooldown of the player is 11 before the decrease, unless the damage type has the tag
+  `bypasses_cooldown`.
+
 ## 13. Experiments
 
 The experiments ATK-E1 to ATK-E8 ran in `tools/mcrs_minecraft_probe/scenarios/player_attack.json`
