@@ -319,3 +319,37 @@ fn an_entity_queued_again_while_it_counts_counts_once_per_tick() {
         "a second hit inside the cooldown keeps one decrement for each tick"
     );
 }
+
+#[test]
+fn a_spawn_with_health_ends_the_dying_state_of_an_earlier_spawn() {
+    let mut app = scene::app(Executor::Single);
+    let entity = scene::living(&mut app, 1, 0.0);
+    scene::with_health(&mut app, entity, 10.0);
+    assert!(
+        !app.world().entity(entity).contains::<Dying>(),
+        "the dying state follows the health of the latest spawn"
+    );
+}
+
+#[test]
+fn a_reset_and_a_lethal_set_in_one_batch_start_a_fresh_death() {
+    let mut app = scene::app(Executor::Single);
+    let entity = scene::living(&mut app, 1, 10.0);
+    scene::with_initial_health(
+        &mut app,
+        entity,
+        InitialHealth {
+            death_time: 5,
+            ..InitialHealth::new(0.0)
+        },
+    );
+    let world = app.world_mut();
+    world.write_message(HealthRequest::reset(entity, 20.0));
+    world.write_message(HealthRequest::set(entity, 0.0));
+    scene::tick(&mut app);
+    assert_eq!(
+        counters(&app, entity),
+        (0, 0, Some(1)),
+        "the reset drops the old death time, and the new death counts its first tick"
+    );
+}

@@ -39,7 +39,9 @@ pub fn spawn_health(mut entity: EntityCommands, initial: InitialHealth) {
         HurtTimers::new(timers),
         HitRecord::new(HitRecordState::default()),
     ));
-    if !health.has_health() {
+    if health.has_health() {
+        entity.remove::<Dying>();
+    } else {
         entity.insert(Dying::new(
             DyingState {
                 death_time: initial.death_time,
