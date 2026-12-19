@@ -24,14 +24,14 @@ use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PlayerVitalsPlugin;
+pub struct PlayerDeathPlugin;
 
-impl Plugin for PlayerVitalsPlugin {
+impl Plugin for PlayerDeathPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<DamagePlugin>() {
             app.add_plugins(DamagePlugin);
         }
-        app.add_observer(give_spawned_player_vitals);
+        app.add_observer(give_spawned_player_health);
         app.add_systems(
             FixedUpdate,
             fill_player_invulnerability
@@ -105,7 +105,7 @@ impl Plugin for PlayerVitalsPlugin {
     }
 }
 
-fn give_spawned_player_vitals(
+fn give_spawned_player_health(
     add: On<Add<Player>>,
     attributes: Query<&AttributeInstances>,
     mut commands: Commands,

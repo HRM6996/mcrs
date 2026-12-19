@@ -3,8 +3,8 @@ use bevy_ecs::entity::Entity;
 use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HealthWrite};
 use mcrs_minecraft_engine_dimension::WorldSave;
 use mcrs_minecraft_engine_entity::{Player, Transform};
+use mcrs_minecraft_engine_player_death::PlayerDeathPlugin;
 use mcrs_minecraft_engine_player_flow::{PlayerPersistencePlugin, load_player, write_player};
-use mcrs_minecraft_engine_player_vitals::PlayerVitalsPlugin;
 use mcrs_minecraft_engine_shared::{CaptureCause, GameProfile};
 use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
@@ -29,7 +29,7 @@ fn a_joining_player_takes_the_saved_health_and_a_save_writes_the_change() {
     write_player_dat(&dir, id, &dat).unwrap();
 
     let mut app = App::new();
-    app.add_plugins((PlayerPersistencePlugin, PlayerVitalsPlugin))
+    app.add_plugins((PlayerPersistencePlugin, PlayerDeathPlugin))
         .insert_resource(WorldSave(dir.clone()));
     let profile = GameProfile {
         id,
@@ -89,7 +89,7 @@ fn a_joining_player_takes_the_saved_health_and_a_save_writes_the_change() {
 fn a_saved_health_outside_the_valid_range_loads_as_the_maximum_health() {
     let dir = temp_world_dir().unwrap();
     let mut app = App::new();
-    app.add_plugins((PlayerPersistencePlugin, PlayerVitalsPlugin))
+    app.add_plugins((PlayerPersistencePlugin, PlayerDeathPlugin))
         .insert_resource(WorldSave(dir.clone()));
     let cases = [
         (0x10, f32::NAN, "a health that is not a number"),

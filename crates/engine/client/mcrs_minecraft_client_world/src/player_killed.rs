@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn a_kill_of_the_own_player_keeps_its_health() {
         let mut session = session();
-        let vitals = |session: &TestSession| {
+        let health = |session: &TestSession| {
             let player = session.app.world().entity(session.player);
             (
                 player.get::<Health>().map(|health| health.state().health),
@@ -139,7 +139,7 @@ mod tests {
             .unwrap();
         session.app.update();
         assert_eq!(
-            vitals(&session),
+            health(&session),
             (Some(20.0), false),
             "the kill packet does not change the health of the own player"
         );

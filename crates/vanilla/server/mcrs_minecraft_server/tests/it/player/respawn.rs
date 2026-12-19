@@ -103,7 +103,7 @@ fn perform_respawn_respawns_a_dead_player_at_the_world_spawn_and_ignores_a_livin
             .iter()
             .filter(|packet| matches!(packet, PacketPayload::Respawn(_)))
             .count();
-        let vitals = host_app::health_view(server.world(), player).unwrap();
+        let health = host_app::health_view(server.world(), player).unwrap();
         let at = server.world().get::<Transform>(player).unwrap().translation;
 
         if case.killed {
@@ -114,7 +114,7 @@ fn perform_respawn_respawns_a_dead_player_at_the_world_spawn_and_ignores_a_livin
             );
             assert_eq!(respawns, 1, "{}: PLD-NET-001 sends one respawn", case.name);
             assert_eq!(
-                vitals,
+                health,
                 host_app::HealthView::alive(20.0),
                 "{}: alive again",
                 case.name
@@ -127,7 +127,7 @@ fn perform_respawn_respawns_a_dead_player_at_the_world_spawn_and_ignores_a_livin
             );
         } else {
             assert_eq!(
-                (respawns, vitals, at),
+                (respawns, health, at),
                 (0, before, from),
                 "{}: PLD-RSP-001 ignores the request of a living player",
                 case.name

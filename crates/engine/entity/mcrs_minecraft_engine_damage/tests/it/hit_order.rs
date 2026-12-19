@@ -26,9 +26,9 @@ enum Order {
     Reverse,
 }
 
-type Vitals = (HealthState, HurtTimersState);
+type HealthAndTimers = (HealthState, HurtTimersState);
 
-fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen>) {
+fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, HealthAndTimers)>, Vec<Seen>) {
     let mut app = scene::app(executor);
     let mut spawn = [(9, 20.0), (5, 20.0)];
     if order == Order::Reverse {
@@ -69,7 +69,7 @@ fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen
         scene::push_in_pass(&mut app, request);
     }
     scene::tick(&mut app);
-    let mut vitals: Vec<(EntityUuid, Vitals)> = targets
+    let mut states: Vec<(EntityUuid, HealthAndTimers)> = targets
         .iter()
         .map(|&entity| {
             let world = app.world();
@@ -81,7 +81,7 @@ fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen
             )
         })
         .collect();
-    vitals.sort_by_key(|(uuid, _)| *uuid);
+    states.sort_by_key(|(uuid, _)| *uuid);
     let seen = scene::damaged(&app)
         .into_iter()
         .map(|damaged| Seen {
@@ -91,12 +91,12 @@ fn run(order: Order, executor: Executor) -> (Vec<(EntityUuid, Vitals)>, Vec<Seen
             health: damaged.report.health,
         })
         .collect();
-    (vitals, seen)
+    (states, seen)
 }
 
 #[test]
 fn the_hit_order_depends_on_neither_the_spawn_order_nor_the_thread_count() {
-    let (vitals, seen) = run(Order::Forward, Executor::Single);
+    let (states, seen) = run(Order::Forward, Executor::Single);
     let expected = [
         (5, SMALL, HitOutcome::Full, 2.0),
         (5, LARGE, HitOutcome::Partial, 4.0),
@@ -120,7 +120,7 @@ fn the_hit_order_depends_on_neither_the_spawn_order_nor_the_thread_count() {
     ] {
         assert_eq!(
             run(order, executor),
-            (vitals.clone(), seen.clone()),
+            (states.clone(), seen.clone()),
             "{order:?} at {executor:?}"
         );
     }

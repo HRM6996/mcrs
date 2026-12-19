@@ -32,8 +32,8 @@ pub(crate) struct AiPlayers<'q, 'w, 's>(pub(crate) &'q Players<'w, 's>);
 
 impl AiPlayers<'_, '_, '_> {
     pub(crate) fn qualified_within(&self, position: DVec3, reach: f64) -> bool {
-        self.0.iter().any(|(_, _, transform, mode, vitals, _)| {
-            player_flags(mode, vitals).is_qualified()
+        self.0.iter().any(|(_, _, transform, mode, health, _)| {
+            player_flags(mode, health).is_qualified()
                 && transform.translation.distance_squared(position) < reach * reach
         })
     }
@@ -43,12 +43,12 @@ impl PlayerRows for AiPlayers<'_, '_, '_> {
     fn players(&self) -> impl Iterator<Item = PlayerRow> {
         self.0
             .iter()
-            .map(|(owner, uuid, transform, mode, vitals, body)| PlayerRow {
+            .map(|(owner, uuid, transform, mode, health, body)| PlayerRow {
                 player: EntityId(u64::from(player_network_id(owner.0).cast_unsigned())),
                 key: *uuid,
                 position: transform.translation,
                 eye_height: body.dimensions().eye_height,
-                flags: player_flags(mode, vitals),
+                flags: player_flags(mode, health),
                 visibility: 1.0,
                 vehicle: None,
             })

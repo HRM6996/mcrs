@@ -19,8 +19,8 @@ use mcrs_minecraft_engine_mob::Mob;
 use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
 use mcrs_minecraft_engine_mob_attributes::MobAttributes;
 use mcrs_minecraft_engine_player::HiddenPlayer;
+use mcrs_minecraft_engine_player_death::{DeathMessage, PlayerDeathSet};
 use mcrs_minecraft_engine_player_state::player_network_id;
-use mcrs_minecraft_engine_player_vitals::{DeathMessage, PlayerDeathSet};
 use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_engine_shared::{PersistedRegistry, PersistedSnapshot};
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
@@ -788,7 +788,7 @@ fn damage_and_kill_hit_the_source_player() {
     let (operator, _) = server.join(OPERATOR, "op");
     let mut viewer = Viewer::new();
     viewer.receive(server.ticks(operator, 2));
-    let player_vitals = |server: &mut PlayServer| {
+    let player_health = |server: &mut PlayServer| {
         let world = server.world();
         let player = world
             .query_filtered::<Entity, With<Player>>()
@@ -810,7 +810,7 @@ fn damage_and_kill_hit_the_source_player() {
         )
     );
     server.ticks(operator, 1);
-    assert_eq!(player_vitals(&mut server).health.health, 16.0);
+    assert_eq!(player_health(&mut server).health.health, 16.0);
 
     let (key, _) = run(&mut server, operator, &mut viewer, "gamemode creative");
     assert_eq!(key, "commands.gamemode.success.self");
@@ -818,12 +818,12 @@ fn damage_and_kill_hit_the_source_player() {
     let (key, _) = run(&mut server, operator, &mut viewer, "damage @s 6");
     assert_eq!(key, "commands.damage.invulnerable");
     server.ticks(operator, 1);
-    assert_eq!(player_vitals(&mut server).health.health, 16.0);
+    assert_eq!(player_health(&mut server).health.health, 16.0);
 
     let (key, _) = run(&mut server, operator, &mut viewer, "kill @s");
     assert_eq!(key, "commands.kill.success.single");
     server.ticks(operator, 1);
-    assert!(player_vitals(&mut server).death_time.is_some());
+    assert!(player_health(&mut server).death_time.is_some());
 }
 
 #[test]

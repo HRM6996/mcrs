@@ -59,7 +59,7 @@ const SHIFT_KEY_KEYS: &[&str] = &["mcrs:shift_key"];
 const UUID_KEYS: &[&str] = &["UUID"];
 const ON_GROUND_KEYS: &[&str] = &["OnGround"];
 const HEALTH_KEY: &str = "Health";
-const VITALS_KEYS: &[&str] = &[HEALTH_KEY, "AbsorptionAmount", "HurtTime", "DeathTime"];
+const HEALTH_KEYS: &[&str] = &[HEALTH_KEY, "AbsorptionAmount", "HurtTime", "DeathTime"];
 
 pub struct PlayerPersistencePlugin;
 
@@ -107,10 +107,10 @@ impl Plugin for PlayerPersistencePlugin {
                 PersistScope::TravelOnly,
             )
             .register_persisted_codec(
-                VITALS_KEYS,
+                HEALTH_KEYS,
                 PersistScope::Persisted,
-                capture_vitals,
-                apply_vitals,
+                capture_health,
+                apply_health,
             )
             .register_persisted::<PlayerSprinting>(SPRINTING_KEYS, PersistScope::TravelOnly)
             .register_persisted::<ShiftKey>(SHIFT_KEY_KEYS, PersistScope::TravelOnly);
@@ -186,7 +186,7 @@ fn apply_uuid(_: &mut World, _: Entity, tag: &NbtTag) -> Result<(), PersistedErr
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct SavedVitals {
+struct SavedHealth {
     #[serde(rename = "Health")]
     health: Option<f32>,
     #[serde(rename = "AbsorptionAmount")]
@@ -201,7 +201,7 @@ fn ticks(saved: i16) -> u8 {
     u8::try_from(saved.max(0)).unwrap_or(u8::MAX)
 }
 
-fn capture_vitals(
+fn capture_health(
     world: &World,
     player: Entity,
     _: CaptureCause,
@@ -211,7 +211,7 @@ fn capture_vitals(
     };
     let timers = world.get::<HurtTimers>(player).map(HurtTimers::state);
     let dying = world.get::<Dying>(player).map(Dying::state);
-    mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&SavedVitals {
+    mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&SavedHealth {
         health: Some(health.health),
         absorption: health.absorption,
         hurt_time: timers.map_or(0, |timers| i16::from(timers.hurt_time)),
@@ -224,8 +224,8 @@ fn capture_vitals(
     })
 }
 
-fn apply_vitals(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
-    let saved: SavedVitals = decode(HEALTH_KEY, tag)?;
+fn apply_health(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
+    let saved: SavedHealth = decode(HEALTH_KEY, tag)?;
     let max_health = max_health(world.get::<AttributeInstances>(player));
     if world.get_entity(player).is_err() {
         return Err(PersistedError::NoEntity(player));

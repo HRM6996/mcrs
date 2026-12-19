@@ -435,18 +435,18 @@ fn assert_ends(case: &Case, after_hit: Option<HealthView>) {
     match case.ends {
         Ends::Unchecked => {}
         Ends::Hurt => {
-            let vitals = after_hit.expect("the hit changes the health");
+            let changed = after_hit.expect("the hit changes the health");
             assert_eq!(
-                (vitals.timers.hurt_time, vitals.timers.damage_cooldown),
+                (changed.timers.hurt_time, changed.timers.damage_cooldown),
                 (9, 19),
                 "{}: ATK-ORD-005 counts the hit down in its tick",
                 case.name
             );
         }
         Ends::Dying => {
-            let vitals = after_hit.expect("the hit changes the health");
+            let changed = after_hit.expect("the hit changes the health");
             assert_eq!(
-                vitals.death_time,
+                changed.death_time,
                 Some(1),
                 "{}: ATK-ORD-005 counts the death in its tick",
                 case.name

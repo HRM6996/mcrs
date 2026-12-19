@@ -40,7 +40,7 @@ fn receive<P: Packet + Encode>(session: &mut TestSession, packet: P) {
 }
 
 #[test]
-fn set_health_writes_the_vitals_and_the_food_level_of_the_own_player() {
+fn set_health_writes_the_health_and_the_food_level_of_the_own_player() {
     let mut session = session(DVec3::ZERO);
 
     receive(&mut session, set_health(0.0, 3, 0.5));

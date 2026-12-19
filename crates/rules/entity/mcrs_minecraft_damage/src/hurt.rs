@@ -204,42 +204,42 @@ mod tests {
 
     #[test]
     fn hit_003_the_cooldown_rejects_an_equal_hit_and_applies_the_rest_of_a_larger_one() {
-        let mut vitals = Target::new(10.0);
-        assert_eq!(plain(&mut vitals, 0.0), HitOutcome::Full);
+        let mut target = Target::new(10.0);
+        assert_eq!(plain(&mut target, 0.0), HitOutcome::Full);
         assert_eq!(
             (
-                vitals.health.health,
-                vitals.timers.hurt_time,
-                vitals.timers.damage_cooldown
+                target.health.health,
+                target.timers.hurt_time,
+                target.timers.damage_cooldown
             ),
             (10.0, 10, 20)
         );
-        assert_eq!(plain(&mut vitals, 0.0), HitOutcome::Rejected);
-        assert_eq!(plain(&mut vitals, 3.0), HitOutcome::Partial);
-        assert_eq!(vitals.health.health, 7.0);
-        vitals.timers.damage_cooldown = 10;
+        assert_eq!(plain(&mut target, 0.0), HitOutcome::Rejected);
+        assert_eq!(plain(&mut target, 3.0), HitOutcome::Partial);
+        assert_eq!(target.health.health, 7.0);
+        target.timers.damage_cooldown = 10;
         assert_eq!(
-            plain(&mut vitals, 1.0),
+            plain(&mut target, 1.0),
             HitOutcome::Full,
             "the cooldown ended"
         );
-        assert_eq!(vitals.health.health, 6.0);
+        assert_eq!(target.health.health, 6.0);
     }
 
     #[test]
     fn hit_002_a_hit_that_the_cooldown_rejects_still_strikes_the_mob() {
-        let mut vitals = Target::new(10.0);
+        let mut target = Target::new(10.0);
         let mut record = HitRecordState::default();
         let defence = Defence::default();
         let drown = hit(0.0, GENERIC);
         let outcome = |report: HitReport| report.outcome;
         assert_eq!(
-            outcome(strike(&mut vitals, &mut record, &defence, drown)),
+            outcome(strike(&mut target, &mut record, &defence, drown)),
             HitOutcome::Full
         );
         let rejected = hurt(
-            &mut vitals.health,
-            &mut vitals.timers,
+            &mut target.health,
+            &mut target.timers,
             &mut record,
             &defence,
             &types(),
@@ -259,7 +259,7 @@ mod tests {
             ..Defence::default()
         };
         assert_eq!(
-            outcome(strike(&mut vitals, &mut record, &immune, hit(5.0, IN_FIRE))),
+            outcome(strike(&mut target, &mut record, &immune, hit(5.0, IN_FIRE))),
             HitOutcome::Rejected
         );
         assert_eq!(
@@ -274,7 +274,7 @@ mod tests {
         };
         assert_eq!(
             outcome(strike(
-                &mut vitals,
+                &mut target,
                 &mut record,
                 &invulnerable,
                 hit(5.0, GENERIC)
@@ -288,7 +288,7 @@ mod tests {
         );
         assert_eq!(
             outcome(strike(
-                &mut vitals,
+                &mut target,
                 &mut record,
                 &invulnerable,
                 hit(5.0, KILL)
@@ -296,11 +296,11 @@ mod tests {
             HitOutcome::Partial,
             "a type that bypasses invulnerability hits"
         );
-        assert_eq!(vitals.health.health, 5.0);
+        assert_eq!(target.health.health, 5.0);
 
-        vitals.health.health = 0.0;
+        target.health.health = 0.0;
         assert_eq!(
-            outcome(strike(&mut vitals, &mut record, &defence, drown)),
+            outcome(strike(&mut target, &mut record, &defence, drown)),
             HitOutcome::Rejected
         );
         assert_eq!(record.strikes(), 3, "a hit on a dying pig strikes nothing");
@@ -314,15 +314,15 @@ mod tests {
         };
         let mut source = DamageSource::of(GENERIC);
         source.by_creative_player = true;
-        let mut vitals = Target::new(10.0);
+        let mut target = Target::new(10.0);
         let report = strike(
-            &mut vitals,
+            &mut target,
             &mut HitRecordState::default(),
             &invulnerable,
             Hit::new(4.0, source),
         );
         assert_eq!(report.outcome, HitOutcome::Full);
-        assert_eq!(vitals.health.health, 6.0);
+        assert_eq!(target.health.health, 6.0);
 
         let creative_target = Defence {
             ability_invulnerable: true,
@@ -343,8 +343,8 @@ mod tests {
 
     #[test]
     fn dth_004_a_dying_mob_rejects_each_hit() {
-        let mut vitals = Target::new(0.0);
-        assert_eq!(plain(&mut vitals, f32::MAX), HitOutcome::Rejected);
+        let mut target = Target::new(0.0);
+        assert_eq!(plain(&mut target, f32::MAX), HitOutcome::Rejected);
     }
 
     struct Case {
@@ -445,10 +445,10 @@ mod tests {
     #[test]
     fn red_the_reductions_and_the_absorption_split_the_hit() {
         for case in reduction_cases() {
-            let mut vitals = Target::new(20.0);
-            vitals.health.absorption = case.absorption;
+            let mut target = Target::new(20.0);
+            target.health.absorption = case.absorption;
             let report = strike(
-                &mut vitals,
+                &mut target,
                 &mut HitRecordState::default(),
                 &case.defence,
                 case.hit,
@@ -459,9 +459,9 @@ mod tests {
                 "{}",
                 case.name
             );
-            assert_eq!(vitals.health.health, 20.0 - case.health, "{}", case.name);
+            assert_eq!(target.health.health, 20.0 - case.health, "{}", case.name);
             assert_eq!(
-                vitals.health.absorption,
+                target.health.absorption,
                 case.absorption - case.absorbed,
                 "{}",
                 case.name
@@ -497,12 +497,12 @@ mod tests {
         let defence = Defence::default();
         for (start, [first, second], forward, backward) in cases {
             let health = |hits: [Hit; 2]| {
-                let mut vitals = start;
+                let mut target = start;
                 let mut record = HitRecordState::default();
                 for hit in hits {
-                    let _ = strike(&mut vitals, &mut record, &defence, hit);
+                    let _ = strike(&mut target, &mut record, &defence, hit);
                 }
-                vitals.health.health
+                target.health.health
             };
             assert_eq!(
                 (health([first, second]), health([second, first])),
