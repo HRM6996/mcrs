@@ -201,9 +201,10 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
    damage plugin applies the hit list in its order, which is the order of the packets
    (ATK-ORD-002). The hits of the commands are already applied. Then
    `apply_body_requests` and `apply_player_requests` apply what the hits sent. These apply points
-   stay outside `GameTickSystems`: a packet hit applies also when the tick command freezes the tick.
+   have no gate: a packet hit applies also in a frozen tick and in a paused game.
    Then `count_timers` runs for each entity that is not a player, in the public set
-   `DamageSet::Count` and inside `GameTickSystems` (DMG-ORD-001 step 1).
+   `DamageSet::Count`, inside `GameTickSystems` and with the freeze gate `tick_runs_normally`
+   (DMG-ORD-001 step 1).
 3. **AI**, after `ClientInput` and before `Simulate`: `decay_steering` decays the input of each
    mob that ticks and is not dying, and then the AI writes its own `Steering`. It reads blocks in place, as the pass does.
    The effect tick of a later domain runs before the AI (PHY-ATT-004).
@@ -219,7 +220,7 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
 8. **`WorldWrite`, apply step**: the sets `DamageSet::Collect` to `DamageSet::Apply`. The apply step
    sorts its part of the queue, then applies it. The readers of `Damaged` and `Died` run in
    `DamageSet::Report`. Then `tick_player_cooldown` and `count_player_timers` count for each player,
-   in this order and outside `GameTickSystems` (DMG-PLR-002, DMG-DTH-003). Then
+   in this order, inside `GameTickSystems` and with no freeze gate (DMG-PLR-002, DMG-DTH-003). Then
    `apply_body_requests`, `apply_player_requests` and `apply_health_requests` run, before `Project`.
 9. **`WorldWrite`, merge point**: the grants of the AI proposals (AIT-CPL-002) and the claim
    arbitration (PHY-CMP-017). Grants and claims are not entries of the write queue. This RFD
@@ -696,7 +697,7 @@ The order of one tick follows the specifications:
 2. The apply of the packet hits (ATK-ORD-002). The target then does its tick with the health after
    the hit (DMG-ORD-001).
 3. `count_timers`, after the packet phase and before the AI, in the public set `DamageSet::Count`
-   and inside `GameTickSystems`. It is the base entity tick of an entity that is not a player. It
+   with the freeze gate. It is the base entity tick of an entity that is not a player. It
    decreases the hurt time, then the damage cooldown, and then advances the death time (DMG-ORD-001
    step 1, DMG-HIT-006, DMG-DTH-003). Today it runs after the AI, and also for a player. The AI
    crate puts its set after `DamageSet::Count`.
@@ -766,14 +767,17 @@ A full hit sets the damage cooldown to 20, and a hit is full when the cooldown i
 **The frozen game.** CMD-TICK-012 states which entities tick while the tick command freezes the
 game: each player, each entity that a player rides, and each passenger of such an entity.
 
+- Two gates exist. `tick_runs_normally` is the freeze gate of the tick command. `GameTickSystems`
+  is the gate of the pause of an integrated server; it does not stop for a frozen tick. Each count
+  set is inside `GameTickSystems`, so no entity counts in a paused game.
 - A player does both parts of its tick in a frozen tick (DMG-PLR-002). So `tick_player_cooldown`
-  and `count_player_timers` are outside `GameTickSystems`. A hit on a player is a full hit again
+  and `count_player_timers` have no freeze gate. A hit on a player is a full hit again
   after the same ticks, and a player that dies in a frozen game leaves its viewers after 20 ticks
   (PLD-DTH-002). Today the one system counts for a player inside `GameTickSystems`.
 - An entity that does not tick keeps its three counters. A mob that dies in a frozen game stays in
-  the world with the death time 0 (CMD-TICK-012). So `count_timers`, the AI and the pass are inside
-  `GameTickSystems`.
-- The gate of `GameTickSystems` is one condition for the whole world. It is exact today, because
+  the world with the death time 0 (CMD-TICK-012). So `count_timers`, the AI and the pass have the
+  freeze gate.
+- The freeze gate is one condition for the whole world. It is exact today, because
   no entity rides another: no crate has a passenger component. The predicate "this entity ticks in
   a frozen game" is then "it is a player", and no player is in `count_timers`, the AI or the pass.
 - With the first mount, the gate is wrong for a passenger tree that holds a player. The RFD of the
@@ -2316,8 +2320,7 @@ author.
   `apply_body_requests` applies it after the hit.
 - The sync points of the schedule apply the deferred commands. So the `Dying` of a death exists
   before the next command.
-- `CommandSettle` has no gate of `GameTickSystems`. A command acts in a frozen game, as a hit of a
-  packet does.
+- `CommandSettle` has no gate. A command acts in a frozen game, as a hit of a packet does.
 
 **What a run drains.** A run of `CommandSettle` is a call point for the requests. It drains each
 request message. `apply_health_requests` drains each health request, also a request that another

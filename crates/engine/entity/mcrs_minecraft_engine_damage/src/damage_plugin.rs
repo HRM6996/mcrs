@@ -7,7 +7,9 @@ use bevy_ecs::schedule::common_conditions::resource_exists_and_changed;
 use bevy_ecs::system::IntoSystem;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
-use mcrs_minecraft_engine_tick::{CommandSettle, GameTickSystems, SettleSet, TickSet};
+use mcrs_minecraft_engine_tick::{
+    CommandSettle, GameTickSystems, SettleSet, TickSet, tick_runs_normally,
+};
 use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::DamageSet;
@@ -73,6 +75,7 @@ impl Plugin for DamagePlugin {
                 .after(DamageSet::PacketReport)
                 .before(TickSet::Simulate)
                 .before(MotionPass)
+                .run_if(tick_runs_normally)
                 .in_set(GameTickSystems),
         );
         app.configure_sets(
@@ -98,6 +101,10 @@ impl Plugin for DamagePlugin {
                 .chain()
                 .in_set(TickSet::WorldWrite)
                 .after(DamageSet::Report),
+        );
+        app.configure_sets(
+            FixedUpdate,
+            (DamageSet::PlayerCooldown, DamageSet::PlayerCount).in_set(GameTickSystems),
         );
         add_command_settle(app);
         app.add_systems(

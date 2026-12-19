@@ -177,9 +177,12 @@ on `HurtTimers` add an entity to the list. The list stays sorted and without dup
 ticks. Before they count, the count systems sort only the entries added since the last count and
 merge them into the list.
 
-In a frozen game, a player counts in both places, because the two player sets are outside
-`GameTickSystems`. An entity that does not tick keeps its counters, because `DamageSet::Count` is
-inside `GameTickSystems` (CMD-TICK-012). RFD 58 states the systems and their sets.
+Two gates stop the counters. `tick_runs_normally` is the gate of the tick command: it is false in
+a frozen tick. `GameTickSystems` is the gate of the pause of an integrated server. In a frozen
+tick, a player counts in both places, because the two player sets have no freeze gate. An entity
+that does not tick keeps its counters, because `DamageSet::Count` has the freeze gate
+(CMD-TICK-012). All three count sets are in `GameTickSystems`, so no entity counts while the game
+is paused. RFD 58 states the systems and their sets.
 
 Rules:
 

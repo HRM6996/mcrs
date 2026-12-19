@@ -7,7 +7,9 @@ use mcrs_minecraft_engine_damage::{
     Died, Dying, Health, HealthRequest, HealthWrite, HurtTimers, InitialHealth, PendingHits,
 };
 use mcrs_minecraft_engine_entity::{Player, Transform};
-use mcrs_minecraft_engine_tick::{CommandSettle, GameTickSystems};
+use mcrs_minecraft_engine_tick::{
+    CommandSettle, GamePause, GameTickSystems, PaceEdit, TickPace, game_tick_runs,
+};
 use mcrs_minecraft_entity_key::{EntityUuid, WriterKey};
 
 use crate::scene;
@@ -94,28 +96,50 @@ fn a_spawn_with_a_running_timer_or_a_death_time_enters_the_work_list() {
     );
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Halt {
+    Frozen,
+    Paused,
+}
+
 #[test]
-fn a_player_counts_in_a_frozen_tick_and_a_mob_does_not() {
-    let mut app = scene::app(Executor::Single);
-    app.configure_sets(FixedUpdate, GameTickSystems.run_if(|| false));
-    let mob = scene::living(&mut app, 1, 10.0);
-    let player = app
-        .world_mut()
-        .spawn((Player, EntityUuid::from_u128(2), Transform::default()))
-        .id();
-    scene::with_health(&mut app, player, 10.0);
-    let writer = WriterKey::Command { sequence: 0 };
-    for target in [mob, player] {
-        scene::push(&mut app, scene::request(target, 100.0, 0, writer));
+fn a_frozen_tick_counts_only_a_player_and_a_paused_game_counts_no_one() {
+    for (halt, player_counters) in [
+        (Halt::Frozen, (7, 17, Some(3))),
+        (Halt::Paused, (10, 20, Some(0))),
+    ] {
+        let mut app = scene::app(Executor::Single);
+        app.configure_sets(FixedUpdate, GameTickSystems.run_if(game_tick_runs));
+        match halt {
+            Halt::Frozen => {
+                let mut pace = TickPace::new(20);
+                pace.edit(PaceEdit::Freeze);
+                pace.begin_tick();
+                app.insert_resource(pace);
+            }
+            Halt::Paused => {
+                app.insert_resource(GamePause::Paused);
+            }
+        }
+        let mob = scene::living(&mut app, 1, 10.0);
+        let player = app
+            .world_mut()
+            .spawn((Player, EntityUuid::from_u128(2), Transform::default()))
+            .id();
+        scene::with_health(&mut app, player, 10.0);
+        let writer = WriterKey::Command { sequence: 0 };
+        for target in [mob, player] {
+            scene::push(&mut app, scene::request(target, 100.0, 0, writer));
+        }
+        for _ in 0..3 {
+            scene::tick(&mut app);
+        }
+        assert_eq!(
+            [counters(&app, mob), counters(&app, player)],
+            [(10, 20, Some(0)), player_counters],
+            "{halt:?}: a mob never counts, a player counts only in a frozen tick"
+        );
     }
-    for _ in 0..3 {
-        scene::tick(&mut app);
-    }
-    assert_eq!(
-        [counters(&app, mob), counters(&app, player)],
-        [(10, 20, Some(0)), (7, 17, Some(3))],
-        "the frozen game stops the counters of a mob and not those of a player"
-    );
 }
 
 #[test]
