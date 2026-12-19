@@ -153,11 +153,16 @@ impl HitApply<'_, '_> {
             dead,
         } = &mut *scratch;
         dead.clear();
+        let mut dead_sorted = true;
         apply_order.fill(pending, &targets, order, indices);
         for &index in indices.iter() {
             let Some(request) = pending.requests().get(index) else {
                 continue;
             };
+            if request.crowd.is_some() && !dead_sorted {
+                dead.sort_unstable();
+                dead_sorted = true;
+            }
             if pending.spared_by_crowd(request, dead) {
                 continue;
             }
@@ -205,11 +210,9 @@ impl HitApply<'_, '_> {
                     position: request.position,
                     source,
                 });
-                if let Some(target) = key(place)
-                    && dead.binary_search(&target).is_err()
-                {
+                if let Some(target) = key(place) {
                     dead.push(target);
-                    dead.sort_unstable();
+                    dead_sorted = false;
                 }
             }
         }
