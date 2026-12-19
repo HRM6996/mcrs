@@ -19,7 +19,8 @@ migration.
 | "has health", "is dying", "died" | derived: `Health::has_health`, `Has<Dying>`, `Dying::died` | none |
 | `Defence` on a living entity | materialized derived state: armor, toughness, resistance, protection | one replaceable system; it runs before the motion pass and in `DamageSet::Collect`; cost: one write for each change of an attribute or an effect |
 | `DamageTypeRules` | materialized derived state: one bit row for each damage type id, baked from the tags of the `damage_type` registry | one bake system, gated on a registry change |
-| `PendingHits` | work queue of the tick; empty after `DamageSet::Apply` | each hit source appends; `apply_hits` drains |
+| `PendingHits` | work queue of the tick; empty after `DamageSet::Apply` | each hit source except a command appends; `apply_hits` drains |
+| `CommandHits` | work queue of one command; empty after each run of `CommandSettle` | a command appends; `apply_command_hits` drains |
 | `Damaged`, `Died` | temporal facts (messages) | `apply_hits` |
 | `RespawnRequest` | temporal fact (message, a request) | a client packet handler, a minigame or a bot |
 | health bar, death screen, hurt animation | derived on the client from `Health`, `Dying` and the damage event packet | rendering plugins |
@@ -30,16 +31,23 @@ them only through a hit or a `HealthRequest`. `Living` in `mcrs_minecraft_motion
 health fields. The motion step reads the dying state from `Has<Dying>`.
 
 - `spawn_health(entity, InitialHealth)` inserts the components with initial or loaded values. It
-  inserts `Dying` when the initial health is 0 or less. Persistence passes the values of the save.
-  A spawned entity gets the cause `NoHealth`, and a loaded player gets the cause `Death`.
+  inserts `Dying` when the initial health is 0 or less, and it removes nothing. Persistence passes
+  the values of the save, and it removes `Dying` when the saved health is more than 0. A spawned
+  entity gets the cause `NoHealth`, and a loaded player gets the cause `Death`.
+- An insert of `HurtTimers` adds the entity to the timer work list through a component hook, when
+  a timer is above 0 or the health is 0 or less.
 - `Dying::died` is true only for the cause `Death`: the entity died (DMG-DTH-001, DMG-DTH-005).
   An entity spawned with a health of 0 is in the dying state, but it did not die. The pose
   `dying` follows `died` (DMG-DTH-006).
 - A `HealthRequest` is a reset or a set. A respawn sends a reset with the maximum health. The
-  client sends a set from its health packets. `apply_health_requests` sorts the requests by
-  target and order tag, and writes one result for each target.
-- The apply of a hit and `apply_health_requests` insert `Dying` with the cause `Death` when the
-  health becomes 0 or less. They remove it when the health becomes more than 0.
+  client sends a set from its health packets. `HealthRequest::set` and `HealthRequest::reset`
+  make the two requests. A request holds no order tag. `apply_health_requests` sorts the requests
+  by target with a stable sort, so the requests of one target keep their order of arrival. It
+  writes one result for each target.
+- The apply of a hit and `apply_health_requests` call one function after the write of the health.
+  It inserts `Dying` with the cause `Death` when the health becomes 0 or less, and removes it when
+  the health becomes more than 0. It adds the entity to the timer work list when a timer is above 0
+  or the health is 0 or less.
 
 ## 2. Crate map
 
@@ -47,7 +55,7 @@ health fields. The motion step reads the dying state from `Has<Dying>`.
 |-------|-------|---------|
 | `mcrs_minecraft_entity_key` (`no_std`) | 3, data | `EntityUuid`, `WriterKey`, `Cause { causing, direct }` |
 | `mcrs_minecraft_damage` (`no_std`, feature `bevy` for derives only) | 3, rules | `HealthState`, `HurtTimersState`, `DyingState`, `HitRecordState`, `Hit`, `DamageSource`, `Defence`, `DamageTypeRules`, `HurtRules`, `HitReport`, `HitOutcome`, `hurt`, `preview`, `knockback`, `Footing`, `fall_damage` |
-| `mcrs_minecraft_engine_damage` (new) | 4 | `DamagePlugin`, `HealthRequestPlugin`, `DamageSet`, `PendingHits`, `DamageRequest`, `Damaged`, `Died`, `RespawnRequest`; the components `Health`, `HurtTimers`, `Dying` (with `DyingCause`) and `HitRecord`; `spawn_health`, `InitialHealth`, `HealthRequest`, `HealthWrite`; no vanilla behaviour |
+| `mcrs_minecraft_engine_damage` (new) | 4 | `DamagePlugin`, `HealthRequestPlugin`, `DamageSet`, `PendingHits`, `CommandHits`, `DamageRequest`, `Damaged`, `Died`, `RespawnRequest`; the components `Health`, `HurtTimers`, `Dying` (with `DyingCause`) and `HitRecord`; `spawn_health`, `InitialHealth`, `HealthRequest`, `HealthWrite`; no vanilla behaviour |
 | `mcrs_minecraft_engine_player_death` (new) | 4 | `PlayerDeathPlugin`, `DeathMessage`, `PlayerDeathSet`; gives a player `Defence` and calls `spawn_health` for it; sends the health packet, the hit and death packets and the kill packet; removes a dead player from its viewers at death time 20; restores the player from a `RespawnRequest` |
 | `mcrs_minecraft_vanilla_player_attack` (new) | 5 | the attack packet becomes a `DamageRequest` and a knockback |
 | `mcrs_minecraft_vanilla_death` (new) | 5 | death drops and death messages, two plugins |
@@ -164,9 +172,10 @@ Each of the three counters has one function: the decrease of `damage_cooldown`, 
   reset of a respawn.
 
 Each system visits only its part of a work list, not the population. The list holds the entities
-with a timer above 0 or with `Dying`. The apply of a hit, `apply_health_requests` and
-`spawn_health` add an entity to the list. The count systems sort the list and remove duplicates
-once in each tick, before they count.
+with a timer above 0 or with `Dying`. The apply of a hit, `apply_health_requests` and the hook
+on `HurtTimers` add an entity to the list. The list stays sorted and without duplicates across
+ticks. Before they count, the count systems sort only the entries added since the last count and
+merge them into the list.
 
 In a frozen game, a player counts in both places, because the two player sets are outside
 `GameTickSystems`. An entity that does not tick keeps its counters, because `DamageSet::Count` is
@@ -178,11 +187,13 @@ Rules:
   The hits of the client packets of a tick apply in `PacketApply`, in the order of the packets,
   before the motion pass. A hit of the pass applies in `Apply`, in the same tick.
 - A hit of a command applies in the run of `CommandSettle` after that command, before the next
-  command (DMG-ORD-004). That run applies only the hits of commands.
+  command (DMG-ORD-004). A command writes its hit to `CommandHits`, its own hit list, and that run
+  applies only this list. The run starts only when a command queued a hit or a health request.
 - The handlers of the client packets run in the order of PHY-ORD-018. A handler of one packet kind
   must not run for all packets of that kind before the packets of another kind.
-- Every hit source, also a hit of the base entity tick, writes a request to `PendingHits`. No source
-  calls `hurt` directly.
+- Every hit source writes a request to a hit list. A command writes to `CommandHits`. Each other
+  source, also a hit of the base entity tick, writes to `PendingHits`. No source calls `hurt`
+  directly.
 - The hits of the base entity tick are the exception to the two apply points. They apply at their
   step (DMG-ORD-002): that step takes its own requests from the queue and applies them in the order
   of `Apply`. Later issues of `docs/spec/environment-damage.md` decide the systems of that step and

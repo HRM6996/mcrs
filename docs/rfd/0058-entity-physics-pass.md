@@ -658,13 +658,16 @@ derive (see "Components and owners").
   the first for a player. `count_player_timers` calls the second and the third for a player.
 - Each system visits only its part of the work list: the entities with a timer above 0 or with
   `Dying`. The apply of a hit and the apply of a health request add an entity to the part that its
-  component `Player` selects. `spawn_health` adds an entity with an initial timer above 0 or with
-  an initial health of 0 or less, through the command that inserts the components. The observer
+  component `Player` selects. They call one function after the write of the health, which also
+  inserts or removes `Dying`. An insert of `HurtTimers` adds an entity with a timer above 0 or with
+  a health of 0 or less, through a component hook of the damage crate. The observer
   `track_inserted_vitals` goes.
-- A feed only appends to the list, so the list can hold an entity more than once. The count
-  systems sort each part and remove the duplicates where they count it, once in each tick.
-  `count_timers` does it for the part of the other entities, and `tick_player_cooldown` for the
-  part of the players. No apply sorts the list.
+- `spawn_health` inserts `Dying` only for an initial health of 0 or less, and it removes nothing.
+  The load of a save with a health above 0 removes `Dying`, because a load overwrites the health.
+- A feed only appends to the end of a part. Each part keeps a head that is sorted and has no
+  duplicates across ticks. Where a part is counted, the system sorts only the entries added since
+  the last count and merges them into the head. `count_timers` does it for the part of the other
+  entities, and `tick_player_cooldown` for the part of the players. No apply sorts the list.
 - `count_timers` skips an entity with `MotionHold`. That component of
   `mcrs_minecraft_engine_entity_motion_state` is the one datum for "the replication holds this
   entity" (PHY-ORD-011), and the damage plugin depends on that crate today. A player never has it.
@@ -683,8 +686,9 @@ derive (see "Components and owners").
   passes the values of the save. So a save in the same tick writes the loaded values.
 - A health request is a reset (respawn) or a set (the client, from its packets).
   `apply_health_requests` runs before the hits of the packet phase and after `respawn_players` in
-  `WorldWrite`. A request is not a hit, and no hit filter sees it. It holds the order tag of section
-  "The write queue". Section "Lists that become messages" states how a host cancels a request.
+  `WorldWrite`. A request is not a hit, and no hit filter sees it. It holds no order tag, because
+  each source sends requests in the order of arrival. A stable sort by the target keeps that
+  order on one target. Section "Lists that become messages" states how a host cancels a request.
 
 The order of one tick follows the specifications:
 
@@ -1467,10 +1471,11 @@ then drains it. The order of two such systems with no schedule order is not fixe
 of `apply_body_requests` sorts its buffer. The order is a part of the request, not of the call
 point. Section "The write queue" has the tag and the sort.
 
-Each request type has the same order tag and the same sort. A health request and a player request
-hold a `RequestOrder`, as a body request does. `RequestOrder` and the sort function are in
-`mcrs_minecraft_entity_key`, beside `WriterKey`, and each apply function calls that function. The
-seventh text gave these two request types no tag. The sort groups the requests by the `Entity` of
+A body request and a player request hold a `RequestOrder`. `RequestOrder` and the sort function
+are in `mcrs_minecraft_entity_key`, beside `WriterKey`, and each apply function calls that
+function. The first keyed source, the knockback of a body request, adds `RequestOrder`. A health
+request has no keyed source, so it holds no tag, and a stable sort by the target keeps the order
+of arrival. The sort groups the requests by the `Entity` of
 the target, so no apply function reads a key.
 
 A placement has three sources: `obey_orders`, `respawn_players` and the spawn search. Each is one
@@ -2317,12 +2322,12 @@ author.
 **What a run drains.** A run of `CommandSettle` is a call point for the requests. It drains each
 request message. `apply_health_requests` drains each health request, also a request that another
 system sent after the last call point. The rule "The order of a run" allows it: no source relies
-on the call point that drains its request, and the order tag keeps the order on one target.
+on the call point that drains its request, and the sort of each request type keeps the order on
+one target.
 
-The hits are different. The run applies only the hits that a command wrote: the apply of the hits
-runs with `ApplyOrder::Command` and selects the hits with a command writer. It removes only those
-hits from the list. Each other hit stays in the list for `DamageSet::PacketApply` of the same
-tick (DMG-ORD-004). An attack packet of the same tick pushes its hit before the commands run, so
+The hits are different. A command writes its hit to `CommandHits`, its own hit list, and the run
+applies only that list and clears it. Each other hit stays in `PendingHits` for
+`DamageSet::PacketApply` of the same tick (DMG-ORD-004). An attack packet of the same tick pushes its hit before the commands run, so
 this rule keeps that hit at its apply point of ATK-ORD-002. The run does not sort the hits. It
 applies them in the order of the pushes, as the run of the packet phase does.
 
@@ -2349,11 +2354,12 @@ apply, one command at a time.
 result of a run at once. A player is the exception. `CommandTargets` holds a copy of the position,
 the game mode and the alive state of each player, which `collect_targets` writes at the start of
 the command pass (`pass.rs:296`). A selector reads a player from that copy
-(`entity_view.rs:145`). `Worlds::teleport` and `Worlds::set_game_mode` write the copy by hand
-(`worlds.rs:57`, `:79`).
+(`entity_view.rs:147`). `Worlds::teleport` and `Worlds::set_game_mode` write the copy by hand
+(`worlds.rs:65`, `:80`). `Worlds::teleport` writes it only after the change succeeds.
 
-- No effect writes the alive state of the copy. So after a run of `CommandSettle`, `settle` reads
-  the alive state of each player of its world again, from `Health`. `collect_targets` and this
+- No effect writes the alive state of the copy. `settle` runs `CommandSettle` only when a command
+  queued a hit or a health request. After that run, `settle` reads the alive state of each player
+  of its world again, from `Health`. `collect_targets` and this
   read call one function for the field. A selector then does not find a player that an earlier
   command killed.
 - The position, the world and the game mode keep their writes by hand. A full collect is wrong
@@ -2367,10 +2373,11 @@ the command pass (`pass.rs:296`). A selector reads a player from that copy
 **The cost model.** A command is rare against the bodies of a tick.
 
 - A command with no effect runs no schedule. Its cost is that of today.
-- A command with an effect pays one run of `CommandSettle` and one read of the alive state of
-  each player of the world. Each system of the schedule has a run condition on its list, so the run pays the body of
+- A command with an effect that queues no hit and no health request runs no schedule.
+- A command that queues a hit or a health request pays one run of `CommandSettle` and one read of
+  the alive state of each player of the world. Each system of the schedule has a run condition on its list, so the run pays the body of
   the systems of that effect and the fixed cost of the others.
-- A tick with no command with an effect runs no system of `CommandSettle`. So the empty tick pays
+- A tick with no command that queues a hit or a health request runs no system of `CommandSettle`. So the empty tick pays
   nothing.
 - The cost is not measured. Commit 6 measures a function of 1,000 `damage` lines, and its pull
   request states the time. If such a function misses the budget of the tick, the result goes to
@@ -2521,7 +2528,7 @@ The layers are those of AGENTS.md.
 | `mcrs_minecraft_engine_mob` | 5 engine | `apply_entity_writes` goes; `EntityWrites` moves out; `MobChanges` becomes the messages `MobSpawned` and `MobSwung`; `Mob::kind` and `Mob::uuid` go in commit 11b; `MobIndex` stays, and reads `EntityUuid` from commit 11b. The spawn bundle of a mob holds `EntityUuid` from commit 11 |
 | `mcrs_minecraft_entity_type_key` | 4 data | a new `bevy` feature derives `Component` on `EntityType` |
 | `mcrs_minecraft_static_registry`, `tools/mcrs_minecraft_keys_generator` | 4 data, tools | `static_registry!` and `static_registry_core!` put a list of attributes on the enum; the generator writes the derive of `EntityType` |
-| `mcrs_minecraft_entity_key` | 4 data | `RequestOrder` and the one sort function of the requests, beside `WriterKey` |
+| `mcrs_minecraft_entity_key` | 4 data | `RequestOrder` and the one sort function of the requests, beside `WriterKey`, with the first keyed source |
 | `mcrs_minecraft_damage`, `mcrs_minecraft_engine_damage` | 4, 5 | `Knockback` and the knockback function move to the rules crate; `Vitals` becomes the values `HealthState`, `HurtTimersState` and `DyingState` with no `Component` derive, and `HitRecord` becomes `HitRecordState`; the engine crate has the owned components `Health`, `HurtTimers`, `Dying` and `HitRecord`; `Defence` splits into `HitGate` and `Defence` with no `Component` derive; `hurt` and `preview` take the gate and a closure for the defence; `max_health`; the damage plugin owns these components, `spawn_health`, the health requests, the immunity table, the parameter `Defences`, the set `DamageSet::Clamp` and `clamp_health`; the one push function of the hit list, with the buffer of the candidate lists; one function for each of the three counters; `count_timers` runs before the AI, in `DamageSet::Count`, for an entity that is not a player, and skips a held entity; `tick_player_cooldown` and `count_player_timers` run after `DamageSet::Report`, outside `GameTickSystems`; `Damaged` and `Died` stay, and `Died` keeps `position`, which the apply takes from the hit entry; the push function takes the position of the target. The engine crate has a request plugin for the client. It depends on `mcrs_minecraft_engine_mob_attributes`, on `mcrs_minecraft_entity_type_key` and on `mcrs_minecraft_game_mode` |
 | `mcrs_minecraft_engine_player_state` | 5 engine | the player motion plugin: the movement systems of `mcrs_minecraft_engine_player` with `ClientOnGround`, the player requests, private mutators of `TeleportSync` (`TeleportState` of today) and `PlayerSprinting`; `abilities` and `client_on_ground.rs` go; `OwnAttributesSet` stays; it depends on `mcrs_minecraft_engine_damage` |
 | `mcrs_minecraft_engine_player`, `_engine_player_death`, `_engine_player_flow`, `mcrs_minecraft_engine_edge`, `mcrs_minecraft_vanilla_respawn`, `mcrs_minecraft_vanilla_attributes` | 5, 6 | `movement.rs` moves out; `mcrs_minecraft_engine_player` puts `OwnAttributesSet` after `AttributeEdits`; `mcrs_minecraft_vanilla_attributes` puts `AttributeSources` before `AttributeEdits` and loses its edge to `OwnAttributesSet`; `PlayerAttributesPlugin` goes; `send_health` runs after `DamageSet::Clamp`; `respawn_players` runs after `DamageSet::PlayerCount`; they send player requests and health requests, read `Health`, `HurtTimers` and `Dying`, and build the abilities packet from `Abilities`. `mcrs_minecraft_engine_player` takes a dependency on `mcrs_minecraft_engine_mob_attributes` |
@@ -2573,7 +2580,7 @@ passes its tests. A step deletes the types it names.
    | 2 | `fix` | spawn gives each movement attribute the base of the entity type; a table test for the types of PHY-STP-001 and the `jump_strength` row of PHY-ATT-001 | 3 | the same: the scenes have only pigs, whose bases are the defaults |
    | 3 | `fix` | the driver owns `Steering`: it decays, then sets (PHY-ORD-002 step 4). The pass reads it and keeps no copy. `Living.input`, `Living.steering` and the steering of `MobIntent` go | 12 | the same: `TestScene::steer` sets the input in each tick, as the pass did |
    | 4 | `refactor` | `Knockback` and the knockback function move to `mcrs_minecraft_damage` | 5 | the same |
-   | 5 | `fix` | `Vitals` splits into the owned components `Health`, `HurtTimers` and `Dying` of the damage plugin, which inserts and removes `Dying` in both directions; the health requests, with `RequestOrder` and the one sort; one function for each counter; `count_timers` runs before the AI, in `DamageSet::Count`, for an entity that is not a player and skips a held entity; `tick_player_cooldown` and `count_player_timers` run after the apply of `WorldWrite`, also in a frozen tick (DMG-ORD-001, DMG-DTH-003, DMG-PLR-002, CMD-TICK-012). `mcrs_minecraft_engine_player_state` reads the split components. `HitRecord` gets the same shape. Deletes `Vitals` and `track_inserted_vitals`. `spawn_health` takes the initial values, and persistence passes the values of the save; a health request is a reset or a set. A test of the initial values for the work list, and a test of a player that counts in a frozen tick | 34 | the same: the scenes run no AI and hit no player, and `count_timers` stays before the pass |
+   | 5 | `fix` | `Vitals` splits into the owned components `Health`, `HurtTimers` and `Dying` of the damage plugin, which inserts and removes `Dying` in both directions; the health requests, with a stable sort by the target; one function for each counter; `count_timers` runs before the AI, in `DamageSet::Count`, for an entity that is not a player and skips a held entity; `tick_player_cooldown` and `count_player_timers` run after the apply of `WorldWrite`, also in a frozen tick (DMG-ORD-001, DMG-DTH-003, DMG-PLR-002, CMD-TICK-012). `mcrs_minecraft_engine_player_state` reads the split components. `HitRecord` gets the same shape. Deletes `Vitals` and `track_inserted_vitals`. `spawn_health` takes the initial values, and persistence passes the values of the save; a health request is a reset or a set. A test of the initial values for the work list, and a test of a player that counts in a frozen tick | 34 | the same: the scenes run no AI and hit no player, and `count_timers` stays before the pass |
    | 6 | `fix` | the dying state: no input, the travel step of a walker with gravity, no step at a death time of 20; the removals are sorted by key (PHY-DEV-016, PHY-ORD-019 step 1). The specification has PHY-DEV-016 from its own commit on this branch, which is before this commit. The one push function of the hit list, which takes the position of the target; `Died::position` comes from the hit entry. A crowd hit carries its candidate list, a body that is dying at the start of the tick is no candidate, and the apply reads no position for the crowd count (DMG-CRW-002). The schedule `CommandSettle`: `settle` runs it after a command with an effect and reads the alive state of the player entries again; the damage plugin puts its filter set, the apply of the hits, its report set and `apply_health_requests` in it. So a hit of a command applies before the next command (determination 11, DMG-ORD-004, CMD-DMG-005). A test runs the six commands of CMD-DMG-005 in one tick, and a test kills a player and then selects it. The time of a function of 1,000 `damage` lines. The first bench of criterion 5 | 12 | new for the pens scene, which has deaths |
    | 7 | `fix` | the player motion plugin in `mcrs_minecraft_engine_player_state` owns the teleport state, the sprint state and the position of a player; `TeleportState` gets the name `TeleportSync`; player requests for a placement and a sprint stop, with the same order tag. The end of a spawn search becomes a placement request, which now starts a teleport and sends its packet; a test shows it, and a test shows that a respawn of the same tick wins. `apply_player_requests` is also a system of `CommandSettle`, and the effect of `tp` sends a placement request; a test shows that a command after a `tp` reads the new position. `movement.rs` moves in with `ClientOnGround`. Deletes `abilities` of `game_mode.rs`, `client_on_ground.rs` and the dead `Velocity` borrow of the attack crate | 22 | the same |
    | 8 | `fix` | body requests: `EntityWrites` moves to `mcrs_minecraft_engine_entity_motion_state`; it is the message `BodyRequest`; `apply_body_requests` at its two places and in `CommandSettle`, each a public set; the order tag and the sort of commit 5; `retain_requests`; the apply removes no request; `Movers` is cleared and sorted with no gate. Deletes `apply_entity_writes`. A test of a knockback in a frozen tick | 12 | the same: the scenes have no request |
