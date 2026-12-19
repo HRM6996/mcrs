@@ -4,12 +4,15 @@
 extern crate alloc;
 
 mod birth_clock;
+mod command_settle;
 mod game_pause;
 mod pause_request;
 mod tick;
 mod tick_pace;
 
 pub use birth_clock::BirthClock;
+pub use command_settle::CommandSettle;
+pub use command_settle::SettleSet;
 pub use game_pause::GamePause;
 pub use game_pause::PauseWish;
 pub use game_pause::game_tick_runs;

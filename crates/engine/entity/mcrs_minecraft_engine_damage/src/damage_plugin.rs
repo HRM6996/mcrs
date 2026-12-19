@@ -7,7 +7,7 @@ use bevy_ecs::schedule::common_conditions::resource_exists_and_changed;
 use bevy_ecs::system::IntoSystem;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
-use mcrs_minecraft_engine_tick::{GameTickSystems, TickSet};
+use mcrs_minecraft_engine_tick::{CommandSettle, GameTickSystems, SettleSet, TickSet};
 use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::DamageSet;
@@ -97,6 +97,36 @@ impl Plugin for DamagePlugin {
                 .chain()
                 .in_set(TickSet::WorldWrite)
                 .after(DamageSet::Report),
+        );
+        app.configure_sets(
+            CommandSettle,
+            (
+                DamageSet::PacketRequests.in_set(SettleSet::Health),
+                (DamageSet::PacketFilter, DamageSet::PacketApply).in_set(SettleSet::Hits),
+                DamageSet::PacketReport.in_set(SettleSet::Report),
+            ),
+        );
+        app.configure_sets(
+            CommandSettle,
+            (
+                DamageSet::PacketRequests,
+                DamageSet::PacketFilter,
+                DamageSet::PacketApply,
+                DamageSet::PacketReport,
+            )
+                .chain(),
+        );
+        app.add_systems(
+            CommandSettle,
+            (
+                apply_health_requests
+                    .run_if(has_health_requests)
+                    .in_set(DamageSet::PacketRequests),
+                apply_hits
+                    .with_input(ApplyOrder::Queue)
+                    .run_if(has_pending_hits)
+                    .in_set(DamageSet::PacketApply),
+            ),
         );
         app.add_systems(
             FixedUpdate,

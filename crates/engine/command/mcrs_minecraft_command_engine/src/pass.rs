@@ -2,7 +2,7 @@ use crate::answer_suggestion::answer_suggestion;
 use crate::command_event::CommandEvent;
 use crate::command_limits::CommandLimits;
 use crate::command_queue::{CommandQueue, QueuedLine};
-use crate::executor::{Deferred, DimExecutor, settle};
+use crate::executor::{Deferred, DimExecutor, has_health, settle};
 use crate::parse_line::{LineToParse, ParseSource, parse_line};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
@@ -323,7 +323,7 @@ fn collect_targets(world: &mut World, buffers: &mut PassBuffers, here: Entity) {
             transform: *transform,
             mode: mode.0,
             dimensions: body.dimensions(),
-            has_health: health.is_none_or(|health| health.state().has_health()),
+            has_health: has_health(health),
         });
     }
     if let Some(foreign) = world.get_resource::<ForeignPlayers>() {
