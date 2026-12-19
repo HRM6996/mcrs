@@ -123,8 +123,10 @@ Out of scope, one line for each:
     Fire Resistance, so those conditions are false.
 
 Provenance: `source_suggested_black_box_confirmed` for medium selection among air, water, lava and
-powder snow, and for lava and powder snow overriding blindness and darkness while water keeps its
-blue tint with shortened distance; `source_suggested` for render-distance interaction at small `r`.
+powder snow, lava and powder snow overriding blindness and darkness while water keeps its blue
+tint with shortened distance, and render-distance clamping at `r = 2` (`rs = 28`, `re = 32` vs
+`ee = 96`: `d = 20` `(88.5, 90.8, 153.4)` matching `r = 8`, `d = 28` `(87.5, 89.7, 170.2)`,
+`d = 30` `(72.5, 74.3, 193.1)`, `d = 32` `(25.0, 25.0, 255.0)` vs `r = 8` `(86.6, 88.8, 178.2)`).
 Kind: semantic. Confidence: high.
 
 ---
@@ -211,11 +213,11 @@ Kind: semantic. Confidence: high.
 Provenance: `source_suggested_black_box_confirmed` for the default and example biome colours
 (`ENVA-TYPE-006`, `swamp.json`, `mangrove_swamp.json`), brightening from dark navy to bright blue,
 swamp water fog turning yellow-olive (`(157, 166, 127)`), underwater brightening at `y = −50`
-in a non-flat world (`(10, 10, 15) → (14, 14, 38)` over 31 s), and non-local-player camera subjects
+in a non-flat world (`(10, 10, 15) → (14, 14, 38)` over 31 s), non-local-player camera subjects
 showing immediate full brightness (`(28.2, 44.3, 166.1)` at `t = 0.18 s` vs `(11.3, 11.8, 60.4)`
-local); `source_suggested` for exact `(1 − a)²` cancellation at `y ≤ min_y` (a flat-world capture
-at `eye_y = −64.0` remained blue `(13.5, 13.8, 97.9)`). Kind: semantic. Confidence: high for
-colours, brightening and other-entity cameras, medium for `y ≤ min_y` void cancellation.
+local), brightness-scale cancellation just above `min_y` (`eye_y = −63.98`, `w = 1`:
+`(25.0, 25.0, 255.0)`), and exact black `(0.0, 0.0, 0.0)` at `eye_y = −64.0` (`a = 1`, `w = 1`).
+Kind: semantic. Confidence: high.
 
 ### CMFG-WATR-004: Water fog distances
 
@@ -289,11 +291,16 @@ Kind: semantic. Confidence: high.
   - With Fire Resistance, objects at `5` blocks or farther are fully fogged.
 
 Provenance: `source_suggested_black_box_confirmed` for the visibility ordering (normal dense,
-Fire Resistance brighter and farther, Spectator clear through lava) and exact end distances
+Fire Resistance brighter and farther, Spectator clear through lava), exact end distances
 (`d = 0.5` visible vs `d = 1` fully fogged without Fire Resistance; `d = 2` and `d = 4` visible vs
-`d = 5` fully fogged with Fire Resistance); `source_suggested` for exact start distances (`0.25`,
-`0`, `−8`) and Spectator `8 · r`. Kind: semantic. Confidence: high for mode ordering and end
-distances, medium for start distances.
+`d = 5` fully fogged with Fire Resistance), Fire Resistance linear ramp consistent with `es = 0`
+(`d = 0.5 / 2.5 / 4.0 / 5.0` giving `(4.0/0.5) = 0.226` vs `0.222` and `(4.0/2.5) = 0.389` vs
+`0.400`), and Spectator `8 · r` (`r = 2`, `ee = 16`: `d = 16` and `d = 18` both `(153.0, 25.0, 0.0)`
+vs `r = 8` `(161.4, 121.7, 113.8)`, with `d = 8 / 12 / 14` matching `es = −8`: `12/8 = 0.493` vs
+`0.500`, `14/8 = 0.240` vs `0.250`); `source_suggested` for normal lava start distance `0.25`
+(`d = 0.20` and `d = 0.75` captures were clipped/saturated in the close-wall setup).
+Kind: semantic. Confidence: high for mode ordering, end distances, Fire Resistance and Spectator
+ramps; medium for normal lava start distance `0.25`.
 
 ---
 
@@ -330,10 +337,12 @@ Kind: semantic. Confidence: high.
   - Fire Resistance does not change powder snow fog.
 
 Provenance: `source_suggested_black_box_confirmed` for dense fog in normal play, Fire Resistance
-independence, clear view in Spectator mode, and exact end distance `ee = 2` (`d = 1` black wall
-visible vs `d = 2` fully fogged to powder snow colour); `source_suggested` for exact start distance
-`0` and Spectator `8 · r`. Kind: semantic. Confidence: high for mode ordering, Fire Resistance
-independence and `ee = 2`, medium for start distances.
+independence, clear view in Spectator mode, normal end distance `ee = 2` and start distance `es = 0`
+(`d = 0.35 / 0.50 / 1.00 / 1.50 / 2.00`: linear fade from `(63.8, 75.0, 83.0)` to exact
+`(159.0, 187.0, 204.0)`), and Spectator `8 · r` (`r = 2`, `ee = 16`: `d = 16` and `d = 18` both
+`(159.0, 187.0, 204.0)` vs `r = 8` `(57.0, 67.2, 75.2)`, with `d = 8 / 12 / 14` matching `es = −8`:
+`12/8 = 0.490` vs `0.500`, `14/8 = 0.234` vs `0.250`).
+Kind: semantic. Confidence: high.
 
 ---
 

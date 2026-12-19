@@ -299,11 +299,13 @@ high for `q = 0`, medium for `q > 0`.
     of short frames, `q` is within 2 % of `g`.
   - In a desert in rain, `g = 0.5 · R`. In a cell with a sky light of 8 or less, `g = 0`.
 
-Provenance: `source_suggested_black_box_confirmed` for rain fog in open sky vs under a stone roof
-and milder rain fog in a live `minecraft:desert` biome (`has_precipitation = false`, no rain
-streaks) than in `minecraft:plains`; `source_suggested` for the exact biome `b = 0.5` factor and
-exact `Δ` time constant; `design` for the `min` of step 4 (CFOG-DEV-001). Kind: semantic.
-Confidence: medium.
+Provenance: `source_suggested_black_box_confirmed` for rain fog in open sky vs under a stone roof,
+exact `b = 0.5` in a pure chunk-reloaded `minecraft:desert` (`has_precipitation = false`, zero rain
+streaks; black wall at `d = 20`: measured `(13.5, 15.8, 24.3)` vs predicted `(13.6, 15.7, 24.0)`
+for `q = 0.5`, between roof `(6.7, 8.0, 13.6)` and plains `(24.2, 28.9, 46.7)`), and roof decay
+rate consistent with `0.2 · Δ` (`~5`-tick time constant: `0.20 s` to `1.22 s` averages `0.642` per
+`0.102 s` vs `0.8^2.04 = 0.634`); `design` for the `min` of step 4 (CFOG-DEV-001). Kind: semantic.
+Confidence: high.
 
 ---
 
@@ -369,9 +371,10 @@ semantic. Confidence: high for steps 1 and 5 to 7, medium for steps 2 to 4.
   above `min_y`.
 
 Provenance: `source_suggested_black_box_confirmed` for pitch-black void darkness below `min_y` in
-a flat world in Creative mode; `source_suggested` for the non-flat `o = 32` curve and exact
-intermediate attenuation. Kind: semantic. Confidence: high for flat-world blackout, medium for the
-transition curve.
+a flat world and the non-flat `o = 32` transition curve (`r = 2`, `improvedFog = false`, white wall
+at `d = 35.5`, `eye_y = −32 / −36 / −40 / −48 / −50 / −56 / −60`: every channel matches `(1 − a)²`
+relative to `eye_y = −20` `(173, 203, 255)` within `0.5/255`, including `(33, 39, 49)` at `y = −50`
+vs predicted `(33.1, 38.9, 48.8)`). Kind: semantic. Confidence: high.
 
 ---
 
