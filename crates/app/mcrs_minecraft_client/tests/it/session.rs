@@ -89,6 +89,7 @@ fn current(name: &str, dimension_type: Id<DimensionType>) -> CurrentDimension {
     CurrentDimension {
         key: name.parse().unwrap(),
         dimension_type,
+        is_flat: false,
     }
 }
 
