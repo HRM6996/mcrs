@@ -130,7 +130,7 @@ fn the_input_of_a_mob_decays_in_each_tick_in_which_the_mob_ticks() {
                 world.insert_resource(pace);
             }
             DecayCase::Held => {
-                world.entity_mut(mob).remove::<AiBody>().insert(MotionHold);
+                world.entity_mut(mob).insert(MotionHold);
             }
             DecayCase::StillAi => {}
         }

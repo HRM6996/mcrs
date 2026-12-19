@@ -177,10 +177,12 @@ where
             mob_ai.into_inner().0.evaluate(&turn, &mut intents);
             body.apply(&intents, sensed.state);
         }
-        let mut next = *steering;
-        if let Some(steered) = body.steer(&self.world, self.tick, sensed, &mut next) {
-            intent.set_if_neq(steered);
+        if matches!(observed.step, AiStep::Run { .. }) {
+            let mut next = *steering;
+            if let Some(steered) = body.steer(&self.world, self.tick, sensed, &mut next) {
+                intent.set_if_neq(steered);
+            }
+            steering.set_if_neq(next);
         }
-        steering.set_if_neq(next);
     }
 }
