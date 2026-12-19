@@ -19,15 +19,16 @@ impl Knockback {
     pub fn push(
         &self,
         velocity: DVec3,
-        away: Option<DVec2>,
+        target: Option<DVec3>,
         resistance: f64,
         footing: Footing,
         stream: &KeyedStream,
     ) -> DVec3 {
-        let velocity = away.map_or(velocity, |away| {
+        let velocity = target.map_or(velocity, |target| {
+            let away = self.position - target;
             knockback(
                 velocity,
-                away,
+                DVec2::new(away.x, away.z),
                 DEFAULT_STRENGTH,
                 resistance,
                 footing,

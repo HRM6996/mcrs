@@ -3,7 +3,7 @@ use bevy_ecs::{
     message::MessageReader, message::MessageWriter, system::Local, system::Query, system::Res,
     system::ResMut,
 };
-use glam::{DVec2, DVec3};
+use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_damage::{DamageTags, DamageTypeRules, Footing, HitOutcome};
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, send_own_entity_state};
@@ -53,10 +53,6 @@ fn footing(on_ground: bool) -> Footing {
     }
 }
 
-fn horizontal(vector: DVec3) -> DVec2 {
-    DVec2::new(vector.x, vector.z)
-}
-
 fn take(knockbacks: &mut AttackKnockbacks, hit: &Damaged) -> Option<AttackKnockback> {
     knockbacks
         .0
@@ -100,9 +96,7 @@ pub(crate) fn knock_back(
             if full {
                 let after = attack.knockback.push(
                     velocity.map_or(DVec3::ZERO, |velocity| velocity.0),
-                    Some(horizontal(
-                        attack.knockback.position - transform.translation,
-                    )),
+                    Some(transform.translation),
                     attributes
                         .and_then(|attributes| attributes.value(Attribute::KnockbackResistance))
                         .unwrap_or(0.0),
@@ -124,7 +118,7 @@ pub(crate) fn knock_back(
                 .map_or(state.body.velocity, |earlier| earlier.velocity);
             let after = attack.knockback.push(
                 before,
-                full.then(|| horizontal(attack.knockback.position - state.body.position)),
+                full.then_some(state.body.position),
                 mob.kind
                     .attribute_bases()
                     .and_then(|bases| bases.base(Attribute::KnockbackResistance))
