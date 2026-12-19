@@ -118,8 +118,9 @@ The pass chain:
 3. `Apply`. `apply_hits` sorts the queue by (`EntityUuid` of the target, `WriterKey`, write tick,
    sequence). It calls `hurt` for each request. It writes `Vitals` only on a real change.
 4. `Report`. `apply_hits` has written one `Damaged { target, source, report }` for each accepted hit
-   and one `Died { target, position, source }` for each death. `position` is the position of the
-   target (DMG-DTH-002). Consumers run here.
+   and one `Died { target, source }` for each death. Consumers run here. A consumer that needs the
+   position of the target reads it from the target in this set (DMG-DTH-002). `Died` holds no
+   copy of it (RFD 58, section "The other components of the same domains").
 
 `PacketFilter` and `Filter` take a mutable queue, not an observer: the order is stable, each chain
 gives one batch, and no dispatch runs for each hit.
@@ -158,10 +159,12 @@ Rules:
   each change before the pass. The hit comes before the effect tick of its step (ENV-ORD-001,
   EFX-TCK-001), so no later change of the same tick reaches it in the reference either.
 - The order of the queue does not depend on the thread order or on the spawn order.
-- A death removes nothing by itself. A layer 6 plugin appends a mob to the sorted despawn queue
-  when its death time reaches 20 (DMG-DTH-003). A dead player keeps its entity and its connection. When its death time reaches
-  20, the server removes it from its viewers, also in a frozen game (PLD-DTH-002, CMD-TICK-012).
-  It respawns only from a `RespawnRequest`.
+- A death removes nothing by itself. The motion pass appends the removal of a body that is not a
+  player when its death time is 20 or more, before its step. The drain of the pass despawns the
+  removed bodies in key order (DMG-DTH-003; RFD 58, section "Components and owners", "The
+  vitals"). No other plugin removes a dead mob. A dead player keeps its entity and its connection.
+  When its death time reaches 20, the server removes it from its viewers, also in a frozen game
+  (PLD-DTH-002, CMD-TICK-012). It respawns only from a `RespawnRequest`.
 - A respawn starts only from a `RespawnRequest`. The engine never writes one.
 - The owner of a player gets the health packet when the health, the food level or the state "the
   saturation is 0" changes (DMG-NET-005), on players only. Viewers get
@@ -178,7 +181,7 @@ Rules:
 | RPG server | A data pack adds damage types. It replaces the system that fills `Defence`. Damage indicators and lifesteal read `HitReport` in `Damaged`. |
 | Headless bot | It reads `Vitals` on its own player. The damage event packet gives the `Cause`. |
 | Anticheat or proxy | It reads `DamageRequest` in `PacketFilter`: the reach (#95), the attack rate, the `Cause`. |
-| Online map or statistics | It reads `Died`: the position of the target and the `DamageSource`. |
+| Online map or statistics | It reads `Died` in `DamageSet::Report`: the `DamageSource`, and the position from the target. |
 | Balance calculator | It calls `hurt` in a loop with a `Defence` value. No Bevy. |
 | Bedrock edge (#655) | `HurtRules` holds the differences. |
 
