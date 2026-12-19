@@ -159,15 +159,15 @@ sweep hit names its primary hit. `apply_hits` applies the primary hit first. Whe
 sweep hits of a rejected primary hit.
 
 Each of the three counters has one function: the decrease of `damage_cooldown`, the decrease of
-`hurt_time`, and the advance of `death_time`. Three systems of the damage plugin call them.
+`hurt_time`, and the advance of `death_time`. Two systems of the damage plugin call them.
 
 - `count_timers` counts for an entity that is not a player. It runs in `DamageSet::Count`, after
   `DamageSet::PacketReport` and before the AI and the motion pass. It is the base entity tick of
   that entity (DMG-HIT-006, DMG-DTH-003). It skips an entity with `MotionHold`.
-- A player counts in two places of each server tick (DMG-PLR-002). `tick_player_cooldown`
-  decreases its `damage_cooldown` in `DamageSet::PlayerCooldown`, after `DamageSet::Report`.
-  `count_player_timers` then decreases its `hurt_time` and advances its `death_time` in
-  `DamageSet::PlayerCount`. Both sets are in `TickSet::WorldWrite`.
+- A player counts in two parts of each server tick in the game (DMG-PLR-002). No system of the
+  engine runs between the two parts, so one system does both. `count_player_timers` decreases the
+  `damage_cooldown`, then decreases the `hurt_time` and advances the `death_time`. It runs in
+  `DamageSet::PlayerCount`, after `DamageSet::Report`, in `TickSet::WorldWrite`.
 - `DamageSet::Requests` follows `DamageSet::PlayerCount`. There `apply_health_requests` applies the
   reset of a respawn.
 

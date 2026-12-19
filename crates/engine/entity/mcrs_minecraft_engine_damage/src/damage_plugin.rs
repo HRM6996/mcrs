@@ -21,9 +21,7 @@ use crate::RespawnRequest;
 use crate::apply_hits::ApplyOrder;
 use crate::apply_hits::{apply_command_hits, apply_hits};
 use crate::bake_damage_types::bake_damage_types;
-use crate::count_timers::{
-    count_player_timers, count_timers, has_other_timers, has_player_timers, tick_player_cooldown,
-};
+use crate::count_timers::{count_player_timers, count_timers, has_other_timers, has_player_timers};
 use crate::health::TimerWork;
 use crate::health_request::{apply_health_requests, has_health_requests};
 use crate::pending_hits::{CommandHits, has_command_hits, has_pending_hits};
@@ -93,19 +91,12 @@ impl Plugin for DamagePlugin {
         );
         app.configure_sets(
             FixedUpdate,
-            (
-                DamageSet::PlayerCooldown,
-                DamageSet::PlayerCount,
-                DamageSet::Requests,
-            )
+            (DamageSet::PlayerCount, DamageSet::Requests)
                 .chain()
                 .in_set(TickSet::WorldWrite)
                 .after(DamageSet::Report),
         );
-        app.configure_sets(
-            FixedUpdate,
-            (DamageSet::PlayerCooldown, DamageSet::PlayerCount).in_set(GameTickSystems),
-        );
+        app.configure_sets(FixedUpdate, DamageSet::PlayerCount.in_set(GameTickSystems));
         add_command_settle(app);
         app.add_systems(
             FixedUpdate,
@@ -127,9 +118,6 @@ impl Plugin for DamagePlugin {
                     .with_input(ApplyOrder::Target)
                     .run_if(has_pending_hits)
                     .in_set(DamageSet::Apply),
-                tick_player_cooldown
-                    .run_if(has_player_timers)
-                    .in_set(DamageSet::PlayerCooldown),
                 count_player_timers
                     .run_if(has_player_timers)
                     .in_set(DamageSet::PlayerCount),
