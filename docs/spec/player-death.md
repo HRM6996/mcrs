@@ -345,10 +345,10 @@ the packet and the id is the id of its own player, it acts in one of two ways:
 
 The client ignores the packet when the id is not its own player.
 
-The packet does not change the health that the client holds for its own player. Only
-`set_health` (DMG-NET-005) and the health in the entity data (DMG-NET-002) change that health. The
-entity event 3 (DMG-NET-003) also does not change the health of a player on the client. The
-vanilla server also sends the health 0 at each death (DMG-NET-002, DMG-NET-005). When a packet
+The packet does not change the health that the client holds for its own player. The entity
+event 3 (DMG-NET-003) also does not change the health of a player on the client. Until the
+`respawn` packet (PLD-NET-002), only `set_health` (DMG-NET-005) and the health in the entity data
+(DMG-NET-002) change that health. The vanilla server also sends the health 0 at each death (DMG-NET-002, DMG-NET-005). When a packet
 comes with a health above 0, the client shows the death screen, and the health stays as it is. When another
 screen then replaces the death screen and closes, PLD-SCR-006 opens no death screen.
 
@@ -818,9 +818,10 @@ values, whatever the game rules:
 | pose, sprint, sneak, the use of an item, the ride | the start values of a new player |
 | item cooldowns | none |
 | the combat record | empty |
-| the damage record (`mob-goals.md`), which holds the last damage source of DMG-HIT-005 step 5 | empty |
+| the damage record (`mob-goals.md`) | empty |
 | the player record (`player-attack.md`) and the hurt-by record (`mob-combat-goals.md`), with their times | empty |
 | the last-hit record (`mob-combat-goals.md`), with its time | empty |
+| the last damage source (`entity-damage.md`, DMG-HIT-005 step 5), with its time | none |
 | the last amount, the damage cooldown, the hurt time and the death time (`entity-damage.md`) | 0 |
 | the portal cooldown | 0 |
 | the position and the rotation | PLD-RSP-002 |
