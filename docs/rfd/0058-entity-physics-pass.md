@@ -669,7 +669,7 @@ derive (see "Components and owners").
 - The initial values are construction, not a request. `spawn_health` of the damage plugin takes
   the health, the absorption, the hurt time and the death time, and inserts them. Persistence
   passes the values of the save. So a save in the same tick writes the loaded values.
-- A health request is a reset (respawn) or a set (the client, from its packets, and a test).
+- A health request is a reset (respawn) or a set (the client, from its packets).
   `apply_health_requests` runs before the hits of the packet phase and after `respawn_players` in
   `WorldWrite`. A request is not a hit, and no hit filter sees it. It holds the order tag of section
   "The write queue". Section "Lists that become messages" states how a host cancels a request.
