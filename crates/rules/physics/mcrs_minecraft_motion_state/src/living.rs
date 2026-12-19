@@ -1,6 +1,5 @@
 use crate::{MotionAttributes, MotionRow, Orientation};
 
-pub const CORPSE_REMOVAL_TICKS: u8 = 20;
 const INPUT_DECAY: f32 = 0.98;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

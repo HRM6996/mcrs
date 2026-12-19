@@ -51,7 +51,6 @@ use mcrs_minecraft_entity_tick::Side;
 use mcrs_minecraft_entity_tick::same_bits;
 use mcrs_minecraft_entity_tick::tick_entity;
 use mcrs_minecraft_motion_state::Body;
-use mcrs_minecraft_motion_state::CORPSE_REMOVAL_TICKS;
 use mcrs_minecraft_motion_state::Living;
 use mcrs_minecraft_motion_state::MotionRow;
 use mcrs_minecraft_motion_state::Steering;
@@ -191,7 +190,7 @@ impl<W> PassInput<'_, W> {
 struct Stepping<'a> {
     entity: Entity,
     kind: &'a MotionRow,
-    death_time: Option<u8>,
+    dying: Option<&'a Dying>,
     liveness: Liveness,
     own: Option<GridRow>,
     start: Body,
@@ -221,7 +220,6 @@ fn step<W: CollisionWorld>(
     let external = written && !state.is_added();
     let motion = &mut state.bypass_change_detection().0;
     let looked = motion.living.as_ref().map(rotations);
-    let death_time = dying.map(|dying| dying.state().death_time);
     let liveness = liveness(dying);
     let flags = living_flags(liveness);
     let steering = steering.filter(|_| liveness == Liveness::Alive);
@@ -237,7 +235,7 @@ fn step<W: CollisionWorld>(
     let at = Stepping {
         entity,
         kind: &kind.0,
-        death_time,
+        dying,
         liveness,
         own: id.and_then(|id| grid_row(motion, &kind.0, id.0, flags)),
         start,
@@ -458,10 +456,7 @@ fn push<W>(
 
 fn removed(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {
     let living = motion.living.is_some();
-    let died = at
-        .death_time
-        .filter(|_| living)
-        .is_some_and(|ticks| ticks >= CORPSE_REMOVAL_TICKS);
+    let died = living && at.dying.is_some_and(|dying| dying.state().corpse_removed());
     died.then_some(Expiry {
         entity: at.entity,
         key: motion.key,
