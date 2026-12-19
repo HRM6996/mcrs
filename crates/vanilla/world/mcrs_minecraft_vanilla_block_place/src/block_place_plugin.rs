@@ -225,14 +225,23 @@ fn place_blocks(
                 .map(|(transform, _, body)| body_of(transform, body.dimensions()));
             let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
             let resolve = |pos, state| {
-                let mut read = |at| block_at(&placed, at).unwrap_or(void_air);
+                let mut unavailable = false;
+                let mut read = |at| {
+                    if let Some(neighbour) = block_at(&placed, at) {
+                        neighbour
+                    } else {
+                        unavailable = true;
+                        void_air
+                    }
+                };
                 let state = connections
                     .as_deref()
                     .map_or(state, |c| c.initial_state(state, pos, &mut read));
-                support
+                let stayed = support
                     .as_deref()
-                    .is_none_or(|s| s.can_stay(state, pos, &mut read))
-                    .then_some(state)
+                    .is_none_or(|s| s.can_stay(state, pos, &mut read));
+                drop(read);
+                (stayed && !unavailable).then_some(state)
             };
             place(
                 &definitions,

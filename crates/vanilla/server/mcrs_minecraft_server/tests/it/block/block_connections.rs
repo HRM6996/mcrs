@@ -1,9 +1,12 @@
+use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
+use mcrs_minecraft_core::{Direction, Versioned};
+use mcrs_minecraft_engine_block::BlockRules;
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_dimension::InDimension;
-use mcrs_minecraft_engine_registries::install_item_table;
+use mcrs_minecraft_engine_registries::{RegistrySnapshot, install_item_table};
 use mcrs_minecraft_engine_section::SectionIndex;
 use mcrs_minecraft_engine_slots::Slots;
 use mcrs_minecraft_item_key::item_keys::Item;
@@ -177,4 +180,106 @@ fn wall_above_honey_block_and_e8_stacked_wall_with_post() {
     world.set(up + Direction::Up.normal(), torch, BlockUpdateFlags::ALL);
     assert_eq!(world.block_at(up), upper_post);
     assert_eq!(world.block_at(P), wall_tall_post);
+}
+
+#[test]
+fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
+    let mut app = host_app::make_host_app();
+    install_item_table(app.world_mut(), test_item_table()).unwrap();
+    app.add_plugins((
+        VanillaBlocksPlugin::default(),
+        VanillaEntityPhysicsPlugin,
+        VanillaItemEntityPlugin,
+        VanillaBlockPlacePlugin,
+    ));
+    let (mut server, placer, ground) = placer_in(app, on_the_ground);
+    let world = server.world();
+    world.remove_resource::<BlockConnections>();
+    world.remove_resource::<BlockSupport>();
+    world.remove_resource::<BlockRules<SupportAndConnections>>();
+    world
+        .resource_mut::<Versioned<RegistrySnapshot>>()
+        .set_changed();
+    ticks(&mut server, 2);
+
+    let world = server.world();
+    assert!(world.contains_resource::<BlockConnections>());
+    assert!(world.contains_resource::<BlockSupport>());
+    assert!(world.contains_resource::<BlockRules<SupportAndConnections>>());
+
+    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
+    let blocks = world.resource::<Blocks>();
+    let stone = blocks.default_state("minecraft:stone").unwrap();
+    let entry = blocks.block("minecraft:oak_fence").unwrap();
+    let fence_east = entry
+        .with_text(entry.default_state_id, "east", "true")
+        .unwrap();
+    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+    world
+        .entity_mut(stack)
+        .insert(Kind(Item::OakFence.id().number()));
+    let target = ground + Direction::Up.normal();
+    let east = target + Direction::East.normal();
+    server
+        .world()
+        .resource_mut::<Messages<BlockSetRequest>>()
+        .write(BlockSetRequest {
+            dimension,
+            pos: east,
+            new_state: stone,
+            flags: KEEP_SHAPE,
+            recursion_left: 1,
+        });
+    ticks(&mut server, 2);
+    server.queue(placer.anchor, &use_on(east, Direction::West, 1));
+    ticks(&mut server, 2);
+    let actual = server
+        .world()
+        .get::<SectionIndex>(dimension)
+        .unwrap()
+        .blocks(SectionPos::from(target))
+        .unwrap()
+        .get(LocalPos::from(target));
+    assert_eq!(actual, fence_east);
+}
+
+#[test]
+fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
+    let mut app = host_app::make_host_app();
+    install_item_table(app.world_mut(), test_item_table()).unwrap();
+    app.add_plugins((
+        VanillaBlocksPlugin::default(),
+        VanillaEntityPhysicsPlugin,
+        VanillaItemEntityPlugin,
+        VanillaBlockPlacePlugin,
+    ));
+    let (mut server, placer, ground) =
+        placer_in(app, |cfg| mcrs_voxel::BlockPos::new(15, cfg.min_y + 1, 0));
+    let world = server.world();
+    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
+    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+    world
+        .entity_mut(stack)
+        .insert(Kind(Item::OakFence.id().number()));
+    let target = ground + Direction::Up.normal();
+    let east = target + Direction::East.normal();
+    assert!(
+        server
+            .world()
+            .get::<SectionIndex>(dimension)
+            .unwrap()
+            .blocks(SectionPos::from(east))
+            .is_none(),
+        "east neighbour section must be unloaded"
+    );
+    server.queue(placer.anchor, &use_on(ground, Direction::Up, 1));
+    ticks(&mut server, 2);
+    let actual = server
+        .world()
+        .get::<SectionIndex>(dimension)
+        .unwrap()
+        .blocks(SectionPos::from(target))
+        .unwrap()
+        .get(LocalPos::from(target));
+    assert_eq!(actual, BlockStateId::AIR);
 }

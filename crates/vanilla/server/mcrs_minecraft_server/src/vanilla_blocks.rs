@@ -5,7 +5,8 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_core::Versioned;
 use mcrs_minecraft_engine_block::{
-    BlockDropRules, BlockSimulationConfig, BlockSimulationPlugin, DimensionBlockRules, InertBlocks,
+    BlockDropRules, BlockRules, BlockSimulationConfig, BlockSimulationPlugin, DimensionBlockRules,
+    InertBlocks,
 };
 use mcrs_minecraft_engine_registries::RegistrySnapshot;
 use mcrs_minecraft_item_key::item_keys::Item;
@@ -72,8 +73,19 @@ fn rebuild_drop_rules(
     };
     match bake_drops(&blocks, &registries, &items) {
         Ok(baked) => {
+            let (support, issues) = BlockSupport::bake(&blocks, &registries);
+            for issue in &issues {
+                tracing::warn!("{issue}");
+            }
+            let connections = BlockConnections::bake(&blocks, &registries);
             commands.insert_resource(baked.loot);
             commands.insert_resource(BlockDropRules(baked.drops));
+            commands.insert_resource(support.clone());
+            commands.insert_resource(connections.clone());
+            commands.insert_resource(BlockRules(SupportAndConnections {
+                support,
+                connections,
+            }));
         }
         Err(error) => tracing::error!("{error}; the loot checks are unavailable"),
     }
