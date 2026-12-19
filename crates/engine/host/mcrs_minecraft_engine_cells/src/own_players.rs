@@ -51,7 +51,7 @@ pub(crate) fn report_own_players(
             transform,
             mode: mode.0,
             dimensions: body.dimensions(),
-            has_health: health.is_none_or(|health| health.state().has_health()),
+            has_health: health.is_none_or(Health::has_health),
         },
     ));
 }

@@ -56,7 +56,7 @@ impl PlayerRows for AiPlayers<'_, '_, '_> {
 }
 
 fn player_flags(mode: Option<&PlayerGameMode>, health: Option<&Health>) -> PlayerFlags {
-    let alive = if health.is_none_or(|health| health.state().has_health()) {
+    let alive = if health.is_none_or(Health::has_health) {
         PlayerFlags::ALIVE
     } else {
         PlayerFlags::NONE

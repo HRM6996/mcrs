@@ -107,7 +107,7 @@ fn set_carried_item(
 ) {
     if health
         .get(received.entity)
-        .is_ok_and(|health| !health.state().has_health())
+        .is_ok_and(|health| !health.has_health())
     {
         return;
     }
@@ -129,7 +129,7 @@ fn set_creative_mode_slot(
 ) {
     if health
         .get(received.entity)
-        .is_ok_and(|health| !health.state().has_health())
+        .is_ok_and(|health| !health.has_health())
     {
         return;
     }
@@ -165,7 +165,7 @@ fn pick_item_from_block(
     if unloaded.contains(received.entity)
         || health
             .get(received.entity)
-            .is_ok_and(|health| !health.state().has_health())
+            .is_ok_and(|health| !health.has_health())
     {
         return;
     }

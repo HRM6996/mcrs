@@ -124,10 +124,6 @@ pub(crate) fn settle(world: &mut World) {
     }
 }
 
-pub(crate) fn has_health(health: Option<&Health>) -> bool {
-    health.is_none_or(|health| health.state().has_health())
-}
-
 type PlayerState = (
     Entity,
     &'static Owner,
@@ -151,7 +147,7 @@ fn refresh_players(
         if entry.entity != Some(entity) {
             continue;
         }
-        entry.has_health = has_health(health);
+        entry.has_health = health.is_none_or(Health::has_health);
         if entry.dimension == own {
             entry.transform = *transform;
             entry.mode = mode.0;

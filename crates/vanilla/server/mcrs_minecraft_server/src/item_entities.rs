@@ -79,7 +79,7 @@ fn track_collectors(
     mut players: Populated<CollectorParts<'static>, With<Player>>,
 ) {
     for (player, owner, transform, body, game_mode, profile, health, collector) in &mut players {
-        let alive = health.is_none_or(|health| health.state().has_health());
+        let alive = health.is_none_or(Health::has_health);
         let mode = match game_mode.map_or(GameMode::Survival, |mode| mode.0) {
             GameMode::Survival | GameMode::Adventure if alive => Collect::Survival,
             GameMode::Creative if alive => Collect::Creative,

@@ -46,7 +46,7 @@ fn handle_change_game_mode(
     let Ok((op_level, mut current_mode, health)) = players.get_mut(event.entity) else {
         return;
     };
-    if health.is_some_and(|health| !health.state().has_health()) {
+    if health.is_some_and(|health| !health.has_health()) {
         return;
     }
     if op_level.clamped() < PlayerOpLevel::GAMEMASTERS {
@@ -68,7 +68,7 @@ fn handle_player_abilities(
         return;
     };
     if let Ok((mode, mut flying, health)) = players.get_mut(event.entity)
-        && health.is_none_or(|health| health.state().has_health())
+        && health.is_none_or(Health::has_health)
     {
         flying.set_if_neq(PlayerFlying(
             pkt.flying && abilities(mode.0, PlayerFlying(true)).may_fly,

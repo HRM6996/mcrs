@@ -30,12 +30,7 @@ impl Plugin for DimensionPlugin {
         });
         app.configure_sets(
             CommandSettle,
-            (
-                SettleSet::Health,
-                SettleSet::Hits,
-                SettleSet::Report,
-            )
-                .chain(),
+            (SettleSet::Health, SettleSet::Hits, SettleSet::Report).chain(),
         );
         app.add_plugins(TicketPlugin);
         app.add_plugins(ColumnPlugin);

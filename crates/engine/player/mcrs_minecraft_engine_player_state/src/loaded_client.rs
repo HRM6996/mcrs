@@ -56,7 +56,7 @@ fn on_player_loaded(
         return;
     }
     if let Ok(health) = players.get(received.entity)
-        && alive(health)
+        && health.is_none_or(Health::has_health)
     {
         commands.entity(received.entity).remove::<UnloadedClient>();
     }
@@ -67,14 +67,10 @@ fn tick_loaded_clients(
     mut commands: Commands,
 ) {
     for (entity, mut unloaded, health) in &mut players {
-        if alive(health) && unloaded.tick() {
+        if health.is_none_or(Health::has_health) && unloaded.tick() {
             commands.entity(entity).remove::<UnloadedClient>();
         }
     }
-}
-
-fn alive(health: Option<&Health>) -> bool {
-    health.is_none_or(|health| health.state().has_health())
 }
 
 #[cfg(test)]

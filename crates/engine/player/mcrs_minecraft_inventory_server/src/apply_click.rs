@@ -131,7 +131,7 @@ fn plan_click(
         return None;
     }
     let game_mode = game_mode.map_or(GameMode::Survival, |game_mode| game_mode.0);
-    let alive = health.is_none_or(|health| health.state().has_health());
+    let alive = health.is_none_or(Health::has_health);
     let mode = match game_mode {
         GameMode::Creative if alive => PlayerMode::Creative,
         GameMode::Survival | GameMode::Adventure if alive => PlayerMode::NotCreative,

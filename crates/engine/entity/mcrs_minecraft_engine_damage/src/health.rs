@@ -17,6 +17,11 @@ impl Health {
     pub const fn state(&self) -> &HealthState {
         &self.state
     }
+
+    #[must_use]
+    pub const fn has_health(&self) -> bool {
+        self.state.has_health()
+    }
 }
 
 #[derive(Component, Debug, PartialEq)]

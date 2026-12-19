@@ -19,7 +19,7 @@ pub(crate) fn request_respawns(
         let Ok(health) = players.get(command.player) else {
             continue;
         };
-        if health.state().has_health() {
+        if health.has_health() {
             continue;
         }
         let Some(respawn) = site.world_spawn() else {

@@ -85,7 +85,7 @@ pub(crate) fn walk(
 }
 
 fn held(input: MovementInput, health: Option<&Health>) -> MovementInput {
-    if health.is_none_or(|health| health.state().has_health()) {
+    if health.is_none_or(Health::has_health) {
         return input;
     }
     MovementInput {
