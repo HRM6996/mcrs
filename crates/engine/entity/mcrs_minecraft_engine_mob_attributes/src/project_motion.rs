@@ -36,7 +36,7 @@ pub(crate) fn project_motion(
     }
 }
 
-pub(crate) fn motion_field(attribute: Attribute) -> Option<fn(&mut MotionAttributes) -> &mut f64> {
+pub fn motion_field(attribute: Attribute) -> Option<fn(&mut MotionAttributes) -> &mut f64> {
     let field: fn(&mut MotionAttributes) -> &mut f64 = match attribute {
         Attribute::Gravity => |attributes| &mut attributes.gravity,
         Attribute::StepHeight => |attributes| &mut attributes.step_height,

@@ -32,6 +32,7 @@ use mcrs_minecraft_engine_physics_fixtures::FLOOR;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_key::{EntityId, EntityUuid, WriterKey};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_motion_state::MoveInput;
 use mcrs_minecraft_motion_state::Steering;
 
@@ -61,6 +62,45 @@ fn walker(scene: &mut TestScene, key: u128) -> Entity {
         .map(|(entity, _)| entity)
         .next()
         .expect("the walker is in the scene")
+}
+
+#[test]
+fn spawn_gives_each_mob_the_step_height_and_jump_strength_of_its_type() {
+    const JUMP: f64 = 0.42_f32 as f64;
+    let cases = [
+        (EntityType::Pig, 0.6, JUMP),
+        (EntityType::ArmorStand, 0.0, JUMP),
+        (EntityType::Turtle, 1.0, JUMP),
+        (EntityType::Frog, 1.0, JUMP),
+        (EntityType::Axolotl, 1.0, JUMP),
+        (EntityType::IronGolem, 1.0, JUMP),
+        (EntityType::CopperGolem, 1.0, JUMP),
+        (EntityType::Enderman, 1.0, JUMP),
+        (EntityType::Ravager, 1.0, JUMP),
+        (EntityType::Drowned, 1.0, JUMP),
+        (EntityType::Horse, 1.0, 0.7),
+        (EntityType::Donkey, 1.0, 0.5),
+        (EntityType::Mule, 1.0, 0.5),
+        (EntityType::Llama, 1.0, 0.5),
+        (EntityType::TraderLlama, 1.0, 0.5),
+        (EntityType::SkeletonHorse, 1.0, 0.7),
+        (EntityType::ZombieHorse, 1.0, 0.7),
+        (EntityType::Creaking, 1.0625, JUMP),
+        (EntityType::Camel, 1.5, JUMP),
+        (EntityType::CamelHusk, 1.5, JUMP),
+    ];
+    for (entity_type, step_height, jump_strength) in cases {
+        let mut kind = EntityTypeData::PIG;
+        kind.entity_type = entity_type;
+        let row = mob_row(&kind);
+        let state = mob_body(&kind, &row, EntityUuid::from_u128(1), DVec3::ZERO);
+        let attributes = state.living.expect("a mob is living").attributes;
+        assert_eq!(
+            (attributes.step_height, attributes.jump_strength),
+            (step_height, jump_strength),
+            "{entity_type:?} spawns with the bases of its type"
+        );
+    }
 }
 
 #[test]

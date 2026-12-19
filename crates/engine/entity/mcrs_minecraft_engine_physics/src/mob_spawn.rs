@@ -19,6 +19,7 @@ use mcrs_minecraft_engine_mob::MobChanges;
 use mcrs_minecraft_engine_mob::MobIndex;
 use mcrs_minecraft_engine_mob::MobSpawnRequest;
 use mcrs_minecraft_engine_mob::SpawnSetup;
+use mcrs_minecraft_engine_mob_attributes::motion_field;
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_key::EntityUuid;
@@ -164,10 +165,14 @@ pub fn mob_body(
     position: DVec3,
 ) -> EntityState {
     let mut living = Living::of(row);
-    if let Some(bases) = kind.attribute_bases()
-        && let Some(movement_speed) = bases.base(Attribute::MovementSpeed)
-    {
-        living.attributes.movement_speed = movement_speed;
+    if let Some(bases) = kind.attribute_bases() {
+        for attribute in bases.attributes() {
+            if let Some(field) = motion_field(attribute)
+                && let Some(base) = bases.base(attribute)
+            {
+                *field(&mut living.attributes) = base;
+            }
+        }
     }
     let body = Body {
         position,
