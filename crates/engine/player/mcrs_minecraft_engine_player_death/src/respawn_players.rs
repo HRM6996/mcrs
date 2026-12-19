@@ -62,10 +62,13 @@ pub(crate) fn respawn_players(
     mut changes: MessageWriter<ChangeDimensionRequest>,
     mut health: MessageWriter<HealthRequest>,
     mut commands: Commands,
-    mut respawned: Local<Vec<Entity>>,
+    mut batch: Local<Vec<RespawnRequest>>,
 ) {
-    respawned.clear();
-    for request in requests.read() {
+    batch.clear();
+    batch.extend(requests.read().copied());
+    batch.sort_by_key(|request| request.player);
+    let mut respawned = None;
+    for request in batch.iter() {
         let Ok((
             current,
             mut file_state,
@@ -97,10 +100,10 @@ pub(crate) fn respawn_players(
             );
             continue;
         };
-        if respawned.contains(&request.player) {
+        if respawned == Some(request.player) {
             continue;
         }
-        respawned.push(request.player);
+        respawned = Some(request.player);
         health.write(HealthRequest::reset(request.player, max_health(attributes)));
         reset_file_state(&mut file_state);
         if let Some(mut sprinting) = sprinting {
