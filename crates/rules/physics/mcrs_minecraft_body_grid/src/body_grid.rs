@@ -38,7 +38,7 @@ impl BodyGrid {
 
     pub fn stage(&self, part: &mut TileRows, row: GridRow) {
         let key = TileKey::at(row.position);
-        part.push(row, key, self.index.get(&key).copied());
+        part.push(row, self.index.get(&key).copied());
     }
 
     pub fn rebuild(

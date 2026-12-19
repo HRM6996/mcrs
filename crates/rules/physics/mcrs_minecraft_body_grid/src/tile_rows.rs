@@ -5,25 +5,25 @@ use mcrs_minecraft_entity_key::TileKey;
 pub struct TileRows {
     rows: Vec<GridRow>,
     tiles: Vec<usize>,
-    missed: Vec<(GridRow, TileKey)>,
+    missed: Vec<GridRow>,
     sorted: Vec<GridRow>,
     ends: Vec<usize>,
 }
 
 impl TileRows {
-    pub(crate) fn push(&mut self, row: GridRow, key: TileKey, tile: Option<usize>) {
+    pub(crate) fn push(&mut self, row: GridRow, tile: Option<usize>) {
         match tile {
             Some(tile) => {
                 self.tiles.push(tile);
                 self.rows.push(row);
             }
-            None => self.missed.push((row, key)),
+            None => self.missed.push(row),
         }
     }
 
     pub(crate) fn resolve_missed(&mut self, mut tile_of: impl FnMut(TileKey) -> usize) {
-        for (row, key) in self.missed.drain(..) {
-            self.tiles.push(tile_of(key));
+        for row in self.missed.drain(..) {
+            self.tiles.push(tile_of(TileKey::at(row.position)));
             self.rows.push(row);
         }
     }
