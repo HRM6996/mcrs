@@ -27,6 +27,7 @@ use crate::menu_item_tooltip::tooltip_sources_changed;
 use crate::menu_screen_kind::ContainerScreen;
 use crate::menu_screen_kind::{self, MenuScreenKind, MenuScreenMarkers, MenuScreens};
 use mcrs_minecraft_gui_atlas::StitchRequests;
+use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::layer_stale;
@@ -103,6 +104,7 @@ impl Plugin for InventoryClicksPlugin {
                                     )>,
                                 )
                                 .or_else(tooltip_sources_changed)
+                                .or_else(resource_changed::<GuiConfig>)
                                 .or_else(slot_view_changed()),
                         ),
                 ),
