@@ -157,17 +157,19 @@ fn check_subject_line(
             let above = state(first_token(above_rest));
             let mut around: Vec<_> = side_list(sides).into_iter().map(|d| (d, wall)).collect();
             let before = init(base, &around);
-            assert_eq!(
-                describe(before),
-                expected.trim_start_matches("before "),
-                "L{line_id} before"
-            );
-            around.push((Up, above));
-            let after_exp = part(parts, 3, line_id)
+            let raw_after = if let Some(before_exp) = expected.strip_prefix("before ") {
+                assert_eq!(describe(before), before_exp, "L{line_id} before");
+                part(parts, 3, line_id)
+            } else {
+                expected
+            };
+            let after_exp = raw_after
                 .trim_start_matches("after ")
+                .trim_start_matches("below ")
                 .split(" (above is ")
                 .next()
                 .expect("after");
+            around.push((Up, above));
             assert_eq!(
                 describe(update(before, Up, above, &around)),
                 after_exp,
@@ -499,4 +501,60 @@ fn vanilla_connections_fixture_matches_specification() {
         checked += 1;
     }
     assert!(checked > 1500, "only checked {checked} fixture lines");
+}
+
+#[test]
+fn honey_override_and_e8_stacked_wall_order() {
+    use Direction::{East, North, South, Up, West};
+    let wall = state("cobblestone_wall");
+    let honey = state("honey_block");
+    let ew = init(wall, &[(East, wall), (West, wall)]);
+    assert_eq!(
+        describe(update(
+            ew,
+            Up,
+            honey,
+            &[(East, wall), (West, wall), (Up, honey)]
+        )),
+        "cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]"
+    );
+    let upper_up = state("cobblestone_wall[east=low,west=low,up=true]");
+    let upper_flat = state("cobblestone_wall[east=low,west=low,up=false]");
+    assert_eq!(
+        describe(update(
+            ew,
+            Up,
+            upper_up,
+            &[(East, wall), (West, wall), (Up, upper_up)]
+        )),
+        "cobblestone_wall[east=tall,north=none,south=none,up=true,waterlogged=false,west=tall]"
+    );
+    assert_eq!(
+        describe(update(
+            ew,
+            Up,
+            upper_flat,
+            &[(East, wall), (West, wall), (Up, upper_flat)]
+        )),
+        "cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]"
+    );
+    let four = init(
+        wall,
+        &[(East, wall), (West, wall), (North, wall), (South, wall)],
+    );
+    assert_eq!(
+        describe(update(
+            four,
+            Up,
+            upper_up,
+            &[
+                (East, wall),
+                (West, wall),
+                (North, wall),
+                (South, wall),
+                (Up, upper_up)
+            ]
+        )),
+        "cobblestone_wall[east=tall,north=low,south=low,up=true,waterlogged=false,west=tall]"
+    );
 }

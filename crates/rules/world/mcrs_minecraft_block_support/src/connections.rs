@@ -59,13 +59,16 @@ const GATE_Z: u32 = 1 << 16;
 const EXCEPT: u32 = 1 << 17;
 const FENCE: u32 = 1 << 18;
 const GATE: u32 = 1 << 19;
-const TAG_BITS: [(TagKey<'static, Block>, u32); 8] = [
+const SIDE_OVR: u32 = 1 << 20;
+const WALL_UP: u32 = 1 << 21;
+const TAG_BITS: [(TagKey<'static, Block>, u32); 9] = [
     (tags::FENCES, FENCE),
     (tags::WOODEN_FENCES, WOOD_FENCE),
     (tags::FENCE_GATES, GATE),
     (tags::WALLS, WALL),
     (tags::BARS, BARS),
     (tags::WALL_POST_OVERRIDE, POST_OVR),
+    (tags::WALL_SIDE_SHAPE_OVERRIDE, SIDE_OVR),
     (tags::SHULKER_BOXES, EXCEPT),
     (tags::LEAVES, EXCEPT),
 ];
@@ -485,8 +488,16 @@ fn bake_neighbour(
             }
         }
     }
-    let lid = definitions.shape(definitions.state(state).collision_shape);
+    let data = definitions.state(state);
+    let lid = definitions.shape(if flags & SIDE_OVR != 0 {
+        data.selection_shape
+    } else {
+        data.collision_shape
+    });
     bits |= face_test::covered_mask(lid, Direction::Down, &LID_REGIONS) << LID_SHIFT;
+    if flags & WALL != 0 && bool_prop(entry, state, "up").unwrap_or(false) {
+        bits |= WALL_UP;
+    }
     let gate_axis = (flags & GATE != 0)
         .then(|| match entry.value_of(state, "facing")? {
             PropertyValue::Str(name) => Some(Direction::from_name(name)?.axis()),
@@ -562,7 +573,7 @@ fn wall_height(above: Neighbour, i: usize) -> WallSide {
 }
 
 fn wall_up(code: u8, above: Neighbour) -> bool {
-    if above.has(POST_OVR) {
+    if above.has(WALL_UP) {
         return true;
     }
     let connected = (0..4).fold(0u8, |m, i| {
@@ -577,7 +588,10 @@ fn wall_up(code: u8, above: Neighbour) -> bool {
     }
     let opp_tall = (wall_side(code, 0) == WallSide::Tall && wall_side(code, 2) == WallSide::Tall)
         || (wall_side(code, 1) == WallSide::Tall && wall_side(code, 3) == WallSide::Tall);
-    above.has(LID_POST) && !opp_tall
+    if opp_tall {
+        return false;
+    }
+    above.has(POST_OVR) || above.has(LID_POST)
 }
 
 fn wall_side(code: u8, i: usize) -> WallSide {

@@ -134,3 +134,47 @@ fn block_place_sets_initial_fence_connection_state() {
         .get(LocalPos::from(target));
     assert_eq!(actual, fence_east);
 }
+
+#[test]
+fn wall_above_honey_block_and_e8_stacked_wall_with_post() {
+    let mut world = World::new();
+    let wall = world.state("minecraft:cobblestone_wall", &[]);
+    let honey = world.state("minecraft:honey_block", &[]);
+    let torch = world.state("minecraft:torch", &[]);
+    let wall_low = world.state(
+        "minecraft:cobblestone_wall",
+        &[("east", "low"), ("west", "low"), ("up", "false")],
+    );
+    let wall_tall = world.state(
+        "minecraft:cobblestone_wall",
+        &[("east", "tall"), ("west", "tall"), ("up", "false")],
+    );
+    let wall_tall_post = world.state(
+        "minecraft:cobblestone_wall",
+        &[("east", "tall"), ("west", "tall"), ("up", "true")],
+    );
+    let east = P + Direction::East.normal();
+    let west = P + Direction::West.normal();
+    let up = P + Direction::Up.normal();
+
+    world.set(P, wall, BlockUpdateFlags::ALL);
+    world.set(west, wall, BlockUpdateFlags::ALL);
+    world.set(east, wall, BlockUpdateFlags::ALL);
+    assert_eq!(world.block_at(P), wall_low);
+
+    world.set(up, honey, BlockUpdateFlags::ALL);
+    assert_eq!(world.block_at(P), wall_tall);
+
+    world.set(up, wall, BlockUpdateFlags::ALL);
+    world.set(up + Direction::West.normal(), wall, BlockUpdateFlags::ALL);
+    world.set(up + Direction::East.normal(), wall, BlockUpdateFlags::ALL);
+    assert_eq!(world.block_at(P), wall_tall);
+
+    let upper_post = world.state(
+        "minecraft:cobblestone_wall",
+        &[("east", "low"), ("west", "low"), ("up", "true")],
+    );
+    world.set(up + Direction::Up.normal(), torch, BlockUpdateFlags::ALL);
+    assert_eq!(world.block_at(up), upper_post);
+    assert_eq!(world.block_at(P), wall_tall_post);
+}
