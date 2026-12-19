@@ -946,12 +946,10 @@ does not. The order "2, then 5" gives 15. The order "5, then 2" gives 13. In the
 only the type `generic_kill` of the command `kill`.
 
 **DMG-ORD-004** A hit of a command, for example of `damage` or `kill`, takes effect when the command
-runs (`command-damage.md`, CMD-DMG-003; `command-kill.md`, CMD-KILL-006). In the reference, the hit
-applies before the next command, so a later command sees the hit. In mcrs, the hit of `damage`
-applies in the first apply step after the command. That apply step comes before the entity pass
-of the table below. `command-damage.md`, CMD-DMG-005, states how two hits of commands on one target
-in one tick compose, and DMG-DEV-005 states the difference. The source of the command sets its
-place in the tick:
+runs (`command-damage.md`, CMD-DMG-003; `command-kill.md`, CMD-KILL-006). The hit applies before
+the next command, so each later command of the same tick reads the target after the hit.
+`command-damage.md`, CMD-DMG-005, states how two hits of commands on one target in one tick
+compose. The source of the command sets its place in the tick:
 
 | Source of the command | When the command runs | First entity pass that sees the hit |
 |-----------------------|-----------------------|-------------------------------------|
@@ -976,12 +974,10 @@ A command of a client runs before the attack packets of the same packet phase (P
 it does not see their hits, also when the client sent the attack first.
 
 A user of the library can change or cancel each hit of a command before it applies. The user gets
-the hits of a command together with the other hits of the same apply step, not one command at a
-time.
+the hit of one command before the next command runs.
 
-Provenance: `source_suggested`; `design` for the change of a hit by a user of the library and
-for the apply step of a hit of `damage`. Kind: semantic; deviation (DMG-DEV-005).
-Confidence: medium.
+Provenance: `source_suggested`; `design` for the change of a hit by a user of the library.
+Kind: semantic. Confidence: medium.
 
 ## 12. Out of scope
 
@@ -1096,62 +1092,6 @@ Confidence: medium.
   not 11 at the start of the tick, a differential test compares
   the health after the tick. Else it does not compare the health (DMG-ORD-003). It does not compare the damage type of `damage_event`, the knockback, the
   `hurt_animation` packet or the hurt sound of that tick.
-
-### DMG-DEV-005: The hit of `damage` applies in the next apply step
-
-- **Rule:** DMG-ORD-004; `command-damage.md`, CMD-DMG-003 and CMD-DMG-005.
-- **Reference:** the hit of `damage` applies when the command runs, before the next command. A
-  later command of the same tick sees the health, the damage cooldown, the last amount, the hurt
-  time and the dying state after the hit. Observations:
-  - In a flat world, summon a pig with `NoAI` and the health 10, and two markers. Run
-    `execute as @e[tag=src] store success score @s t run damage @n[type=minecraft:pig] 1
-    minecraft:cactus` from the console, where the markers have the tag `src`. The two runs of
-    `damage` are in one tick. One marker gets the score 1 and the other gets 0. The console shows
-    one success message. The health of the pig is then 9.
-  - Freeze the tick, and run from the console `damage @n[type=minecraft:pig] 20 minecraft:cactus`
-    on a pig with the health 7. Then run the same command with the amount 50. The first command
-    kills the pig. The second fails with `argument.entity.notfound.entity`.
-- **mcrs:** the commands of a tick run in their order (DMG-ORD-004). Each `damage` does its hit
-  against the state of the target after the hits of the earlier commands of the tick, and reports
-  that result (CMD-DMG-005). The hit applies in the first apply step after the command, in the
-  order of the commands. The apply step does each hit again, against the state of the target at
-  that step. When only `damage` commands change the target in the tick, the health, the damage
-  cooldown, the last amount, the hurt time, the damage record, the death and the knockback thus
-  compose as in the reference. The result of each `damage` is then also that of the reference.
-  These differences remain:
-  - A different command of the same tick reads the target as it was before the hits of the earlier
-    commands. Examples are `data get entity`, a selector with the option `nbt`, and the alive test
-    of `@e` and `@n` (`argument-entity.md`, ARG-ENT-023).
-  - Thus `damage @n[type=pig] …` finds a pig that an earlier command of the tick killed. It
-    fails with `commands.damage.invulnerable`, not with `argument.entity.notfound.entity`. The
-    result is 0 in both.
-  - A different command of the same tick that writes the target after a `damage` comes before the
-    hit of that `damage`. Examples are `data merge entity` of `Health` or `Invulnerable`, and
-    `effect give` of `resistance`. Example: a pig has the health 10. `damage <pig> 5` and then
-    `data merge entity <pig> {Health:10f}` run in one tick. In the reference, the health after the
-    tick is 10. In mcrs, it is 5. The outcome of the hit can also differ from the result that the
-    `damage` reported.
-  - A user of the library gets the hits of the commands together with the other hits of the same
-    apply step (DMG-ORD-004), not one command at a time. A cancel by the user does not change the
-    results that the commands reported (CMD-DMG-005). As DMG-DEV-003 states, the report cannot
-    know of such a cancel.
-- **Reason:** the hit of a command goes through the same apply step and the same plugin point as
-  each other hit of that part of the tick. An apply for each command needs that apply step after
-  each command.
-- **Visible to the client:** yes, only when a `damage` hits a target, and a different command of
-  the same tick then reads or writes that target. Examples: a function, a chain of command blocks,
-  or one `execute` with several sources, that runs `damage` and then such a command. A read is
-  `execute if entity`, `execute store result … run data get entity`, or a conditional command
-  block after a command that reads the target. A write is `data merge entity` or `effect give`.
-  When no different command writes the target, the messages and the results of `damage` itself
-  are those of the reference, except for the error key above.
-- **Bug reference:** none.
-- **Test:** when only `damage` commands change a target in a tick, a differential test compares
-  the result of each `damage` of the tick, and the health, the damage cooldown, the hurt time and
-  the death after the tick. It accepts `commands.damage.invulnerable` for
-  `argument.entity.notfound.entity` on a target that an earlier command of the tick killed. It
-  does not compare a read of the target by a different command of the same tick. When a different
-  command writes the target in the same tick, it compares nothing of that target in that tick.
 
 ## 14. Unresolved
 

@@ -78,8 +78,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 - **Behavior:**
   1. Do one hit on the target with the damage source of CMD-DMG-002 and the amount
-     (`entity-damage.md`, section 3). CMD-DMG-005 states when the hit applies, and which state of
-     the target the hit reads.
+     (`entity-damage.md`, section 3). The hit applies when the command runs, before the next
+     command (CMD-DMG-005).
   2. If the hit is a rejected hit, fail with `commands.damage.invulnerable`. The command sends no
      success message. The result is 0.
   3. Else send the success message of CMD-DMG-004. The result is 1.
@@ -115,33 +115,21 @@ Experiments:
 - **Behavior:**
   1. The commands of one tick run one after the other, in the order of `entity-damage.md`,
      DMG-ORD-004.
-  2. Each `damage` does its hit against the state of the target after the hits of the earlier
-     commands of the same tick. This state includes the health, the damage cooldown, the last
-     amount and the dying state.
-  3. The command sends its message and gives its result from that hit (CMD-DMG-003).
-  4. The hit applies in the first apply step after the command (DMG-ORD-004). That apply step
-     applies the hits of the commands in the order of the commands. It does each hit again, against
-     the state of the target at that step.
+  2. The hit of a `damage` applies when the command runs, before the next command.
+  3. The command sends its message and gives its result from the outcome of that hit
+     (CMD-DMG-003).
 - **Postconditions:**
-  - When only `damage` commands change the target in the tick, each hit of the apply step has the
-    outcome that its command reported. After that apply step, the health, the damage cooldown, the
-    last amount, the hurt time, the damage record and the death of the target are then those of
-    the hits one after the other, in the order of the commands.
-  - In that case, the result of each `damage` is that of the reference. Its message is that of the
-    reference, with one exception: the error on a target that an earlier command of the tick
-    killed, when a selector with the alive test finds that target.
-  - A different command of the same tick reads the target as it was before these hits. Examples
-    are `data get entity`, a selector with the option `nbt` and the alive test of a selector.
-    `entity-damage.md`, DMG-DEV-005, states this difference from the reference.
-  - A different command of the same tick that writes the target after a `damage` comes before the
-    hit of that `damage`. Examples are `data merge entity` of `Health` or `Invulnerable`, and
-    `effect give` of `resistance`. The hit then applies against the state after the write. Its
-    outcome can differ from the outcome that the command reported (DMG-DEV-005).
-  - A user of the library that changes or cancels the hit of a command before it applies
-    (DMG-ORD-004) does not change the result of that command, or the result of a later command.
-    The apply step does the remaining hits against the state of the target at that step. Example:
-    the user cancels the first of two hits of 1. The second hit, which its command reported as a
-    rejected hit, then applies as a full hit.
+  - Each later command of the same tick reads the target after the hit. This state includes the
+    health, the damage cooldown, the last amount, the hurt time and the dying state.
+  - Thus a later `damage` does its hit against that state. `data get entity`, a selector with the
+    option `nbt` and the alive test of a selector (`argument-entity.md`, ARG-ENT-023) read it too.
+  - A later command of the same tick that writes the target writes after the hit. Example: a pig
+    has the health 10. `damage <pig> 5` and then `data merge entity <pig> {Health:10f}` run in
+    one tick. The health after the tick is 10.
+  - A user of the library can change or cancel the hit of a command before it applies
+    (DMG-ORD-004). The user gets the hit of one command before the next command runs. The result
+    of that command does not show the change (`entity-damage.md`, DMG-DEV-003). Each later command
+    reads the state after the changed hit.
 - **Edge cases:** a pig has the health 10 and no damage cooldown. These commands run in one tick,
   in this order:
   1. `damage <pig> 1 minecraft:cactus`: a full hit. The result is 1, with the success message.
@@ -154,17 +142,22 @@ Experiments:
   5. `damage <uuid> 1 minecraft:cactus`, with the UUID of the pig: a rejected hit, because the pig
      is in the dying state (DMG-HIT-001, test 6). The command fails with
      `commands.damage.invulnerable`.
-  6. `damage @n[type=pig] 1 minecraft:cactus`: the selector reads the pig as it was before the
-     hits, so it finds the pig. The command fails as in item 5. In the reference, the alive test
-     of the selector rejects the pig, and the command fails with
-     `argument.entity.notfound.entity` (DMG-DEV-005).
+  6. `damage @n[type=pig] 1 minecraft:cactus`: the alive test of the selector rejects the pig.
+     The command fails with `argument.entity.notfound.entity`.
 
   After the tick, the health of the pig is 0.
 
-Provenance: `source_suggested_black_box_confirmed` for the results of the reference; `design` for
-the apply step and for the change of a hit by a user of the library. Kind: semantic; deviation
-(`entity-damage.md`, DMG-DEV-005). Confidence: high. The observations of the reference are in
-DMG-DEV-005.
+Provenance: `source_suggested_black_box_confirmed`; `design` for the change of a hit by a user of
+the library. Kind: semantic. Confidence: high. Experiments:
+
+- In a flat world, summon a pig with `NoAI` and the health 10, and two markers. Run
+  `execute as @e[tag=src] store success score @s t run damage @n[type=minecraft:pig] 1
+  minecraft:cactus` from the console, where the markers have the tag `src`. The two runs of
+  `damage` are in one tick. One marker gets the score 1 and the other gets 0. The console shows
+  one success message. The health of the pig is then 9.
+- Freeze the tick, and run from the console `damage @n[type=minecraft:pig] 20 minecraft:cactus`
+  on a pig with the health 7. Then run the same command with the amount 50. The first command
+  kills the pig. The second fails with `argument.entity.notfound.entity`.
 
 ### CMD-DMG-004: Feedback
 

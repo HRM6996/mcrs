@@ -147,6 +147,10 @@ applies the queue after the pass, in sorted order".
 9. An optimization does not make the code or the mental model more complex.
 10. A dimension is one world. There are no cells, halos or shards in it. What crosses worlds goes
     through `DimInput` and `DimOutput`.
+11. A command reads the world after the effects of each earlier command of the same tick, as in
+    the game. A data pack function is a script in the game. An effect of a command that applies in
+    a later phase is a defect, and no specification records it as a deviation. The maintainer
+    ruled this in the review of the twelfth text.
 
 ## Proposal
 
@@ -187,13 +191,13 @@ is `ticked` over `Age`, on both sides (see "The step test").
 
 The phases are those of `TickSet`. The sync points are the ends of the phases.
 
-1. **`DomainInput`**: spawns, commands, block-place wake (`StirredTiles`). A command sends a request
-   to an owner, and the settle of the command executor applies it before the next command runs.
-   The settle applies a body request, a health request and a player request. It never applies a
-   hit: a command pushes its hit to the hit list, and the run of phase 2 applies it.
+1. **`DomainInput`**: spawns, commands, block-place wake (`StirredTiles`). A command pushes a hit
+   or sends a request to an owner. After each command with an effect, the command executor runs
+   the schedule `CommandSettle`, in which each owner applies what the command sent. So the next
+   command reads the result (determination 11). Section "The effects of a command" states it.
 2. **`ClientInput`**: the accepted moves of the players, then the hits of the attack packets. The
-   damage plugin applies the hit list in its order: the hits of the commands of phase 1, then the
-   hits of the packets in the order of the packets (ATK-ORD-002). Then
+   damage plugin applies the hit list in its order, which is the order of the packets
+   (ATK-ORD-002). The hits of the commands of phase 1 are already applied. Then
    `apply_body_requests` and `apply_player_requests` apply what the hits sent. These apply points
    stay outside `GameTickSystems`: a packet hit applies also when the tick command freezes the tick.
    Then `count_timers` runs for each entity that is not a player, in the public set
@@ -440,15 +444,15 @@ component of the motion plugin.
 
 | Component | Owner plugin (crate) | Its systems that write, in the order of one tick |
 |---|---|---|
-| `Body`, `Orientation`, `NoGravity`, `Travel` | the motion plugin (`mcrs_minecraft_engine_entity_motion`) | `apply_body_requests` after the packet phase; the pass; `apply_body_requests` in `WorldWrite`. The settle of a command calls the same apply function. For the local player of the client, the local step takes the place of the pass |
+| `Body`, `Orientation`, `NoGravity`, `Travel` | the motion plugin (`mcrs_minecraft_engine_entity_motion`) | `apply_body_requests` after the packet phase; the pass; `apply_body_requests` in `WorldWrite`; the same system in `CommandSettle`, after a command. For the local player of the client, the local step takes the place of the pass |
 | `Gait`, `Rest`, `StepOutcome`, `Movers` | the motion plugin | the pass; `apply_body_requests` sets `Rest` to awake and appends its targets to `Movers`; `spawn_body` sets the first `StepOutcome` |
 | `PlayerGait`, from step 3b | the motion plugin | `apply_local_requests`; the local step |
 | `Age` | on the server, the motion plugin; on the client, the visual tick plugin (`mcrs_minecraft_engine_entity_visual`) | on the server, the pass; on the client, `tick_entities`. The pass of the client only reads it |
 | `BodyGrid` (resource) | the motion plugin | the rebuild |
-| `Health`, `HurtTimers`, `Dying` | the damage plugin (`mcrs_minecraft_engine_damage`) | `apply_health_requests` and the apply of the hits, at each of their two call points; `count_timers`, before the AI, for an entity that is not a player; `tick_player_cooldown` and then `count_player_timers`, after the apply of `WorldWrite`; `clamp_health`, only on the server, in `DamageSet::Clamp` |
+| `Health`, `HurtTimers`, `Dying` | the damage plugin (`mcrs_minecraft_engine_damage`) | `apply_health_requests` and the apply of the hits, at each of their two call points of the tick and in `CommandSettle`, after a command; `count_timers`, before the AI, for an entity that is not a player; `tick_player_cooldown` and then `count_player_timers`, after the apply of `WorldWrite`; `clamp_health`, only on the server, in `DamageSet::Clamp` |
 | `HitRecord`: the last accepted hit, its tick and the strike count | the damage plugin | the apply of the hits, at each of its call points |
-| `TeleportSync` (`TeleportState` of today), `PlayerSprinting` and the `Transform` of a player | the player motion plugin (`mcrs_minecraft_engine_player_state`) | the packet observers `handle_player_command` and `handle_accept_teleportation`; `process_movement`; `apply_player_requests` at its three call points; `teleport` |
-| `Attributes` (holds `AttributeInstances`) | the attribute plugin (`mcrs_minecraft_engine_mob_attributes`) | `apply_attribute_edits`, from `AttributeEdit` messages, on both sides |
+| `TeleportSync` (`TeleportState` of today), `PlayerSprinting` and the `Transform` of a player | the player motion plugin (`mcrs_minecraft_engine_player_state`) | the packet observers `handle_player_command` and `handle_accept_teleportation`; `process_movement`; `apply_player_requests` at its three call points of the tick and in `CommandSettle`, after a command; `teleport` |
+| `Attributes` (holds `AttributeInstances`) | the attribute plugin (`mcrs_minecraft_engine_mob_attributes`) | `apply_attribute_edits`, from `AttributeEdit` messages, on both sides; on the server also in `CommandSettle`, after a command |
 | `EntityUuid`, `EntityType` of a server body | none after the spawn | the spawner of the server inserts both |
 
 Five components are commands. A command is a request that stays: its one source writes it, and
@@ -504,11 +508,11 @@ test of a knockback in a frozen tick is necessary (experiments ATK-E1 to ATK-E6 
 
 - The server has two call points in the schedule: after the hits of the packet phase, and in
   `WorldWrite`. The client has one, after its receive systems.
-- A command is the third source. After each command handler, the executor runs `settle`, which
-  applies the effects of that command. An effect with body requests gives them to the public apply
-  function of the motion plugin, and sends no message. So a later command of the same tick reads
-  what an earlier command set, as in the game. No command writes a body today, so this path comes
-  with the first such command.
+- A command is the third source. Its effect sends a `BodyRequest`, as each other source does. The
+  executor then runs `CommandSettle`, in which `apply_body_requests` is a system. So a later
+  command of the same tick reads what an earlier command set, as in the game (determination 11).
+  No command writes a body today, so the first such command is the first source of this path.
+  Section "The effects of a command" states the schedule.
 - A request whose entity has no body yet, for example an entity of the client in the frame of its
   spawn, waits for the same call point of the next tick and no longer. When the target has no body
   then, the request is dropped. So the list has a bound.
@@ -1190,8 +1194,9 @@ pub fn hurt(
 - `/damage` is in `mcrs_minecraft_vanilla_command`. Its query of `Option<&Defence>` goes, and it
   calls `Defences`. Its hit goes through the push function of the hit list, as each other hit does
   (section "The write queue"). Today the command counts the sequence itself. The command only
-  pushes. The settle of the command applies no hit: the run of the packet phase applies it, and
-  `DamageSet::PacketReport` reports it. That is the place of today.
+  pushes. The run of `CommandSettle` after the command applies the hit, before the next command
+  runs. Today the hit waits for the run of the packet phase, which is the defect of
+  determination 11.
 - Commit 14 deletes `refresh_defence`, the observer on the add of a mob,
   `fill_player_invulnerability`, the default `Defence` of a player and the `Component` derive.
 - The damage plugin then reads `Attributes`, so `mcrs_minecraft_engine_damage` depends on
@@ -1345,7 +1350,7 @@ the list needs nothing that a message cannot give.
 | the health requests, the player requests | one message type of each owner crate | 5, 7 |
 | `MobIntent` | none: `Steering` is a command component. A message carries one entry for each mob in each tick | 11 |
 | `PendingHits` | stays a resource. Its push parameter gives each hit its sequence, and its filter sets exist today | |
-| `Damaged`, `Died` | stay public messages of the damage plugin. The apply of the hits writes them in the order of the queue, and their readers run in `DamageSet::PacketReport` and `DamageSet::Report`. `Died` keeps its field `position`, which the apply takes from the hit entry | 6 |
+| `Damaged`, `Died` | stay public messages of the damage plugin. The apply of the hits writes them in the order of the queue, and their readers run in `DamageSet::PacketReport` and `DamageSet::Report`, and in the report set of `CommandSettle`. `Died` keeps its field `position`, which the apply takes from the hit entry | 6 |
 | the outbox of the pass | stays `Parallel<Vec<PassEntry>>`; the drain sends the messages | |
 
 The apply function of an owner takes `ResMut<Messages<T>>` and drains it into a buffer that the
@@ -1386,10 +1391,9 @@ death reads them. `Damaged` holds the target, the source of the damage and the r
   after the apply. The handlers of the attack packets push after the accepted moves of the
   players, and the body requests of that phase apply after the hits. The damage plugin and the
   motion plugin state these edges.
-- A hit of a command is the one case with a move between the two. A later command of the same
-  tick, or an accepted move of a target player, can move the target before the run of the packet
-  phase. The entry then holds the position at the command. That is the place where the game
-  applies the hit of a command, so the death position is that of the game.
+- A hit of a command applies in the run of `CommandSettle` directly after its command. No other
+  command and no packet runs between the push and the apply. So the death position is the
+  position at the command, as in the game.
 - The cost is 24 bytes for each entry. Criterion 5 measures the pens scene with it.
 - Step 6 gives each entity one position component. If the damage crate can name the crate of that
   component, the apply reads it at the apply, and the field of the entry and the argument go. The
@@ -1398,12 +1402,18 @@ death reads them. `Damaged` holds the target, the source of the damage and the r
 **The report sets.** No `Died` and no `Damaged` is written outside a run of the apply function
 that has a report set of its own, directly after it.
 
-- The runs of this RFD are two: the run of the packet phase with `DamageSet::PacketReport`, and
-  the run of `WorldWrite` with `DamageSet::Report`. A domain that adds a run adds its report set.
-- So the settle of a command never applies a hit. A settle is no run of the schedule, and it has
-  no report set. A hit of a command waits in the hit list for the run of the packet phase.
+- The runs of this RFD are three: the run of the packet phase with `DamageSet::PacketReport`,
+  the run of `WorldWrite` with `DamageSet::Report`, and the run of `CommandSettle` after a
+  command, with `DamageSet::PacketReport` of that schedule. A domain that adds a run adds its
+  report set.
+- The twelfth text let the hit of a command wait for the run of the packet phase, because a
+  settle was no run of a schedule and had no report set. Determination 11 rules that out. The
+  settle now runs a schedule, and that schedule has the report set.
 - A reader thus gets each fact in the phase of its hit, before a later phase changes the target.
   The death position does not need this rule: the message holds it.
+- A system of a report set has a run condition on its message, never on the hit list. A reader
+  that is only in `FixedUpdate` then reads the `Died` of a command in `DamageSet::PacketReport`
+  of the same tick, when the hit list of that run is empty.
 - A reader that runs in one report set reads each `Died` one time, also a `Died` of an earlier
   run of the tick.
 - A reader that runs in several report sets is several systems for Bevy, one for each set. Each
@@ -1429,10 +1439,11 @@ set.
   earlier.
 - This is the plugin point of the hits again: a system of the host runs before the apply and
   removes an entry.
-- An effect of a command sends no message. It gives its requests to the public apply function of
-  the owner, which applies them in the order of the effect. So the settle of a command drains
-  nothing. A request of another system stays a message until the next set, and its filter sees
-  it. The plugin point for a request of a command is the command.
+- An effect of a command sends the same message as each other source. The filter sets of the
+  owner are also in `CommandSettle`. A host that filters each request adds its system to that
+  schedule too. It then sees the requests of one command before they apply. The twelfth text gave
+  the requests of a command to a public apply function of the owner, with no message and no
+  filter.
 
 **The order of a run.** A source cannot rely on the call point that drains its request. A system
 can send a request after the last call point of a tick. The first call point of the next tick
@@ -2062,7 +2073,7 @@ A source does not build a hit entry. The hit list has one push function, which t
 key, its position and the value, and gives the sequence. A system parameter wraps the function and
 reads the key of the target. Its caller gives the position (see "`Damaged` and `Died`"). An effect
 of a command holds `&mut World`, so it calls the function on the resource. It only pushes: the
-settle of a command applies no hit, and the run of the packet phase applies the hit of a command.
+run of `CommandSettle` after the command applies the hit (section "The effects of a command").
 No other code makes a sequence. The three kinds of request are Bevy messages, and a source sends one
 with `MessageWriter`. Section "The other components of the same domains" states why the hit list is
 not a message.
@@ -2134,13 +2145,13 @@ Each variant has a source today. The first four are absolute, and the last three
 
 The text up to the body requests is about the hits.
 
-One apply function serves both apply points, and it has no order mode. It applies the entries in
+One apply function serves each apply point, and it has no order mode. It applies the entries in
 the order of the queue. A sort system in `WorldWrite` replaces `ApplyOrder`:
 
 1. The packet systems append in the order of the packets. The apply step runs once after them,
    before the AI and the pass (ATK-ORD-002, AIT-RFX-006). It does not sort. The hits of the
-   commands of the tick are in the list before the hits of the packets, because the commands run
-   in `DomainInput`. The same run applies them first, in the order of the commands.
+   commands of the tick are not in this list: the run of `CommandSettle` after each command
+   applied them in `DomainInput`, in the order of the pushes and with no sort.
 2. The drain and the writers in `DamageSet::Collect` append. The apply step in `WorldWrite`
    sorts this part by `(target_key, writer_key, sequence)` first (PHY-CMP-015). Each hit of
    this part has the tick of this apply step, so the tick is not a part of its key.
@@ -2216,8 +2227,9 @@ The call points then need no rule of their own:
    hits. The first kind is `Keyed`. It applies in key order, whatever order the schedule gave
    its writers. The knockbacks follow in the order of the packets.
 2. The call point of `WorldWrite` drains `Keyed` requests and sorts them (PHY-CMP-015).
-3. The settle of a command drains nothing. The effect of the command gives its requests to the
-   apply function, which applies them in the order of the effect.
+3. The call point of `CommandSettle` drains the requests of its command, in the order of the
+   effect. It also drains a request that another system sent after the last call point. The
+   order tag gives the order on one target, as at each other call point.
 4. The one call point of the client applies the requests of its receive systems in the order in
    which they ran, as today.
 
@@ -2244,6 +2256,121 @@ pass drops them, so only the crowd hit applies. The new variant carries these hi
 Today no entry of the pass targets another entity: a crowd hit targets its own writer. A row names
 its entity through its key: the drain or the apply step looks up the `Entity` in `MobIndex`. Thus
 `BodyGrid` has no type parameter.
+
+### The effects of a command
+
+Determination 11 is the rule: a command reads the world after the effects of each earlier command
+of the same tick (DMG-ORD-004, CMD-DMG-005, CMD-KILL-006). The shape below is a proposal of the
+author.
+
+**The schedule.** `CommandSettle` is a schedule label of `mcrs_minecraft_engine_tick`, beside
+`TickSet`. So an owner names it with no edge to a command crate.
+
+- The handler of a command is a system, as today. It reads the world and puts its effects in the
+  outbox of the command.
+- After each handler the executor runs `settle`, as today. `settle` runs each effect of the
+  outbox. An effect is a source like each other source: it pushes a hit through the push function,
+  or it sends a request message. It writes no owned component.
+- When the outbox had an effect, `settle` then runs `CommandSettle` one time. The executor holds
+  `&mut World` as a seam, so it runs the schedule directly.
+- Each owner adds its apply system to `CommandSettle`, in its public sets. It is the system of
+  the call point of the packet phase. So each kind of request keeps one apply function, and each
+  component keeps one owner. No owner has a public function over `&mut World`.
+- The sets have the order of the packet phase: `apply_health_requests`; `DamageSet::PacketFilter`,
+  the apply of the hits and `DamageSet::PacketReport`; `apply_body_requests`;
+  `apply_player_requests`; `apply_attribute_edits`. Each owner states its edges in
+  `CommandSettle` as it does in `FixedUpdate`. The set names are those of the packet phase,
+  configured in a second schedule.
+- So the knockback of a hit of a command is a `BodyRequest` of the same run, and
+  `apply_body_requests` applies it after the hit.
+- The sync points of the schedule apply the deferred commands. So the `Dying` of a death exists
+  before the next command.
+- `CommandSettle` has no gate of `GameTickSystems`. A command acts in a frozen game, as a hit of a
+  packet does.
+
+**What a run drains.** A run of `CommandSettle` is a call point like each other. It drains the hit
+list and each request message. That includes a hit or a request that another system sent after
+the last call point. The rule "The order of a run" allows it: no source relies on the call point
+that drains its request, and the order tag keeps the order on one target. The run does not sort
+the hits. It applies them in the order of the pushes, as the run of the packet phase does.
+
+**The result of a command.** A handler computes its result before its effect applies. `/damage`
+calls the preview against the state that it reads. That state is current, because the run after
+each earlier command is complete. So the result equals the outcome of the apply, unless a filter
+of a host changes the hit (DMG-DEV-003).
+
+**The plugin point.** The filter sets of each owner are in `CommandSettle`. A host that filters
+adds its system to that schedule too. It sees the hit and the requests of one command before they
+apply, one command at a time.
+
+**The instances.** Each system of `CommandSettle` is one more instance of its function.
+
+- State that lives longer than one run is in a resource: the buffer of the requests that wait for
+  a body, and the cursor of a reader. A `Local` holds only scratch that each run clears.
+- A reader of `Died` or `Damaged` that writes state which a command reads is also in
+  `DamageSet::PacketReport` of `CommandSettle`. It then reads through its one cursor in a
+  resource, as section "The report sets" states. `drop_inventory` is such a reader.
+- A reader that only sends packets has no instance in `CommandSettle`. It reads the fact in
+  `DamageSet::PacketReport` of `FixedUpdate`, later in the same tick.
+
+**The entries of the players.** A selector reads each body from its components, so it reads the
+result of a run at once. A player is the exception. `CommandTargets` holds a copy of the position,
+the game mode and the alive state of each player, which `collect_targets` writes at the start of
+the command pass (`pass.rs:296`). A selector reads a player from that copy
+(`entity_view.rs:145`). `Worlds::teleport` and `Worlds::set_game_mode` write the copy by hand
+(`worlds.rs:57`, `:79`).
+
+- No effect writes the alive state of the copy. So after a run of `CommandSettle`, `settle` reads
+  the alive state of each player of its world again, from `Health`. `collect_targets` and this
+  read call one function for the field. A selector then does not find a player that an earlier
+  command killed.
+- The position, the world and the game mode keep their writes by hand. A full collect is wrong
+  here: it reads the `Transform` of the old world for a player that a `tp` sends to another
+  world, and the old row for a player of another world. No component of this world holds the
+  new values of these two.
+- The copy is a second projection of facts that the components hold. The issue of question 26
+  for the players of another world decides whether a selector reads a player of its own world
+  from the components.
+
+**The cost model.** A command is rare against the bodies of a tick.
+
+- A command with no effect runs no schedule. Its cost is that of today.
+- A command with an effect pays one run of `CommandSettle` and one read of the alive state of
+  each player of the world. Each system of the schedule has a run condition on its list, so the run pays the body of
+  the systems of that effect and the fixed cost of the others.
+- A tick with no command with an effect runs no system of `CommandSettle`. So the empty tick pays
+  nothing.
+- The cost is not measured. Commit 6 measures a function of 1,000 `damage` lines, and its pull
+  request states the time. If such a function misses the budget of the tick, the result goes to
+  the maintainer with the numbers.
+- The call points of the packet phase and of `WorldWrite` stay as they are. The pass, the drain
+  and the sort of `WorldWrite` do not change.
+
+**Each effect.** The table lists each command effect of the workspace. "At once" means: the next
+command of the same tick reads the result.
+
+| Effect | Code of today | The twelfth text | This text |
+|---|---|---|---|
+| the hit of `damage`, and of `kill` on a living entity | waits in the hit list for the run of the packet phase (`damage.rs:31`) | the same | at once: the run after the command applies it |
+| `kill` on an entity that is not living | at once: `settle` removes the entity (`kill.rs:24`) | the same | the same |
+| `tp` of a player of the same world | at once: `teleport` in `settle` | at once: a placement request to a public apply function | at once: a placement request, which the run applies |
+| `gamemode` of a player of the same world | at once: `set_game_mode` in `settle` | the same | the same |
+| `tp` of a player of this world to another world | the entry holds the arrival at once, so a selector reads it; the components follow when the player leaves the world | the same | the same: question 26 |
+| `attribute` with `base set` or `base reset` | an `AttributeEdit` that waits for the set `AttributeEdits` (`attribute.rs:98`) | the same | at once: the run applies the edit |
+| `effect`, `data merge`, `tp` of an entity that is not a player | no such command | a request to a public apply function | at once: its first source sends a request or an edit, which the run applies |
+| `summon` | a spawn request that waits for the spawn system (`summon.rs:279`) | the same | waits: question 26 |
+| `fill` | a `BlockSetRequest` that waits for `WorldWrite` (`fill.rs:140`) | the same | waits: question 26 |
+| `tp` and `gamemode` of a player of another world | an order by mail; the other world applies it when it drains its mail (`worlds.rs:64`, `:84`) | the same | waits: question 26 |
+| a command whose source is in another world | a handoff to that world | the same | waits: question 26 |
+| `forceload` | at once: the handler writes the resource | the same | the same |
+
+The effects of `time`, `gamerule`, `weather`, `tick` and of the access commands write no component
+of an entity. This text does not change them.
+
+The spawn of `summon` uses the same schedule when its issue is done: each spawn system joins
+`CommandSettle`. Two instances of a spawn system that read with a `MessageReader` spawn two times,
+so a spawn request then has one reader that drains, as a request type has. The index of the keys
+must hold the new mob before the next command.
 
 ### Cost of the rebuild
 
@@ -2378,7 +2505,9 @@ The layers are those of AGENTS.md.
 | `mcrs_minecraft_entity_visual`, `mcrs_minecraft_engine_entity_visual` | 4, 5 | the `Age` of the visual crate goes, and both crates depend on `mcrs_minecraft_motion_state` from commit 11; `ticked` leaves the engine crate in commit 11; the visual tick is the one writer of `Age` on the client; `tick_entities` and the pass of the client are in one set with `run_world_ticks` |
 | `mcrs_minecraft_entity_visual_frame`, `mcrs_minecraft_entity_view`, `mcrs_minecraft_client_entity_view`, `mcrs_minecraft_client_scene_capture` | 4, 7, 8 | each reads `Age` of `mcrs_minecraft_motion_state`, with a dependency on that crate from commit 11; the entity view reads `ticked` there; the scene capture makes a value with `Age::new` |
 | `mcrs_minecraft_gui_hud`, `mcrs_minecraft_gui_slots` | 8 app | three run conditions read `Changed<Attributes>` |
-| `mcrs_minecraft_vanilla_command` | 6 vanilla | the preview of `/damage` calls `Defences`, and its hit goes through the push function of the hit list, with the position of the target. The settle of the command applies no hit |
+| `mcrs_minecraft_vanilla_command` | 6 vanilla | the preview of `/damage` calls `Defences`, and its hit goes through the push function of the hit list, with the position of the target. Each effect that writes an owned component pushes a hit or sends a request, and writes no component |
+| `mcrs_minecraft_engine_tick` | 5 engine | the schedule label `CommandSettle`, beside `TickSet` |
+| `mcrs_minecraft_command_engine`, `mcrs_minecraft_command_effects` | 5 engine | `settle` runs `CommandSettle` after a command with an effect, and then reads the alive state of the players of its world again. `mcrs_minecraft_command_engine` gets an edge to `mcrs_minecraft_engine_tick`, which is in the same layer |
 | `mcrs_minecraft_client_camera` | 8 app | step 3b: reads `sprint0` of `PlayerGait`, and `Orientation` with the pending turn |
 | `lints/` (`mcrs_lint`) | tools | the lint `component-owner` and its list |
 | `mcrs_minecraft_client_player`, `mcrs_minecraft_client_world` | 5 engine | `motion_attributes` goes; they send health requests and attribute edits, and add the request plugin of each of the two owner crates. Step 3b: `LocalMotion`, `Sprint` and `write_motion_inputs` go; the packet observers send body requests and local requests |
@@ -2413,16 +2542,16 @@ passes its tests. A step deletes the types it names.
    | 3 | `fix` | the driver owns `Steering`: it decays, then sets (PHY-ORD-002 step 4). The pass reads it and keeps no copy. `Living.input`, `Living.steering` and the steering of `MobIntent` go | 12 | the same: `TestScene::steer` sets the input in each tick, as the pass did |
    | 4 | `refactor` | `Knockback` and the knockback function move to `mcrs_minecraft_damage` | 5 | the same |
    | 5 | `fix` | `Vitals` splits into the owned components `Health`, `HurtTimers` and `Dying` of the damage plugin, which inserts and removes `Dying` in both directions; the health requests, with `RequestOrder` and the one sort; one function for each counter; `count_timers` runs before the AI, in `DamageSet::Count`, for an entity that is not a player and skips a held entity; `tick_player_cooldown` and `count_player_timers` run after the apply of `WorldWrite`, also in a frozen tick (DMG-ORD-001, DMG-DTH-003, DMG-PLR-002, CMD-TICK-012). `mcrs_minecraft_engine_player_state` reads the split components. `HitRecord` gets the same shape. Deletes `Vitals` and `track_inserted_vitals`. A test of the load path for the work list, and a test of a player that counts in a frozen tick | 34 | the same: the scenes run no AI and hit no player, and `count_timers` stays before the pass |
-   | 6 | `fix` | the dying state: no input, the travel step of a walker with gravity, no step at a death time of 20; the removals are sorted by key (PHY-DEV-016, PHY-ORD-019 step 1). The specification has PHY-DEV-016 from its own commit on this branch, which is before this commit. The one push function of the hit list, which takes the position of the target; `Died::position` comes from the hit entry. A crowd hit carries its candidate list, a body that is dying at the start of the tick is no candidate, and the apply reads no position for the crowd count (DMG-CRW-002). The first bench of criterion 5 | 8 | new for the pens scene, which has deaths |
-   | 7 | `fix` | the player motion plugin in `mcrs_minecraft_engine_player_state` owns the teleport state, the sprint state and the position of a player; `TeleportState` gets the name `TeleportSync`; player requests for a placement and a sprint stop, with the same order tag. The end of a spawn search becomes a placement request, which now starts a teleport and sends its packet; a test shows it, and a test shows that a respawn of the same tick wins. `movement.rs` moves in with `ClientOnGround`. Deletes `abilities` of `game_mode.rs`, `client_on_ground.rs` and the dead `Velocity` borrow of the attack crate | 22 | the same |
-   | 8 | `fix` | body requests: `EntityWrites` moves to `mcrs_minecraft_engine_entity_motion_state`; it is the message `BodyRequest`; `apply_body_requests` at its two places, each a public set; the order tag and the sort of commit 5; `retain_requests`; the apply removes no request; `Movers` is cleared and sorted with no gate. Deletes `apply_entity_writes`. A test of a knockback in a frozen tick | 12 | the same: the scenes have no request |
+   | 6 | `fix` | the dying state: no input, the travel step of a walker with gravity, no step at a death time of 20; the removals are sorted by key (PHY-DEV-016, PHY-ORD-019 step 1). The specification has PHY-DEV-016 from its own commit on this branch, which is before this commit. The one push function of the hit list, which takes the position of the target; `Died::position` comes from the hit entry. A crowd hit carries its candidate list, a body that is dying at the start of the tick is no candidate, and the apply reads no position for the crowd count (DMG-CRW-002). The schedule `CommandSettle`: `settle` runs it after a command with an effect and reads the alive state of the player entries again; the damage plugin puts its filter set, the apply of the hits, its report set and `apply_health_requests` in it. So a hit of a command applies before the next command (determination 11, DMG-ORD-004, CMD-DMG-005). A test runs the six commands of CMD-DMG-005 in one tick, and a test kills a player and then selects it. The time of a function of 1,000 `damage` lines. The first bench of criterion 5 | 12 | new for the pens scene, which has deaths |
+   | 7 | `fix` | the player motion plugin in `mcrs_minecraft_engine_player_state` owns the teleport state, the sprint state and the position of a player; `TeleportState` gets the name `TeleportSync`; player requests for a placement and a sprint stop, with the same order tag. The end of a spawn search becomes a placement request, which now starts a teleport and sends its packet; a test shows it, and a test shows that a respawn of the same tick wins. `apply_player_requests` is also a system of `CommandSettle`, and the effect of `tp` sends a placement request; a test shows that a command after a `tp` reads the new position. `movement.rs` moves in with `ClientOnGround`. Deletes `abilities` of `game_mode.rs`, `client_on_ground.rs` and the dead `Velocity` borrow of the attack crate | 22 | the same |
+   | 8 | `fix` | body requests: `EntityWrites` moves to `mcrs_minecraft_engine_entity_motion_state`; it is the message `BodyRequest`; `apply_body_requests` at its two places and in `CommandSettle`, each a public set; the order tag and the sort of commit 5; `retain_requests`; the apply removes no request; `Movers` is cleared and sorted with no gate. Deletes `apply_entity_writes`. A test of a knockback in a frozen tick | 12 | the same: the scenes have no request |
    | 9 | `refactor` | the attribute plugin owns `Attributes` on both sides, and a server mob holds it; each other source sends an `AttributeEdit`; `AttributeSources` runs before `AttributeEdits`, so an edit acts in the tick of its source, as today. `AttributeEdits` names no consumer: the replication crate puts `MobPublish` after it, and `mcrs_minecraft_engine_player` puts `OwnAttributesSet` after it. That set stays in `mcrs_minecraft_engine_player_state`, the replication crate keeps its edge before `MobPublish`, `mcrs_minecraft_vanilla_attributes` loses its edge to the set, and the attribute crate loses its dependency on `mcrs_minecraft_engine_player_state`. The attribute plugin registers the required component of `Player`; the edit kinds for the respawn and the login of the client; the interface reads `Changed<Attributes>`. Deletes `MobAttributes`, `PlayerAttributesPlugin`, the second branch of `apply_attribute_edits` and the dirty mask | 36 | the same |
    | 10 | `fix` | the kernel takes borrows: `Gait`, `Moving`, the new `tick_entity`, `MotionAttributes::of`. `EntityState` holds the new parts as fields. The walking speed and the sneaking speed leave `MotionAttributes`, and `Change::Attributes` of the prediction log holds the three speeds (PHY-ATT-001); a test of a replay over a change of each speed. Deletes `Living`, the attribute copy, `project_motion`, `motion_field`, `motion_attributes` of the client and `MotionRow::step_height` of a living type | 48 | the same |
    | 11 | `refactor` | each part of `EntityState` becomes an owned component of the motion plugin, with `spawn_body`; one `Age` with a private field, which each side takes with its own access; `ticked` moves beside `Age`, with its body of today, and leaves `mcrs_minecraft_engine_entity_visual`; `StepOutcome` keeps its fields and gets no position after the step. `spawn_body` takes no key: each spawner of a body on the server inserts `EntityUuid`, a mob beside `Mob`, and the pass of the client reads `ClientEntity::uuid`. The pass is a private system of the motion crate for each side, generic over `BlockSource`, with one block source of the server and one of the client. `Died` keeps `position`. Deletes `MotionState`, `EntityState`, `MobIntent`, `apply_intent`, `steer`, `MotionStep` and `step_simulated_entities`, with each `bypass_change_detection` and `set_changed` pair on `MotionState`. The receive systems of the client send body requests of the absolute and the relative kinds, and write `OrbTarget`. The copy of the state in `MobChanges` holds the new parts as values | 72 | the same |
    | 11b | `refactor` | the component `EntityType`, set at the spawn of a mob and as a required component of `Player`; `static_registry!` puts attributes on the enum, and the generator writes the derive. Each reader of `Mob::kind` reads `EntityType`, and each reader of `Mob::uuid` reads `EntityUuid`. The spawner admits no mob whose type has no type data. Deletes `Mob::kind` and `Mob::uuid` | 22 | the same |
    | 12 | `fix` | the body turn is a step of the pass (GOAL-CTL-006). Deletes `BodyRotation` of `MobControl` | 6 | new for each scene: two fields of `Gait` join the hash |
    | 13 | `feat` | `MoveRules` of a player, with a test in a crate outside its owner (#1295) | 8 | the same |
-   | 14 | `fix` | `HitGate` and `Defence` are values that `Defences` builds at each hit, in two stages; the gate of a player reads only `PlayerGameMode`; the immunity table by entity type; `/damage` calls the same builder and the push function of the hit list; one `max_health`, and `clamp_health` in `DamageSet::Clamp`, before `MobPublish` (DMG-RED-001, DMG-ATT-001, DMG-ATT-003). The motion row comes from one function of the entity type, with no side; the expiry test of the pass does not apply the lifetime to an item of the server; each spawner of a body on the server inserts the type. The replication crate puts `MobPublish` after `DamageSet::Clamp`. The attribute crate loses its dependency on the mob crate. Deletes `MotionKind`, `refresh_defence`, `fill_player_invulnerability`, `mob_vitals` and `max_health` of the player flow crate. The second bench of criterion 5 | 60 | the same: a pig has no armor and no immunity, no scene changes a max health, and the function gives the row that the component held |
+   | 14 | `fix` | `HitGate` and `Defence` are values that `Defences` builds at each hit, in two stages; the gate of a player reads only `PlayerGameMode`; the immunity table by entity type; `/damage` calls the same builder and the push function of the hit list; `apply_attribute_edits` is also a system of `CommandSettle`, and a test shows that `attribute get` reads a base that `attribute base set` wrote in the same tick; one `max_health`, and `clamp_health` in `DamageSet::Clamp`, before `MobPublish` (DMG-RED-001, DMG-ATT-001, DMG-ATT-003). The motion row comes from one function of the entity type, with no side; the expiry test of the pass does not apply the lifetime to an item of the server; each spawner of a body on the server inserts the type. The replication crate puts `MobPublish` after `DamageSet::Clamp`. The attribute crate loses its dependency on the mob crate. Deletes `MotionKind`, `refresh_defence`, `fill_player_invulnerability`, `mob_vitals` and `max_health` of the player flow crate. The second bench of criterion 5 | 60 | the same: a pig has no armor and no immunity, no scene changes a max health, and the function gives the row that the component held |
    | 15 | `fix` | `AiBody` becomes the private state of the AI, which reads the tick of the hit record; `AiDriver` keeps one field; `think_mobs` reads the look defaults from the entity type. Deletes `hit_tick`, the seed and the stamp of `AiDriver`, the type copies of `AiBody`, the `LookDefaults` of `MobControl`, and each second copy of the panic state and of "no AI" | 12 | the same: the scenes run no AI |
    | 16 | `fix` | `MobChanges` becomes the messages `MobSpawned` and `MobSwung`, and the announce of a spawn reads the components. The hold is a test of the pass. The pass of the client reads `Ref<Age>` and computes its step test with `ticked` of `mcrs_minecraft_motion_state`; it and `tick_entities` are in one set with `run_world_ticks`, and its two resource conditions become an early return. A test shows that a body of the client steps one time for each visual tick, and not in a run in which the world does not tick. `ticked` is the one step test of both sides: it compares the write of `Age` with the insert, each reader of `is_of` reads it, and `has_motion_work` of `publish_motion` becomes an early return. A test shows that a body that a spawner inserts with an `Age` above 0 gives a false `ticked` until its first step. Deletes `StepOutcome::stepped_at`, `is_of`, the copy of the state at the spawn and `hold_entities_that_do_not_step`. A test of a mob that moves in the tick of its spawn | 12 | the same: the hash has no packet, and no scene has a client |
 
@@ -2539,8 +2668,9 @@ issue for them.
   kills it applies, and states that the death event holds this position. `Died` keeps its field
   `position`. The eleventh text read the rule as "no position field", which was wrong. This text
   changes one sentence of the rule so that it names the field.
-- Open: CMD-DMG-003 has an experiment in which a second `/damage` of the same tick fails. Open
-  question 24 has the case.
+- Done: DMG-DEV-005 goes. DMG-ORD-004, CMD-DMG-003, CMD-DMG-005 and CMD-KILL-006 state that the
+  hit of a command applies before the next command, as in the game (determination 11). The two
+  observations of the deviation are experiments of CMD-DMG-005.
 
 ## Options not chosen
 
@@ -2629,8 +2759,18 @@ issue for them.
   is a fact of one instant, so the message holds it.
 - **The damage apply reads the position of the target.** The body is a type of a crate above the
   damage crate. The hit entry holds the position, and the caller of the push function gives it.
-- **The settle of a command applies its hit.** A `Died` is then written outside a run with a
-  report set, and a reader of a report set gets it in a later phase.
+- **The hit of a command waits for the run of the packet phase.** The twelfth text had it, with
+  the deviation DMG-DEV-005. A later command of the same tick then reads the target as it was
+  before the hit. Determination 11 rules it out.
+- **A public apply function of each owner over `&mut World`, which the settle calls.** The
+  twelfth text had it for three kinds of request. Each owner then has a second entry to its
+  apply, each effect must call the owners in the right order, a knockback of a hit needs a path
+  of its own from the damage plugin to the motion plugin, and no report set and no filter of a
+  host sees the command. One schedule gives each of these with the systems that exist.
+- **The preview of `/damage` also reads the hits that wait.** It repairs the result of `damage`
+  only. Each other command still reads the old state.
+- **Each effect writes the components directly.** The component then has a writer outside its
+  owner, which determination 3 does not allow.
 - **The stamp `StepOutcome::stepped_at` as the one step test.** A render crate cannot name
   `StepOutcome`, and an entity of the client with no body has none. `ticked` over `Age` serves
   each reader.
@@ -2701,6 +2841,13 @@ issue for them.
   with a run condition of its own reads an old step as a new one. The review holds it.
 - A reader of `Died` or `Damaged` in two report sets with a `MessageReader` acts two times for one
   fact. The review holds the one cursor.
+- A run of `CommandSettle` has a fixed cost for each command with an effect. A function with
+  many such commands pays it for each. Commit 6 measures it.
+- A reader of a fact of a command that writes state and is not in `CommandSettle` acts in the
+  packet phase. A later command of the same tick then does not read that state. The review holds
+  the list of such readers.
+- An apply system is one more instance in `CommandSettle`. State of an apply that lives longer
+  than one run, in a `Local`, is then two states. The review holds that such state is a resource.
 - The gate of a frozen game is one condition for the world. It is exact only while no entity rides
   another. The RFD of the mounts must replace it for the timers, the AI and the pass together.
 - The view of a frame is `Orientation` turned by the pending turn. A reader of a frame
@@ -2792,18 +2939,28 @@ author, and question 25 waits for the maintainer.
 23. **A reader of a death position outside the report sets.** Closed. `Died` holds the position,
     so a reader in each set gets it. The rule is: no `Died` is written outside a run of the apply
     function that has its own report set.
-24. **A second hit of a command in the same tick.** Open, for the spec author and the maintainer.
-    The settle of a command applies no hit, so the preview of a later `/damage` of the same tick
-    reads the health and the cooldown from before the earlier hit. It reports a success, and the
-    apply then rejects the hit. The experiment of CMD-DMG-003 expects the failure
-    `commands.damage.invulnerable`. The code of today has the same result. Either
-    `command-damage.md` records a deviation, or the preview also reads the hits that wait in the
-    list. No code of step 3 depends on the answer.
+24. **A second hit of a command in the same tick.** Closed by determination 11. The run of
+    `CommandSettle` after each command applies its hit, so the preview of a later `/damage` reads
+    the health and the cooldown after the earlier hit, as in the game. DMG-DEV-005 goes.
 25. **The run condition of `publish_motion`.** Open, for the maintainer. With `ticked` as the one
     step test, a reader must run in each run of the pass. `has_motion_work` can skip such a run,
     so commit 16 makes it an early return. That costs one system run in an idle tick, against the
     rule of AGENTS.md for the empty tick. The other way keeps the gate and gives the pass a
     second signal for that one reader, which this text does not take.
+
+26. **The other effects of a command that wait.** Open, for the maintainer. Determination 11
+    covers each effect. This RFD repairs the effects on the components of its owners. Section
+    "The effects of a command" lists the effects that still wait: the spawn of `summon`, the
+    block write of `fill`, a `tp` or a `gamemode` across worlds, and a command whose source is
+    in another world. The author recommends one issue for each, directly after step 3. The spawn
+    comes first, because a function that summons an entity and then selects it is frequent.
+27. **The readers of a death by a command.** Open, for the spec author. No specification states
+    whether the drops of a death exist before the next command of the same tick. The answer
+    decides which readers of `Died` join the report set of `CommandSettle`. Until then,
+    `drop_inventory` joins it, because it writes the inventory of a player.
+28. **The executor of `CommandSettle`.** Open, for the implementer. The run has few systems and
+    runs on the thread of the command executor. Commit 6 measures the run, and its pull request
+    states the number and the executor.
 
 ## Resolved questions
 
@@ -2821,9 +2978,8 @@ author, and question 25 waits for the maintainer.
    requires. The damage plugin has six systems that write: the apply of the hits,
    `apply_health_requests`, `count_timers`, `tick_player_cooldown`, `count_player_timers` and
    `clamp_health`. The first two have two places each, so the schedule of the server has eight
-   places. The settle of a command calls only `apply_health_requests` as a function. It never
-   calls the apply of the hits: a hit of a command waits in the hit list, and the run of the
-   packet phase applies it, with `DamageSet::PacketReport` after it.
+   places. The same two systems are also in `CommandSettle`, which the command executor runs
+   after a command with an effect (determination 11). That is no place of the tick schedule.
 8. **Budget.** 100,000 mobs run in 10 ms of the 50 ms tick on 8 threads, in the spread scene and
    in the pens scene. This is a pass criterion of the bench.
 9. **Players and the push.** The server does not push a player. Only the own client of the player
@@ -2895,8 +3051,13 @@ pass read the eleventh text against the same commit, and its review closed quest
 its source. The settle of a command applies no hit. A reader in several report sets has one
 cursor. One function `ticked`, beside `Age`, is the step test of both sides, and the stamp of
 `StepOutcome` goes. The suffix `State` has one meaning, and no macro generates the owned
-components. `Age` has a private field. The shape of the fluid contact waits for step 6. No review
-pass read the twelfth text yet.
+components. `Age` has a private field. The shape of the fluid contact waits for step 6. The spec
+author then recorded the hit of a command that waits as the deviation DMG-DEV-005. The maintainer
+ruled it out: data packs and functions are scripts in the game, and a command reads what the
+command before it wrote. The thirteenth text applies the ruling as determination 11. The command
+executor runs the schedule `CommandSettle` after each command with an effect, each owner applies
+its requests there with the system that it has, and the deviation goes. Question 24 is closed. No
+review pass read the thirteenth text yet.
 
 ## References
 

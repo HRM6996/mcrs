@@ -150,7 +150,8 @@ Confidence: high. Experiment: summon three pigs, and run `kill @e[type=pig]`. Th
 
 - **Behavior:**
   1. The command kills the victims one after the other, in the order of the selector.
-  2. Each kill applies when the command runs, before the next entity pass of the dimension.
+  2. Each kill applies when the command runs, before the next command of the same tick and
+     before the next entity pass of the dimension (`entity-damage.md`, DMG-ORD-004).
   3. After the last kill, the command sends the feedback of CMD-KILL-005.
 - **Postconditions:** a later command of the same tick sees each victim in the dying state or
   removed. The UUIDs of the victims do not change the result, because each kill writes only
