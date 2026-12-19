@@ -58,12 +58,12 @@ use mcrs_voxel::BlockStateId;
 use mcrs_voxel::LocalPos;
 use mcrs_voxel::SectionPos;
 
+use crate::CrowdCandidate;
 use crate::CrowdCandidates;
 use crate::Expired;
 use crate::Expiry;
 use crate::ExpiryCause;
 use crate::StirredTiles;
-use crate::crowd_candidates::CrowdEntry;
 use crate::living_flags::living_flags;
 use crate::motion_collection::MoverQueues;
 use crate::pass_queue::PassQueue;
@@ -435,7 +435,7 @@ fn push<W>(
     own: &GridRow,
     motion: &mut EntityState,
     scratch: &mut Scratch,
-) -> Option<CrowdEntry> {
+) -> Option<CrowdCandidate> {
     let rules = &pass.crowding.rules;
     let stream = KeyedStream::new(&motion.key, pass.tick);
     let velocity = &mut motion.body.velocity;
@@ -446,11 +446,13 @@ fn push<W>(
         motion.rest = Rest::Awake;
     }
     let alive = motion.living.is_some() && at.death_time.is_none();
-    (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then_some(CrowdEntry {
-        entity: at.entity,
-        key: own.key,
-        candidates: pushed.candidates,
-        free: pushed.free_candidates,
+    (pushed.crowd_damage && pass.crowding.damage_type.is_some() && alive).then(|| {
+        CrowdCandidate::new(
+            at.entity,
+            own.key,
+            pushed.candidates,
+            pushed.free_candidates,
+        )
     })
 }
 

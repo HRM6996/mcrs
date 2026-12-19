@@ -22,24 +22,27 @@ struct CrowdList {
     members: Vec<CrowdMember>,
 }
 
-pub(crate) struct CrowdEntry {
-    pub(crate) entity: Entity,
-    pub(crate) key: EntityUuid,
-    pub(crate) candidates: u32,
-    pub(crate) free: u32,
+impl CrowdCandidate {
+    pub(crate) fn new(entity: Entity, key: EntityUuid, candidates: u32, free: u32) -> Self {
+        Self {
+            entity,
+            key,
+            candidates,
+            free,
+            start: 0,
+            end: 0,
+        }
+    }
 }
 
 impl CrowdList {
-    fn push(&mut self, entry: CrowdEntry, members: impl Iterator<Item = CrowdMember>) {
+    fn push(&mut self, candidate: CrowdCandidate, members: impl Iterator<Item = CrowdMember>) {
         let start = self.members.len();
         self.members.extend(members);
         self.entries.push(CrowdCandidate {
-            entity: entry.entity,
-            key: entry.key,
-            candidates: entry.candidates,
-            free: entry.free,
             start,
             end: self.members.len(),
+            ..candidate
         });
     }
 }
@@ -65,8 +68,12 @@ impl CrowdCandidates {
             .unwrap_or_default()
     }
 
-    pub(crate) fn push(&self, entry: CrowdEntry, members: impl Iterator<Item = CrowdMember>) {
-        self.queues.scope(|list| list.push(entry, members));
+    pub(crate) fn push(
+        &self,
+        candidate: CrowdCandidate,
+        members: impl Iterator<Item = CrowdMember>,
+    ) {
+        self.queues.scope(|list| list.push(candidate, members));
     }
 
     pub(crate) fn count(&mut self) {
