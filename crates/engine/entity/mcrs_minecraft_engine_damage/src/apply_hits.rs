@@ -158,11 +158,7 @@ impl HitApply<'_, '_> {
             let Some(request) = pending.requests().get(index) else {
                 continue;
             };
-            if request
-                .crowd
-                .as_ref()
-                .is_some_and(|crowd| !crowd.overcrowded(&pending.members, dead))
-            {
+            if pending.spared_by_crowd(request, dead) {
                 continue;
             }
             let Ok((place, mut health, mut timers, mut record, dying, player, defence, mode)) =
@@ -210,12 +206,10 @@ impl HitApply<'_, '_> {
                     source,
                 });
                 if let Some(target) = key(place)
-                    && let Err(at) = dead.binary_search(&target)
+                    && dead.binary_search(&target).is_err()
                 {
                     dead.push(target);
-                    if let Some(tail) = dead.get_mut(at..) {
-                        tail.rotate_right(1);
-                    }
+                    dead.sort_unstable();
                 }
             }
         }

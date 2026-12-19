@@ -31,8 +31,8 @@ pub(crate) fn bucket_sort(
         }
         *cursor += 1;
     }
-    starts.rotate_right(1);
-    if let Some(first) = starts.first_mut() {
-        *first = 0;
+    let mut previous = 0;
+    for start in &mut *starts {
+        previous = core::mem::replace(start, previous);
     }
 }
