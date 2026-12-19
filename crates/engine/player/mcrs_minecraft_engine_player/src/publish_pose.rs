@@ -88,7 +88,7 @@ pub(crate) fn pose_entries(
     }
     if let Some(health) = health {
         entries.health = health.state().health;
-        if dying.is_some() {
+        if dying.is_some_and(Dying::died) {
             entries.pose = Pose::Dying;
         }
     }

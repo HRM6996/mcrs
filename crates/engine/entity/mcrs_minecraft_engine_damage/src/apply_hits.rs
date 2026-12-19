@@ -12,7 +12,6 @@ use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_collision_query::GridRow;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_damage::Defence;
-use mcrs_minecraft_damage::DyingState;
 use mcrs_minecraft_damage::HitOutcome;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_entity_motion_state::MotionState;
@@ -45,7 +44,7 @@ type Targets<'w, 's> = Query<
         &'static mut Health,
         &'static mut HurtTimers,
         &'static mut HitRecord,
-        Option<&'static mut Dying>,
+        Option<&'static Dying>,
         Has<Player>,
         Option<&'static Defence>,
         Option<&'static StepOutcome>,
@@ -199,7 +198,6 @@ fn apply_group(
             request.target,
             &next_health,
             dying,
-            DyingState::default(),
         );
         reports.work.add(request.target, player);
         let source = request.hit.source;

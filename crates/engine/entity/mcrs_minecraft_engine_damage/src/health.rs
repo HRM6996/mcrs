@@ -1,5 +1,3 @@
-use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Commands, EntityCommands};
@@ -45,16 +43,35 @@ impl HurtTimers {
 #[component(storage = "SparseSet")]
 pub struct Dying {
     state: DyingState,
+    cause: DyingCause,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DyingCause {
+    Death,
+    NoHealth,
 }
 
 impl Dying {
-    pub(crate) const fn new(state: DyingState) -> Self {
-        Self { state }
+    pub(crate) const fn new(state: DyingState, cause: DyingCause) -> Self {
+        Self { state, cause }
     }
 
     #[must_use]
     pub const fn state(&self) -> &DyingState {
         &self.state
+    }
+
+    #[must_use]
+    pub const fn died(&self) -> bool {
+        matches!(self.cause, DyingCause::Death)
+    }
+
+    pub(crate) const fn with_state(&self, state: DyingState) -> Self {
+        Self {
+            state,
+            cause: self.cause,
+        }
     }
 }
 
@@ -80,6 +97,7 @@ pub struct InitialHealth {
     pub absorption: f32,
     pub hurt_time: u8,
     pub death_time: u8,
+    pub dying: DyingCause,
 }
 
 impl InitialHealth {
@@ -90,6 +108,7 @@ impl InitialHealth {
             absorption: 0.0,
             hurt_time: 0,
             death_time: 0,
+            dying: DyingCause::NoHealth,
         }
     }
 }
@@ -111,9 +130,12 @@ pub fn spawn_health(mut entity: EntityCommands, initial: InitialHealth) {
     if health.has_health() {
         entity.remove::<Dying>();
     } else {
-        entity.insert(Dying::new(DyingState {
-            death_time: initial.death_time,
-        }));
+        entity.insert(Dying::new(
+            DyingState {
+                death_time: initial.death_time,
+            },
+            initial.dying,
+        ));
     }
     if timers.is_counting() || !health.has_health() {
         entity.queue(add_timer_work);
@@ -135,19 +157,17 @@ pub(crate) fn follow_health(
     mut commands: Commands,
     target: Entity,
     health: &HealthState,
-    dying: Option<Mut<Dying>>,
-    start: DyingState,
+    dying: Option<&Dying>,
 ) {
     match (health.has_health(), dying) {
         (true, Some(_)) => {
             commands.entity(target).remove::<Dying>();
         }
         (false, None) => {
-            commands.entity(target).insert(Dying::new(start));
+            commands
+                .entity(target)
+                .insert(Dying::new(DyingState::default(), DyingCause::Death));
         }
-        (false, Some(mut dying)) => {
-            dying.set_if_neq(Dying::new(start));
-        }
-        (true, None) => {}
+        (true, None) | (false, Some(_)) => {}
     }
 }

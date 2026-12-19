@@ -149,3 +149,33 @@ fn an_entity_without_motion_state_takes_hits_and_dies_at_its_transform() {
         "a lethal hit reports the death at the transform"
     );
 }
+
+#[test]
+fn only_a_death_sets_the_dying_pose_and_a_spawn_at_no_health_is_still_removed() {
+    for (case, health, hits, deaths, died) in [
+        ("spawned at no health", 0.0, 0, 0, false),
+        ("killed by a hit", 10.0, 1, 1, true),
+    ] {
+        let mut app = scene::app(Executor::Single);
+        let entity = scene::living(&mut app, 1, health);
+        let writer = WriterKey::Command { sequence: 0 };
+        scene::push(&mut app, scene::request(entity, 100.0, 0, writer));
+        for _ in 0..20 {
+            scene::tick(&mut app);
+        }
+        let died_count = app
+            .world()
+            .resource::<Messages<Died>>()
+            .iter_current_update_messages()
+            .count();
+        let dying = app
+            .world()
+            .get::<Dying>(entity)
+            .map(|dying| (dying.died(), dying.state().death_time));
+        assert_eq!(
+            (scene::damaged(&app).len(), died_count, dying),
+            (hits, deaths, Some((died, 20))),
+            "{case}"
+        );
+    }
+}

@@ -269,7 +269,7 @@ fn viewed(
         view.head_yaw = living.orientation.head_yaw;
         if let Some(health) = health {
             view.health = health.health;
-            view.dying = dying.is_some();
+            view.dying = dying.is_some_and(Dying::died);
         }
     }
     view

@@ -90,6 +90,7 @@ fn advance(dying: Option<bevy_ecs::change_detection::Mut<Dying>>) -> bool {
     };
     let mut next = *dying.state();
     next.advance();
-    dying.set_if_neq(Dying::new(next));
+    let next = dying.with_state(next);
+    dying.set_if_neq(next);
     true
 }

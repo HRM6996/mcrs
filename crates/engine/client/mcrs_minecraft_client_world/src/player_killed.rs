@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use mcrs_minecraft_engine_damage::{HealthRequest, HealthWrite};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_item::{Text, server_text};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerCombatKill;
@@ -8,7 +7,6 @@ use mcrs_minecraft_registries::Named;
 use crate::request_respawn::RequestRespawn;
 use mcrs_minecraft_client_player::RespawnScreen;
 use mcrs_minecraft_client_session::{JoinedGame, Player};
-use mcrs_minecraft_entity_key::RequestOrder;
 
 #[derive(Message, Clone, Debug)]
 pub struct PlayerKilled {
@@ -20,8 +18,6 @@ pub(crate) fn on_player_combat_kill(
     event: On<Received<ClientboundPlayerCombatKill<'static>>>,
     connections: Query<&JoinedGame>,
     screen: Query<&RespawnScreen, With<Player>>,
-    player: Query<Entity, With<Player>>,
-    mut health: MessageWriter<HealthRequest>,
     mut killed: MessageWriter<PlayerKilled>,
     mut respawn: MessageWriter<RequestRespawn>,
 ) {
@@ -33,13 +29,6 @@ pub(crate) fn on_player_combat_kill(
         .is_ok_and(|joined| joined.player_id == packet.player_id.0)
     {
         return;
-    }
-    if let Ok(target) = player.single() {
-        health.write(HealthRequest {
-            target,
-            order: RequestOrder::Arrival,
-            write: HealthWrite::Set { health: 0.0 },
-        });
     }
     let respawn_screen = match screen.single() {
         Ok(screen) => *screen,
@@ -61,13 +50,11 @@ pub(crate) fn on_player_combat_kill(
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use bevy::math::DVec3;
-    use mcrs_minecraft_engine_damage::{Dying, InitialHealth, spawn_health};
+    use mcrs_minecraft_engine_damage::{Dying, Health, InitialHealth, spawn_health};
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_item::Text;
     use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
-    use mcrs_minecraft_protocol_clientbound::clientbound::{
-        ClientboundPlayerCombatKill, ClientboundSetHealth,
-    };
+    use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerCombatKill;
     use mcrs_minecraft_protocol_serverbound::serverbound::{
         ClientCommandAction, ServerboundClientCommand,
     };
@@ -134,34 +121,27 @@ mod tests {
     }
 
     #[test]
-    fn a_kill_of_the_own_player_marks_it_dead_until_a_living_health_arrives() {
+    fn a_kill_of_the_own_player_keeps_its_health() {
         let mut session = session();
-        let alive = |session: &TestSession| {
-            !session
-                .app
-                .world()
-                .entity(session.player)
-                .contains::<Dying>()
-        };
-        let kill = |player_id: i32| ClientboundPlayerCombatKill {
-            player_id: VarInt(player_id),
-            message: RawText::from_text(&Text::text("fell")).unwrap(),
+        let vitals = |session: &TestSession| {
+            let player = session.app.world().entity(session.player);
+            (
+                player.get::<Health>().map(|health| health.state().health),
+                player.contains::<Dying>(),
+            )
         };
 
-        session.receive(kill(OWN_PLAYER + 1)).unwrap();
-        session.app.update();
-        assert!(alive(&session), "the kill of another player");
-        session.receive(kill(OWN_PLAYER)).unwrap();
-        session.app.update();
-        assert!(!alive(&session), "the kill of the own player");
         session
-            .receive(ClientboundSetHealth {
-                health: 20.0,
-                food: VarInt(20),
-                saturation: 5.0,
+            .receive(ClientboundPlayerCombatKill {
+                player_id: VarInt(OWN_PLAYER),
+                message: RawText::from_text(&Text::text("fell")).unwrap(),
             })
             .unwrap();
         session.app.update();
-        assert!(alive(&session), "a living health after the kill");
+        assert_eq!(
+            vitals(&session),
+            (Some(20.0), false),
+            "the kill packet does not change the health of the own player"
+        );
     }
 }

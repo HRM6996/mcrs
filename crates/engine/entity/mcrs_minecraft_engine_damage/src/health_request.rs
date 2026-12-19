@@ -3,7 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::query::Has;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
-use mcrs_minecraft_damage::{DyingState, HealthState, HitRecordState, HurtTimersState};
+use mcrs_minecraft_damage::{HealthState, HitRecordState, HurtTimersState};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_entity_key::{RequestOrder, sort_requests};
 
@@ -30,7 +30,7 @@ type Targets<'w, 's> = Query<
         &'static mut Health,
         &'static mut HurtTimers,
         &'static mut HitRecord,
-        Option<&'static mut Dying>,
+        Option<&'static Dying>,
         Has<Player>,
     ),
 >;
@@ -57,9 +57,6 @@ pub(crate) fn apply_health_requests(
         };
         let mut next_health = *health.state();
         let mut next_timers = *timers.state();
-        let start = dying
-            .as_ref()
-            .map_or(DyingState::default(), |dying| *dying.state());
         match request.write {
             HealthWrite::Reset { max_health } => {
                 next_health = HealthState::new(max_health);
@@ -70,13 +67,7 @@ pub(crate) fn apply_health_requests(
         }
         health.set_if_neq(Health::new(next_health));
         timers.set_if_neq(HurtTimers::new(next_timers));
-        follow_health(
-            commands.reborrow(),
-            request.target,
-            &next_health,
-            dying,
-            start,
-        );
+        follow_health(commands.reborrow(), request.target, &next_health, dying);
         if let Some(work) = work.as_deref_mut()
             && (next_timers.is_counting() || !next_health.has_health())
         {

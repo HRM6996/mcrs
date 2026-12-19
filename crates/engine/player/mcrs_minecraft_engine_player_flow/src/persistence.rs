@@ -4,7 +4,9 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{Component, Res, ResMut, Resource, With};
 use bevy_ecs::world::World;
 use mcrs_minecraft_core::VERSION;
-use mcrs_minecraft_engine_damage::{Dying, Health, HurtTimers, InitialHealth, spawn_health};
+use mcrs_minecraft_engine_damage::{
+    Dying, DyingCause, Health, HurtTimers, InitialHealth, spawn_health,
+};
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
@@ -243,6 +245,7 @@ fn apply_vitals(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), P
             absorption: saved.absorption,
             hurt_time: ticks(saved.hurt_time),
             death_time: ticks(saved.death_time),
+            dying: DyingCause::Death,
         },
     );
     world.flush();
