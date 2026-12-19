@@ -17,7 +17,7 @@ use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_bus::GameTime;
-use mcrs_minecraft_engine_damage::{InitialHealth, spawn_health};
+use mcrs_minecraft_engine_damage::{Dying, InitialHealth, spawn_health};
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeConfig};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity::Transform;
@@ -428,6 +428,9 @@ impl TestScene {
             let Some(living) = state.living else {
                 continue;
             };
+            if world.get::<Dying>(entity).is_some() {
+                continue;
+            }
             if let Some(mut steering) = world.get_mut::<Steering>(entity) {
                 let mut next = *steering;
                 next.decay();

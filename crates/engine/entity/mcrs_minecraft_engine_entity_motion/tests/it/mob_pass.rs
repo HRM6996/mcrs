@@ -43,8 +43,12 @@ use mcrs_minecraft_entity_key::WriterKey;
 use mcrs_minecraft_entity_tick::EntityState;
 use mcrs_minecraft_entity_tick::Side;
 use mcrs_minecraft_motion_state::Body;
+use mcrs_minecraft_motion_state::Category;
 use mcrs_minecraft_motion_state::Living;
 use mcrs_minecraft_motion_state::MotionRow;
+use mcrs_minecraft_motion_state::MoveInput;
+use mcrs_minecraft_motion_state::Steering;
+use mcrs_minecraft_motion_state::Travel;
 use mcrs_minecraft_physics_fixtures::TestFixture;
 
 #[derive(Resource)]
@@ -253,12 +257,23 @@ fn kill(app: &mut App, entity: Entity) {
 }
 
 #[test]
-fn a_dying_mob_expires_on_the_twentieth_tick() {
+fn dying_mobs_do_not_step_at_the_twentieth_tick_and_expire_in_key_order() {
     let mut app = app(Crowding::default());
-    let zombie = mob(&mut app, 1, DVec3::new(0.5, 64.0, 0.5));
-    kill(&mut app, zombie);
+    let mobs: Vec<Entity> = (1..=3)
+        .rev()
+        .map(|index| {
+            mob(
+                &mut app,
+                index,
+                DVec3::new(f64::from(index) * 4.0, 64.0, 0.5),
+            )
+        })
+        .collect();
+    for &mob in &mobs {
+        kill(&mut app, mob);
+    }
     tick(&mut app);
-    let dying = app.world().get::<Dying>(zombie);
+    let dying = app.world().get::<Dying>(mobs[0]);
     assert_eq!(
         dying.map(|dying| dying.state().death_time),
         Some(1),
@@ -268,13 +283,98 @@ fn a_dying_mob_expires_on_the_twentieth_tick() {
         tick(&mut app);
         assert_eq!(app.world().resource::<Expired>().entries(), []);
     }
-    tick(&mut app);
-    let expected = Expiry {
-        entity: zombie,
-        key: EntityUuid::from_u128(1),
-        cause: ExpiryCause::Death,
+    let bodies = |app: &App| {
+        mobs.iter()
+            .map(|&mob| state(app, mob).body)
+            .collect::<Vec<_>>()
     };
-    assert_eq!(app.world().resource::<Expired>().entries(), [expected]);
+    let before = bodies(&app);
+    assert!(
+        before.iter().all(|body| body.position.y < 64.0),
+        "a dying body falls: {before:?}"
+    );
+    tick(&mut app);
+    assert_eq!(bodies(&app), before, "no step at a death time of 20");
+    let expected: Vec<Expiry> = (1..=3)
+        .map(|index| Expiry {
+            entity: mobs[3 - index],
+            key: EntityUuid::from_u128(index as u128),
+            cause: ExpiryCause::Death,
+        })
+        .collect();
+    assert_eq!(app.world().resource::<Expired>().entries(), expected);
+}
+
+#[test]
+fn a_dying_body_falls_as_a_walker_without_input() {
+    let bee = MotionRow {
+        category: Category::Omnidirectional,
+        ..MotionRow::zombie()
+    };
+    let walker = [-0.0784000015258789, -0.1552320045166016];
+    let omnidirectional = [-0.0728000020980835, -0.13904800591659552];
+    let steering = Steering {
+        input: MoveInput {
+            sideways: 1.0,
+            vertical: 1.0,
+            forward: 1.0,
+        },
+        jump: true,
+        speed: 0.3,
+    };
+    let cases = [
+        (
+            "no gravity flag",
+            MotionRow::zombie(),
+            Travel::Open,
+            None,
+            walker,
+        ),
+        (
+            "travel closed",
+            MotionRow::zombie(),
+            Travel::Closed,
+            None,
+            walker,
+        ),
+        (
+            "with input",
+            MotionRow::zombie(),
+            Travel::Open,
+            Some(steering),
+            walker,
+        ),
+        (
+            "omnidirectional",
+            bee,
+            Travel::Open,
+            Some(steering),
+            omnidirectional,
+        ),
+    ];
+    for (name, row, travel, steering, expected) in cases {
+        let mut app = app(Crowding::default());
+        let entity = mob(&mut app, 1, DVec3::new(0.5, 64.0, 0.5));
+        let mut spawned = app.world_mut().entity_mut(entity);
+        spawned.insert(MotionKind(row));
+        if let Some(steering) = steering {
+            spawned.insert(steering);
+        }
+        edit(&mut app, entity, |state| {
+            if let Some(living) = state.living.as_mut() {
+                living.travel = travel;
+            }
+        });
+        kill(&mut app, entity);
+        let velocities: Vec<DVec3> = (0..2)
+            .map(|_| {
+                tick(&mut app);
+                state(&app, entity).body.velocity
+            })
+            .collect();
+        let expected: Vec<DVec3> = expected.map(|y| DVec3::new(0.0, y, 0.0)).into();
+        assert_eq!(velocities, expected, "{name}");
+    }
 }
 
 #[test]

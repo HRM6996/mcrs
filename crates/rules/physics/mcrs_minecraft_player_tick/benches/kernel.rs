@@ -28,6 +28,7 @@ use mcrs_minecraft_collision_world::WorldBorder;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_key::KeyedStream;
 use mcrs_minecraft_entity_tick::EntityState;
+use mcrs_minecraft_entity_tick::Liveness;
 use mcrs_minecraft_entity_tick::Moving;
 use mcrs_minecraft_entity_tick::Side;
 use mcrs_minecraft_entity_tick::tick_entity;
@@ -205,6 +206,7 @@ fn bench_entities(c: &mut Criterion) {
                     kind: &walker_row,
                     state: black_box(&mut state),
                     steering: None,
+                    liveness: Liveness::Alive,
                 },
                 true,
                 &mut actions,
@@ -233,6 +235,7 @@ fn bench_entities(c: &mut Criterion) {
                     kind: &item_row,
                     state: black_box(&mut state),
                     steering: None,
+                    liveness: Liveness::Alive,
                 },
                 false,
                 &mut actions,

@@ -2,6 +2,7 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::Has;
 use bevy_ecs::prelude::With;
+use bevy_ecs::prelude::Without;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
@@ -78,7 +79,7 @@ struct ThinkPass<'a, A: 'static> {
 pub(crate) fn decay_steering(
     dimension: Single<Entity, With<Dimension>>,
     world: WorldView,
-    mut mobs: Query<(&MotionState, Has<MotionHold>, &mut Steering), With<Mob>>,
+    mut mobs: Query<(&MotionState, Has<MotionHold>, &mut Steering), (With<Mob>, Without<Dying>)>,
 ) {
     let Some(blocks) = world.get(*dimension) else {
         return;

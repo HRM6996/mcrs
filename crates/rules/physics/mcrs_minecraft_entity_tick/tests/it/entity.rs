@@ -13,6 +13,7 @@ use mcrs_minecraft_collision_shape::StateSpec;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_tick::BlockAction;
 use mcrs_minecraft_entity_tick::EntityState;
+use mcrs_minecraft_entity_tick::Liveness;
 use mcrs_minecraft_entity_tick::Moving;
 use mcrs_minecraft_entity_tick::Rest;
 use mcrs_minecraft_entity_tick::Side;
@@ -60,6 +61,7 @@ fn tick_on(
             kind: row,
             state: entity,
             steering: None,
+            liveness: Liveness::Alive,
         },
         wake,
         &mut fixture.actions,
@@ -277,6 +279,7 @@ fn fall_004_a_block_acts_inside_a_masked_section_without_an_inside_action() {
                 kind: &MotionRow::item(),
                 state: &mut item,
                 steering: None,
+                liveness: Liveness::Alive,
             },
             true,
             &mut Vec::new(),
@@ -497,6 +500,7 @@ fn the_open_air_path_equals_the_general_path() {
                     kind: &row,
                     state,
                     steering: None,
+                    liveness: Liveness::Alive,
                 },
                 false,
                 &mut fixture.actions,

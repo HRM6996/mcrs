@@ -39,6 +39,7 @@ use mcrs_minecraft_entity_key::KeyedStream;
 use mcrs_minecraft_entity_key::TileKey;
 use mcrs_minecraft_entity_tick::BlockAction;
 use mcrs_minecraft_entity_tick::EntityState;
+use mcrs_minecraft_entity_tick::Liveness;
 use mcrs_minecraft_entity_tick::MovePath;
 use mcrs_minecraft_entity_tick::Rest;
 use mcrs_minecraft_entity_tick::Side;
@@ -240,19 +241,24 @@ fn step<W: CollisionWorld>(
     let cache = SectionCache::cover(pass.world, start.position);
     let cache = takes_step(&cache, start.position, held).then_some(cache);
     let changed = if let Some(cache) = cache {
-        let changed = simulate(
-            &at,
-            &cache,
-            motion,
-            outcome.reborrow(),
-            pass,
-            scratch,
-            actions,
-        );
-        if let Some(expiry) = expire(&at, motion) {
+        if let Some(expiry) = removed(&at, motion) {
             pass.expired.push(expiry);
+            false
+        } else {
+            let changed = simulate(
+                &at,
+                &cache,
+                motion,
+                outcome.reborrow(),
+                pass,
+                scratch,
+                actions,
+            );
+            if let Some(expiry) = expire(&at, motion) {
+                pass.expired.push(expiry);
+            }
+            changed
         }
-        changed
     } else {
         if at.wake {
             motion.rest = Rest::Awake;
@@ -318,6 +324,7 @@ fn drift<W: CollisionWorld>(
         kind: &kind.0,
         state: motion,
         steering: None,
+        liveness: Liveness::Alive,
     };
     let kernel = tick_entity(view, pass.side, moving, wake, actions, scratch);
     actions.clear();
@@ -374,6 +381,11 @@ fn simulate<W: CollisionWorld>(
         kind: at.kind,
         state: motion,
         steering: at.steering,
+        liveness: if at.death_time.is_some() {
+            Liveness::Dying
+        } else {
+            Liveness::Alive
+        },
     };
     let kernel = tick_entity(view, pass.side, moving, at.wake, actions, scratch);
     actions.clear();
@@ -428,21 +440,25 @@ fn push<W>(
     )
 }
 
-fn expire(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {
-    let expires = (at.kind.lifetime).is_some_and(|lifetime| motion.age >= lifetime);
+fn removed(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {
     let living = motion.living.is_some();
     let died = at
         .death_time
         .filter(|_| living)
         .is_some_and(|ticks| ticks >= CORPSE_REMOVAL_TICKS);
-    (died || expires).then_some(Expiry {
+    died.then_some(Expiry {
         entity: at.entity,
         key: motion.key,
-        cause: if died {
-            ExpiryCause::Death
-        } else {
-            ExpiryCause::Lifetime
-        },
+        cause: ExpiryCause::Death,
+    })
+}
+
+fn expire(at: &Stepping<'_>, motion: &EntityState) -> Option<Expiry> {
+    let expires = (at.kind.lifetime).is_some_and(|lifetime| motion.age >= lifetime);
+    expires.then_some(Expiry {
+        entity: at.entity,
+        key: motion.key,
+        cause: ExpiryCause::Lifetime,
     })
 }
 

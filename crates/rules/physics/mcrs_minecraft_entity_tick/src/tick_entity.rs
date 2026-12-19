@@ -50,6 +50,14 @@ pub struct Moving<'a> {
     pub kind: &'a MotionRow,
     pub state: &'a mut EntityState,
     pub steering: Option<&'a Steering>,
+    pub liveness: Liveness,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Liveness {
+    #[default]
+    Alive,
+    Dying,
 }
 
 pub fn tick_entity<W: CollisionWorld, B: BodyView>(
@@ -64,6 +72,7 @@ pub fn tick_entity<W: CollisionWorld, B: BodyView>(
         kind: row,
         state: entity,
         steering,
+        liveness,
     } = moving;
     let cycle = row.category != Category::Item || item_moves(entity);
     if wake {
@@ -77,7 +86,8 @@ pub fn tick_entity<W: CollisionWorld, B: BodyView>(
     let first_action = actions.len();
     let outcome = match row.category {
         Category::Walker | Category::Omnidirectional => {
-            tick_living(view, side, row, entity, steering, actions, scratch)
+            let living = LivingStep { steering, liveness };
+            tick_living(view, side, row, entity, living, actions, scratch)
         }
         Category::Item | Category::FallingBlock | Category::PrimedTnt | Category::ExperienceOrb => {
             tick_other(view, side, row, entity, actions, scratch)
@@ -112,15 +122,21 @@ fn is_idle(living: &Living, steering: Option<&Steering>) -> bool {
             .is_none_or(|steering| steering.input.length_squared() < 1.0e-7 && !steering.jump)
 }
 
+struct LivingStep<'a> {
+    steering: Option<&'a Steering>,
+    liveness: Liveness,
+}
+
 fn tick_living<W: CollisionWorld, B: BodyView>(
     view: View<'_, W, B>,
     side: Side,
     row: &MotionRow,
     entity: &mut EntityState,
-    steering: Option<&Steering>,
+    step: LivingStep<'_>,
     actions: &mut Vec<BlockAction>,
     scratch: &mut Scratch,
 ) -> TickOutcome {
+    let LivingStep { steering, liveness } = step;
     let Some(mut living) = entity.living else {
         return TickOutcome::default();
     };
@@ -165,8 +181,9 @@ fn tick_living<W: CollisionWorld, B: BodyView>(
     }
     let start = body.position;
     let mut dy = 0.0;
-    if living.travel == Travel::Open {
-        mover.gravity = if entity.no_gravity {
+    let dying = liveness == Liveness::Dying;
+    if dying || living.travel == Travel::Open {
+        mover.gravity = if entity.no_gravity && !dying {
             0.0
         } else {
             attributes.gravity
