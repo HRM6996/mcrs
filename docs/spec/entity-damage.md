@@ -617,8 +617,8 @@ the death, the kill credit and the last player hit (`player-attack.md`). The gam
 
 The death position is the position of the entity when the hit that kills it applies. Each effect
 of the death that has a position uses this position: the loot, the experience
-(XP-DRP-001) and the game event. A user of the library that reads the death event gets this
-position too. A move of the entity after the hit does not change it. Example: an entity dies from
+(XP-DRP-001) and the game event. The death event holds this position, so a user of the library
+that reads the event gets it. A move of the entity after the hit does not change it. Example: an entity dies from
 a hit of its base entity tick and then does its travel step in the same tick (DMG-DTH-004). Its
 loot appears at the position before that travel step.
 

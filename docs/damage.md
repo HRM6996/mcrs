@@ -118,10 +118,11 @@ The pass chain:
 3. `Apply`. `apply_hits` sorts the queue by (`EntityUuid` of the target, `WriterKey`, write tick,
    sequence). It calls `hurt` for each request. It writes `Vitals` only on a real change.
 4. `Report`. `apply_hits` has written one `Damaged { target, source, report }` for each accepted hit
-   and one `Died { target, source }` for each death. Consumers run here. The death position is the
-   position of the target when the hit that kills it applies (DMG-DTH-002). A consumer reads it
-   from the target in this set, which runs before a system moves the target. `Died` holds no copy
-   of it (RFD 58, section "The other components of the same domains").
+   and one `Died { target, position, source }` for each death. Consumers run here. `position` is
+   the position of the target when the hit that kills it applies (DMG-DTH-002). The hit request
+   holds it, and the caller of the push function gives it (RFD 58, section "The other components
+   of the same domains"). A consumer in more than one report set reads through one
+   `MessageCursor` of its crate.
 
 `PacketFilter` and `Filter` take a mutable queue, not an observer: the order is stable, each chain
 gives one batch, and no dispatch runs for each hit.
@@ -182,7 +183,7 @@ Rules:
 | RPG server | A data pack adds damage types. It replaces the system that fills `Defence`. Damage indicators and lifesteal read `HitReport` in `Damaged`. |
 | Headless bot | It reads `Vitals` on its own player. The damage event packet gives the `Cause`. |
 | Anticheat or proxy | It reads `DamageRequest` in `PacketFilter`: the reach (#95), the attack rate, the `Cause`. |
-| Online map or statistics | It reads `Died` in `DamageSet::Report`: the `DamageSource`, and the position from the target. |
+| Online map or statistics | It reads `Died` in `DamageSet::Report`: the `DamageSource` and the position. |
 | Balance calculator | It calls `hurt` in a loop with a `Defence` value. No Bevy. |
 | Bedrock edge (#655) | `HurtRules` holds the differences. |
 
