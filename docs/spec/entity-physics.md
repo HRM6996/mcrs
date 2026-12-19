@@ -895,7 +895,8 @@ does not get an update from the bounce; its path gets a step (TRK-UPD-005, step 
 
 **PHY-GRV-001** (`source_suggested`, client agreement, confidence: medium). The gravity of an entity
 is 0 when its `NoGravity` flag is set. Else it is the gravity of its category (section 9). For a
-living entity, it is the `gravity` attribute (default 0.08).
+living entity, it is the `gravity` attribute (default 0.08). A living entity in the dying state
+that is not a player always has the gravity of its `gravity` attribute (PHY-ORD-019).
 
 **PHY-GRV-002** (`source_suggested_black_box_confirmed`, client agreement, confidence: high). The
 effective gravity of a living entity with the effect `slow_falling` is `min(gravity, 0.01)` when
@@ -916,7 +917,8 @@ The rule applies also when the `NoGravity` flag is set. The flag sets the gravit
 (PHY-GRV-001), but levitation does not read the gravity. The travel step of the flier category
 (PHY-ORD-005) reads neither `levitation` nor `slow_falling` (PHY-GRV-002). Thus these two effects
 do not change the motion of a `ghast`, a `phantom`, an `allay` or a `happy_ghast`. They still set
-the fall distance to 0 (step 6 of PHY-ORD-002).
+the fall distance to 0 (step 6 of PHY-ORD-002). In the dying state, such a mob does not do the
+travel step of the flier category (PHY-ORD-019), so both effects change its motion.
 
 Postconditions, for a mob in the air from rest with the default gravity:
 
@@ -1131,10 +1133,10 @@ change applies at the next read.
 | `flying_speed` | the flying move control and the flier travel (PHY-ATT-002) | each such step | the types with a base |
 | `step_height` | PHY-STP-001; PATH-MOV-002 step 5 and PATH-NOD-003 of `pathfinding.md` | each move procedure; each jump decision and each path search | both |
 | `jump_strength` | PHY-INP-005 | each jump | both |
-| `gravity` | PHY-GRV-001, PHY-GRV-002 | each travel step, except the flier category | both |
+| `gravity` | PHY-GRV-001, PHY-GRV-002 | each travel step, except the flier category outside the dying state (PHY-ORD-019) | both |
 | `sneaking_speed` | PHY-INP-001 step 5 | each tick of the client | player |
 | `movement_efficiency` | PHY-GRV-012 | each move procedure | both |
-| `friction_modifier`, `air_drag_modifier` | PHY-GRV-005, PHY-GRV-006 | each travel step, except the flier category | both |
+| `friction_modifier`, `air_drag_modifier` | PHY-GRV-005, PHY-GRV-006 | each travel step, except the flier category outside the dying state (PHY-ORD-019) | both |
 | `bounciness` | PHY-RST-001 | each collision below | both |
 | `scale` | PHY-BOX-003 | each change of the dimensions | both |
 | `safe_fall_distance`, `fall_damage_multiplier` | DMG-FALL-002 of `entity-damage.md` | each fall damage | both |
@@ -1182,6 +1184,13 @@ value of the mob. Only its AI writes it, and the value stays until the next writ
    vector to the velocity. The vector points to the wanted position, and its length is
    `flying_speed × 5 / 3`, in f64.
 5. The travel step of a `happy_ghast` uses the air speed `f32(flying_speed) × 5.0F / 3.0F`, in f32.
+
+The `NoGravity` flag of steps 2 and 3 is the save field `NoGravity`. A mob has only this one flag.
+A command, a load of a save and the flying move control write the same flag, and the last write
+stays. Thus a `parrot` or a `wither` from a summon with `NoGravity` true falls after its first
+operation that is not `move_to`. The save and `/data get` show the flag of the last write.
+
+A mob in the dying state reads neither this flag nor this input (PHY-ORD-019, PHY-DEV-016).
 
 A mob with the sprint state on gets the sprint modifier of ATR-SRC-002 and the jump boost of
 PHY-INP-005, as a player does. The air speed of PHY-GRV-011 does not read the sprint state.
@@ -1837,6 +1846,9 @@ field `Motion` and the `set_entity_motion` packets show that velocity.
 When the field `NoAI` changes to false, the next travel step of the mob starts from the kept
 velocity. The ride of a mob that a player controls is out of scope (section 12).
 
+This rule does not apply to a mob in the dying state. PHY-ORD-019 states its tick, also with
+`NoAI` true.
+
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiment:
 ATK-E9 of `player-attack.md`. The push and the last paragraph come from the reference alone.
 
@@ -1857,46 +1869,50 @@ block, with the velocity zero and no input, has these values:
 
 The value `-0.0784000015258789` is `-0.08 × 0.98F` in f64 (PHY-ORD-004). A mob with AI in the
 air gets the flag true in the tick of the move that collides below. A mob with `NoAI` true keeps
-the flag of its birth, because it does no move procedure (PHY-ORD-016). A move of another mover
-kind, for example the push of a piston, can change it. That move is out of scope.
+the flag of its birth, because it does no move procedure (PHY-ORD-016). In the dying state, it
+does the move procedure (PHY-ORD-019). A move of another mover kind, for example the push of a
+piston, can change it. That move is out of scope.
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiment:
 ATK-E9 of `player-attack.md`. The rule of an entity type and the move of a piston come from the
 reference alone.
 
-**PHY-ORD-019** (`source_suggested_black_box_confirmed`, semantic, confidence: medium). This rule
-applies to a living entity in the dying state (`entity-damage.md`, DMG-DTH-004) that is not a
-player. Until its removal, the entity does the steps of PHY-ORD-002 in each tick, with these
-changes:
+**PHY-ORD-019** This rule applies to a living entity in the dying state (`entity-damage.md`,
+DMG-DTH-004) that is not a player. Until its removal, the entity does the steps of PHY-ORD-002 in
+each tick, with these changes:
 
 1. Step 2: the base entity tick increases the death time (DMG-DTH-003). In the tick in which the
    death time reaches 20, the server removes the entity in this step. The entity does no other
    step in that tick.
-2. Step 4: the entity multiplies its input by `0.98F` (PHY-INP-003). Then it sets the sideways
-   input, the forward input and the jump input to 0. The AI does not run: no goal, no navigation,
-   no move control, no look control and no jump control. The vertical input and the mob speed keep
-   their values.
+2. Step 4: the AI does not run: no goal, no navigation, no move control, no look control and no
+   jump control. The input of the entity is 0 on each axis, and the jump input is false.
 3. Step 5: the jump input is false, so the jump delay changes to 0 and the entity does not jump.
-4. Step 7: the entity does the travel step of its category, when its travel gate is open
-   (PHY-ORD-016). A walker falls with gravity and drag. An entity of the flier category does not
-   fall, because its travel step has no gravity.
+4. Step 7: the entity does the travel step of PHY-ORD-004, after the model selection of
+   PHY-ORD-003. This applies also when its travel gate is closed (PHY-ORD-016) and to a type of
+   the flier category. The
+   gravity is the value of the `gravity` attribute, also when the `NoGravity` flag is set
+   (PHY-GRV-001). The drags are the drags of the row of the type in PHY-ORD-005. A type of the
+   flier category takes the drags of the walker row. Thus each dying entity falls.
 5. Steps 8 and 9 occur as in PHY-ORD-002.
+
+The dying state does not change the `NoGravity` flag and the `NoAI` flag. A save and `/data get`
+show their values. PHY-DEV-016 records the difference from the reference.
 
 The AI does not change the yaw and the head yaw. The rotation of the body still follows the head
 (`mob-goals.md`, GOAL-CTL-006).
 
-A mob of the flying move control keeps the `NoGravity` flag and the vertical input of its last
-AI step (PHY-ATT-002). Thus a dead `bee` can float, and it can move up or down with its vertical
-input. Section 14, U15, asks whether mcrs keeps this result.
+Postconditions, for an entity in the air at rest, with the default gravity and no effect, from the
+start of the dying state:
 
-Postconditions:
+- A dead `cow` falls as a living `pig` falls: `v.y` is `-0.0784000015258789` after one tick and
+  `-0.1552320045166016` after two ticks.
+- A dead `allay` and a dead `pig` with `NoAI` true have the same `v.y` as the dead `cow`.
+- A dead `bee` has `v.y` `-0.0728000020980835` after one tick and `-0.13904800591659552` after two
+  ticks, also when its `NoGravity` flag is set. Its vertical air drag is `0.91F` (PHY-GRV-005).
 
-- A dead `cow` in the air falls as a living `pig` falls: `v.y` is `-0.0784000015258789` after one
-  tick and `-0.1552320045166016` after two ticks.
-- A dead `allay` in the air at rest keeps `v.y` 0 and its `y` until its removal.
-
-Experiment: PHY-E1. The rules for the vertical input, the ride and the rotation come from the
-reference alone.
+Provenance: `source_suggested_black_box_confirmed` for steps 1, 3 and 5, `design` for steps 2
+and 4. Kind: semantic; deviation for steps 2 and 4 (PHY-DEV-016). Confidence: medium.
+Experiment: PHY-E1 for the dead `cow`. The rule for the rotation comes from the reference alone.
 
 ### 9.3 Entity categories
 
@@ -2709,6 +2725,7 @@ tick is frozen, and each step advances it by the given count of ticks.
     stays -40. The death time of the cow is 1 after the first tick.
   - Result (step 3): the death time of the cow and the allay is 10. The cow is at
     `y = -43.346270382411404`. The allay stays at `y = -40`.
+  - The results of the dead allay show the reference. In mcrs, the dead allay falls (PHY-DEV-016).
 
 ## 10. Invariants
 
@@ -3472,7 +3489,8 @@ of an entity. Thus this document keeps these rules too.
 
 The rules PHY-CMP-006, PHY-CMP-008, PHY-CMP-009, PHY-CMP-012, PHY-CMP-014 to PHY-CMP-022 permit
 the deviations of this section for server-simulated entities. An implementation that uses one of them must state it.
-PHY-DEV-015 is different: it is a deviation of the packet phase, and each implementation has it.
+PHY-DEV-015 and PHY-DEV-016 are different: each implementation has them. PHY-DEV-015 is a
+deviation of the packet phase. PHY-DEV-016 is a deviation of the tick of a dying entity.
 
 ### PHY-DEV-001: Tolerance for server-simulated motion
 
@@ -3670,6 +3688,30 @@ PHY-DEV-015 is different: it is a deviation of the packet phase, and each implem
 - **Test:** a differential test does not send a command and another packet of one client in one
   tick.
 
+### PHY-DEV-016: A dead body falls
+
+- **Rule:** PHY-ORD-019, steps 2 and 4.
+- **Reference:** a dying entity multiplies its input by `0.98F` and then sets the sideways input,
+  the forward input and the jump input to 0. The vertical input and the mob speed keep the values
+  of its last AI step. The entity does the travel step of its category only when its travel gate
+  is open. The `NoGravity` flag sets its gravity to 0. Thus these dead bodies do not fall:
+  - a dead `bee`, `parrot` or `wither` whose flying move control set the `NoGravity` flag. It
+    floats, and its last vertical input moves it up or down until its removal;
+  - a dead `allay`, `ghast`, `phantom` or `happy_ghast`, because the travel step of the flier
+    category has no gravity. Experiment PHY-E1 shows a dead `allay` at rest that keeps `v.y` 0
+    and its `y` for 10 ticks;
+  - a dead mob with `NoAI` true, because it does no travel step;
+  - a dead mob whose `NoGravity` flag a command set.
+- **Reason:** a dead body that hangs in the air looks like a defect to a player. One rule for each
+  dying entity also needs fewer cases than the rules of the reference.
+- **Visible to the client:** yes. Each dead body of the list above falls in the 20 ticks before
+  its removal, and the death animation of the client shows it at the new positions. Its death
+  particles appear at the position after the fall. A dead body that falls in the reference has the
+  same motion.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare the position and the velocity of a dying entity
+  of the list above.
+
 ### Known vanilla quirks
 
 The vanilla client does these things, and they look like accidents of its code. The rules keep them
@@ -3730,11 +3772,3 @@ for client agreement. A server that computes another result gives false setbacks
   that its window library gives. The unit and the sign can differ on a platform, for example with
   the reverse scroll of macOS or with a trackpad. `client-controls.md`, section 9, item 1, asks the
   same question for the mouse motion.
-- **U15**: a dead mob of the flying move control keeps the `NoGravity` flag and its vertical
-  input (PHY-ORD-019). Thus a dead `bee` or `parrot` can float or drift for 20 ticks. This looks
-  like an accident: the input of the dying state does not clear the vertical input. Must mcrs keep
-  it for parity, or clear the vertical input and the flag of the AI in the dying state?
-- **U16**: the flying move control writes the save field `NoGravity` (PHY-ATT-002). For a `parrot`
-  or a `wither`, the operation `wait` clears it, also when a command set it. A summon with
-  `NoGravity` true thus lasts only until the first such step. Must mcrs keep one flag for the
-  command and the AI, or keep the flag of the AI apart from the saved flag?

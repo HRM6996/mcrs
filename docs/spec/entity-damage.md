@@ -660,9 +660,11 @@ deviation (PHY-DEV-005). Confidence: high; medium for a player.
 - rejects each hit (DMG-HIT-001 step 6);
 - is not pushable (PHY-ORD-012), so it is not a candidate of a push or of a crowd count;
 - is not selected by an entity selector of a command, for example `@e`;
-- has an AI step with no AI decision: the sideways input, the forward input and the jump input
-  are 0. The vertical input keeps its value (`entity-physics.md`, PHY-ORD-019);
-- still does its travel step and its block effects step, so it can fall and move. A dead player
+- has an AI step with no AI decision: the input is 0 on each axis, and the jump input is false
+  (`entity-physics.md`, PHY-ORD-019);
+- still does its travel step and its block effects step, so it can fall and move. A dying entity
+  that is not a player always falls: it does a travel step with gravity, also with
+  `NoAI` or `NoGravity` true (`entity-physics.md`, PHY-ORD-019, PHY-DEV-016). A dead player
   does no block effects step (`player-death.md`, PLD-DTH-006);
 - still pushes the other entities in its push step (PHY-PSH-001). A dead player pushes no entity
   (`player-death.md`, PLD-DTH-006);
