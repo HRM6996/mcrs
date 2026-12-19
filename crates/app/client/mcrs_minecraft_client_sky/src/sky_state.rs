@@ -4,7 +4,9 @@ use mcrs_minecraft_dimension::Skybox;
 use mcrs_minecraft_dimension_environment::environment::{
     DimensionAttributes, EnvironmentContext, PlainStack,
 };
-use mcrs_minecraft_environment_attribute::{PlainAttribute, PlainValue};
+use mcrs_minecraft_environment_attribute::AttributeValue;
+use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_fog::{CameraMedium, FogInputs, FogParameters, RainFog};
 
 use mcrs_minecraft_render::sky::SkyEffects;
 use mcrs_minecraft_render_layout::SkyUniform;
@@ -195,8 +197,55 @@ fn effects(skybox: Skybox, attributes: &DimensionAttributes) -> SkyEffects {
 
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SkyFrame {
-    pub uniform: SkyUniform,
-    pub effects: SkyEffects,
+    camera: [f32; 3],
+    pub rain: f32,
+    pub thunder: f32,
+    pub medium: CameraMedium,
+    pub rain_fog: RainFog,
+    pub values: SkyValues,
+    pub fog: FogParameters,
+}
+
+impl Default for SkyFrame {
+    fn default() -> Self {
+        Self {
+            camera: [0.0; 3],
+            rain: 0.0,
+            thunder: 0.0,
+            medium: CameraMedium::Air,
+            rain_fog: RainFog::new(),
+            values: [None; EnvironmentAttribute::ALL.len()],
+            fog: FogParameters::from_inputs(&FogInputs::default()),
+        }
+    }
+}
+
+impl SkyFrame {
+    pub fn get(&self, attribute: EnvironmentAttribute) -> Option<SkyValue> {
+        value_of(&self.values, attribute)
+    }
+
+    #[must_use]
+    pub(crate) fn camera_below(&self, y: f32) -> bool {
+        self.camera[1] < y
+    }
+
+    pub(crate) fn derive_fog(&mut self, inputs: &FogInputs) -> FogParameters {
+        self.fog = FogParameters::from_inputs(inputs);
+        self.fog
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkyStatic {
+    pub key: SkyKey,
+    pub values: SkyValues,
+}
+
+impl SkyStatic {
+    pub fn get(&self, attribute: EnvironmentAttribute) -> Option<SkyValue> {
+        value_of(&self.values, attribute)
+    }
 }
 
 #[cfg(test)]
