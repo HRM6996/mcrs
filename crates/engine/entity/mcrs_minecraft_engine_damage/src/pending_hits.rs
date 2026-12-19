@@ -12,6 +12,7 @@ use crate::crowd_count::{Crowd, CrowdCount, CrowdMember};
 pub struct PendingHits {
     pub(crate) requests: Vec<DamageRequest>,
     pub(crate) members: Vec<CrowdMember>,
+    next_sequence: u32,
 }
 
 impl PendingHits {
@@ -35,13 +36,15 @@ impl PendingHits {
                 limit: crowd.limit,
             }
         });
+        let sequence = self.next_sequence;
+        self.next_sequence = sequence.saturating_add(1);
         self.requests.push(DamageRequest {
             target,
             position,
             hit,
             writer,
             tick,
-            sequence: u32::try_from(self.requests.len()).unwrap_or(u32::MAX),
+            sequence,
             crowd,
         });
     }
@@ -68,6 +71,7 @@ impl PendingHits {
     pub(crate) fn clear(&mut self) {
         self.requests.clear();
         self.members.clear();
+        self.next_sequence = 0;
     }
 }
 

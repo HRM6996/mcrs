@@ -391,7 +391,8 @@ fn crowd_candidates_come_out_in_uuid_order_and_list_only_lower_keys_alive_at_the
         .map(|index| mob(&mut app, index, DVec3::new(0.5, 64.0, 0.5)))
         .collect();
     let mut most = 0;
-    let mut listed = 0;
+    let mut listed_before = 0;
+    let mut listed_after = 0;
     for step in 0..20 {
         if step == 10
             && let Some(&lowest) = mobs.last()
@@ -411,16 +412,24 @@ fn crowd_candidates_come_out_in_uuid_order_and_list_only_lower_keys_alive_at_the
         for candidate in crowds.entries() {
             for member in crowds.members(candidate) {
                 assert!(member.key < candidate.key, "{member:?} of {candidate:?}");
-                assert!(
-                    step < 10 || member.key != EntityUuid::from_u128(1),
-                    "a body that is dying at the start of the tick is no candidate"
-                );
-                listed += 1;
+                let lowest = member.key == EntityUuid::from_u128(1);
+                if step < 10 {
+                    listed_before += usize::from(lowest);
+                } else {
+                    assert!(
+                        !lowest,
+                        "a body that is dying at the start of the tick is no candidate"
+                    );
+                    listed_after += 1;
+                }
             }
         }
     }
     assert!(most >= 2, "a crowded tick has two candidates or more");
-    assert!(listed > 0, "a crowd lists the lower keys that it counted");
+    assert!(
+        listed_before > 0 && listed_after > 0,
+        "the lowest key is listed while it lives, and a crowd lists members after its death: {listed_before} {listed_after}"
+    );
 }
 
 #[test]
