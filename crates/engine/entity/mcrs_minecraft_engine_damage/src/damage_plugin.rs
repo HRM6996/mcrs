@@ -20,9 +20,9 @@ use crate::apply_hits::ApplyOrder;
 use crate::apply_hits::{apply_command_hits, apply_hits};
 use crate::bake_damage_types::bake_damage_types;
 use crate::count_timers::{
-    TimerWork, count_player_timers, count_timers, has_other_timers, has_player_timers,
-    tick_player_cooldown,
+    count_player_timers, count_timers, has_other_timers, has_player_timers, tick_player_cooldown,
 };
+use crate::health::TimerWork;
 use crate::health_request::{apply_health_requests, has_health_requests};
 use crate::pending_hits::{CommandHits, has_command_hits, has_pending_hits};
 

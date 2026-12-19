@@ -19,8 +19,8 @@ use mcrs_minecraft_entity_key::WriterKey;
 use crate::Damaged;
 use crate::Died;
 use crate::PendingHits;
-use crate::count_timers::TimerWork;
 use crate::crowd_count::CrowdMember;
+use crate::health::TimerWork;
 use crate::health::{Dying, Health, HitRecord, HurtTimers, follow_health};
 use crate::pending_hits::CommandHits;
 
