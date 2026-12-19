@@ -2311,9 +2311,9 @@ author.
   `CommandSettle` as it does in `FixedUpdate`. The set names are those of the packet phase,
   configured in a second schedule.
 - The public enum `SettleSet` of `mcrs_minecraft_engine_tick` gives the order of the owners in
-  `CommandSettle`. It has the variants `Hits`, `Report` and `Player` today. The damage plugin puts
+  `CommandSettle`. It has the variants `Hits` and `Report` today. The damage plugin puts
   its filter and its apply in `Hits`, and `DamageSet::PacketReport` in `Report`. Later commits add
-  `Body` and `Attributes` with their first systems. The tick crate has no plugin, so `DimensionPlugin` of
+  `Body`, `Player` and `Attributes` with their first systems. The tick crate has no plugin, so `DimensionPlugin` of
   `mcrs_minecraft_engine_world` sets up the schedule and chains the sets.
 - So the knockback of a hit of a command is a `BodyRequest` of the same run, and
   `apply_body_requests` applies it after the hit.
