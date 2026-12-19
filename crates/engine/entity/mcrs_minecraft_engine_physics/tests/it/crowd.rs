@@ -10,7 +10,6 @@ use bevy_ecs::system::Query;
 use bevy_ecs::system::ResMut;
 use glam::DVec3;
 use mcrs_minecraft_damage::DamageSource;
-use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_damage::Damaged;
@@ -169,12 +168,7 @@ fn add_pig(scene: &mut TestScene, index: u32, position: DVec3, health: f32) -> E
         ..Body::default()
     };
     let state = EntityState::new(EntityUuid::from_u128(u128::from(index)), body, Some(living));
-    scene.spawn_with_health(
-        EntityId(u64::from(index)),
-        state,
-        motion,
-        HealthState::new(health),
-    )
+    scene.spawn_with_health(EntityId(u64::from(index)), state, motion, health)
 }
 
 fn alive(scene: &mut TestScene) -> usize {

@@ -14,7 +14,6 @@ use mcrs_minecraft_attribute_key::ModifierOperation;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
-use mcrs_minecraft_damage::HealthState;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_damage::{Dying, InitialHealth, spawn_health_now};
@@ -222,7 +221,7 @@ impl TestScene {
     }
 
     pub fn spawn(&mut self, id: EntityId, state: EntityState, motion: MotionRow) -> Entity {
-        self.spawn_with_health(id, state, motion, mob_health(&EntityTypeData::PIG))
+        self.spawn_with_health(id, state, motion, mob_health(&EntityTypeData::PIG).health)
     }
 
     pub fn spawn_with_health(
@@ -230,7 +229,7 @@ impl TestScene {
         id: EntityId,
         state: EntityState,
         motion: MotionRow,
-        health: HealthState,
+        health: f32,
     ) -> Entity {
         let world = self.app.world_mut();
         let kind = if state.living.is_some() {
@@ -251,7 +250,7 @@ impl TestScene {
         if state.living.is_some() {
             let mut living = world.entity_mut(entity);
             living.insert(MobIntent::default());
-            spawn_health_now(&mut living, InitialHealth::new(health.health));
+            spawn_health_now(&mut living, InitialHealth::new(health));
         }
         entity
     }
@@ -462,7 +461,7 @@ impl TestScene {
                 let id = EntityId(u64::from(index));
                 (
                     index,
-                    self.spawn_with_health(id, state, row, mob_health(kind)),
+                    self.spawn_with_health(id, state, row, mob_health(kind).health),
                 )
             })
             .collect();
