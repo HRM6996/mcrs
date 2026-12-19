@@ -26,7 +26,7 @@ use mcrs_minecraft_engine_bridge::{
 };
 use mcrs_minecraft_engine_cells::{DimCells, DimCellsPlugin, DimSubAppHandle};
 use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested, ToDim};
-use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HealthWrite, HurtTimers};
+use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HurtTimers};
 use mcrs_minecraft_engine_dimension::{
     DimDespawnQueue, DimSpawnQueue, DimSpawnRequest, LevelEntropy,
 };
@@ -39,7 +39,6 @@ use mcrs_minecraft_engine_server::take_dim_outputs;
 use mcrs_minecraft_engine_session::{
     Owner, Place, PlayerSession, PlayerSessionCounter, Session, SessionPlacement,
 };
-use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_light_engine::block_light::{BlockLightRegistry, block_light_registry};
 use mcrs_minecraft_network::Instant;
@@ -535,9 +534,5 @@ pub fn health_view(world: &World, entity: Entity) -> Option<HealthView> {
 }
 
 pub fn set_health(world: &mut World, entity: Entity, health: f32) {
-    world.write_message(HealthRequest {
-        target: entity,
-        order: RequestOrder::Arrival,
-        write: HealthWrite::Set { health },
-    });
+    world.write_message(HealthRequest::set(entity, health));
 }

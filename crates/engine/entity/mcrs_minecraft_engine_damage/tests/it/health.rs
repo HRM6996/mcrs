@@ -8,7 +8,7 @@ use mcrs_minecraft_engine_damage::{
 };
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_tick::{CommandSettle, GameTickSystems};
-use mcrs_minecraft_entity_key::{EntityUuid, RequestOrder, WriterKey};
+use mcrs_minecraft_entity_key::{EntityUuid, WriterKey};
 
 use crate::scene;
 use crate::scene::Executor;
@@ -257,7 +257,6 @@ fn the_requests_of_one_target_in_one_run_end_in_one_dying_state() {
         for write in writes {
             app.world_mut().write_message(HealthRequest {
                 target: entity,
-                order: RequestOrder::Arrival,
                 write,
             });
         }

@@ -5,7 +5,6 @@ use bevy_ecs::query::Has;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use mcrs_minecraft_damage::{HealthState, HitRecordState, HurtTimersState};
 use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_entity_key::RequestOrder;
 
 use crate::count_timers::TimerWork;
 use crate::health::{Dying, Health, HitRecord, HurtTimers, follow_health};
@@ -13,8 +12,25 @@ use crate::health::{Dying, Health, HitRecord, HurtTimers, follow_health};
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct HealthRequest {
     pub target: Entity,
-    pub order: RequestOrder,
     pub write: HealthWrite,
+}
+
+impl HealthRequest {
+    #[must_use]
+    pub const fn set(target: Entity, health: f32) -> Self {
+        Self {
+            target,
+            write: HealthWrite::Set { health },
+        }
+    }
+
+    #[must_use]
+    pub const fn reset(target: Entity, max_health: f32) -> Self {
+        Self {
+            target,
+            write: HealthWrite::Reset { max_health },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,7 +64,7 @@ pub(crate) fn apply_health_requests(
 ) {
     run.clear();
     run.extend(messages.drain());
-    run.sort_by_key(|request| (request.target, request.order));
+    run.sort_by_key(|request| request.target);
     for group in run.chunk_by(|left, right| left.target == right.target) {
         let Some(target) = group.first().map(|request| request.target) else {
             continue;

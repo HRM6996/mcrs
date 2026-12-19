@@ -6,7 +6,7 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::{Has, With};
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_engine_bus::{GameTime, OutboundPlayerPacket, PacketPayload};
-use mcrs_minecraft_engine_damage::{Health, HealthRequest, HealthWrite, RespawnRequest};
+use mcrs_minecraft_engine_damage::{Health, HealthRequest, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_dimension::{RunningDimension, RunningDimensions};
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
@@ -21,7 +21,6 @@ use mcrs_minecraft_engine_player_state::UnloadedClient;
 use mcrs_minecraft_engine_player_state::{KeptPlayerData, respawn_packet};
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_entity_attribute::AttributeInstances;
-use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_game_mode::PlayerGameMode;
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
@@ -102,13 +101,7 @@ pub(crate) fn respawn_players(
             continue;
         }
         respawned.push(request.player);
-        health.write(HealthRequest {
-            target: request.player,
-            order: RequestOrder::Arrival,
-            write: HealthWrite::Reset {
-                max_health: max_health(attributes),
-            },
-        });
+        health.write(HealthRequest::reset(request.player, max_health(attributes)));
         reset_file_state(&mut file_state);
         if let Some(mut sprinting) = sprinting {
             sprinting.set_if_neq(PlayerSprinting(false));

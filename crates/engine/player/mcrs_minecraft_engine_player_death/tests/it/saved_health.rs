@@ -1,12 +1,11 @@
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::Entity;
-use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HealthWrite};
+use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest};
 use mcrs_minecraft_engine_dimension::WorldSave;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_player_death::PlayerDeathPlugin;
 use mcrs_minecraft_engine_player_flow::{PlayerPersistencePlugin, load_player, write_player};
 use mcrs_minecraft_engine_shared::{CaptureCause, GameProfile};
-use mcrs_minecraft_entity_key::RequestOrder;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_player_file_fixtures::temp_world_dir;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -48,11 +47,8 @@ fn a_joining_player_takes_the_saved_health_and_a_save_writes_the_change() {
         "a joining player takes the health of its player file and stays alive above zero"
     );
 
-    app.world_mut().write_message(HealthRequest {
-        target: player,
-        order: RequestOrder::Arrival,
-        write: HealthWrite::Set { health: 3.5 },
-    });
+    app.world_mut()
+        .write_message(HealthRequest::set(player, 3.5));
     health(&mut app, player);
     write_player(app.world_mut(), player, CaptureCause::Autosave);
     let saved = read_player_dat(&dir, id).unwrap().unwrap();
