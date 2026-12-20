@@ -33,6 +33,8 @@ shape of a trunk or of foliage, the selection of positions, or the order of feat
   each position that its placement modifiers give. That column is the **placement column**.
 - **Placement area**: the positions whose `x` and `z` are in a column within 1 of the placement
   column. The `y` of such a position can be outside the vertical extent.
+- **Support shape**, **full test**, **center test**, **can stay**: as `block-support.md`, sections
+  0.1 and 1, defines them.
 
 ### 0.2 Provenance and confidence
 
@@ -46,6 +48,7 @@ section "Semantics, not accidents".
 | `FEA-TRE` | the update shape of a tree |
 | `FEA-BSP` | block state providers |
 | `FEA-BND` | the bounds of a placement |
+| `FEA-SRV` | the survival test and the face test of a feature |
 | `FEA-DEV` | intentional deviations of this document |
 
 ---
@@ -270,6 +273,48 @@ held chunk. `design` for the value outside the placement area. Kind: semantic in
 deviation outside it and for a changed column. Confidence: medium. FEA-DEV-005 records the
 difference from the game.
 
+## 4. The survival test and the face test of a feature
+
+### FEA-SRV-001: A feature places a block only where the block can stay
+
+- **Observer:** a player and a data pack. The result decides where a feature puts a plant, a
+  sea pickle or a crystal.
+- **Behavior:** the feature `minecraft:simple_block` and the block predicate
+  `minecraft:would_survive` use the survival rule of the block, as `block-support.md` states it.
+  The same states of the neighbours give the same result in a feature and in a shape update.
+  - When the block of `minecraft:simple_block` cannot stay at the position, the feature puts
+    nothing there and reports failure.
+  - Each face test of a survival rule reads the shape that `block-support.md` names for that
+    block. Most rules read the support shape. The snow layer reads the collision shape
+    (SUP-SNOW-001). The sea pickle reads both shapes (SUP-PICKLE-001).
+- Thus a feature does not put `minecraft:ice_crystal` with `facing` `up` on leaves, because the
+  support shape of leaves is empty. It puts it on a snow layer of 8 layers, because the support
+  shape of that state is the full block.
+
+Provenance: `source_suggested_black_box_confirmed` by FEA-E2, group C, and `block-support.md`,
+E11. Kind: semantic. Confidence: high.
+
+### FEA-SRV-002: The block predicate `minecraft:has_sturdy_face`
+
+- **Observer:** a data pack and a player. A placement modifier `minecraft:block_predicate_filter`
+  with this predicate decides if a feature places its blocks.
+- **Inputs:** the fields `offset` and `direction` (`registry-fields.md`, REG-FLD-322).
+- **Behavior:** the predicate is true when the face `direction` of the support shape of the state at
+  the offset passes the full test (`block-support.md`, SUP-FACE-001 and SUP-FACE-002).
+- The predicate does not read the outline shape of the state. It reads the collision shape only
+  when the support shape is the collision shape (SUP-FACE-002).
+- Examples for `direction` `up`:
+
+  | State at the offset | Result | Reason |
+  |---------------------|--------|--------|
+  | `cobblestone` | true | the support shape is the full block |
+  | `snow` with `layers` 8 | true | the support shape is the full block; the collision shape has the height 14 sixteenths |
+  | `oak_leaves` | false | the support shape is empty; the collision shape is the full block |
+  | `powder_snow` | false | the support shape is empty; the outline shape is the full block |
+
+Provenance: `source_suggested_black_box_confirmed` by FEA-E2, group B. Kind: semantic. Confidence:
+high.
+
 ---
 
 ## Experiments
@@ -303,6 +348,7 @@ top is y 47. The terrain is `minecraft:grass_block` at y 40 over `minecraft:ston
 | Experiment | Rules | Steps | Result |
 |------------|-------|-------|--------|
 | FEA-E1 | FEA-BND-001, FEA-BND-002 | Put the pack `feature-bounds` in the folder `datapacks` of the world. Start the server. Send the lines of `tools/vanilla-server/experiments/feature-bounds/queries.commands` to the console. Wait 10 seconds after the line with `forceload`. | Each test passes. In the column at `x0` = 16, `z0` = 16, `minecraft:dirt` is at y 40 and `minecraft:oak_log` is at y 41 and y 46. `minecraft:oak_leaves` is at (16, 47, 16), (19, 47, 16), (16, 47, 19) and (18, 47, 18). Air is at (19, 47, 19), (20, 47, 16), (16, 46, 19) and (16, 45, 19). Thus the tree is cut at the top, and it does not move down. The gold block and the emerald block are present. The diamond block and the lapis block are not present. The read at (16, 50, 16) is at a foliage cell of the tree. The control sand falls to (30, 41, 30), and (30, 45, 30) is air. Below the sand above the top, (20, 47, 20) and (20, 41, 20) are air. The control spring puts water at (29, 45, 18) and (29, 41, 18). Below the spring above the top, (23, 47, 23) and (23, 41, 23) are air. The log has no error. FEA-DEV-002 states the warnings for the chests. |
+| FEA-E2 | FEA-SRV-001, FEA-SRV-002 | Use a new flat world with the pack of `tools/vanilla-server/experiments/sturdy-faces/make_pack.py`. Send the lines of `tools/vanilla-server/experiments/sturdy-faces/queries.commands` to the console. Group B runs `place feature t:sturdy_up` over a base. Group C runs `place feature t:pickle` over a base. | Group B places `minecraft:gold_block` over `cobblestone` and over `snow` with `layers` 8. It fails over `oak_leaves` and over `powder_snow`. Group C places `minecraft:sea_pickle` over `snow` with `layers` 8 and over `oak_leaves`. It fails over `snow` with `layers` 7. |
 
 ---
 

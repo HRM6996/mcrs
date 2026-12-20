@@ -141,7 +141,8 @@ Out of scope, one line for each:
      `P + N − h·U − w·L` (bottom right).
   4. For each point, find the block cell that contains it.
   5. When the cell holds a fluid, let `H` be the surface height of that fluid in the cell:
-     - 1 when the fluid is a source and the bottom face of the block above the cell is sturdy;
+     - 1 when the fluid is a source and the bottom face of the support shape of the block above
+       the cell passes the full test (`block-support.md`, SUP-FACE-001 and SUP-FACE-002);
      - else 1 when the cell above holds the same fluid;
      - else the amount of the fluid divided by 9.
   6. When the cell holds lava and the `y` of the point is at or below the cell bottom plus `H`,
@@ -164,6 +165,9 @@ Out of scope, one line for each:
     the surface. The medium is then air. Only the position of the camera gives water.
   - With the camera in a cell that holds water, at or above the surface of that cell, and a
     point in the cell above that holds powder snow, the medium is powder snow.
+  - Step 5 reads the support shape, not the collision shape. Leaves above a source do not give
+    the height 1, because their support shape is empty. A snow layer above a source gives the
+    height 1.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: record frames at 240
 Hz and dive through the surface of the water with the camera. The fog changes in the first frame

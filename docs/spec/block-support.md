@@ -82,6 +82,24 @@ value of the corpus component `minecraft:support` for that state (SUP-DATA-004).
 such value, the support shape is the collision shape. For the vanilla blocks, the table of SIM-FIRE-003
 gives the states whose support shape is not the collision shape.
 
+**SUP-FACE-003** (`black_box_confirmed`, semantic, confidence high). Each face test of a
+survival rule of a vanilla block reads the support shape, unless the rule names another shape. The rules
+SUP-SNOW-001, SUP-PICKLE-001 and SUP-CARPET-002 also read the collision shape. No survival rule reads the
+outline shape. The fluid surface of `client-fog.md`, CFOG-TYPE-001, step 5, also reads the support shape.
+The states of this table show the difference:
+
+| State | Support shape | Collision shape | Outline shape |
+|-------|---------------|-----------------|---------------|
+| `oak_leaves` | empty | the full block | the full block |
+| `snow` with `layers` 8 | the full block | height 14 sixteenths | the full block |
+| `soul_sand` | the full block | height 14 sixteenths | the full block |
+| `powder_snow` | empty | empty | the full block |
+
+Observed (E11): the full test on the support shape gives the result of `ice_crystal`, `seagrass` and the
+block predicate `minecraft:has_sturdy_face` (`worldgen-feature.md`, FEA-SRV-002) for each state of the
+table. A test on the collision shape or on the outline shape gives a different result for at least one
+state.
+
 **SUP-SOLID-001** (`black_box_confirmed`, semantic, confidence high). The solid value of a state is the
 value of the corpus component `mcrs:solid` for that state (SUP-DATA-004). When the state has no such value,
 the solid value comes from the bounds of its collision shape. The bounds are the smallest box that holds
@@ -412,6 +430,54 @@ states in the test is solid by step 3 of SUP-SOLID-001.
 | SUP-SIGN-002 | the sign item |
 | SUP-CACTUS-001 | one `cactus` item |
 
+### 5.7 Blocks that features place
+
+The rules of this part state only the survival test. Their drops are not in this document. A feature
+uses the same test (`worldgen-feature.md`, FEA-SRV-001).
+
+**SUP-CRYSTAL-001** (`black_box_confirmed`, semantic, confidence high). `ice_crystal`
+can stay when the face `facing` of the support shape at P minus the `facing` vector passes the full test.
+
+Observed (E11): with `facing` `up`, the crystal stays on `snow` with `layers` 8, `soul_sand` and
+`cobblestone`. It goes on `oak_leaves` and `powder_snow`.
+
+**SUP-PICKLE-001** (`black_box_confirmed`, semantic, confidence high). `sea_pickle` can
+stay when one of these conditions is true:
+
+1. The top face of the collision shape at P + D is not empty. The face area can be any part of the
+   square.
+2. The top face of the support shape at P + D passes the full test.
+
+Observed (E11): the sea pickle stays on `oak_leaves` by condition 1, and on `snow` with `layers` 8 by
+condition 2. It goes on `snow` with `layers` 7, because the collision shape of that state ends at 12
+sixteenths and its support shape ends at 14 sixteenths. It goes on `powder_snow`.
+
+**SUP-SEAGRASS-001** (`black_box_confirmed`, semantic, confidence high). `seagrass` can
+stay when the top face of the support shape at P + D passes the full test, and the block at P + D is not
+in the block tag `#minecraft:cannot_support_seagrass`. The lower half of `tall_seagrass` uses the same
+face test (`source_suggested`).
+
+Observed (E11): `seagrass` stays on `soul_sand` and goes on `oak_leaves`.
+
+**SUP-SPORE-001** (`black_box_confirmed`, semantic, confidence high). `spore_blossom` can
+stay when all of these conditions are true:
+
+1. The bottom face of the support shape at P + U passes the center test.
+2. The block at P + U is not in the block tag `#minecraft:unstable_bottom_center`.
+3. P holds no water (`source_suggested`).
+
+Observed (E11): the spore blossom stays under `soul_sand` and `cobblestone`. It goes under `oak_leaves`.
+
+**SUP-CARPET-002** (`black_box_confirmed`, semantic, confidence high). A side of
+`pale_moss_carpet` attaches to its neighbour in that direction when the face of the neighbour toward P
+passes the full test on the support shape or on the collision shape. A side with no such neighbour has the
+value `none`. A carpet with `bottom` true sets each side that attaches to `low` or `tall` at a shape
+update.
+
+Observed (E11): a carpet with `bottom` true gets the west side `low` next to `oak_leaves` (by the
+collision shape), `snow` with `layers` 8 (by the support shape) and `cobblestone`. The west side stays
+`none` next to `powder_snow`.
+
 ## 7. Unresolved
 
 Each item names the experiment that decides it.
@@ -440,6 +506,7 @@ its bedrock roof (`y` 200): the light there is 0 at each position.
 | E7 | In the overworld under the open sky, put `brown_mushroom` on stone, and change a neighbour. In the nether, put `glowstone` next to P, wait 3 seconds, put `brown_mushroom` on stone at P, and change a neighbour. |
 | E9 | With a client, place one subject of each family of section 5 on a base that holds it, and on a base that does not hold it. |
 | E10 | Freeze the game with `tick freeze`. Keep one client in spectator mode near P, so that the column ticks. Put P one block above the floor. For each subject of `oak_fence`, `nether_brick_fence`, `glass_pane`, `iron_bars`, `cobblestone_wall` and air: set sand at P + D and a cactus at P, and set the subject at P + W before or after them. Record P after 0, 1 and 20 ticks, and the `cactus` items at P after 1 tick. Then, with `oak_fence` at P + W, set `snow[layers=8]` at P with air or stone at P + D, and `snow[layers=7]` with air at P + D. Also set `snow[layers=8]` alone, and before the fence. Record P and the fence. |
+| E11 | Put the pack of `tools/vanilla-server/experiments/sturdy-faces/make_pack.py` in a new flat world. Send the lines of `tools/vanilla-server/experiments/sturdy-faces/queries.commands` to the console. Each case puts a subject on stone, then sets the base under it or next to it, and records if the subject stays. Each seagrass case is 20 blocks from the other cases. |
 
 ## 10. Intentional deviations
 

@@ -166,8 +166,8 @@ experiment again with darkness after 30 ticks of the effect.
 
 - **Observer:** a player: water fog grows brighter and reaches farther over time while the player
   stays submerged, and fades back after the player leaves water.
-- **Inputs:** whether the local player's eye is in water; whether the local player is in Spectator
-  mode; each client tick.
+- **Inputs:** whether the local player's eye is in water (`block-breaking.md`, BRK-PRG-004);
+  whether the local player is in Spectator mode; each client tick.
 - **Behavior:**
   1. `tv` is `0` when the client receives a login packet or a respawn packet. Thus `tv` is `0`
      after each join of a world, each respawn of the player and each change of dimension.
@@ -517,5 +517,4 @@ dimension is the overworld (`min_y = −64`, normal world with `o = 32`), `y = 8
 
 ## 8. Unresolved
 
-1. CMFG-WATR-001: the exact eye-in-water fluid test belongs to a player fluid-state
-   specification (`CFOG-TYPE-001` tests the camera position, not the player eye position).
+None.
