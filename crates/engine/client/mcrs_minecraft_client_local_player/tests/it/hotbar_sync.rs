@@ -2,7 +2,8 @@ use crate::support::session_with;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_client_fixtures::Server;
-use mcrs_minecraft_client_session_fixtures::{Joined, joined, login, receive};
+use mcrs_minecraft_client_session_fixtures::receive;
+use mcrs_minecraft_client_session_fixtures::{Joined, joined, login};
 use mcrs_minecraft_client_world::hotbar_sync::HotbarSyncPlugin;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
@@ -34,11 +35,11 @@ fn a_slot_from_the_server_goes_back_once() {
         mut server,
         connection,
     } = joined(session.app).unwrap();
-    receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
+    receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
     receive(
         &mut app,
         connection,
-        ClientboundSetHeldSlot { slot: VarInt(4) },
+        &ClientboundSetHeldSlot { slot: VarInt(4) },
     )
     .unwrap();
     app.world_mut().run_schedule(RunFixedMainLoop);

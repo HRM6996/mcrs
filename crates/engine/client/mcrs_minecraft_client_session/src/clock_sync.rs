@@ -63,7 +63,7 @@ fn on_set_time(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::receive;
+    use mcrs_minecraft_client_session_fixtures::receive;
     use mcrs_minecraft_engine_registries::WorldClockPlugin;
     use mcrs_minecraft_environment::AdvanceTime;
     use mcrs_minecraft_environment::ClockTime;
@@ -106,7 +106,7 @@ mod tests {
                 rate,
             })
             .collect();
-        receive(app, connection, &ClientboundSetTime { game_time, clocks });
+        receive(app, connection, &ClientboundSetTime { game_time, clocks }).unwrap();
     }
 
     #[test]
@@ -209,7 +209,8 @@ mod tests {
                     },
                 ],
             },
-        );
+        )
+        .unwrap();
         let clocks = app.world().resource::<WorldClocks>();
         assert_eq!(
             *clocks.get(first).unwrap(),

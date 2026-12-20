@@ -1,6 +1,4 @@
 use bevy::prelude::*;
-use bevy::render::RenderApp;
-use bevy::render::extract_resource::ExtractResource;
 use bevy::render::renderer::RenderQueue;
 
 use mcrs_minecraft_render_layout::AnimationFrame;
@@ -9,10 +7,6 @@ use crate::sprite_upload::Animation;
 use crate::words::Words;
 
 pub(crate) const TICKS_PER_SECOND: f64 = 20.0;
-
-#[derive(Resource, Clone, Copy, ExtractResource)]
-#[extract_app(RenderApp)]
-pub struct PinnedTick(pub i64);
 
 const UNWRITTEN: AnimationFrame = AnimationFrame {
     layer: u32::MAX,

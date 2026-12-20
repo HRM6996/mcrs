@@ -470,10 +470,6 @@ impl Knobs {
         }
     }
 
-    pub fn frozen_time(&self) -> Option<i64> {
-        self.parsed("TIME", |_| true, "expected a tick count")
-    }
-
     pub fn gui_scale(&self) -> Option<u32> {
         self.parsed("GUI_SCALE", |_| true, "expected a whole GUI scale")
     }
@@ -482,7 +478,6 @@ impl Knobs {
         GuiScenePlugin {
             config: GuiConfig {
                 cursor: self.gui_cursor(),
-                frozen_ticks: self.frozen_time(),
                 ..GuiConfig::default()
             },
         }

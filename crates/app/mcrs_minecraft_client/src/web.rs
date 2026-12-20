@@ -7,9 +7,7 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_assets::packs::PackLayers;
 use mcrs_minecraft_client_connection::{ClientNetworkPlugin, JoinRequest};
-use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
 use mcrs_minecraft_network::browser::target_from_query;
-use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::config::{Knobs, TerrainLimits};
 use crate::{ClientPlugins, ClientTerrainPlugin, CullKeys, vanilla};
@@ -18,7 +16,7 @@ use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
 use mcrs_minecraft_client_player::{
     ClientPlayerPlugin, GameModePlugin, TICKS_PER_SECOND, player_at,
 };
-use mcrs_minecraft_client_session::{ClientGameTime, ClientRegistriesPlugin, SessionSet};
+use mcrs_minecraft_client_session::ClientRegistriesPlugin;
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_client_world::hotbar_sync::HotbarSyncPlugin;
 use mcrs_minecraft_inventory_predict::InventoryPredictPlugin;
@@ -94,14 +92,10 @@ fn query_knobs() -> Knobs {
     Knobs::new(knobs, false, None)
 }
 
-#[derive(Resource)]
-struct FrozenTicks(i64);
-
 pub fn run() {
     console_error_panic_hook::set_once();
 
     let knobs = query_knobs();
-    let frozen_at = knobs.frozen_time();
 
     let mut app = App::new();
     app.insert_resource(knobs.clone());
@@ -122,18 +116,7 @@ pub fn run() {
         ClientRegistriesPlugin::default(),
         InventoryPredictPlugin,
     ))
-    .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
-    .insert_resource(AdvanceTime(frozen_at.is_none()));
-
-    if let Some(ticks) = frozen_at {
-        app.insert_resource(FrozenTicks(ticks)).add_systems(
-            Update,
-            freeze_clocks.after(SessionSet::Derive).run_if(
-                resource_exists_and_changed::<CurrentRegistries>
-                    .or_else(resource_changed::<WorldClocks>),
-            ),
-        );
-    }
+    .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND));
 
     app.add_plugins(ClientTerrainPlugin {
         limits: TERRAIN_LIMITS,
@@ -182,25 +165,6 @@ const TERRAIN_LIMITS: TerrainLimits = TerrainLimits {
     sections: 1 << 14,
     tint_span: std::num::NonZero::new(512).unwrap(),
 };
-
-fn freeze_clocks(
-    mut clocks: ResMut<WorldClocks>,
-    frozen: Res<FrozenTicks>,
-    time: Res<ClientGameTime>,
-) {
-    if time.0.is_some() {
-        return;
-    }
-    if clocks
-        .iter()
-        .any(|(_, state)| state.total_ticks != frozen.0 || state.partial_tick != 0.0)
-    {
-        for (_, state) in clocks.iter_mut() {
-            state.total_ticks = frozen.0;
-            state.partial_tick = 0.0;
-        }
-    }
-}
 
 pub fn window() -> Window {
     Window {

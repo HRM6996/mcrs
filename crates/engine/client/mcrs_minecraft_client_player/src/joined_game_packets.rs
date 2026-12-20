@@ -191,7 +191,6 @@ mod tests {
     use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_NETHER};
     use mcrs_minecraft_dimension_key::registry_keys::DIMENSION_TYPE;
     use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
-    use mcrs_minecraft_engine_packet_events::PacketDispatcher;
     use mcrs_minecraft_entity_data_key::registry_keys::CAT_VARIANT;
     use mcrs_minecraft_entity_data_key::registry_keys::CatVariant;
     use mcrs_minecraft_game_mode::GameMode;
@@ -284,19 +283,8 @@ mod tests {
         }
 
         fn deliver<P: Packet + Encode>(&mut self, packet: &P) {
-            let mut data = Vec::new();
-            packet.encode(&mut data).unwrap();
-            let trigger = PacketDispatcher::clientbound()
-                .with_play(mcrs_minecraft_client_session::GAME_CLIENTBOUND)
-                .dispatch(P::STATE, P::ID, &data)
-                .unwrap()
+            mcrs_minecraft_client_session_fixtures::receive(&mut self.app, self.connection, packet)
                 .unwrap();
-            trigger.raise(
-                self.app.world_mut().commands(),
-                self.connection,
-                data.into(),
-            );
-            self.app.world_mut().flush();
         }
 
         fn current(&self) -> Option<CurrentDimension> {

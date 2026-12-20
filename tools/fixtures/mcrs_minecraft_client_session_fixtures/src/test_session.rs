@@ -41,7 +41,7 @@ impl TestSession {
     }
 
     pub fn receive<P: Packet + Encode>(&mut self, packet: P) -> anyhow::Result<()> {
-        receive::receive(&mut self.app, self.connection, packet)
+        receive(&mut self.app, self.connection, &packet)
     }
 
     pub fn insert(&mut self, bundle: impl Bundle) {

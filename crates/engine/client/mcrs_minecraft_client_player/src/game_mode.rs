@@ -101,10 +101,10 @@ fn on_entity_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+    use mcrs_minecraft_client_session_fixtures::receive;
     use mcrs_minecraft_game_mode::{GameMode, OptGameMode};
     use mcrs_minecraft_protocol::ConnectionState;
-    use mcrs_minecraft_protocol::{Encode, Packet, VarInt};
+    use mcrs_minecraft_protocol::VarInt;
     use mcrs_minecraft_resource_id::Id;
 
     const PLAYER_ID: i32 = 7;
@@ -124,18 +124,6 @@ mod tests {
             .id();
         app.world_mut().spawn(Player);
         (app, connection)
-    }
-
-    fn receive<P: Packet + Encode>(app: &mut App, connection: Entity, packet: P) {
-        let mut data = Vec::new();
-        packet.encode(&mut data).unwrap();
-        let trigger = PacketDispatcher::clientbound()
-            .with_play(mcrs_minecraft_client_session::GAME_CLIENTBOUND)
-            .dispatch(P::STATE, P::ID, &data)
-            .unwrap()
-            .unwrap();
-        trigger.raise(app.world_mut().commands(), connection, data.into());
-        app.world_mut().flush();
     }
 
     type ModeState = (
@@ -193,10 +181,10 @@ mod tests {
     #[test]
     fn login_game_events_and_respawn_set_the_mode() {
         let (mut app, connection) = app();
-        receive(&mut app, connection, change(GameMode::Creative));
+        receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
         assert_eq!(state(&mut app), (None, None, None));
 
-        receive(&mut app, connection, login(GameMode::Survival, None));
+        receive(&mut app, connection, &login(GameMode::Survival, None)).unwrap();
         assert_eq!(
             state(&mut app),
             (
@@ -207,7 +195,7 @@ mod tests {
         );
 
         for _ in 0..2 {
-            receive(&mut app, connection, change(GameMode::Creative));
+            receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
             assert_eq!(
                 state(&mut app),
                 (
@@ -222,11 +210,12 @@ mod tests {
         receive(
             &mut app,
             connection,
-            ClientboundRespawn {
+            &ClientboundRespawn {
                 player_spawn_info: spawn_info(GameMode::Adventure, Some(GameMode::Spectator)),
                 data_to_keep: 0,
             },
-        );
+        )
+        .unwrap();
         assert_eq!(
             state(&mut app),
             (
@@ -240,15 +229,16 @@ mod tests {
     #[test]
     fn only_the_local_players_entity_event_sets_the_permission() {
         let (mut app, connection) = app();
-        receive(&mut app, connection, login(GameMode::Creative, None));
+        receive(&mut app, connection, &login(GameMode::Creative, None)).unwrap();
         receive(
             &mut app,
             connection,
-            ClientboundEntityEvent {
+            &ClientboundEntityEvent {
                 entity_id: PLAYER_ID + 1,
                 entity_status: 28,
             },
-        );
+        )
+        .unwrap();
         assert_eq!(state(&mut app).2, Some(PermissionLevel(0)));
 
         for (status, level) in [
@@ -263,11 +253,12 @@ mod tests {
             receive(
                 &mut app,
                 connection,
-                ClientboundEntityEvent {
+                &ClientboundEntityEvent {
                     entity_id: PLAYER_ID,
                     entity_status: status,
                 },
-            );
+            )
+            .unwrap();
             assert_eq!(
                 state(&mut app).2,
                 Some(PermissionLevel(level)),
@@ -278,11 +269,12 @@ mod tests {
         receive(
             &mut app,
             connection,
-            ClientboundRespawn {
+            &ClientboundRespawn {
                 player_spawn_info: spawn_info(GameMode::Creative, None),
                 data_to_keep: 0,
             },
-        );
+        )
+        .unwrap();
         assert_eq!(state(&mut app).2, Some(PermissionLevel(0)));
     }
 }

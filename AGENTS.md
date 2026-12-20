@@ -65,6 +65,9 @@ Fixtures and developer tools live in `tools/`, outside the layers.
   Configuration comes through the plugin.
 - Library code never panics (clippy denies the panicking calls); input a caller
   can get wrong returns `Option` or `Result`.
+- Validate external input once, at the point where it enters: a packet field, a
+  file or a command argument. Code after that point trusts the value and does
+  not check it again.
 - A `pub` item in layers 1–5 is a commitment to users. Keep the rest
   `pub(crate)`, and give errors that cross a public boundary a type a caller can
   match on.
@@ -233,7 +236,7 @@ See the skill `rust-style`.
 - One way to do one thing. A migration ends with the old path deleted, in the PR
   that moves its last caller. A re-export of the old path is not a deletion.
 - Before you write a helper, a value type or a test fixture, read `docs/crates.md`
-  and search the workspace for it. Use the one that exists. When the canonical
+  and search the workspace for it, `tests/` and `tools/fixtures/` included. Use the one that exists. When the canonical
   crate lacks it, add it there, never a local copy. Delete a duplicate that you
   find in code you touch in the same change.
 - Commit messages are plain, domain-focused Conventional Commits. No task name

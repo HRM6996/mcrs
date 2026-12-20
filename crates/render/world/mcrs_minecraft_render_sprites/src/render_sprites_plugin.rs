@@ -1,10 +1,8 @@
 use bevy::prelude::*;
-use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 
 use mcrs_minecraft_render_frame::RenderFramePlugin;
 
-use crate::sprite_animations::PinnedTick;
 use crate::sprites::{SpriteBudget, SpritesSystems, init_sprites, write_animation_frames};
 use crate::staging::{init_staging, recall_staging};
 
@@ -17,7 +15,6 @@ impl Plugin for RenderSpritesPlugin {
         if !app.is_plugin_added::<RenderFramePlugin>() {
             app.add_plugins(RenderFramePlugin);
         }
-        app.add_plugins(ExtractResourcePlugin::<PinnedTick>::default());
 
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;

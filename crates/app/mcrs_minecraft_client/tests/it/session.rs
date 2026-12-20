@@ -8,6 +8,7 @@ use mcrs_minecraft_client_column::{Column, Columns, Dimension};
 use mcrs_minecraft_client_column_cache::{ColumnCachePlugin, ColumnStore};
 use mcrs_minecraft_client_player::ClientPlayerPlugin;
 use mcrs_minecraft_client_session::{ClientGameTime, CurrentDimension, Player};
+use mcrs_minecraft_client_session_fixtures::receive;
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
@@ -22,7 +23,6 @@ use mcrs_minecraft_item_shape::{EntryRef, NameLookup, NameTable, ValueView, Valu
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::ConnectionState;
-use mcrs_minecraft_protocol::{Encode, Packet};
 use mcrs_minecraft_protocol::{VarInt, VarLong};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundRespawn, ClientboundSetTime, ClockUpdate,
@@ -118,10 +118,6 @@ fn set_connection_state(app: &mut App, connection: Entity, state: ConnectionStat
     app.update();
 }
 
-fn receive<P: Packet + Encode>(app: &mut App, connection: Entity, packet: P) {
-    mcrs_minecraft_client_session_fixtures::receive(app, connection, packet).unwrap();
-}
-
 fn dimension_key(name: &str) -> ResourceKeyBuf<DimensionKey> {
     ResourceKeyBuf::from_location(ResourceLocationBuf::read(name).unwrap())
 }
@@ -140,12 +136,12 @@ fn receive_respawn(
         ),
         data_to_keep: 0,
     };
-    receive(app, connection, packet);
+    receive(app, connection, &packet).unwrap();
     app.update();
 }
 
 fn receive_set_time(app: &mut App, connection: Entity, game_time: i64, clocks: Vec<ClockUpdate>) {
-    receive(app, connection, ClientboundSetTime { game_time, clocks });
+    receive(app, connection, &ClientboundSetTime { game_time, clocks }).unwrap();
 }
 
 fn clock_state(app: &App, clock: Id<<WorldClock as RegistryValue>::Registry>) -> ClockTime {
@@ -433,10 +429,11 @@ fn a_respawn_resets_weather_only_on_a_dimension_change() {
         receive(
             app,
             connection,
-            ClientboundGameEvent {
+            &ClientboundGameEvent {
                 game_event: GameEventKind::RainLevelChange(level),
             },
-        );
+        )
+        .unwrap();
     };
 
     let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
@@ -445,15 +442,16 @@ fn a_respawn_resets_weather_only_on_a_dimension_change() {
         dimension_key("minecraft:overworld"),
         GameMode::Survival,
     );
-    receive(&mut app, connection, login);
+    receive(&mut app, connection, &login).unwrap();
     rain(&mut app, 0.7);
     receive(
         &mut app,
         connection,
-        ClientboundGameEvent {
+        &ClientboundGameEvent {
             game_event: GameEventKind::ThunderLevelChange(0.4),
         },
-    );
+    )
+    .unwrap();
 
     receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
     assert_eq!(

@@ -68,6 +68,12 @@ Run it on every field, component, resource, cache or event, in order.
   restarts on each change event of a resource moves when an unrelated field
   changes. Store the start of the state as `Option<moment>`: set it when the
   state begins, keep it while the state holds, clear it when the state ends.
+- **D8. A writer that hides its change from one reader.** Do not use
+  `bypass_change_detection` and a later `set_changed` to spare one reader a
+  run. Write through `set_if_neq`, or narrow the condition of that reader.
+- **D9. A condition that repeats the condition of a set.** A `run_if` that
+  calls the same predicate as an existing set is a missing `in_set`. Put the
+  set inside that set with `configure_sets`.
 
 ## Dimension sub-apps
 

@@ -64,9 +64,8 @@ mod tests {
     use mcrs_minecraft_client_player::{
         ClientPlayerPlugin, FoodLevel, GameModePlugin, RespawnScreen, player_at,
     };
-    use mcrs_minecraft_client_session_fixtures::{
-        Joined, OWN_PLAYER, TestSession, joined, login, receive,
-    };
+    use mcrs_minecraft_client_session_fixtures::receive;
+    use mcrs_minecraft_client_session_fixtures::{Joined, OWN_PLAYER, TestSession, joined, login};
 
     fn session() -> TestSession {
         let mut session = TestSession::new(
@@ -97,14 +96,14 @@ mod tests {
             mut server,
             connection,
         } = joined(session.app).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
         app.world_mut()
             .entity_mut(player)
             .insert(RespawnScreen::Immediate);
         receive(
             &mut app,
             connection,
-            ClientboundPlayerCombatKill {
+            &ClientboundPlayerCombatKill {
                 player_id: VarInt(OWN_PLAYER),
                 message: RawText::from_text(&Text::text("fell")).unwrap(),
             },

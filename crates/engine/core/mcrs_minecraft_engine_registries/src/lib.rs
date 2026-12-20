@@ -16,4 +16,4 @@ pub use registry_snapshot::{
     RegistriesNotInstalled, RegistrySnapshot, apply_registries, extract_registries,
     install_item_table, install_registries,
 };
-pub use world_clock_plugin::{WorldClockPlugin, WorldClockSystems};
+pub use world_clock_plugin::{WorldClockPlugin, WorldClockSystems, seed_clocks};

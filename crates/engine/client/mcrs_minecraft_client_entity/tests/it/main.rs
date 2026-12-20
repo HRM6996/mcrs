@@ -11,8 +11,8 @@ use bevy_ecs::entity::Entity;
 use glam::DVec3;
 use mcrs_minecraft_client_connection::{ConnectionEnd, close_connection_later};
 use mcrs_minecraft_client_entity::{ClientEntityPlugin, NetworkEntities};
-use mcrs_minecraft_client_session::{GAME_CLIENTBOUND, JoinedGame};
-use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+use mcrs_minecraft_client_session::JoinedGame;
+use mcrs_minecraft_client_session_fixtures::receive;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::ServerTicking;
 use mcrs_minecraft_entity_visual_frame::{RenderInputs, RenderInputsQuery};
@@ -45,19 +45,7 @@ impl Client {
     }
 
     pub fn raise<P: Packet + Encode>(&mut self, packet: P) {
-        let mut data = Vec::new();
-        packet.encode(&mut data).expect("the test packet encodes");
-        let trigger = PacketDispatcher::clientbound()
-            .with_play(GAME_CLIENTBOUND)
-            .dispatch(P::STATE, P::ID, &data)
-            .expect("the row decodes")
-            .expect("the row has a type");
-        trigger.raise(
-            self.app.world_mut().commands(),
-            self.connection,
-            data.into(),
-        );
-        self.app.world_mut().flush();
+        receive(&mut self.app, self.connection, &packet).expect("the client reads the packet");
     }
 
     pub fn join(&mut self, joined: JoinedGame) {

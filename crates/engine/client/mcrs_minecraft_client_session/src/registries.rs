@@ -18,9 +18,10 @@ use mcrs_minecraft_datapack::{DirectoryPacks, PackSource, read_vanilla};
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_registries::{
     BlockLoadError, WorldClockPlugin, load_block_definitions, load_item_definitions, load_items,
+    seed_clocks,
 };
 use mcrs_minecraft_environment::Timeline;
-use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClock, WorldClocks};
+use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClocks};
 use mcrs_minecraft_game_registries::registries::Reports;
 use mcrs_minecraft_game_registries::registries::declarations;
 use mcrs_minecraft_inventory_client::InventoryClientPlugin;
@@ -108,11 +109,7 @@ impl Plugin for ClientRegistriesPlugin {
                     (clear_derived_tables, clock_sync::reset_game_time)
                         .in_set(SessionSet::Clear)
                         .run_if(session_boundary),
-                    (
-                        derive_clock_markers,
-                        seed_session_clocks,
-                        build_collision_tables,
-                    )
+                    (derive_clock_markers, seed_clocks, build_collision_tables)
                         .in_set(SessionSet::Derive)
                         .run_if(resource_exists_and_changed::<CurrentRegistries>),
                 ),
@@ -361,14 +358,6 @@ fn derive_clock_markers(registries: Res<CurrentRegistries>, mut commands: Comman
         return;
     };
     commands.insert_resource(ClockTimeMarkers::new(timelines.values()));
-}
-
-fn seed_session_clocks(mut clocks: ResMut<WorldClocks>, registries: Res<CurrentRegistries>) {
-    clocks.reconcile(
-        registries
-            .registry::<WorldClock>()
-            .map_or(0, mcrs_minecraft_registries::Registry::len),
-    );
 }
 
 #[cfg(test)]

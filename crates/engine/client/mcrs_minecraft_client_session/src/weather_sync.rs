@@ -34,7 +34,7 @@ fn on_leave_dimension(_: On<Discard<CurrentDimension>>, mut weather: ResMut<Weat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::receive;
+    use mcrs_minecraft_client_session_fixtures::receive;
     use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_NETHER};
     use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
     use mcrs_minecraft_resource::ResourceKeyBuf;
@@ -55,7 +55,7 @@ mod tests {
     }
 
     fn game_event(app: &mut App, connection: Entity, game_event: GameEventKind) {
-        receive(app, connection, &ClientboundGameEvent { game_event });
+        receive(app, connection, &ClientboundGameEvent { game_event }).unwrap();
     }
 
     #[test]
