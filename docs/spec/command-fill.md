@@ -8,8 +8,8 @@ Version: see `assets/minecraft/version.json`. Source of the parser ids: `assets/
 `minecraft:command_argument_type`.
 
 This document states the forms of `fill` without a filter: the plain form and the modes
-`replace`, `outline` and `hollow`. It states the volume limit, the sets and the messages. It does
-not prescribe an architecture.
+`replace`, `outline`, `hollow` and `strict`. It states the volume limit, the sets and the messages. It
+does not prescribe an architecture.
 
 ## 0. Conventions
 
@@ -19,12 +19,18 @@ not prescribe an architecture.
   value of the region on that axis.
 - **Inner position**: a position of the region that is not a border position.
 - **Set**: one change of a block, as `block-simulation.md`, SIM-SET-002, states it.
+- **Command state**: the block of CMD-FILL-003 for a position, with the properties that the
+  command lists. Each property that the command does not list has its default value.
+- **Adapted state**: the state that a set without `strict` writes at a position. It is the command
+  state, with each property that the neighbours calculate (`block-connections.md`, CON-RUN-001, and
+  `block-simulation.md`, the note "block changes by commands", step 1).
 - Provenance labels: `registry.md`, section 0.3. ID prefix: `CMD-FILL`.
 
 ## 1. Scope
 
-The modes `keep`, `destroy` and `strict`, and the filter of `replace <filter>`, are out of scope.
-CMD-FILL-001 shows them only to give the whole tree.
+The modes `keep` and `destroy`, and the filter of `replace <filter>`, are out of scope.
+CMD-FILL-001 shows them only to give the whole tree. Thus this document states `strict` only directly
+after `<block>`.
 
 ---
 
@@ -78,6 +84,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: ru
 |------|-----------------|----------------|
 | `fill <from> <to> <block>` | `block` | `block` |
 | `... replace` | `block` | `block` |
+| `... strict` | `block` | `block` |
 | `... outline` | `block` | no change |
 | `... hollow` | `block` | `air` |
 
@@ -90,35 +97,137 @@ for each side, or a region that is at least three blocks high.
 Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: run
 `fill 0 -60 0 4 -60 4 minecraft:oak_fence hollow`. All 25 positions hold a fence.
 
-### CMD-FILL-004: The sets
+### CMD-FILL-004: The sets without `strict`
+
+This rule applies to each form of CMD-FILL-003, except `strict`.
 
 - **Behavior:**
   1. Visit each position of the region in order: x from the smallest value, then y, then z, with x
      the fastest.
-  2. At each position, set the block of CMD-FILL-003, with the steps of `block-simulation.md`,
-     the note "block changes by commands", for `/fill` that is not strict. The command first
-     adapts the state to its six neighbours. Then it sets the state with the flags 258.
-  3. A position counts when its set changes the block state. A set to the state that the position
-     already holds does not count.
-  4. After all sets, run the follow-up of each set that changed a state, in the same order. The
-     follow-up gives the neighbour updates.
+  2. At each position, calculate the adapted state from the six neighbours as the world holds them
+     at that time. A position that the command visited before holds the result of its set and of
+     the shape updates after it. A position that the command did not visit yet holds its state
+     from before the command, or the result of these shape updates.
+  3. Set the adapted state with the flags 258 (`block-simulation.md`, SIM-SET-001). The set makes
+     its shape updates at once, before the command visits the next position.
+  4. After the set of the last position, run the follow-up of each counted position, in the order
+     of the visits. The follow-up gives the neighbour updates (`block-simulation.md`, the note
+     "block changes by commands", step 3).
 - **Postconditions:**
-  - A set with the flags 258 makes shape updates (SIM-SET-001). Thus each fence connects to the
-    fences and the full blocks next to it, also to a fence of a later set.
+  - No neighbour update occurs between two sets of one command. A neighbour update from a position
+    reads the states that the command wrote at all positions.
+  - Each fence connects to the fences and the full blocks next to it, also to a fence of a later set.
   - The flags hold *sync-clients*, so each viewer of the column receives the change
     (SIM-SET-005).
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: high.
+Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiments F1 to F3):
+
+- Two `oak_fence` with no connection stand next to each other on the x axis. A `fill` with
+  `oak_fence` over both connects them and counts 1. The set at the first position changes its state.
+  Its shape update connects the second fence, so the adapted state of the second position is the
+  state that the position holds.
+- Three `oak_fence` with no connection stand in a row. A `fill` with `oak_fence` over them connects
+  all three and counts 1. The shape updates of the first set connect the second and the third fence.
+- A `fill` with `oak_fence` over three positions of air connects the three fences and counts 3.
+- A `redstone_block` is next to the second of two positions of air. A `fill` with `redstone_lamp`
+  over them gives `lit=true` at the second position and `lit=false` at the first. The second lamp
+  gets its only neighbour update from the follow-up of the first position, after the second set.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high.
 
 ### CMD-FILL-005: Feedback and result
 
 - **Behavior:**
-  - If no position counts, fail with `commands.fill.failed`.
+  - If no position counts (CMD-FILL-006), fail with `commands.fill.failed`.
   - Else send `commands.fill.success`, with the count as an int primitive, as a success message
     with the broadcast flag set (`commands-packet.md`, CMDP-EXEC-004). The result is the count.
-- **Edge cases:** the same command a second time fails with `commands.fill.failed`, because each
-  position already holds its block.
 
-Provenance: `source_suggested`. Kind: semantic; the keys and the argument order are wire.
-Confidence: high. Experiment: run `fill 0 -60 0 2 -60 0 minecraft:stone` two times. The first reply
-is `commands.fill.success` with 3. The second reply is `commands.fill.failed`.
+Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiment F1): the first
+`fill` over the two fences replies `commands.fill.success` with 1. The second replies
+`commands.fill.failed`.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic; the keys and the argument order
+are wire. Confidence: high.
+
+### CMD-FILL-006: The count
+
+- **Behavior:**
+  1. A position counts when its set changes the state at the position. The command compares the
+     state that it sets with the state that the position holds directly before the set.
+  2. Without `strict`, the command compares the adapted state. It never compares the command state.
+     Thus a position does not count when an earlier set of the same command already gave it the
+     adapted state.
+  3. A position also counts when the data of the command changes its block entity
+     (`block-simulation.md`, the note "block changes by commands").
+- **Edge cases:** the same command a second time counts no position when no other change occurs in
+  between.
+
+Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiments F1 and F4): a
+second `fill` with `oak_fence` over the two connected fences counts no position. A second `fill`
+with the same `strict` state counts no position.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high.
+
+### CMD-FILL-007: The sets with `strict`
+
+- **Behavior:**
+  1. Visit each position of the region in the order of CMD-FILL-004.
+  2. At each position, set the command state with the flags 818 (`block-simulation.md`,
+     SIM-SET-001). The command calculates no property from the neighbours.
+- **Postconditions:**
+  - A listed property keeps its value. Each other property has its default value, also when a
+    neighbour gives a connection.
+  - The set makes no shape update, so no neighbour changes, also a neighbour that the command
+    sets. The command runs no follow-up, so no neighbour update occurs.
+  - The flags hold *sync-clients*, so each viewer of the column receives the change
+    (SIM-SET-005).
+
+Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiment F4):
+
+- A `fill` with `oak_fence` and `strict` over two positions of air counts 2. The two fences do not
+  connect.
+- A `fill` with `oak_fence[north=true]` and `strict` over a fence with `east=true` counts 1. The
+  fence gets `east=false` and `north=true`. The fence at its east keeps `west=true`.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high.
+
+### CMD-FILL-008: A neighbour column that is not loaded
+
+CMD-FILL-002 tests only the two corners. A position at a side of the region can have a neighbour in
+a column that is not loaded. This rule applies to the sets without `strict`.
+
+- **Behavior:**
+  - The adapted state reads the block that the neighbour column holds after its load or its
+    generation (`block-simulation.md`, SIM-SET-003). A shape update to that column changes the
+    neighbour in the same way.
+  - The command does not refuse the position, and it does not write the command state there
+    instead of the adapted state. The command does not fail because of such a neighbour.
+
+Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiment F5): x = 9967 is not
+loaded, and x = 9968 is loaded. A `fill` with `oak_fence` at x = 9968 and y = -61 counts 1. The
+fence gets `west=true` from the `grass_block` of the column at x = 9967.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high.
+
+## 2. Unresolved
+
+None.
+
+## 3. Experiments
+
+Use a vanilla server of the game version of `assets/minecraft/version.json`, on a new flat world.
+The probe scenario `tools/mcrs_minecraft_probe/scenarios/fill_adapt.json` runs the experiments. It
+joins one client and sends the commands to the console. Read each property with
+`execute if block <P> <block>[<property>=<value>]`.
+
+| Experiment | Steps | Rules |
+|------------|-------|-------|
+| F1 | Set `oak_fence` with `strict` at `0 -60 0` and at `1 -60 0`. Run `fill 0 -60 0 1 -60 0 minecraft:oak_fence` two times. Record the reply of each run and the sides of both fences after the first run. | CMD-FILL-004, CMD-FILL-005, CMD-FILL-006 |
+| F2 | Set `oak_fence` with `strict` at x = 0, 1 and 2 of one row. Run `fill` with `oak_fence` over the row. Then run `fill` with `oak_fence` over a row of three positions of air. Record the replies and the sides of each fence. | CMD-FILL-004, CMD-FILL-006 |
+| F3 | Set `redstone_block` at `2 -60 12`. Run `fill 0 -60 12 1 -60 12 minecraft:redstone_lamp`. Record `lit` of both lamps. | CMD-FILL-004 |
+| F4 | Run `fill` with `oak_fence` and `strict` over two positions of air. Run `fill 0 -60 0 0 -60 0 minecraft:oak_fence[north=true] strict` two times over the connected fence of F1. Record the replies and the sides. | CMD-FILL-006, CMD-FILL-007 |
+| F5 | Run `forceload add 10000 0`, and wait 3 seconds. Test the blocks at `9967 -61 0` and `9968 -61 0`. Run `fill 9968 -61 0 9968 -61 0 minecraft:oak_fence`. Record the reply and the sides of the fence. | CMD-FILL-008 |
+
+## 4. Intentional deviations
+
+None.
