@@ -19,6 +19,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundCommandSuggesti
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation};
+use mcrs_minecraft_text::{Color, IntoText};
 
 use mcrs_minecraft_client_player::PermissionLevel;
 use mcrs_minecraft_client_world::GuiTick;
@@ -43,6 +44,19 @@ impl ChatMessage {
             tag: None,
             origin: MessageOrigin::System,
         }
+    }
+
+    pub fn debug(key: &'static str) -> Self {
+        Self::system(
+            Text::text("")
+                .add_child(
+                    Text::translate("debug.prefix", vec![])
+                        .color(Color::YELLOW)
+                        .bold(),
+                )
+                .add_child(" ".into_text())
+                .add_child(Text::translate(key, vec![])),
+        )
     }
 }
 

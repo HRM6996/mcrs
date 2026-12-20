@@ -29,7 +29,6 @@ use mcrs_minecraft_gui_container::item_tooltip_plugin::ItemTooltipPlugin;
 use mcrs_minecraft_gui_container::menu_background::background_request;
 use mcrs_minecraft_gui_container::menu_item_tooltip::tooltip_sources_changed;
 use mcrs_minecraft_gui_menu::capture_key;
-use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::gui_clock;
@@ -117,7 +116,6 @@ impl Plugin for CreativeScreenPlugin {
                             .or_else(resource_changed::<CreativeTabContent>)
                             .or_else(resource_changed::<CreativeTextTooltip>)
                             .or_else(tooltip_sources_changed)
-                            .or_else(resource_changed::<GuiConfig>)
                             .or_else(slot_view_changed()),
                     ),
             );

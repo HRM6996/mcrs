@@ -1,10 +1,8 @@
-use bevy::input::common_conditions::{input_just_pressed, input_pressed};
 use bevy::math::IVec2;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_connection::{ClientConnection, ClientNetworkSystems};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode, PreviousGameMode};
-use mcrs_minecraft_item::Text;
 use mcrs_minecraft_item_icon::Overlays;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_shape::NameLookup;
@@ -15,8 +13,6 @@ use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChangeGameMode;
-use mcrs_minecraft_registries::Named;
-use mcrs_minecraft_text::{Color, IntoText};
 
 use mcrs_minecraft_client_chat::ChatMessage;
 use mcrs_minecraft_client_player::PermissionLevel;
@@ -26,7 +22,6 @@ use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_primitives::draw_centered_text;
 use mcrs_minecraft_gui_scene::GuiBand;
-use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -43,7 +38,6 @@ use mcrs_minecraft_gui_screen::despawn_without_entry;
 
 const MODIFIER: KeyCode = KeyCode::F3;
 const SWITCH: KeyCode = KeyCode::F4;
-const ADVANCED_TOOLTIPS: KeyCode = KeyCode::KeyH;
 const SWITCH_KEY_NAME: &str = "key.keyboard.f4";
 
 const ICONS: [GameMode; 4] = [
@@ -95,17 +89,6 @@ pub fn mode_to_send(
     (selected != mode.0 && *permission? >= PermissionLevel::GAMEMASTERS).then_some(selected)
 }
 
-fn debug_feedback(key: &'static str) -> Text<Named> {
-    Text::text("")
-        .add_child(
-            Text::translate("debug.prefix", vec![])
-                .color(Color::YELLOW)
-                .bold(),
-        )
-        .add_child(" ".into_text())
-        .add_child(Text::translate(key, vec![]))
-}
-
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[require(
     ScreenEntry,
@@ -123,21 +106,11 @@ impl Plugin for GameModeSwitcherPlugin {
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
             .add_systems(
                 Update,
-                (
-                    switch_game_mode
-                        .after(ClientNetworkSystems::Receive)
-                        .before(ClientNetworkSystems::Flush)
-                        .before(DebugOverlayToggle)
-                        .before(close_top_screen),
-                    toggle_advanced_tooltips
-                        .after(switch_game_mode)
-                        .run_if(
-                            resource_exists::<GuiConfig>
-                                .and_then(input_pressed(MODIFIER))
-                                .and_then(input_just_pressed(ADVANCED_TOOLTIPS)),
-                        )
-                        .before(DebugOverlayToggle),
-                ),
+                switch_game_mode
+                    .after(ClientNetworkSystems::Receive)
+                    .before(ClientNetworkSystems::Flush)
+                    .before(DebugOverlayToggle)
+                    .before(close_top_screen),
             )
             .add_systems(
                 PostUpdate,
@@ -159,21 +132,6 @@ impl Plugin for GameModeSwitcherPlugin {
                     ),),
             );
     }
-}
-
-fn toggle_advanced_tooltips(
-    mut config: ResMut<GuiConfig>,
-    mut modifier: ResMut<DebugModifier>,
-    mut chat: MessageWriter<ChatMessage>,
-) {
-    config.advanced_tooltips = !config.advanced_tooltips;
-    modifier.set_if_neq(DebugModifier { used: true });
-    let key = if config.advanced_tooltips {
-        "debug.advanced_tooltips.on"
-    } else {
-        "debug.advanced_tooltips.off"
-    };
-    chat.write(ChatMessage::system(debug_feedback(key)));
 }
 
 #[cfg_attr(
@@ -232,7 +190,7 @@ fn switch_game_mode(
             grab(&mut cursor, CursorGrab::Free);
         }
         None => {
-            chat.write(ChatMessage::system(debug_feedback("debug.gamemodes.error")));
+            chat.write(ChatMessage::debug("debug.gamemodes.error"));
         }
     }
 }
@@ -597,83 +555,5 @@ mod tests {
             ),
             None
         );
-    }
-
-    fn gui_config() -> GuiConfig {
-        GuiConfig {
-            scale: 1,
-            cursor: None,
-            frozen_ticks: None,
-            advanced_tooltips: false,
-        }
-    }
-
-    fn feedback_keys(app: &mut App) -> Vec<String> {
-        let messages = app.world_mut().resource_mut::<Messages<ChatMessage>>();
-        let mut cursor = messages.get_cursor();
-        cursor
-            .read(&messages)
-            .filter_map(|message| match &message.text.extra.as_slice() {
-                [_, _, last] => match &last.content {
-                    mcrs_minecraft_text::TextContent::Translate { translate, .. } => {
-                        Some(translate.to_string())
-                    }
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn f3_h_toggles_advanced_tooltips_and_suppresses_overlay() {
-        let mut app = key_app(0);
-        app.insert_resource(gui_config());
-
-        press(&mut app, KeyCode::F3);
-        press(&mut app, KeyCode::KeyH);
-        assert!(app.world().resource::<GuiConfig>().advanced_tooltips);
-        assert!(app.world().resource::<DebugModifier>().used);
-        assert_eq!(feedback_keys(&mut app), vec!["debug.advanced_tooltips.on"]);
-        release(&mut app, KeyCode::KeyH);
-
-        release(&mut app, KeyCode::F3);
-        assert!(!app.world().resource::<DebugOverlay>().0);
-
-        press(&mut app, KeyCode::F3);
-        press(&mut app, KeyCode::KeyH);
-        assert!(!app.world().resource::<GuiConfig>().advanced_tooltips);
-        assert!(app.world().resource::<DebugModifier>().used);
-        assert_eq!(feedback_keys(&mut app), vec!["debug.advanced_tooltips.off"]);
-        release(&mut app, KeyCode::KeyH);
-        release(&mut app, KeyCode::F3);
-        assert!(!app.world().resource::<DebugOverlay>().0);
-    }
-
-    #[test]
-    fn bare_h_leaves_advanced_tooltips_unchanged() {
-        let mut app = key_app(0);
-        app.insert_resource(gui_config());
-
-        press(&mut app, KeyCode::KeyH);
-        assert!(!app.world().resource::<GuiConfig>().advanced_tooltips);
-        assert!(!app.world().resource::<DebugModifier>().used);
-        assert!(feedback_keys(&mut app).is_empty());
-    }
-
-    #[test]
-    fn f3_h_works_over_a_non_capturing_screen() {
-        let mut app = key_app(0);
-        app.insert_resource(gui_config());
-        app.world_mut()
-            .spawn((ScreenEntry::default(), GuiLayer::new(GuiBand::Screen, 0)));
-        app.update();
-        assert!(!app.world().resource::<ScreenStack>().is_empty());
-
-        press(&mut app, KeyCode::F3);
-        press(&mut app, KeyCode::KeyH);
-        assert!(app.world().resource::<GuiConfig>().advanced_tooltips);
-        assert!(app.world().resource::<DebugModifier>().used);
-        assert_eq!(feedback_keys(&mut app), vec!["debug.advanced_tooltips.on"]);
     }
 }
