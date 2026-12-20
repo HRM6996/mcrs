@@ -105,6 +105,7 @@ impl Plugin for CreativeScreenPlugin {
                     draw_creative_screen,
                     request_creative_item_tooltip
                         .after(draw_creative_screen)
+                        .run_if(resource_exists::<ItemTable>)
                         .run_if(any_with_component::<CreativeScreen>),
                 )
                     .chain()
