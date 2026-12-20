@@ -334,3 +334,22 @@ fn a_placement_reads_the_break_of_the_same_tick() {
     assert_eq!(block_at(&mut server, dimension, east), BlockStateId::AIR);
     assert_eq!(block_at(&mut server, dimension, target), fence);
 }
+
+#[test]
+fn con_run_001_a_fill_keeps_the_listed_side_and_calculates_the_others() {
+    let mut world = World::with_commands();
+    let stone = world.state("minecraft:stone", &[]);
+    let east = P + Direction::East.normal();
+    let west = P + Direction::West.normal();
+    world.set(east, stone, BlockUpdateFlags::ALL);
+    world.set(west, stone, BlockUpdateFlags::ALL);
+
+    let replies = world.command("fill 10 64 8 10 64 8 minecraft:cobblestone_wall[east=none]");
+    assert_eq!(replies, 1, "the command answers once");
+
+    let wall = world.state(
+        "minecraft:cobblestone_wall",
+        &[("east", "none"), ("west", "low"), ("up", "false")],
+    );
+    assert_eq!(world.block_at(P), wall);
+}

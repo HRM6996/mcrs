@@ -1,6 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
 use bevy_ecs::schedule::SystemSet;
+use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block_behaviour::WriteKind;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_voxel::SectionPos;
@@ -38,6 +39,18 @@ impl BlockSetRequest {
     pub fn place(dimension: Entity, pos: impl Into<BlockPos>, new_state: BlockStateId) -> Self {
         Self {
             kind: WriteKind::Place,
+            ..Self::set(dimension, pos, new_state)
+        }
+    }
+
+    pub fn adapt(
+        dimension: Entity,
+        pos: impl Into<BlockPos>,
+        new_state: BlockStateId,
+        listed: PropertySet,
+    ) -> Self {
+        Self {
+            kind: WriteKind::Adapt { listed },
             ..Self::set(dimension, pos, new_state)
         }
     }

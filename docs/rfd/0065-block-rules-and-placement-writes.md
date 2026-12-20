@@ -54,7 +54,15 @@ Each listed property keeps the value of the command. The kernel calculates each 
 property from the neighbours. That calculation does not read a listed calculated property, so wall
 `up` comes from the calculated sides. It reads the listed properties that are not calculated, such as
 `facing` of a gate. A placement is an `Adapt` with an empty set, followed by the support test
-(CON-RUN-006). Both kinds call the same function of the block behaviour.
+(CON-RUN-006).
+
+`BlockBehaviour::resolve_placement` and `BlockBehaviour::adapt_state` are two hooks. The vanilla
+implementation calls one function of the connections for both, so a placement and an `Adapt` with an
+empty set give the same state. A block rule of another type must keep the two hooks consistent.
+
+The command `/fill` without `strict` produces `Adapt`. It builds `listed` from the properties that
+the command text names, through `BlockProperties::index_of`. It sends `Set` for a position that the
+mode `hollow` empties. No command with `strict` exists yet. When one exists, it sends `Set`.
 
 After the write, the normal shape updates run. A neighbour that changes sends a shape update back,
 and that update calculates the side to P again, also when the command listed that side. A `strict`
@@ -64,7 +72,7 @@ set calculates nothing and sends no shape update.
 
 `BlockBehaviour::resolve_placement` takes the state, the target and a read that returns a `Result`.
 It returns `Placement { state, stays }`, or `Unavailable` when a read fails. A caller that gets
-`Unavailable` refuses the placement with no effect. `Cx::place` and the placement plugin call this
+`Unavailable` refuses the placement with no effect. `Cx::write` and the placement plugin call this
 one hook with the same read rule.
 
 - The hook reads every position that it needs, in a set that does not depend on the results
@@ -73,10 +81,12 @@ one hook with the same read rule.
   "keeps".
 - The hook reads the target position as the resolved state, in the support test. The test describes
   the block that stands there after the write, so both callers see the same test.
-- A state that the connection table does not hold keeps the state of the request. The evaluator
-  names this case `NoEntry`, so it is not an error of a read.
-- A refusal counts in `refused_placements`, not in `refused_sets`.
-- `Cx::place` inside a tile task defers the write to the serial commit, as `schedule_tick` does.
+- The connection rules never refuse a placement (CON-RUN-006). A state that the connection table does
+  not hold keeps the state of the request. This is a table miss, not an error of a read.
+- A refused `Place` counts in `refused_placements`. A refused `Set` or `Adapt` counts in
+  `refused_sets`. The kind of the write decides the counter.
+- `Cx::write` inside a tile task defers the write to the serial commit, as
+  `schedule_tick` does.
 
 The reasons:
 

@@ -622,5 +622,6 @@ fn con_run_001_an_adapt_beside_a_section_it_cannot_read_is_refused() {
         )
         .expect("owned messages");
     assert_eq!(runner.host.state(p), before);
-    assert_eq!(out.report.refused_placements, 1);
+    assert_eq!(out.report.refused_sets, 1);
+    assert_eq!(out.report.refused_placements, 0);
 }

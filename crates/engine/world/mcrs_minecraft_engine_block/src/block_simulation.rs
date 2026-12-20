@@ -93,17 +93,8 @@ pub struct BakedDrops<D: BlockDrops> {
 }
 
 pub struct BlockSimulationPlugin<B: 'static, D: BlockDrops + 'static> {
-    pub rules: fn(&Blocks, Option<&Registries>) -> B,
-    pub drops: fn(&Blocks, &Registries, &ItemTable) -> BakedDrops<D>,
+    pub bake: BlockBake<B, D>,
 }
-
-impl<B, D: BlockDrops> Clone for BlockSimulationPlugin<B, D> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<B, D: BlockDrops> Copy for BlockSimulationPlugin<B, D> {}
 
 #[derive(Resource)]
 pub struct BlockBake<B: 'static, D: BlockDrops + 'static> {
@@ -121,10 +112,12 @@ impl<B, D: BlockDrops> Copy for BlockBake<B, D> {}
 
 impl BlockSimulationPlugin<InertBlocks, InertBlocks> {
     pub const INERT: Self = Self {
-        rules: |_, _| InertBlocks,
-        drops: |_, _, _| BakedDrops {
-            drops: InertBlocks,
-            loot: NoBlockLoot,
+        bake: BlockBake {
+            rules: |_, _| InertBlocks,
+            drops: |_, _, _| BakedDrops {
+                drops: InertBlocks,
+                loot: NoBlockLoot,
+            },
         },
     };
 }
@@ -138,10 +131,7 @@ where
     D: BlockDrops + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        app.insert_resource(BlockBake {
-            rules: self.rules,
-            drops: self.drops,
-        });
+        app.insert_resource(self.bake);
         app.init_resource::<PendingWrites>();
         app.init_resource::<BlockSimulationConfig>();
         app.init_resource::<BlockSimulation>();

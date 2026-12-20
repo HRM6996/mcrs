@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, SubApp};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_engine_block::{
-    BakedDrops, BlockSimulationConfig, BlockSimulationPlugin, DimensionBlockRules,
+    BakedDrops, BlockBake, BlockSimulationConfig, BlockSimulationPlugin, DimensionBlockRules,
 };
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_table::ItemTable;
@@ -15,8 +15,10 @@ use mcrs_minecraft_vanilla_block_drops::VanillaBlockDrops;
 
 pub const VANILLA_BAKE: BlockSimulationPlugin<SupportAndConnections, VanillaBlockDrops> =
     BlockSimulationPlugin {
-        rules: bake_rules,
-        drops: bake_drops,
+        bake: BlockBake {
+            rules: bake_rules,
+            drops: bake_drops,
+        },
     };
 
 pub struct VanillaBlocksPlugin {

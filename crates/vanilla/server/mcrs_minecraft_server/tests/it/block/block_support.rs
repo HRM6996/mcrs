@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use mcrs_minecraft_block::definition::{Blocks, build_block_definitions};
 use mcrs_minecraft_block_key::block_keys::Block;
+use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_dimension::InDimension;
@@ -21,11 +22,14 @@ use mcrs_minecraft_server::{
     VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
 };
 use mcrs_minecraft_simulation::{ChainLimit, KernelConfig};
+use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
+use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, LocalPos, SectionPos};
 use serde_json::{Value, json};
 
+use crate::command::commands::load_stone_column;
 use crate::host_app::{self, PlayServer};
-use crate::support::loot_registries;
+use crate::support::{loot_registries, replies};
 
 pub(super) const P: BlockPos = BlockPos::new(10, 64, 8);
 const BELOW: BlockPos = BlockPos::new(10, 63, 8);
@@ -36,6 +40,7 @@ pub(super) const KEEP_SHAPE: BlockUpdateFlags =
 pub(super) struct World {
     server: PlayServer,
     dimension: Entity,
+    operator: Entity,
 }
 
 impl World {
@@ -43,7 +48,15 @@ impl World {
         Self::start(None, KernelConfig::default().chain_limit)
     }
 
+    pub(super) fn with_commands() -> Self {
+        Self::assemble(None, KernelConfig::default().chain_limit, true)
+    }
+
     fn start(blocks: Option<Blocks>, chain_limit: ChainLimit) -> Self {
+        Self::assemble(blocks, chain_limit, false)
+    }
+
+    fn assemble(blocks: Option<Blocks>, chain_limit: ChainLimit, commands: bool) -> Self {
         let mut app = host_app::make_host_app();
         if let Some(blocks) = blocks {
             let items = test_corpus().1.clone();
@@ -55,15 +68,33 @@ impl World {
             VanillaEntityPhysicsPlugin,
             VanillaItemEntityPlugin,
         ));
-        let mut server = PlayServer::start(app, &[], 0);
+        if commands {
+            app.add_plugins((
+                CommandPlugin::<VanillaCommands>::new(),
+                VanillaCommandsPlugin,
+            ));
+        }
+        let ops: &[(Uuid, u8)] = if commands {
+            &[(Uuid::from_u128(1), 4)]
+        } else {
+            &[]
+        };
+        let mut server = PlayServer::start(app, ops, 0);
         let (anchor, _) = server.join(Uuid::from_u128(1), "Watcher");
         let player = server.player(anchor);
+        if commands {
+            load_stone_column(&mut server);
+        }
         let world = server.world();
         let dimension = world.get::<InDimension>(player).unwrap().0;
         world
             .entity_mut(dimension)
             .insert(ColumnStreams::subscribed_to([ColumnPos::from(P)]));
-        let mut this = World { server, dimension };
+        let mut this = World {
+            server,
+            dimension,
+            operator: anchor,
+        };
         for y in [BELOW.y, ABOVE.y] {
             this.add_section(BlockPos::new(P.x, y, P.z));
         }
@@ -113,6 +144,14 @@ impl World {
                 ..BlockSetRequest::set(dimension, pos, state)
             });
         self.server.ticks_all(2);
+    }
+
+    pub(super) fn command(&mut self, line: &str) -> usize {
+        let operator = self.operator;
+        let replies = replies(&mut self.server, operator, line);
+        let replies = replies.len();
+        self.server.ticks_all(2);
+        replies
     }
 
     fn build(&mut self, blocks: &[(BlockPos, BlockStateId)]) {

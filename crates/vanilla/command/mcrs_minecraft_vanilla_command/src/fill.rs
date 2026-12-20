@@ -177,6 +177,9 @@ pub(crate) fn run(
         .as_deref()
         .and_then(|blocks| block.state(blocks))
         .ok_or_else(CommandFailure::failed)?;
+    let listed = block
+        .listed(blocks.as_deref().ok_or_else(CommandFailure::failed)?)
+        .ok_or_else(CommandFailure::failed)?;
     let dimension = view.dimension().ok_or_else(CommandFailure::failed)?;
     let mut changed: i32 = 0;
     for pos in region.positions() {
@@ -186,10 +189,15 @@ pub(crate) fn run(
         if view.block_state([pos.x, pos.y, pos.z]) == Some(target) {
             continue;
         }
+        let request = if target == state {
+            BlockSetRequest::adapt(dimension, pos, target, listed)
+        } else {
+            BlockSetRequest::set(dimension, pos, target)
+        };
         sets.write(BlockSetRequest {
             flags: COMMAND_SET,
             recursion_left: BlockSetRequest::RECURSION_LIMIT,
-            ..BlockSetRequest::set(dimension, pos, target)
+            ..request
         });
         changed = changed.saturating_add(1);
     }

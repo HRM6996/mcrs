@@ -6,8 +6,8 @@ use crate::output::{BlockWrite, Destroyed, StepOutput};
 use crate::region::Region;
 use crate::shard::{BlockShard, Env, KernelConfig, StepState};
 use mcrs_minecraft_block_behaviour::{
-    BlockBehaviour, BlockFacts, Movement, StepBlocks, StepSchedule, StepUpdates, StepWrites,
-    WriteKind,
+    BlockBehaviour, BlockFacts, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
+    StepWrites, WriteKind,
 };
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, Footprints, GameTick, SubTick, TickKey};
@@ -434,10 +434,6 @@ where
         flags: BlockUpdateFlags,
         limit: u16,
     ) {
-        if kind == WriteKind::Set {
-            self.set(pos, state, flags, limit);
-            return;
-        }
         let body = MessageBody::Set {
             kind,
             pos,
@@ -456,7 +452,7 @@ where
                 let stamp = self.shard.clock.stamp(self.now);
                 self.send(stamp, body);
             }
-            Access::Unloaded | Access::Outside => bump(&mut self.out.report.refused_placements),
+            Access::Unloaded | Access::Outside => self.refuse(kind),
         }
     }
 
@@ -469,33 +465,30 @@ where
         limit: u16,
     ) {
         let behaviour = self.behaviour;
-        match kind {
-            WriteKind::Set => {
-                self.set(pos, state, flags, limit);
-            }
-            WriteKind::Place => {
-                let Ok(placement) = behaviour.resolve_placement(state, pos, |at| self.state(at))
-                else {
-                    bump(&mut self.out.report.refused_placements);
-                    return;
-                };
-                let placed = placement.state;
-                if self.set(pos, placed, flags, limit)
-                    && !placement.stays
-                    && self.state(pos) == Ok(placed)
-                {
-                    self.destroy(pos, true, limit);
-                }
-            }
-            WriteKind::Adapt { listed } => {
-                let Ok(adapted) = behaviour.adapt_state(state, pos, listed, |at| self.state(at))
-                else {
-                    bump(&mut self.out.report.refused_placements);
-                    return;
-                };
-                self.set(pos, adapted, flags, limit);
-            }
+        let resolved = match kind {
+            WriteKind::Set => Ok(Placement { state, stays: true }),
+            WriteKind::Place => behaviour.resolve_placement(state, pos, |at| self.state(at)),
+            WriteKind::Adapt { listed } => behaviour
+                .adapt_state(state, pos, listed, |at| self.state(at))
+                .map(|state| Placement { state, stays: true }),
+        };
+        let Ok(placement) = resolved else {
+            self.refuse(kind);
+            return;
+        };
+        let placed = placement.state;
+        if self.set(pos, placed, flags, limit) && !placement.stays && self.state(pos) == Ok(placed)
+        {
+            self.destroy(pos, true, limit);
         }
+    }
+
+    fn refuse(&mut self, kind: WriteKind) {
+        let counter = match kind {
+            WriteKind::Place => &mut self.out.report.refused_placements,
+            WriteKind::Set | WriteKind::Adapt { .. } => &mut self.out.report.refused_sets,
+        };
+        bump(counter);
     }
 
     fn section_is_air(&mut self, pos: BlockPos) -> bool {
