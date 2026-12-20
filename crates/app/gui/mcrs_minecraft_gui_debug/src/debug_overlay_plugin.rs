@@ -1,8 +1,9 @@
+use bevy::input::InputSystems;
 use bevy::input::common_conditions::{input_just_pressed, input_just_released};
 use bevy::prelude::*;
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_gui_scene::{
-    DEBUG_MODIFIER, DebugChord, DebugModifier, DebugOverlay, DebugOverlayToggle, GuiConfig,
+    DEBUG_MODIFIER, DebugChord, DebugModifier, DebugOverlay, GuiConfig, GuiPointerSystems,
 };
 
 const ADVANCED_TOOLTIPS: KeyCode = KeyCode::KeyH;
@@ -12,18 +13,16 @@ pub struct DebugOverlayPlugin;
 impl Plugin for DebugOverlayPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DebugOverlay>()
-            .init_resource::<DebugModifier>()
-            .add_message::<DebugFeedback>()
+            .add_systems(
+                PreUpdate,
+                toggle_overlay
+                    .run_if(input_just_released(DEBUG_MODIFIER))
+                    .after(InputSystems)
+                    .before(GuiPointerSystems),
+            )
             .add_systems(
                 Update,
-                (
-                    toggle_advanced_tooltips
-                        .run_if(input_just_pressed(ADVANCED_TOOLTIPS))
-                        .before(DebugOverlayToggle),
-                    toggle_overlay
-                        .run_if(input_just_released(DEBUG_MODIFIER))
-                        .in_set(DebugOverlayToggle),
-                ),
+                toggle_advanced_tooltips.run_if(input_just_pressed(ADVANCED_TOOLTIPS)),
             );
     }
 }
@@ -60,7 +59,9 @@ mod tests {
     fn key_app() -> App {
         let mut app = App::new();
         app.add_plugins((InputPlugin, DebugOverlayPlugin))
-            .init_resource::<GuiConfig>();
+            .init_resource::<GuiConfig>()
+            .init_resource::<DebugModifier>()
+            .add_message::<DebugFeedback>();
         app
     }
 
@@ -71,15 +72,16 @@ mod tests {
     #[test]
     fn f3_h_toggles_advanced_tooltips_and_suppresses_overlay() {
         let mut app = key_app();
+        let h = Key::Character("h".into());
         for (on, key) in [
             (true, "debug.advanced_tooltips.on"),
             (false, "debug.advanced_tooltips.off"),
         ] {
             hold(&mut app, DEBUG_MODIFIER, Key::F3);
-            hold(&mut app, ADVANCED_TOOLTIPS, Key::Character("h".into()));
+            hold(&mut app, ADVANCED_TOOLTIPS, h.clone());
             assert_eq!(advanced_tooltips(&app), on);
             assert_eq!(drained::<DebugFeedback>(&mut app), vec![DebugFeedback(key)]);
-            release(&mut app, ADVANCED_TOOLTIPS, Key::Character("h".into()));
+            release(&mut app, ADVANCED_TOOLTIPS, h.clone());
             release(&mut app, DEBUG_MODIFIER, Key::F3);
             assert!(!**app.world().resource::<DebugOverlay>());
         }

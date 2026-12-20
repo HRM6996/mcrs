@@ -1,5 +1,5 @@
 use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::keyboard::Key;
 use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
@@ -12,7 +12,7 @@ use mcrs_minecraft_gui_in_world::{PausePlugin, PauseScreen};
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
 use mcrs_minecraft_gui_options::{OptionsPlugin, OptionsScreen};
 use mcrs_minecraft_gui_primitives::gui_test_app::{
-    click, grab_mode, menu_app, menu_app_without_assets, shown_menu, tap_escape,
+    click, grab_mode, key_down, menu_app, menu_app_without_assets, shown_menu, tap_escape,
 };
 use mcrs_minecraft_gui_primitives::gui_test_assets::{ATLAS, insert_gui_assets};
 use mcrs_minecraft_gui_scene::GuiPointer;
@@ -75,17 +75,6 @@ fn stacked(app: &App) -> Vec<Stacked> {
     world.resource::<ScreenStack>().iter().map(screen).collect()
 }
 
-fn hold_key(app: &mut App, key_code: KeyCode, logical_key: Key) {
-    app.world_mut().write_message(KeyboardInput {
-        key_code,
-        logical_key,
-        state: ButtonState::Pressed,
-        text: None,
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
-}
-
 fn open_sub_screen(app: &mut App, path: &[(i32, i32)]) {
     tap_escape(app);
     click(app, 150, 110);
@@ -111,7 +100,7 @@ fn escape_opens_the_pause_screen_and_back_to_game_takes_the_mouse_again() {
 #[test]
 fn the_screen_stack_is_empty_in_the_frame_the_pause_screen_closes() {
     type Press = fn(&mut App);
-    let escape: Press = |app| hold_key(app, KeyCode::Escape, Key::Escape);
+    let escape: Press = |app| key_down(app, KeyCode::Escape, Key::Escape);
     let back_to_game: Press = |app| {
         app.world_mut()
             .resource_mut::<GuiPointer>()

@@ -16,7 +16,7 @@ use mcrs_minecraft_gui_menu::lay_out_widget_screen;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_menu::{lays_out, spawned_without_menu};
 use mcrs_minecraft_gui_options::OptionsScreen;
-use mcrs_minecraft_gui_scene::{DebugChord, DebugOverlayToggle, GuiPhase, GuiPointerSystems};
+use mcrs_minecraft_gui_scene::{DebugChord, GuiPhase, GuiPointerSystems};
 use mcrs_minecraft_gui_screen::InventoryClickSystems;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::close_top_screen;
@@ -65,8 +65,7 @@ impl Plugin for PausePlugin {
                         input_just_pressed(KeyCode::Escape).and_then(any_with_component::<Player>),
                     )
                     .after_ignore_deferred(close_top_screen)
-                    .before_ignore_deferred(InventoryClickSystems)
-                    .before(DebugOverlayToggle),
+                    .before_ignore_deferred(InventoryClickSystems),
             );
     }
 }
@@ -185,7 +184,6 @@ mod tests {
         fn the_chord_pauses_a_local_world_with_no_menu_and_opens_the_menu_elsewhere() {
             for (local, kind) in [(true, Stacked::PauseOverlay), (false, Stacked::Pause)] {
                 let mut app = in_world_app();
-                app.init_resource::<DebugModifier>();
                 add_backdrop(&mut app);
                 if local {
                     app.insert_resource(LocalServer {

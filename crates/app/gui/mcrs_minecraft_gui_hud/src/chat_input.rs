@@ -24,17 +24,16 @@ use mcrs_minecraft_gui_screen::EscapeRule;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::despawn_without_entry;
-use mcrs_minecraft_text::Color;
+use mcrs_minecraft_item::Text;
+use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_widget_kernel::KeyModifiers;
 
 use crate::chat_suggestions;
 use crate::chat_view::{self, ChatFocus};
-use mcrs_minecraft_client_chat::{
-    Chat, ChatEntry, ClientLookup, CommandHistoryFile, CommandWorld, DebugFeedback,
-};
+use mcrs_minecraft_client_chat::{Chat, ClientLookup, CommandHistoryFile, CommandWorld};
 use mcrs_minecraft_client_world::SendChat;
 use mcrs_minecraft_font::{
-    ClientLanguage, Font, Span, SpanEvents, Wrap, argb, text_spans_with_events, wrap,
+    ClientLanguage, Font, Span, SpanEvents, Wrap, text_spans_with_events, wrap,
 };
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
@@ -114,11 +113,8 @@ fn project(
     if rebuild {
         events.clear();
     }
-    let wrap_message = |entry: &ChatEntry, tag: Option<Tag>, rows: &mut Vec<Vec<Span>>| {
-        let spans = match entry {
-            ChatEntry::Text(text) => text_spans_with_events(text, language, WHITE, events),
-            ChatEntry::Debug(feedback) => debug_spans(*feedback, language),
-        };
+    let wrap_message = |text: &Text<Named>, tag: Option<Tag>, rows: &mut Vec<Vec<Span>>| {
+        let spans = text_spans_with_events(text, language, WHITE, events);
         wrap(
             &spans,
             chat_view::wrap_width(tag),
@@ -133,17 +129,6 @@ fn project(
         lines.sync(&chat.log, open, wrap_message);
     }
     events.retain_referenced(lines.lines().flat_map(|line| line.content.iter()));
-}
-
-fn debug_spans(DebugFeedback(key): DebugFeedback, language: &ClientLanguage) -> Vec<Span> {
-    let mut spans: Vec<Span> = language
-        .translate("debug.prefix", argb(Color::YELLOW), &[])
-        .into_iter()
-        .map(Span::bold)
-        .collect();
-    spans.push(Span::new(" ", WHITE));
-    spans.extend(language.translate(key, WHITE, &[]));
-    spans
 }
 
 const MODIFIER_KEYS: [KeyCode; 8] = [
@@ -523,9 +508,9 @@ mod tests {
     use mcrs_minecraft_client_chat::{CommandTree, OnlinePlayers};
     use mcrs_minecraft_client_session::JoinedGame;
     use mcrs_minecraft_edit_box::Step;
+    use mcrs_minecraft_gui_primitives::gui_test_app::hold;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
     use mcrs_minecraft_gui_screen::ScreenReplace;
-    use mcrs_minecraft_item::Text;
     use mcrs_minecraft_text::IntoText;
 
     #[test]
@@ -537,7 +522,7 @@ mod tests {
         let open = Some(chat_view::per_page(ChatFocus::Focused));
         for tick in 0..30 {
             chat.log.push(
-                ChatEntry::Text(Text::text(format!("m{tick}")).on_hover_show_text("tip")),
+                Text::text(format!("m{tick}")).on_hover_show_text("tip"),
                 tick,
                 None,
             );
@@ -550,7 +535,7 @@ mod tests {
         assert_eq!(scroll, 5);
         for tick in 30..330 {
             chat.log.push(
-                ChatEntry::Text(Text::text(format!("m{tick}")).on_hover_show_text("tip")),
+                Text::text(format!("m{tick}")).on_hover_show_text("tip"),
                 tick,
                 None,
             );
@@ -623,15 +608,11 @@ mod tests {
         assert_eq!(*rule, EscapeRule::Refuse);
         assert_eq!(app.world().resource::<ScreenStack>().top(), Some(*chat));
 
-        app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::Escape,
-            logical_key: bevy::input::keyboard::Key::Escape,
-            state: ButtonState::Pressed,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
-        app.update();
+        hold(
+            &mut app,
+            KeyCode::Escape,
+            bevy::input::keyboard::Key::Escape,
+        );
         assert!(chat_screens(&mut app).is_empty());
         assert!(app.world().resource::<ScreenStack>().is_empty());
 

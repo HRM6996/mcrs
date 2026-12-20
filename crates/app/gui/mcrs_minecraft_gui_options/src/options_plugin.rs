@@ -79,15 +79,14 @@ fn add_option_screen<K: OptionScreen>(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use bevy::input::ButtonState;
-    use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::input::keyboard::Key;
     use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
     use bevy::input::touch::TouchPhase;
     use bevy::window::PrimaryWindow;
     use mcrs_minecraft_client_widget::{Widget, WidgetValue};
     use mcrs_minecraft_gui_geometry::GuiRect;
     use mcrs_minecraft_gui_primitives::gui_test_app::{
-        caption, click, menu_app, shown_menu, tap_escape,
+        caption, click, key_down, menu_app, shown_menu, tap_escape,
     };
     use mcrs_minecraft_gui_primitives::gui_test_assets::{GUI, corpus_font, corpus_language};
     use mcrs_minecraft_gui_screen::ScreenStack;
@@ -150,19 +149,8 @@ mod tests {
         }
     }
 
-    fn hold_key(app: &mut App, key_code: KeyCode, logical_key: Key) {
-        app.world_mut().write_message(KeyboardInput {
-            key_code,
-            logical_key,
-            state: ButtonState::Pressed,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
-    }
-
     fn ctrl_wheel(app: &mut App, y: f32) {
-        hold_key(app, KeyCode::ControlLeft, Key::Control);
+        key_down(app, KeyCode::ControlLeft, Key::Control);
         wheel(app, y);
     }
 
@@ -476,7 +464,7 @@ mod tests {
         assert_eq!(list_offset(&app), Some(0.0));
         ctrl_wheel(&mut app, 1.0);
         assert_eq!(gui_scale(&app), (4, "GUI Scale: 4".to_owned()));
-        hold_key(&mut app, KeyCode::ShiftLeft, Key::Shift);
+        key_down(&mut app, KeyCode::ShiftLeft, Key::Shift);
         click(&mut app, 100, 85);
         assert_eq!(gui_scale(&app), (3, "GUI Scale: 3".to_owned()));
     }

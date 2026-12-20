@@ -14,7 +14,7 @@ use bevy::time::Real;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_menu::{Menu, MenuPlugin};
-use mcrs_minecraft_gui_scene::{GuiConfig, GuiPointer, GuiSize};
+use mcrs_minecraft_gui_scene::{DebugModifier, GuiConfig, GuiPointer, GuiSize};
 use mcrs_minecraft_gui_screen::{GuiScreenPlugin, TopScreen, WorldShown};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_widget_kernel::WidgetId;
@@ -35,6 +35,7 @@ pub fn menu_app_without_assets() -> App {
             scale: 1,
             ..GuiConfig::default()
         })
+        .init_resource::<DebugModifier>()
         .insert_resource(GuiSize {
             width: GUI.width,
             height: GUI.height,
@@ -67,25 +68,32 @@ pub fn click(app: &mut App, x: i32, y: i32) {
 }
 
 pub fn press(app: &mut App, key_code: KeyCode, logical_key: Key, text: Option<&str>) {
-    key_input(
+    write_key(
         app,
         key_code,
         logical_key.clone(),
         text,
         ButtonState::Pressed,
     );
+    app.update();
     release(app, key_code, logical_key);
 }
 
 pub fn hold(app: &mut App, key_code: KeyCode, logical_key: Key) {
-    key_input(app, key_code, logical_key, None, ButtonState::Pressed);
+    key_down(app, key_code, logical_key);
+    app.update();
+}
+
+pub fn key_down(app: &mut App, key_code: KeyCode, logical_key: Key) {
+    write_key(app, key_code, logical_key, None, ButtonState::Pressed);
 }
 
 pub fn release(app: &mut App, key_code: KeyCode, logical_key: Key) {
-    key_input(app, key_code, logical_key, None, ButtonState::Released);
+    write_key(app, key_code, logical_key, None, ButtonState::Released);
+    app.update();
 }
 
-fn key_input(
+fn write_key(
     app: &mut App,
     key_code: KeyCode,
     logical_key: Key,
@@ -100,7 +108,6 @@ fn key_input(
         repeat: false,
         window: Entity::PLACEHOLDER,
     });
-    app.update();
 }
 
 pub fn type_text(app: &mut App, text: &str) {

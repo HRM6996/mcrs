@@ -19,6 +19,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundCommandSuggesti
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation};
+use mcrs_minecraft_text::{Color, IntoText};
 
 use mcrs_minecraft_client_player::PermissionLevel;
 use mcrs_minecraft_client_world::GuiTick;
@@ -33,10 +34,18 @@ pub struct ChatMessage {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugFeedback(pub &'static str);
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ChatEntry {
-    Text(Text<Named>),
-    Debug(DebugFeedback),
+impl DebugFeedback {
+    #[must_use]
+    pub fn text(self) -> Text<Named> {
+        Text::text("")
+            .add_child(
+                Text::translate("debug.prefix", vec![])
+                    .color(Color::YELLOW)
+                    .bold(),
+            )
+            .add_child(" ".into_text())
+            .add_child(Text::translate(self.0, vec![]))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +95,7 @@ impl Default for ChatOptions {
 
 #[derive(Resource, Default)]
 pub struct Chat {
-    pub log: ChatLog<ChatEntry>,
+    pub log: ChatLog<Text<Named>>,
     pub overlay: Overlay<Text<Named>>,
     pub history: History,
     pub draft: Option<String>,
@@ -262,13 +271,12 @@ pub fn log_messages(
             MessageOrigin::System => chat.abilities.receive_system_messages,
         };
         if allowed {
-            chat.log
-                .push(ChatEntry::Text(message.text.clone()), tick.0, message.tag);
+            chat.log.push(message.text.clone(), tick.0, message.tag);
         }
     }
     for &feedback in feedback.read() {
         if chat.abilities.receive_system_messages {
-            chat.log.push(ChatEntry::Debug(feedback), tick.0, None);
+            chat.log.push(feedback.text(), tick.0, None);
         }
     }
 }

@@ -500,7 +500,6 @@ mod tests {
                 ]
             );
         }
-        use mcrs_minecraft_client_chat::ChatEntry;
         use mcrs_minecraft_item::Text;
 
         #[test]
@@ -509,12 +508,10 @@ mod tests {
             use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
             let mut chat = Chat::default();
-            chat.log.push(ChatEntry::Text(Text::text("hi")), 0, None);
+            chat.log.push(Text::text("hi"), 0, None);
             let mut lines = crate::chat_input::ChatLines::default();
-            lines.lines.sync(&chat.log, None, |entry, _, rows| {
-                if let ChatEntry::Text(text) = entry {
-                    rows.push(text_spans(text, corpus_language(), 0xFFFF_FFFF));
-                }
+            lines.lines.sync(&chat.log, None, |text, _, rows| {
+                rows.push(text_spans(text, corpus_language(), 0xFFFF_FFFF));
             });
             let mut app = App::new();
             app.add_plugins(ChatDrawPlugin)
@@ -587,13 +584,11 @@ mod tests {
             use mcrs_minecraft_gui_primitives::gui_test_assets::ATLAS;
 
             let mut chat = Chat::default();
-            chat.log.push(ChatEntry::Text(Text::text("hi")), 0, None);
+            chat.log.push(Text::text("hi"), 0, None);
             chat.overlay.set(Text::text("bar"), 0);
             let mut lines = crate::chat_input::ChatLines::default();
-            lines.lines.sync(&chat.log, None, |entry, _, rows| {
-                if let ChatEntry::Text(text) = entry {
-                    rows.push(text_spans(text, corpus_language(), WHITE));
-                }
+            lines.lines.sync(&chat.log, None, |text, _, rows| {
+                rows.push(text_spans(text, corpus_language(), WHITE));
             });
             let mut app = App::new();
             app.add_plugins((ChatDrawPlugin, HudVisibilityPlugin))
@@ -641,11 +636,9 @@ mod tests {
             let mut chat = Chat::default();
             let font = corpus_font();
             let mut lines = mcrs_minecraft_chat_client::ChatLines::default();
-            chat.log.push(ChatEntry::Text(Text::text("hi")), 0, None);
-            lines.sync(&chat.log, None, |entry, _, rows| {
-                if let ChatEntry::Text(text) = entry {
-                    rows.push(text_spans(text, corpus_language(), 0xFFFF_FFFF));
-                }
+            chat.log.push(Text::text("hi"), 0, None);
+            lines.sync(&chat.log, None, |text, _, rows| {
+                rows.push(text_spans(text, corpus_language(), 0xFFFF_FFFF));
             });
             let size = GuiSize {
                 width: 400,

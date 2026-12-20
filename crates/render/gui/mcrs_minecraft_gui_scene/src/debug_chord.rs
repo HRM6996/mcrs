@@ -6,7 +6,7 @@ pub const DEBUG_MODIFIER: KeyCode = KeyCode::F3;
 #[derive(Resource, Default, Deref, DerefMut)]
 pub struct DebugOverlay(pub bool);
 
-#[derive(Resource, Default, PartialEq)]
+#[derive(Resource, Default)]
 pub struct DebugModifier {
     used: bool,
 }
@@ -17,20 +17,20 @@ impl DebugModifier {
     }
 }
 
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct DebugOverlayToggle;
-
 #[derive(SystemParam)]
 pub struct DebugChord<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,
-    modifier: Option<ResMut<'w, DebugModifier>>,
+    modifier: ResMut<'w, DebugModifier>,
 }
 
 impl DebugChord<'_> {
     pub fn claim(&mut self) -> bool {
         let held = self.keys.pressed(DEBUG_MODIFIER);
-        if held && let Some(modifier) = &mut self.modifier {
-            modifier.set_if_neq(DebugModifier { used: true });
+        if held {
+            self.modifier
+                .reborrow()
+                .map_unchanged(|modifier| &mut modifier.used)
+                .set_if_neq(true);
         }
         held
     }
