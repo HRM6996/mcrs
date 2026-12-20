@@ -11,6 +11,8 @@ use bevy::app::App;
 use bevy::ecs::resource::Resource;
 use bevy::math::UVec2;
 #[cfg(not(target_family = "wasm"))]
+use mcrs_minecraft_client_capture::OFFSCREEN_FRAME;
+#[cfg(not(target_family = "wasm"))]
 use mcrs_minecraft_client_connection::ClientAccount;
 #[cfg(all(feature = "dev", not(target_family = "wasm")))]
 use mcrs_minecraft_client_dev::Guard;
@@ -364,6 +366,29 @@ impl Knobs {
             return reject("OFFSCREEN", self.knob("OFFSCREEN")?, OFFSCREEN_EXPECTED);
         }
         Some(UVec2::new(width, height))
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn offscreen_frame(&self) -> Duration {
+        let Some(spec) = self.knob("OFFSCREEN_FPS") else {
+            return OFFSCREEN_FRAME;
+        };
+        match spec.trim().parse::<f64>() {
+            Ok(fps) if fps.is_finite() && fps > 0.0 => {
+                if let Some(period) = Duration::try_from_secs_f64(1.0 / fps)
+                    .ok()
+                    .filter(|period| !period.is_zero())
+                {
+                    return period;
+                }
+            }
+            _ => {}
+        }
+        eprintln!(
+            "{}={spec}: expected frames per second above 0",
+            spelled("OFFSCREEN_FPS")
+        );
+        OFFSCREEN_FRAME
     }
 
     #[cfg(all(feature = "scene", not(target_family = "wasm")))]

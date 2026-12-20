@@ -72,6 +72,7 @@ A native client built with `singleplayer` has an integrated server. It applies `
 | `MCRS_ARENA` | 192,640,512 (web: 32,208,80) | Base arena budgets in decimal MB for quads, models and faces, as `quads,models,faces`. The native entry point multiplies each budget by 4; the browser uses it as given. Buffers grow as needed. | `config.rs`, `native.rs`, `web.rs` |
 | `MCRS_CERT` | none | Certificate hash for a web client joining a server. Web build only. | `config.rs` |
 | `MCRS_OFFSCREEN` | none | Native: draw the world and GUI into an image of `<width>x<height>` pixels without an OS window. Both dimensions must be positive. Takes precedence over `MCRS_RESOLUTION`; scene capture with `MCRS_SCENE_DIR` takes precedence over it. | `offscreen.rs`, `native.rs` |
+| `MCRS_OFFSCREEN_FPS` | `60` (`1/60` s) | Native: off-screen frame rate as a positive number of frames per second. Values that are not positive and finite, or cannot convert to a non-zero `Duration`, log a message and fall back to `1/60` s. | `config.rs`, `offscreen.rs` |
 
 `operator_items_tab` defaults to `false`. Set it to `true` in the options file to allow the Operator Items tab when the player has operator permission. Controls has no button for this option yet.[^1033]
 
@@ -100,7 +101,7 @@ Do not set the variables in this section for normal play. They change on purpose
 | `MCRS_POS`, `MCRS_LOOK`, `MCRS_SCREEN`, `MCRS_CURSOR` | no override; `SCREEN=title` | Native capture settings: local start position `x,y,z` in blocks, view `yaw,pitch` in degrees, a screen (`title`, `inventory`, `pause`, `options`, `video` or `accessibility`) and cursor `x,y` in GUI units. `inventory` opens the inventory after joining. In the browser only `LOOK` is applied, and only to the sky-only view. |
 | `MCRS_MENU` | none | Native singleplayer build with `dev` only. Opens a sample container after joining: `generic_9x1` through `generic_9x6`, `generic_3x3` or `hopper`. |
 | `MCRS_PLAY` | off | Native singleplayer build with `dev` only. `1` starts the world folder given as the argument when it belongs to the game directory's `saves` list. |
-| `MCRS_CAPTURE` | none | Native only. Write one screenshot to a `.png` path after the scene settles and exit. Implies off-screen rendering at `MCRS_RESOLUTION`, or 1280x720 when it is unset; `MCRS_OFFSCREEN` takes precedence over both. The off-screen frame lasts 1/60 s. |
+| `MCRS_CAPTURE` | none | Native only. Write one screenshot to a `.png` path after the scene settles and exit. Implies off-screen rendering at `MCRS_RESOLUTION`, or 1280x720 when it is unset; `MCRS_OFFSCREEN` takes precedence over both. The off-screen frame defaults to 1/60 s and can be changed with `MCRS_OFFSCREEN_FPS`. |
 | `MCRS_SCREENSHOT_DIR` | `screenshots` | Native screenshot directory, relative to the working directory unless the path is absolute. |
 | `MCRS_SCENE_DIR`, `MCRS_SCENE_RECORD` | none | Native, `scene` only. Windowless scene capture directory, and a record of the vanilla client to take entities from. |
 

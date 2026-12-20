@@ -38,7 +38,7 @@ use mcrs_minecraft_client::{
     game_directory::{GameDirectory, Platform},
     vanilla, window_options,
 };
-use mcrs_minecraft_client_capture::{OFFSCREEN_FRAME, OffscreenPlugin, ScreenshotPlugin};
+use mcrs_minecraft_client_capture::{OffscreenPlugin, ScreenshotPlugin};
 use mcrs_minecraft_client_chat::ClientChatPlugin;
 use mcrs_minecraft_client_connection::JoinRequest;
 use mcrs_minecraft_client_headless::ClientCorePlugins;
@@ -212,9 +212,7 @@ pub fn run() -> AppExit {
             .disable::<WinitPlugin>()
             .add(ScheduleRunnerPlugin::default())
     } else if offscreen.is_some() {
-        defaults
-            .disable::<WinitPlugin>()
-            .add(ScheduleRunnerPlugin::run_loop(OFFSCREEN_FRAME))
+        defaults.disable::<WinitPlugin>()
     } else {
         defaults
     })
@@ -270,7 +268,9 @@ pub fn run() -> AppExit {
     }
 
     if offscreen.is_some() {
-        app.add_plugins(OffscreenPlugin);
+        app.add_plugins(OffscreenPlugin {
+            frame_period: knobs.offscreen_frame(),
+        });
     }
 
     let username = knobs.username();
