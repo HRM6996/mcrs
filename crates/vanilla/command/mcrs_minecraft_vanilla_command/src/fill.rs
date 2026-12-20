@@ -249,18 +249,11 @@ impl PendingFill {
     }
 }
 
+#[cfg_attr(mcrs_lint, mcrs::event_condition)]
 fn fills_pending(pending: Res<PendingFills>) -> bool {
     !pending.0.is_empty()
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "the system runs only in a tick that ran a fill, and the reply text is built once for each fill"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(8))]
 pub(crate) fn answer(
     mut outcomes: MessageReader<BlockWriteOutcome>,
     mut pending: ResMut<PendingFills>,
