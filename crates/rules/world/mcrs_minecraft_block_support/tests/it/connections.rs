@@ -7,7 +7,7 @@ use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, ShardId, SubTick};
-use mcrs_minecraft_registry_fixtures::{corpus, test_registries};
+use mcrs_minecraft_registry_fixtures::{block_and_props, corpus, test_registries};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_simulation::{
@@ -19,7 +19,7 @@ use mcrs_minecraft_volume::{Access, BlockVolume, BlockVolumeMut, Denied, Unavail
 use mcrs_minecraft_volume_paletted::{PalettedSection, PalettedSectionMut, SparseVolume};
 use mcrs_voxel::{BlockPos, BlockStateId, BoundingBox, SectionPos};
 
-use super::{P, Props, block_and_props};
+use super::{P, Props};
 
 const FIXTURE: &str = include_str!("../fixtures/vanilla/connections.txt");
 

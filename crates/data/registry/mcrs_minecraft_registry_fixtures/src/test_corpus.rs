@@ -61,6 +61,30 @@ pub fn block_state(block: &str, properties: &[(&str, &str)]) -> BlockStateId {
         })
 }
 
+pub fn block_and_props(text: &str) -> (&str, Vec<(&str, &str)>) {
+    let Some((block, props)) = text.trim().split_once('[') else {
+        return (text.trim(), Vec::new());
+    };
+    let props = props
+        .trim_end_matches(']')
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(name, value)| (name.trim(), value.trim()))
+        .collect();
+    (block, props)
+}
+
+pub fn block_state_in(blocks: &BlockDefinitions, text: &str) -> Option<BlockStateId> {
+    let (name, props) = block_and_props(text);
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    let entry = blocks.block(&format!("minecraft:{name}"))?;
+    props
+        .into_iter()
+        .try_fold(entry.default_state_id, |state, (key, value)| {
+            entry.with_text(state, key, value)
+        })
+}
+
 pub fn test_item_table() -> ItemTable {
     loaded_corpus().1
 }

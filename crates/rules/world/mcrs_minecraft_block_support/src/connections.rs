@@ -57,10 +57,6 @@ bitflags::bitflags! {
         const FACE_SOUTH = 1 << 2;
         const FACE_WEST = 1 << 3;
         const LID_POST = 1 << 4;
-        const LID_NORTH = 1 << 5;
-        const LID_EAST = 1 << 6;
-        const LID_SOUTH = 1 << 7;
-        const LID_WEST = 1 << 8;
         const POST_OVR = 1 << 9;
         const WOOD_FENCE = 1 << 10;
         const OTHER_FENCE = 1 << 11;
@@ -126,7 +122,7 @@ enum Evaluated {
     NoEntry,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SubjectKind {
     WoodenFence,
     OtherFence,
@@ -136,14 +132,14 @@ enum SubjectKind {
     GateZ,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Subject {
     kind: SubjectKind,
     value: u8,
     offset: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SupportAndConnections {
     pub support: BlockSupport,
     pub connections: BlockConnections,
@@ -204,14 +200,34 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockConnections {
     neighbours: Box<[Bits]>,
     subjects: Box<[Option<Subject>]>,
     states: Vec<BlockStateId>,
 }
 
+impl SupportAndConnections {
+    #[must_use]
+    pub fn inert(definitions: &BlockDefinitions) -> Self {
+        Self {
+            support: BlockSupport::inert(definitions),
+            connections: BlockConnections::inert(definitions),
+        }
+    }
+}
+
 impl BlockConnections {
+    #[must_use]
+    pub fn inert(definitions: &BlockDefinitions) -> Self {
+        let count = definitions.state_count();
+        Self {
+            neighbours: vec![Bits::empty(); count].into_boxed_slice(),
+            subjects: vec![None; count].into_boxed_slice(),
+            states: Vec::new(),
+        }
+    }
+
     pub fn bake(definitions: &BlockDefinitions, registries: &Registries) -> Self {
         let block_bits = bake_block_bits(definitions, registries);
         let count = definitions.state_count();
@@ -370,11 +386,11 @@ impl BlockConnections {
                 } else {
                     [Direction::North, Direction::South]
                 };
-                let mut in_wall = false;
-                for dir in sides {
-                    in_wall |= neighbour(at + dir.normal()).contains(Bits::WALL);
-                }
-                u8::from(in_wall)
+                u8::from(
+                    sides
+                        .into_iter()
+                        .any(|dir| neighbour(at + dir.normal()).contains(Bits::WALL)),
+                )
             }
         };
         if let Some(error) = failed {
@@ -570,15 +586,9 @@ fn connects(kind: SubjectKind, n: Bits, side: Direction) -> bool {
     match kind {
         SubjectKind::WoodenFence => n.contains(Bits::WOOD_FENCE) || n.gate_across(side) || face,
         SubjectKind::OtherFence => n.contains(Bits::OTHER_FENCE) || n.gate_across(side) || face,
-        SubjectKind::PaneOrBars => {
-            n.contains(Bits::PANE) || n.contains(Bits::BARS) || n.contains(Bits::WALL) || face
-        }
+        SubjectKind::PaneOrBars => n.intersects(Bits::PANE | Bits::BARS | Bits::WALL) || face,
         SubjectKind::Wall => {
-            n.contains(Bits::WALL)
-                || n.contains(Bits::PANE)
-                || n.contains(Bits::BARS)
-                || n.gate_across(side)
-                || face
+            n.intersects(Bits::WALL | Bits::PANE | Bits::BARS) || n.gate_across(side) || face
         }
         SubjectKind::GateX | SubjectKind::GateZ => false,
     }
@@ -612,40 +622,24 @@ fn wall_up(code: u8, above: Bits) -> bool {
     if opp_tall {
         return false;
     }
-    above.contains(Bits::POST_OVR) || above.contains(Bits::LID_POST)
+    above.intersects(Bits::POST_OVR | Bits::LID_POST)
 }
 
 fn wall_side(code: u8, i: usize) -> SideHeight {
     POW3.get(i).map_or(SideHeight::None, |pow| {
-        height_of_digit(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
+        SideHeight::from_digit(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
     })
 }
 
 fn set_wall_side(code: u8, i: usize, v: SideHeight) -> u8 {
     POW3.get(i).map_or(code, |pow| {
-        code.wrapping_sub(digit_of_height(wall_side(code, i)).wrapping_mul(*pow))
-            .wrapping_add(digit_of_height(v).wrapping_mul(*pow))
+        code.wrapping_sub((wall_side(code, i) as u8).wrapping_mul(*pow))
+            .wrapping_add((v as u8).wrapping_mul(*pow))
     })
 }
 
 fn set_wall_up(code: u8, up: bool) -> u8 {
     (code % WALL_SIDES_TOTAL).wrapping_add(if up { WALL_SIDES_TOTAL } else { 0 })
-}
-
-const fn height_of_digit(digit: u8) -> SideHeight {
-    match digit {
-        1 => SideHeight::Low,
-        2 => SideHeight::Tall,
-        _ => SideHeight::None,
-    }
-}
-
-const fn digit_of_height(height: SideHeight) -> u8 {
-    match height {
-        SideHeight::None => 0,
-        SideHeight::Low => 1,
-        SideHeight::Tall => 2,
-    }
 }
 
 fn bool_prop(entry: &BlockEntry, state: BlockStateId, name: &str) -> Option<bool> {

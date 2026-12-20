@@ -278,9 +278,9 @@ fn sim_set_002_setting_the_same_state_again_does_nothing() {
         .iter()
         .rposition(|entry| matches!(entry, Entry::Set { .. }))
     {
-        noisy.insert(
-            second,
-            direct_neighbour(offset(p, Direction::West), BLOCK_A),
+        noisy.splice(
+            second..second,
+            [direct_neighbour(offset(p, Direction::West), BLOCK_A)],
         );
     }
     assert!(check_sim_set_002_same_state(&noisy, out.writes.len()).is_err());
