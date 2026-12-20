@@ -1,4 +1,5 @@
 use crate::probe::*;
+use mcrs_minecraft_block_behaviour::{Given, WriteKind};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_simulation::{MessageBody, Phase, StepOutput};
@@ -65,6 +66,7 @@ fn observe_set(flags: u32) -> Observed {
     let message = inbound(
         stamp(1, 0),
         MessageBody::Set {
+            kind: WriteKind::Set,
             pos: p,
             state: B,
             flags: BlockUpdateFlags::from_bits_retain(flags),
@@ -559,7 +561,7 @@ fn sim_plc_lod_a_place_whose_support_is_unreadable_is_refused_without_effect() {
         assert_eq!(runner.host.state(p), before, "{access:?}");
         assert!(out.writes.is_empty(), "{access:?}");
         assert!(out.destroyed.is_empty(), "{access:?}");
-        assert_eq!(out.report.refused_sets, 1, "{access:?}");
+        assert_eq!(out.report.refused_placements, 1, "{access:?}");
     }
 }
 
@@ -585,4 +587,40 @@ fn sim_plc_tck_a_placed_callback_that_replaces_the_block_keeps_the_replacement()
         .expect("owned messages");
     assert_eq!(runner.host.state(p), B);
     assert!(out.destroyed.is_empty());
+}
+
+#[test]
+fn con_run_001_a_non_strict_set_adapts_each_side_that_it_does_not_give() {
+    let p = at(8, 8, 8);
+    let east = offset(p, Direction::East);
+    let mut east_given = Given::default();
+    east_given.sides.insert(Direction::East);
+    let rows = [(Given::default(), C), (east_given, B)];
+    for (given, expected) in rows {
+        let mut host = filled(&[(0, 0, 0)]);
+        host.put(east, A);
+        let mut runner = Runner::new(host, Vec::new());
+        runner
+            .step(100, Phase::Ingress, &[adapt_message(0, p, B, given)])
+            .expect("owned messages");
+        assert_eq!(runner.host.state(p), expected, "{given:?}");
+    }
+}
+
+#[test]
+fn con_run_001_an_adapt_beside_a_section_it_cannot_read_is_refused() {
+    let p = at(15, 8, 8);
+    let mut host = filled(&[(0, 0, 0)]);
+    host.set_access(section(1, 0, 0), Access::Unloaded);
+    let before = host.state(p);
+    let mut runner = Runner::new(host, Vec::new());
+    let out = runner
+        .step(
+            100,
+            Phase::Ingress,
+            &[adapt_message(0, p, B, Given::default())],
+        )
+        .expect("owned messages");
+    assert_eq!(runner.host.state(p), before);
+    assert_eq!(out.report.refused_placements, 1);
 }

@@ -259,13 +259,12 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 .map(|(transform, _, body)| body_of(transform, body.dimensions()));
             let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
             let resolve = |pos, state| {
-                let mut read = |at| block_at(&writes, at);
-                let state = rules.0.placement_state(state, pos, &mut read)?;
                 rules
                     .0
-                    .can_place(state, pos, &mut read)
-                    .is_ok_and(|stays| stays)
-                    .then_some(state)
+                    .resolve_placement(state, pos, |at| block_at(&writes, at))
+                    .ok()
+                    .filter(|placement| placement.stays)
+                    .map(|placement| placement.state)
             };
             place(
                 &definitions,

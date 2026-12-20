@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockStateFlags};
-use mcrs_minecraft_block_behaviour::{BlockBehaviour, BlockFacts, StepBlocks, StepSchedule};
+use mcrs_minecraft_block_behaviour::{BlockFacts, Given, WriteKind};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
@@ -9,12 +9,12 @@ use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, ShardId, SubTick};
 use mcrs_minecraft_registry_fixtures::{corpus, test_registries};
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
+use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_simulation::{
     BlockShard, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput, SectionProperties,
     SimulatedSections, StepAt, StepOutput, StepState, UpdateRequest, step,
 };
-use mcrs_minecraft_simulation_queue::{ChainOrder, SemanticOrder, TickQueue};
+use mcrs_minecraft_simulation_queue::{SemanticOrder, TickQueue};
 use mcrs_minecraft_volume::{Access, BlockVolume, BlockVolumeMut, Denied, Unavailable, Volume};
 use mcrs_minecraft_volume_paletted::{PalettedSection, PalettedSectionMut, SparseVolume};
 use mcrs_voxel::{BlockPos, BlockStateId, BoundingBox, SectionPos};
@@ -157,26 +157,6 @@ impl SimulatedSections for Host {
     }
 }
 
-struct Reader<'a>(&'a Host);
-
-impl StepBlocks for Reader<'_> {
-    fn state(&mut self, pos: BlockPos) -> Result<BlockStateId, Unavailable> {
-        self.0.0.block(pos)
-    }
-}
-
-impl StepSchedule<TestKinds> for Reader<'_> {
-    fn now(&self) -> GameTick {
-        GameTick(0)
-    }
-
-    fn schedule_block_tick(&mut self, _: BlockPos, _: Id<Block>, _: i32, _: TickUrgency) {}
-
-    fn schedule_fluid_tick(&mut self, _: BlockPos, _: Id<Fluid>, _: i32, _: TickUrgency) {}
-
-    fn queue_block_event(&mut self, _: BlockPos, _: Id<Block>, _: i32, _: i32) {}
-}
-
 #[derive(Debug)]
 enum Op<'a> {
     Set(BlockPos, &'a str, Props<'a>),
@@ -259,49 +239,30 @@ impl World {
         assert!(stepped.is_ok(), "the volume owns each section: {stepped:?}");
     }
 
-    fn adapt(&self, pos: BlockPos, state: BlockStateId) -> BlockStateId {
-        let adapted = ChainOrder::VANILLA
-            .shapes
-            .into_iter()
-            .fold(state, |current, from| {
-                let neighbour = pos + from.normal();
-                BlockBehaviour::<TestKinds>::update_shape(
-                    &RULES.1,
-                    &mut Reader(&self.host),
-                    pos,
-                    current,
-                    from,
-                    neighbour,
-                    self.get(neighbour),
-                )
-            });
-        if adapted == BlockStateId::AIR {
-            state
-        } else {
-            adapted
-        }
-    }
-
     fn set(&mut self, pos: BlockPos, state: BlockStateId, given: &[(&str, &str)]) {
-        let with_given = |start| {
-            given.iter().fold(start, |current, (name, value)| {
-                RULES
-                    .0
-                    .owner(current)
-                    .and_then(|entry| entry.with_text(current, name, value))
-                    .unwrap_or_else(|| panic!("no property {name}={value} on {current:?}"))
-            })
-        };
-        let adapted = with_given(self.adapt(pos, with_given(state)));
+        let mut given_sides = Given::default();
+        let listed = given.iter().fold(state, |current, (name, value)| {
+            match Direction::from_name(name) {
+                Some(Direction::Up) => given_sides.up = true,
+                Some(side) => given_sides.sides.insert(side),
+                None => {}
+            }
+            RULES
+                .0
+                .owner(current)
+                .and_then(|entry| entry.with_text(current, name, value))
+                .unwrap_or_else(|| panic!("no property {name}={value} on {current:?}"))
+        });
         let set = self.message(MessageBody::Set {
+            kind: WriteKind::Adapt { given: given_sides },
             pos,
-            state: adapted,
+            state: listed,
             flags: NON_STRICT,
             limit: CASCADE_LIMIT,
         });
         let follow_up = self.message(MessageBody::Update(UpdateRequest::Around {
             source: pos,
-            block: BlockFacts::<TestKinds>::block_of(&self.facts, adapted),
+            block: BlockFacts::<TestKinds>::block_of(&self.facts, listed),
             skip: None,
         }));
         self.step(Phase::Ingress, &[set, follow_up]);
@@ -309,6 +270,7 @@ impl World {
 
     fn strict(&mut self, pos: BlockPos, state: BlockStateId) {
         let set = self.message(MessageBody::Set {
+            kind: WriteKind::Set,
             pos,
             state,
             flags: STRICT,
@@ -324,7 +286,8 @@ impl World {
             .owner(default)
             .and_then(|entry| entry.with_text(default, "facing", "north"))
             .unwrap_or(default);
-        let place = self.message(MessageBody::Place {
+        let place = self.message(MessageBody::Set {
+            kind: WriteKind::Place,
             pos,
             state: facing_north,
             flags: BlockUpdateFlags::ALL,

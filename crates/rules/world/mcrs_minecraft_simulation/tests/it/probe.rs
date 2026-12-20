@@ -1,5 +1,6 @@
 use mcrs_minecraft_block_behaviour::{
-    BlockBehaviour, BlockFacts, Movement, StepBlocks, StepSchedule, StepUpdates, StepWrites,
+    BlockBehaviour, BlockFacts, Given, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
+    StepWrites, WriteKind,
 };
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{
@@ -540,31 +541,39 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         self.nesting.fetch_sub(1, Ordering::Relaxed);
     }
 
-    fn placement_state(
+    fn resolve_placement(
         &self,
         state: BlockStateId,
         at: BlockPos,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Option<BlockStateId> {
-        let east = read(offset(at, Direction::East)).ok()?;
-        let west = read(offset(at, Direction::West)).ok()?;
-        Some(match state {
+    ) -> Result<Placement, Unavailable> {
+        let east = read(offset(at, Direction::East))?;
+        let west = read(offset(at, Direction::West))?;
+        let state = match state {
             B if east == A => C,
             A_OTHER if west == A => C,
             other => other,
-        })
+        };
+        let stays = if state == NEEDS_SUPPORT {
+            !ProbeFacts.is_air(read(offset(at, Direction::Down))?)
+        } else {
+            true
+        };
+        Ok(Placement { state, stays })
     }
 
-    fn can_place(
+    fn adapt_state(
         &self,
         state: BlockStateId,
         at: BlockPos,
+        given: Given,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<bool, Unavailable> {
-        if state != NEEDS_SUPPORT {
-            return Ok(true);
-        }
-        read(offset(at, Direction::Down)).map(|below| !ProbeFacts.is_air(below))
+    ) -> Result<BlockStateId, Unavailable> {
+        let east = read(offset(at, Direction::East))?;
+        Ok(match state {
+            B if east == A && !given.sides.contains(Direction::East) => C,
+            other => other,
+        })
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<ProbeKinds>>(
@@ -912,6 +921,7 @@ pub fn limited_set_message(
     message(
         counter,
         MessageBody::Set {
+            kind: WriteKind::Set,
             pos,
             state,
             flags: BlockUpdateFlags::from_bits_retain(flags),
@@ -988,7 +998,26 @@ pub fn neighbour_rule(at: BlockPos, actions: Vec<Action>) -> Rule {
 pub fn place_message(counter: u32, pos: BlockPos, state: BlockStateId) -> Message<ProbeKinds> {
     message(
         counter,
-        MessageBody::Place {
+        MessageBody::Set {
+            kind: WriteKind::Place,
+            pos,
+            state,
+            flags: BlockUpdateFlags::ALL,
+            limit: 512,
+        },
+    )
+}
+
+pub fn adapt_message(
+    counter: u32,
+    pos: BlockPos,
+    state: BlockStateId,
+    given: Given,
+) -> Message<ProbeKinds> {
+    message(
+        counter,
+        MessageBody::Set {
+            kind: WriteKind::Adapt { given },
             pos,
             state,
             flags: BlockUpdateFlags::ALL,

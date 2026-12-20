@@ -1,4 +1,5 @@
 use crate::movement::Movement;
+use crate::placement::{Given, Placement};
 use crate::step_blocks::StepBlocks;
 use crate::step_schedule::StepSchedule;
 use crate::step_updates::StepUpdates;
@@ -128,22 +129,23 @@ pub trait BlockBehaviour<K: Kinds>: Sync + Sized {
     ) {
     }
 
-    fn placement_state(
+    fn resolve_placement(
         &self,
         state: BlockStateId,
         _at: BlockPos,
         _read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Option<BlockStateId> {
-        Some(state)
+    ) -> Result<Placement, Unavailable> {
+        Ok(Placement { state, stays: true })
     }
 
-    fn can_place(
+    fn adapt_state(
         &self,
-        _state: BlockStateId,
+        state: BlockStateId,
         _at: BlockPos,
+        _given: Given,
         _read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<bool, Unavailable> {
-        Ok(true)
+    ) -> Result<BlockStateId, Unavailable> {
+        Ok(state)
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<K>>(

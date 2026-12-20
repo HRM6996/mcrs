@@ -2,7 +2,7 @@ use mcrs_minecraft_block::block_schema::PropertyValue;
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, ShapeId};
 use mcrs_minecraft_block::placement_filter::FaceTest;
 use mcrs_minecraft_block::side_height::SideHeight;
-use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
+use mcrs_minecraft_block_behaviour::{BlockBehaviour, Given, Placement, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_key::{block_keys::Block, block_tag_keys as tags};
 use mcrs_minecraft_core::{Axis, Direction, direction::DirectionSet};
 use mcrs_minecraft_registries::Registries;
@@ -121,6 +121,12 @@ impl Bits {
 }
 
 #[derive(Clone, Copy, Debug)]
+enum Evaluated {
+    State(BlockStateId),
+    NoEntry,
+}
+
+#[derive(Clone, Copy, Debug)]
 enum SubjectKind {
     WoodenFence,
     OtherFence,
@@ -144,22 +150,34 @@ pub struct SupportAndConnections {
 }
 
 impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
-    fn placement_state(
+    fn resolve_placement(
         &self,
         state: BlockStateId,
         at: BlockPos,
-        read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Option<BlockStateId> {
-        self.connections.initial_state(state, at, read)
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
+    ) -> Result<Placement, Unavailable> {
+        let state = self
+            .connections
+            .adapt(state, at, Given::default(), &mut read)?;
+        let stays =
+            self.support.can_stay(
+                state,
+                at,
+                |pos| {
+                    if pos == at { Ok(state) } else { read(pos) }
+                },
+            )?;
+        Ok(Placement { state, stays })
     }
 
-    fn can_place(
+    fn adapt_state(
         &self,
         state: BlockStateId,
         at: BlockPos,
+        given: Given,
         read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<bool, Unavailable> {
-        self.support.can_stay(state, at, read)
+    ) -> Result<BlockStateId, Unavailable> {
+        self.connections.adapt(state, at, given, read)
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<K>>(
@@ -236,16 +254,20 @@ impl BlockConnections {
         }
     }
 
-    pub fn initial_state(
+    pub fn adapt(
         &self,
         state: BlockStateId,
         at: BlockPos,
+        given: Given,
         read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Option<BlockStateId> {
+    ) -> Result<BlockStateId, Unavailable> {
         let Some(subject) = self.subject(state) else {
-            return Some(state);
+            return Ok(state);
         };
-        self.eval_state(subject, at, DirectionSet::default(), read)
+        Ok(match self.eval_state(subject, at, given, read)? {
+            Evaluated::State(adapted) => adapted,
+            Evaluated::NoEntry => state,
+        })
     }
 
     fn apply_update(
@@ -270,29 +292,44 @@ impl BlockConnections {
             }
             _ => return Some(state),
         }
-        self.eval_state(subject, at, kept, |pos| {
+        let given = Given {
+            sides: kept,
+            up: false,
+        };
+        match self.eval_state(subject, at, given, |pos| {
             if pos == neighbour_pos {
                 Ok(neighbour_state)
             } else {
                 read(pos)
             }
-        })
+        }) {
+            Ok(Evaluated::State(next)) => Some(next),
+            Ok(Evaluated::NoEntry) | Err(_) => None,
+        }
     }
 
     fn eval_state(
         &self,
         subject: Subject,
         at: BlockPos,
-        kept: DirectionSet,
+        given: Given,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Option<BlockStateId> {
-        match subject.kind {
+    ) -> Result<Evaluated, Unavailable> {
+        let mut failed = None;
+        let mut neighbour = |pos: BlockPos| match read(pos) {
+            Ok(state) => self.neighbour(state),
+            Err(error) => {
+                failed.get_or_insert(error);
+                Bits::default()
+            }
+        };
+        let code = match subject.kind {
             SubjectKind::WoodenFence | SubjectKind::OtherFence | SubjectKind::PaneOrBars => {
                 let mut mask = subject.value;
                 for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                    if !kept.contains(dir) {
+                    if !given.sides.contains(dir) {
                         let bit = 1u8 << i;
-                        let n = self.neighbour(read(at + dir.normal()).ok()?);
+                        let n = neighbour(at + dir.normal());
                         mask = if connects(subject.kind, n, dir) {
                             mask | bit
                         } else {
@@ -300,14 +337,14 @@ impl BlockConnections {
                         };
                     }
                 }
-                self.lookup(subject, mask)
+                mask
             }
             SubjectKind::Wall => {
-                let above = self.neighbour(read(at + Direction::Up.normal()).ok()?);
+                let above = neighbour(at + Direction::Up.normal());
                 let mut code = subject.value;
                 for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                    if !kept.contains(dir) {
-                        let n = self.neighbour(read(at + dir.normal()).ok()?);
+                    if !given.sides.contains(dir) {
+                        let n = neighbour(at + dir.normal());
                         let height = if connects(subject.kind, n, dir) {
                             SideHeight::Low
                         } else {
@@ -321,8 +358,11 @@ impl BlockConnections {
                         code = set_wall_side(code, i, wall_height(above, i));
                     }
                 }
-                code = set_wall_up(code, wall_up(code, above));
-                self.lookup(subject, code)
+                if given.up {
+                    code
+                } else {
+                    set_wall_up(code, wall_up(code, above))
+                }
             }
             SubjectKind::GateX | SubjectKind::GateZ => {
                 let sides = if matches!(subject.kind, SubjectKind::GateZ) {
@@ -331,19 +371,18 @@ impl BlockConnections {
                     [Direction::North, Direction::South]
                 };
                 let mut in_wall = false;
-                let mut unknown = false;
                 for dir in sides {
-                    match read(at + dir.normal()) {
-                        Ok(found) => in_wall |= self.neighbour(found).contains(Bits::WALL),
-                        Err(_) => unknown = true,
-                    }
+                    in_wall |= neighbour(at + dir.normal()).contains(Bits::WALL);
                 }
-                if unknown {
-                    return None;
-                }
-                self.lookup(subject, u8::from(in_wall))
+                u8::from(in_wall)
             }
+        };
+        if let Some(error) = failed {
+            return Err(error);
         }
+        Ok(self
+            .lookup(subject, code)
+            .map_or(Evaluated::NoEntry, Evaluated::State))
     }
 
     fn subject(&self, state: BlockStateId) -> Option<Subject> {

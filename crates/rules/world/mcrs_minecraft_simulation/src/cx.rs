@@ -7,6 +7,7 @@ use crate::region::Region;
 use crate::shard::{BlockShard, Env, KernelConfig, StepState};
 use mcrs_minecraft_block_behaviour::{
     BlockBehaviour, BlockFacts, Movement, StepBlocks, StepSchedule, StepUpdates, StepWrites,
+    WriteKind,
 };
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, Footprints, GameTick, SubTick, TickKey};
@@ -409,6 +410,7 @@ where
                 self.send(
                     stamp,
                     MessageBody::Set {
+                        kind: WriteKind::Set,
                         pos,
                         state,
                         flags,
@@ -424,43 +426,75 @@ where
         }
     }
 
-    pub(crate) fn place(
+    pub(crate) fn write(
         &mut self,
+        kind: WriteKind,
         pos: BlockPos,
         state: BlockStateId,
         flags: BlockUpdateFlags,
         limit: u16,
     ) {
+        if kind == WriteKind::Set {
+            self.set(pos, state, flags, limit);
+            return;
+        }
+        let body = MessageBody::Set {
+            kind,
+            pos,
+            state,
+            flags,
+            limit,
+        };
+        if self.task.is_some() {
+            let stamp = self.shard.clock.stamp(self.now);
+            self.defer(stamp, body);
+            return;
+        }
         match self.volume.access(SectionPos::from(pos)) {
-            Access::Write => {
-                let behaviour = self.behaviour;
-                let Some(state) = behaviour.placement_state(state, pos, |at| self.state(at)) else {
-                    bump(&mut self.out.report.refused_sets);
+            Access::Write => self.resolve_and_write(kind, pos, state, flags, limit),
+            Access::Read | Access::Foreign => {
+                let stamp = self.shard.clock.stamp(self.now);
+                self.send(stamp, body);
+            }
+            Access::Unloaded | Access::Outside => bump(&mut self.out.report.refused_placements),
+        }
+    }
+
+    fn resolve_and_write(
+        &mut self,
+        kind: WriteKind,
+        pos: BlockPos,
+        state: BlockStateId,
+        flags: BlockUpdateFlags,
+        limit: u16,
+    ) {
+        let behaviour = self.behaviour;
+        match kind {
+            WriteKind::Set => {
+                self.set(pos, state, flags, limit);
+            }
+            WriteKind::Place => {
+                let Ok(placement) = behaviour.resolve_placement(state, pos, |at| self.state(at))
+                else {
+                    bump(&mut self.out.report.refused_placements);
                     return;
                 };
-                let Ok(stays) = behaviour.can_place(state, pos, |at| {
-                    if at == pos { Ok(state) } else { self.state(at) }
-                }) else {
-                    bump(&mut self.out.report.refused_sets);
-                    return;
-                };
-                if self.set(pos, state, flags, limit) && !stays && self.state(pos) == Ok(state) {
+                let placed = placement.state;
+                if self.set(pos, placed, flags, limit)
+                    && !placement.stays
+                    && self.state(pos) == Ok(placed)
+                {
                     self.destroy(pos, true, limit);
                 }
             }
-            Access::Read | Access::Foreign => {
-                let stamp = self.shard.clock.stamp(self.now);
-                self.send(
-                    stamp,
-                    MessageBody::Place {
-                        pos,
-                        state,
-                        flags,
-                        limit,
-                    },
-                );
+            WriteKind::Adapt { given } => {
+                let Ok(adapted) = behaviour.adapt_state(state, pos, given, |at| self.state(at))
+                else {
+                    bump(&mut self.out.report.refused_placements);
+                    return;
+                };
+                self.set(pos, adapted, flags, limit);
             }
-            Access::Unloaded | Access::Outside => bump(&mut self.out.report.refused_sets),
         }
     }
 

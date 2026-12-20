@@ -41,11 +41,34 @@ applies them later in the tick. These defects followed:
 
 ### A placement is a write kind
 
-`BlockSetRequest` carries `WriteKind::Set` or `WriteKind::Place`, and the kernel gets a `Place`
-message for a placement. The kernel resolves the placed state when it applies the write: it
-calculates again each property that the neighbours give, from the world after the cascades of the
-earlier writes. Then it writes the state. If the support test of the block fails, the kernel breaks
-the block with its drop (PLC-TCK-001). The update flags keep only the bits of the game.
+`BlockSetRequest` and the kernel message `Set` carry one `WriteKind`, defined in
+`mcrs_minecraft_block_behaviour`. The kinds are `Set`, `Place` and `Adapt`. The kernel resolves the
+placed state when it applies the write: it calculates again each property that the neighbours give,
+from the world after the cascades of the earlier writes. Then it writes the state. If the support
+test of the block fails, the kernel breaks the block with its drop (PLC-TCK-001). The update flags
+keep only the bits of the game.
+
+`Adapt { given }` is a set without `strict` (CON-RUN-001). `given` lists the sides and the `up`
+property that the command gives. They keep their values, and the neighbours give the rest. A placement is an `Adapt` with no given side, followed by
+the support test (CON-RUN-006). Both kinds call the same function of the block behaviour.
+
+### One placement contract
+
+`BlockBehaviour::resolve_placement` takes the state, the target and a read that returns a `Result`.
+It returns `Placement { state, stays }`, or `Unavailable` when a read fails. A caller that gets
+`Unavailable` refuses the placement with no effect. `Cx::place` and the placement plugin call this
+one hook with the same read rule.
+
+- The hook reads every position that it needs, in a set that does not depend on the results
+  (PLC-LOD-001). The support evaluator tests each leaf once, with no short-circuit, and returns the
+  first error. The shape update path of the kernel short-circuits and treats an unreadable position as
+  "keeps".
+- The hook reads the target position as the resolved state, in the support test. The test describes
+  the block that stands there after the write, so both callers see the same test.
+- A state that the connection table does not hold keeps the state of the request. The evaluator
+  names this case `NoEntry`, so it is not an error of a read.
+- A refusal counts in `refused_placements`, not in `refused_sets`.
+- `Cx::place` inside a tile task defers the write to the serial commit, as `schedule_tick` does.
 
 The reasons:
 

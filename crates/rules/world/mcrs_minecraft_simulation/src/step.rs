@@ -189,19 +189,12 @@ where
         let sequence = message.stamp;
         match message.body {
             MessageBody::Set {
+                kind,
                 pos,
                 state,
                 flags,
                 limit,
-            } => {
-                self.set(pos, state, flags, limit);
-            }
-            MessageBody::Place {
-                pos,
-                state,
-                flags,
-                limit,
-            } => self.place(pos, state, flags, limit),
+            } => self.write(kind, pos, state, flags, limit),
             MessageBody::BlockTick {
                 pos,
                 block,

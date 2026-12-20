@@ -23,6 +23,7 @@ pub struct Destroyed {
 pub struct StepReport {
     pub unaccepted_ticks: u32,
     pub refused_sets: u32,
+    pub refused_placements: u32,
     pub unloaded_drops: u32,
     pub events_deferred: u32,
     pub events_left_by_bound: u32,
@@ -37,6 +38,7 @@ impl StepReport {
         let Self {
             unaccepted_ticks,
             refused_sets,
+            refused_placements,
             unloaded_drops,
             events_deferred,
             events_left_by_bound,
@@ -48,6 +50,7 @@ impl StepReport {
         let add = |count: &mut u32, more: u32| *count = count.saturating_add(more);
         add(&mut self.unaccepted_ticks, unaccepted_ticks);
         add(&mut self.refused_sets, refused_sets);
+        add(&mut self.refused_placements, refused_placements);
         add(&mut self.unloaded_drops, unloaded_drops);
         add(&mut self.events_deferred, events_deferred);
         add(&mut self.events_left_by_bound, events_left_by_bound);

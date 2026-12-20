@@ -1,4 +1,4 @@
-use mcrs_minecraft_block_behaviour::Movement;
+use mcrs_minecraft_block_behaviour::{Movement, WriteKind};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, SubTick};
 use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
@@ -51,12 +51,7 @@ impl<K: Kinds> UpdateRequest<K> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageBody<K: Kinds> {
     Set {
-        pos: BlockPos,
-        state: BlockStateId,
-        flags: BlockUpdateFlags,
-        limit: u16,
-    },
-    Place {
+        kind: WriteKind,
         pos: BlockPos,
         state: BlockStateId,
         flags: BlockUpdateFlags,
@@ -82,7 +77,6 @@ impl<K: Kinds> Message<K> {
     pub fn section(&self) -> SectionPos {
         let pos = match &self.body {
             MessageBody::Set { pos, .. }
-            | MessageBody::Place { pos, .. }
             | MessageBody::BlockTick { pos, .. }
             | MessageBody::FluidTick { pos, .. } => *pos,
             MessageBody::Event(event) => event.pos,

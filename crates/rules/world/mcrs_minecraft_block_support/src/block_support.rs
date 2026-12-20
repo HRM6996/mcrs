@@ -72,7 +72,6 @@ enum Part {
 struct Program {
     node: Node,
     tested: DirectionSet,
-    reads: DirectionSet,
 }
 
 #[derive(Clone, Debug)]
@@ -160,11 +159,7 @@ impl BlockSupport {
                     programs.push((
                         &filter.rule,
                         filter.tested_directions,
-                        Program {
-                            reads: directions_of(&node),
-                            node,
-                            tested,
-                        },
+                        Program { node, tested },
                     ));
                     programs.len() - 1
                 };
@@ -206,22 +201,7 @@ impl BlockSupport {
                 let below = read(at + Direction::Down.normal())?;
                 Ok(self.holds(subject, below, Part::Lower))
             }
-            Part::Whole | Part::Lower => {
-                let Some(program) = self.programs.get(usize::from(subject.program)) else {
-                    return Ok(false);
-                };
-                let mut unavailable = None;
-                for direction in program.reads {
-                    if let Err(error) = read(at + direction.normal()) {
-                        unavailable.get_or_insert(error);
-                    }
-                }
-                if let Some(error) = unavailable {
-                    return Err(error);
-                }
-                let void_air = self.void_air;
-                Ok(self.eval(subject, at, &mut |pos| read(pos).unwrap_or(void_air)))
-            }
+            Part::Whole | Part::Lower => self.eval(subject, at, Reads::Every, &mut read),
         }
     }
 
@@ -241,9 +221,9 @@ impl BlockSupport {
                     .programs
                     .get(usize::from(subject.program))
                     .is_some_and(|program| program.tested.contains(from));
-                !tested || self.eval(subject, at, &mut read)
+                !tested || self.eval_infallible(subject, at, &mut read)
             }
-            (Part::Lower, Direction::Down) => self.eval(subject, at, &mut read),
+            (Part::Lower, Direction::Down) => self.eval_infallible(subject, at, &mut read),
             (Part::Lower, Direction::Up) => {
                 self.holds(subject, read(at + Direction::Up.normal()), Part::Upper)
             }
@@ -268,37 +248,94 @@ impl BlockSupport {
             .is_some_and(|other| other.part == part && other.block == subject.block)
     }
 
-    fn eval(
+    fn eval_infallible(
         &self,
         subject: Subject,
         at: BlockPos,
         read: &mut impl FnMut(BlockPos) -> BlockStateId,
     ) -> bool {
-        self.programs
-            .get(usize::from(subject.program))
-            .is_some_and(|program| self.node(&program.node, at, read))
+        self.eval(subject, at, Reads::UntilDecided, &mut |pos| Ok(read(pos)))
+            .unwrap_or(false)
     }
 
-    fn node(
+    fn eval(
+        &self,
+        subject: Subject,
+        at: BlockPos,
+        reads: Reads,
+        read: &mut impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
+    ) -> Result<bool, Unavailable> {
+        let Some(program) = self.programs.get(usize::from(subject.program)) else {
+            return Ok(false);
+        };
+        let mut walk = Walk {
+            read,
+            reads,
+            failed: None,
+        };
+        let stays = self.node(&program.node, at, &mut walk);
+        match walk.failed {
+            Some(error) => Err(error),
+            None => Ok(stays),
+        }
+    }
+
+    fn node<R: FnMut(BlockPos) -> Result<BlockStateId, Unavailable>>(
         &self,
         node: &Node,
         at: BlockPos,
-        read: &mut impl FnMut(BlockPos) -> BlockStateId,
+        walk: &mut Walk<'_, R>,
     ) -> bool {
         match node {
             Node::True => true,
             Node::Leaf { at: offset, set } => {
                 let pos = offset.map_or(at, |direction| at + direction.normal());
-                let state = read(pos);
+                let state = match (walk.read)(pos) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        walk.failed.get_or_insert(error);
+                        return false;
+                    }
+                };
                 self.sets
                     .get(*set)
                     .is_some_and(|set| set.contains(state.index()))
             }
-            Node::Not(node) => !self.node(node, at, read),
-            Node::AnyOf(nodes) => nodes.iter().any(|node| self.node(node, at, read)),
-            Node::AllOf(nodes) => nodes.iter().all(|node| self.node(node, at, read)),
+            Node::Not(node) => !self.node(node, at, walk),
+            Node::AnyOf(nodes) => {
+                let mut any = false;
+                for node in nodes {
+                    any |= self.node(node, at, walk);
+                    if any && walk.reads == Reads::UntilDecided {
+                        break;
+                    }
+                }
+                any
+            }
+            Node::AllOf(nodes) => {
+                let mut all = true;
+                for node in nodes {
+                    all &= self.node(node, at, walk);
+                    if !all && walk.reads == Reads::UntilDecided {
+                        break;
+                    }
+                }
+                all
+            }
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    Every,
+    UntilDecided,
+}
+
+struct Walk<'a, R> {
+    read: &'a mut R,
+    reads: Reads,
+    failed: Option<Unavailable>,
 }
 
 fn part_of(entry: &BlockEntry, state: BlockStateId) -> Part {

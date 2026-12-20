@@ -1,6 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
 use bevy_ecs::schedule::SystemSet;
+use mcrs_minecraft_block_behaviour::WriteKind;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_voxel::SectionPos;
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -8,12 +9,6 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum VoxelUpdateSet {
     NetworkSync,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WriteKind {
-    Set,
-    Place,
 }
 
 #[derive(Message)]
