@@ -37,11 +37,12 @@ not a block item.
   position. Each packet carries the current state of its position.
 - **Open teleport**: a teleport that the client has not accepted.
 - **Placement**: the server changes the block at the target position.
-- **Place write**: the block write that a placement request gives to the block simulation of the tick
+- **Handling**: the server reads a request and runs the steps of PLC-ORD-001 that read no block
   (PLC-TCK-001).
-- **Requested state**: the state that a placement request gives to its place write. It comes from the
-  held item, the face, the cursor, the look and the block at the target position (sections 3 and 7). It
-  does not have the properties that step 12 of PLC-ORD-001 adds at the place write (PLC-TCK-003).
+- **Turn**: the point in the block simulation of the tick where the simulation reaches a request. The
+  steps that read a block run at the turn (PLC-TCK-001).
+- **Request order**: the order in which the server receives the break requests and the placement
+  requests of all players (PLC-TCK-001).
 - **Refusal**: the server does not change a block.
 - **Replaceable block**: a block that a placement can overwrite (PLC-TGT-002).
 - **Operator**: a player in the operator list of the server. Its permission level is 4 by default.
@@ -105,7 +106,7 @@ Experiment E49.
 the refresh. Only the content of the packets is required. A parity test must not count this repeated
 packet (kind: unspecified).
 
-This order is also true when the block simulation of the tick applies the place write (PLC-TCK-005).
+This order is also true when the placement occurs at the turn of the request (PLC-TCK-005).
 
 **PLC-PLA-002** (`black_box_confirmed`, wire). The server sends `block_update` when one block changes in
 a section. It sends `section_blocks_update` when more than one block in a section changes together.
@@ -325,8 +326,7 @@ and then one acknowledgement. An observer gets nothing.
 | The block is one of PLC-REF-002, and the player is not in creative mode with permission level 2 or more |
 | The other part of the block cannot go in its position (section 8) |
 
-The cases of support, of an entity and of the other part also apply at the place write (PLC-TCK-003).
-A place write whose target position changed after the request also gets this result (PLC-TCK-003).
+A refusal at the turn of the request also gets this result (PLC-TCK-001).
 
 **PLC-REF-002** (`source_suggested_black_box_confirmed`, semantic). A command block, a chain command
 block, a repeating command block, a structure block, a jigsaw block, a test block and a test instance
@@ -336,6 +336,12 @@ Experiment E44.
 
 **PLC-SUP-001** (`black_box_confirmed`, semantic). Some blocks need support from a neighbour. The rule of each block is block data, and section 11 (U2) states what remains
 unknown. `block-support.md` states the support test of some blocks (SUP-RUN-002).
+
+The support test reads the placed state at the target position, not the block that the placement
+replaces. A later shape update reads the same predicate with the placed block at the target position
+(`block-support.md`, SUP-RUN-002). Thus a block that passes the test does not break at the next shape
+update. The reference reads the old block at the target position. No vanilla block that a player can
+place has a support test that reads its own position, so the two readings give the same result.
 
 **PLC-ENT-001** (`source_suggested`, semantic). A placement is refused when the collision shape of the
 placed state overlaps the bounding box of a blocker. Contact alone is not an overlap. A spectator is never
@@ -390,16 +396,29 @@ order. The first check that refuses the request sets the result.
 
 PLC-HGT-004 is not a check. Its message comes after all the steps. Steps 2 and 3 send the same packets, so a client cannot see
 their order. The same is true of the two checks in step 6, except for the message of DEV-1, and of steps
-8 to 15. Experiment E45.
+8 to 15. Experiment E45. PLC-ORD-002 states where each step runs.
 
-Steps 12, 13 and 14 run at the place write (PLC-TCK-003). The other steps run when the server handles
-the request (PLC-TCK-001). Thus step 15 runs before steps 12 to 14. A client cannot see this change of
-order, for these reasons:
+**PLC-ORD-002** (`design`, deviation, confidence high). The steps of PLC-ORD-001 run in two places
+(PLC-TCK-001). Each place keeps the order of PLC-ORD-001.
 
-- A refusal in each of steps 12 to 15 gives a refresh and one acknowledgement to the placer, and
+- At the handling: steps 1 to 7, step 9 and step 11. Step 8 also runs here, except the test of
+  PLC-INV-003. Thus the empty hand, the cooldown and the absent component of PLC-INV-010 refuse at the
+  handling.
+- At the turn: the test of PLC-INV-003 in step 8, step 10, and steps 12 to 15.
+
+A step at the handling reads no block, with one exception: step 7 reads the clicked block (DEV-9). Each
+step at the turn reads a block, or the target position that step 10 selects.
+
+Thus step 9 and step 11 can refuse a request before the test of PLC-INV-003, and step 11 can refuse it
+before step 10. The order of the other steps does not change. The packets do not show this change:
+
+- A refusal in each of steps 8 to 15 gives a refresh and one acknowledgement to the placer, and
   nothing to an observer.
 - The message of PLC-HGT-004 does not depend on the step that refuses the request.
-- Step 15 reads only the target position, and the place write does not change the target position.
+
+One result can show it. A refusal of step 9 or step 11 starts the use of a held item with the
+`minecraft:consumable` component, and a refusal of PLC-INV-003 does not (PLC-INV-009). Section 10
+(DEV-10) states this case.
 
 ### 4.7 Positions that are not loaded
 
@@ -413,7 +432,8 @@ order, for these reasons:
 When one of these positions is in a section that is not *loaded* (`block-simulation.md`,
 SIM-SET-003), the server refuses the request. The block does not change. The placer gets one
 acknowledgement. The placer also gets a `block_update` for each position of the refresh that is
-loaded. This is also true when the position is not loaded at the place write (PLC-TCK-003).
+loaded. The server tests each position when a step reads it, at the handling or at the turn
+(PLC-ORD-002).
 
 The set of positions does not depend on the result of a read. For example, a gate reads both sides
 across its axis, also when the first side holds a wall. A position outside the vertical extent of the
@@ -423,37 +443,71 @@ The server never reads a position that is not loaded as air. Such a read can giv
 disagrees with the real neighbour. No shape update corrects that state when the section loads later.
 Section 10 (DEV-5) states the difference of the reference.
 
-### 4.8 Block writes earlier in the same tick
+### 4.8 Several requests in one tick
 
-**PLC-TCK-001** (`design`, deviation, confidence high). In one tick, the server handles each break
-request before each placement request. Requests of one kind keep the order of their arrival, also
-across players.
+**PLC-TCK-001** (`source_suggested_black_box_confirmed`, semantic, confidence high). The request order
+is the order of arrival at the server. This is true across players, and across break requests and
+placement requests. A break request does not go before a placement request that arrived earlier. The
+requests of one player keep the order of the packets on its connection.
 
-When the server handles a placement request, steps 1 to 11 and step 15 of PLC-ORD-001 run. These steps
-read the positions of PLC-LOD-001 after these block writes:
+The server processes a placement request in two places:
 
-- each block write of the previous ticks;
-- each position that a break request of this tick sets;
-- each place write of an earlier placement request of this tick, as PLC-TCK-006 states.
+1. At the handling, the steps of PLC-ORD-002 that read no block run. A refusal there ends the request,
+   and the request has no turn.
+2. At the turn, the other steps run, in the order of PLC-ORD-002. When no step refuses the request, the
+   placement occurs.
 
-These steps do not read the cascades of these writes. When these steps do not refuse the request, the
-request gives a place write at the target position. Section 10 (DEV-6) states the differences of the
-reference.
+The turn uses these values from the handling:
 
-The block simulation of the tick applies the block writes of the break requests and the place writes in
-the same order. Each write completes with its cascades before the next write starts.
+- the clicked position, the face, the cursor and the hand of the request;
+- the held item;
+- the look, the sneak, the game mode and the permission level of the placer;
+- the box of the placer (PLC-TCK-004).
+
+The block simulation of the tick reaches the turns in the request order. A break request has a turn in
+the same order (`block-breaking.md`, BRK-TCK-001). At the turn of a request, each step reads the world
+after the turn of each earlier request of the tick and its cascades. The placement then completes with
+its cascades before the next turn starts. The turns of a tick come before the scheduled block ticks of
+that tick (`block-simulation.md`, SIM-TICK-001, SIM-TICK-002).
+
+The reference completes each request with its cascades before the next request starts, so it gives the
+same result. Section 10 states the differences that remain: the clicked block of step 7 (DEV-9), the
+order of steps 9 and 11 (DEV-10), and the held item (DEV-11).
+
+When a step at the turn refuses the request, the result is the refusal of PLC-REF-001:
+
+- No block changes, and no item drops.
+- The held item does not change (PLC-TCK-007).
+- An observer gets no `sound` and no `swing_animation`.
+- The placer gets a refresh and one acknowledgement. The placer also gets the message of PLC-HGT-004
+  before the refresh when its conditions are true.
+
+For example, two players click the top face of one `oak_slab[type=bottom]` at P with `oak_slab`, in
+one tick. The first turn makes `oak_slab[type=double]` at P. At the second turn, the double slab at P
+is not replaceable (PLC-TGT-003). Thus the target position is P + up, and `oak_slab[type=bottom]` goes
+there. Experiment E61.
+
+In a second example, dirt is at P and `short_grass` is at P + up. One player breaks the dirt and then
+places stone on the top face of the short grass, in one tick. The cascade of the break removes the short
+grass. At the turn of the placement, P + up holds air, so the stone goes to P + up.
+
+Observed (`block-connections.md`, E13). `snow[layers=8]` stands on stone. One player breaks the stone
+and then places a torch on the top face of the snow, with no tick between the requests. The cascade of
+the break removes the snow. The reference refuses the torch. The positions of the stone, of the snow
+and above the snow hold air, and no item drops. At the turn, the clicked position holds air, so it is
+the target position, and the torch has no support below it. In the same experiment, one player places
+a torch on the top face of stone and then breaks the stone. The torch breaks and drops one item.
 
 **PLC-TCK-002** (`black_box_confirmed`, semantic, confidence high). After the tick, a placed block of
 `block-connections.md` has the connections that its rules give from the neighbours after the tick. This
-is also true when a cascade of an earlier write changes a neighbour after the server handles the
-request. Each neighbour of the placed block also has the connections that its rules give after the
-tick.
+is also true when a cascade of an earlier request changes a neighbour. Each neighbour of the placed
+block also has the connections that its rules give after the tick.
 
 Observed (`block-connections.md`, E13). Stone is at P + E. The game is frozen, so game time does not
 advance, and no block tick, fluid tick or random tick runs between the requests (SIM-TICK-002,
 SIM-TICK-004). The experiment does not record the server tick of each request. The result does not
 need one server tick, because the reference completes each request with its cascades before the next
-request (DEV-6). The subject is `oak_fence` at P:
+request (PLC-TCK-001). The subject is `oak_fence` at P:
 
 - One player breaks the stone and then places the fence. The fence gets `east=false`. An `oak_fence`
   at P + W gets `east=true`.
@@ -468,83 +522,47 @@ request (DEV-6). The subject is `oak_fence` at P:
 The rule rests on the fence. For the other subjects of `block-connections.md`, it is `derived` from
 CON-RUN-002 and CON-RUN-003.
 
-**PLC-TCK-003** (`source_suggested_black_box_confirmed`, semantic, confidence high). At the place write,
-steps 12, 13 and 14 of PLC-ORD-001 run. They read the state after each earlier write of the tick and
-its cascades:
-
-- Step 12 calculates the placed state, with each property that the neighbours give
-  (`block-connections.md`, CON-RUN-006).
-- Step 13 tests the support of the placed state (PLC-SUP-001).
-- Step 14 tests the collision shape of the placed state, with its connections, against the blockers
-  (PLC-ENT-001, PLC-TCK-004).
-
-Before step 12, the place write compares two states of the target position:
-
-- the state that steps 1 to 11 and step 15 of the request read there (PLC-TCK-001, PLC-TCK-006);
-- the state there after each earlier write of the tick and its cascades.
-
-The comparison uses the block and each property. When the two states differ, the place write is
-refused, and steps 12, 13 and 14 do not run. Section 10 (DEV-8) states the difference of the reference.
-
-When the comparison or one of these steps refuses the placement, the result is the refusal of
-PLC-REF-001:
-
-- No block changes, and no item drops.
-- The held item does not change.
-- An observer gets no `sound` and no `swing_animation`.
-- The placer gets a refresh and one acknowledgement. The placer also gets the message of PLC-HGT-004
-  before the refresh when its conditions are true.
-
-The support test of step 13 reads the placed state at the target position, not the block that the
-placement replaces. A later shape update reads the same predicate with the placed block at the target
-position (`block-support.md`, SUP-RUN-002). Thus a block that passes the test does not break at the
-next shape update. The reference reads the old block at the target position. No vanilla block that a
-player can place has a support test that reads its own position, so the two readings give the same
-result.
-
-Observed (`block-connections.md`, E13). `snow[layers=8]` stands on stone. One player breaks the stone
-and then places a torch on the snow, with face up and no tick between the requests. The cascade of the
-break removes the snow. The reference refuses the torch. The positions of the stone, of the snow and
-above the snow hold air, and no item drops. Under PLC-TCK-001, the target position is above the snow,
-because the snow is in place when the server handles the request. At the place write, the support test
-reads air below the torch, so the result is the same.
-
 **PLC-TCK-004** (`source_suggested`, client agreement, confidence medium). Step 14 tests the box of the
-placer after each movement of the placer that arrives before the request. A movement that arrives after
-the request does not move this box. The vanilla client sends `use_item_on` before the movement of the
-same client tick, and it predicts the placement with the position before that movement. A different box
-can make the client show a block that the server refuses, or the reverse. For each other blocker, the
-test reads its box at the end of the previous tick or after the movements of this tick. This choice is
-unspecified. Experiment E60.
+placer at the handling. This box includes each movement of the placer that arrives before the request.
+A movement that arrives after the request does not move this box, also when it arrives before the turn.
+The vanilla client sends `use_item_on` before the movement of the same client tick, and it predicts the
+placement with the position before that movement. A different box can make the client show a block
+that the server refuses, or the reverse. For each other blocker, the test reads its box at the turn.
+That box is the box at the end of the previous tick or the box after the movements of this tick. This
+choice is unspecified. Experiment E60.
 
 **PLC-TCK-005** (`design`, semantic, confidence high). The server sends the response to a placement
-request in the tick in which it handles the request, after the place write of the request. The placer
-gets the packets of PLC-PLA-001 in their order: a refresh, the new state of each changed block, and one
-acknowledgement. A refusal at the place
-write gives the packets of PLC-REF-001. An observer gets the `sound` and the `swing_animation` of
-PLC-PLA-003 only when the place write changes the block.
+request in the tick in which it handles the request. For a request with a turn, the response comes
+after the turn. The placer gets the packets of PLC-PLA-001 in their order: a refresh, the new state of
+each changed block, and one acknowledgement. A refusal at the handling or at the turn gives the packets
+of PLC-REF-001. An observer gets the `sound` and the `swing_animation` of PLC-PLA-003 only when the turn
+changes the block.
 
-The refresh of a request with a place write carries the state after that write and its cascades, or a
-later state of the same tick. The refresh of a request with no place write carries the state when the
-server handles the request, or a later state of the same tick. The choice between these states is
-unspecified. For each position, a packet of a tick never carries a state that is older than the state
-in an earlier packet of the tick. Thus, after the acknowledgement, the client of the placer holds the
-state of the server at each position of the refresh.
+The refresh of a request with a turn carries the state after that turn and its cascades, or a later
+state of the same tick. The refresh of a request with no turn carries the state at the handling, or a
+later state of the same tick. The choice between these states is unspecified. For each position, a
+packet of a tick never carries a state that is older than the state in an earlier packet of the tick.
+Thus, after the acknowledgement, the client of the placer holds the state of the server at each position
+of the refresh.
 
-**PLC-TCK-006** (`design`, deviation, confidence high). Steps 1 to 11 and step 15 of a placement request
-read the requested state of each earlier place write of the tick at its target position. They read it as
-if the place write had already set it. This is also true of the other part of a block with two parts
-(section 8). These steps do not read the cascade of the earlier place write (PLC-TCK-001).
+The use of the held item follows the result of the turn (PLC-TCK-007). The use of a consumable item
+(PLC-INV-009) starts in the tick of the response. It can end one tick later than in the reference.
+That tick is unspecified.
 
-The place write of the request carries the state that these steps read at its target position. The
-place write compares it with the state at the target position, as PLC-TCK-003 states. The server does
-not handle a request again when an earlier place write of the tick is refused. Section 10 (DEV-7) states
-the difference of the reference.
+**PLC-TCK-007** (`design`, deviation, confidence medium). Outside creative mode, the server takes one
+item from the held stack at the handling, when the steps at the handling do not refuse the request. A
+later request and each other packet of the tick read the stack without this item. When the turn places
+the block, the placement uses this item (PLC-INV-006). When the turn refuses the request, the item goes
+back:
 
-For example, two players click the top face of one `oak_slab[type=bottom]` at P with `oak_slab`, in one
-tick. The first request has the requested state `oak_slab[type=double]` at P. The second request reads
-this double slab at P, which is not replaceable (PLC-TGT-003). Thus its target position is P + up, and
-its requested state is `oak_slab[type=bottom]`. Experiment E61.
+- to the slot of the hand, when that slot holds the empty stack or an alike stack with room
+  (INV-INS-001);
+- else into the player inventory by the insert rule (INV-INS-001). An item that finds no room becomes
+  an item entity at the placer (IEN-SPN-001).
+
+The slot packets of INV-SYN-003 then give the slot after the tick to the client. The other results of
+the use of the item also come from the result of the turn. An example is the cooldown of the
+`minecraft:use_cooldown` component. Section 10 (DEV-11) states the difference of the reference.
 
 ## 5. The use of the clicked block
 
@@ -854,91 +872,65 @@ checks the sequence, so BRK-SEQ-005 breaks the block. Experiment E46.
 - **Bug reference**: none.
 - **Test**: a differential test sends no request whose positions are not loaded.
 
-**DEV-6.**
+**DEV-9.**
 
-- **Rule**: PLC-TCK-001.
-- **Reference**: the server handles the requests of all players in the order of arrival. Each request
-  completes with its cascades before the next request starts. Thus each step of a placement reads the
-  state after the cascades of each earlier request. A placement that arrives before a break request
-  reads the block before the break. Two cases give a different result:
-  - One player places a torch on stone and then breaks the stone. The torch breaks and drops one item
-    (`block-connections.md`, E13).
-  - `snow[layers=8]` stands on stone. One player breaks the stone and then places dirt on the snow,
-    with face up. The cascade of the break removes the snow, so the clicked position is replaceable.
-    The dirt goes to the position of the snow.
-- **Reason**: a request of a tick does not run the cascades of other requests. The block simulation of
-  the tick applies the writes of all requests, each with its cascades. Steps 12 to 14 run at the place
-  write (PLC-TCK-003), so the placed state, the support and the entities agree with the reference. Requests
-  of two players in one tick are a race also in the reference, so a player cannot depend on their order.
-- **Visible to the client**: yes, rarely. In the first case, the break comes first. The position of
-  the stone is then replaceable (PLC-TGT-001), so the torch goes to that position. In the second case,
-  the snow is in place when the server handles the request, so the dirt goes above the snow. In normal
-  play, the first case needs a placement and a break of the same block or of its support in one tick.
-  The second case needs a break whose cascade changes the clicked position or the adjacent position, and
-  then a placement on that position in the same tick.
+- **Rule**: PLC-ORD-002.
+- **Reference**: step 7 reads the clicked block after each earlier request of the tick and its cascades
+  (PLC-TCK-001). These cases give a different result:
+  - One player places a chest at P and then clicks a face of P with a block item, in one tick and with
+    no sneak. The reference opens the chest, and no block is placed.
+  - A lever is at P. One player breaks the lever and then clicks P with a block item, in one tick. The
+    reference reads air at P, so the block goes to P.
+- **Reason**: step 7 is the use of each block, and this document does not state it (PLC-INT-001). The
+  use runs at the handling, with the block at the clicked position before the turns of the tick.
+- **Visible to the client**: yes, rarely. In the first case, P holds air at the handling, so no block
+  acts. At the turn, the chest at P is not replaceable, so the block goes to the adjacent position. In
+  the second case, the lever acts at the handling, and no block is placed. Each case needs an earlier
+  request of the same tick, or its cascade, that changes the clicked block of a later request. The
+  clicked block must act in one of the two states and not in the other. With sneak and an item in a
+  hand, the clicked block never acts (PLC-INT-002), so the result is the same.
 - **Bug reference**: none.
-- **Test**: a differential test does not compare the step of E13 that places a torch on stone and then
-  breaks the stone. Another differential test sends a break request and then a placement request in one
-  tick. The cascades of the break do not change the clicked position or the adjacent position of the
-  placement.
+- **Test**: a differential test sends no placement request whose clicked block an earlier request of the
+  same tick changes, unless the placer sneaks with an item in a hand.
 
-**DEV-7.**
+**DEV-10.**
 
-- **Rule**: PLC-TCK-006.
-- **Reference**: each request completes before the next request starts (DEV-6). When the reference
-  refuses an earlier placement, a later request reads the old block at that position. These cases give
-  a different result:
-  - Stone is at S, `snow[layers=8]` is at S + up, and stone is at S + 2up + E. One player breaks the
-    stone at S and places a torch on the top face of the snow. A second player then places dirt on the
-    west face of the stone at S + 2up + E, in the same tick. The reference refuses the torch, because the
-    cascade of the break removes the snow and the torch has no support. The dirt goes to S + 2up.
-  - One player places a block at P and then clicks the top face of that block, in the same tick. The
-    reference refuses the first placement, for example because the cascade of an earlier break removes
-    its support. The second request reads the old block at P, which is replaceable, so the second block
-    goes to P.
-  - Two players click the top face of one bottom slab at P, in the same tick. A blocker in the upper
-    half of P refuses the double slab. The second request reads the bottom slab again and requests the
-    double slab at P, and the blocker refuses it too. Only the bottom slab is at P.
-- **Reason**: steps 1 to 11 and step 15 of a request run before the place writes of the tick, so they
-  cannot know that an earlier place write is refused. Most place writes are not refused. For them, the
-  requested state gives the result of the reference. When a request reads the old block instead, two
-  place writes can target one position, and the comparison of PLC-TCK-003 refuses the second.
-- **Visible to the client**: yes, rarely. In the first case, the dirt request reads the requested torch
-  at S + 2up, which is not replaceable, so the server refuses the dirt. Then the place write of the torch
-  is refused, because the cascade of the break removes the snow. S + 2up holds air. In the second case,
-  the second block goes to P + up when it needs no support, and P holds the old block. In the third case, a second bottom slab goes to
-  P + up when the blocker is not in P + up. Each case needs an earlier place write that is refused, and
-  a later request of the same tick that reads its target position. The refresh of each request gives the
-  true state to the placer.
+- **Rule**: PLC-ORD-002.
+- **Reference**: the test of PLC-INV-003 runs before step 9 and step 11. Its refusal does not start the
+  use of a consumable item (PLC-INV-009). A refusal of step 9 or step 11 starts it.
+- **Reason**: step 9 and step 11 read no block, so they run at the handling. The test of PLC-INV-003
+  reads the clicked block, so it runs at the turn (PLC-TCK-001).
+- **Visible to the client**: yes, only for an item that a command or a data pack makes. The item has the
+  `minecraft:consumable` component and a `minecraft:can_place_on` component that fails in adventure
+  mode. Its block is a block of PLC-REF-002, or a block that the enabled features do not enable. The
+  reference refuses the request with no use of the item. mcrs refuses it at step 9 or step 11, and the
+  use of the item starts. No vanilla item has these components together.
 - **Bug reference**: none.
-- **Test**: a differential test does not send a placement request that reads the target position of an
-  earlier placement request of the same tick, when the earlier request can be refused at its place write.
+- **Test**: a differential test gives no such item.
 
-**DEV-8.**
+**DEV-11.**
 
-- **Rule**: PLC-TCK-003.
-- **Reference**: there is no comparison at the place write. Each request reads its target position after
-  the cascades of each earlier request. These cases give a different result:
-  - Dirt is at P, and `short_grass` is at P + up. One player breaks the dirt and places stone on the top
-    face of the short grass, in the same tick. In each order of the two requests, the reference puts the
-    stone at P + up. When the break comes first, its cascade removes the short grass, and the request reads
-    air at P + up, which is replaceable.
-  - `tall_grass` is at P and P + up. One player places stone on the upper part. A second player places
-    stone on the lower part, in the same tick. The first placement removes the lower part
-    (PLC-TGT-004). The second request reads air at P, and the stone goes to P.
-- **Reason**: the requested state can depend on the block at the target position (PLC-TGT-003,
-  PLC-STA-005). A cascade can change that block after the request reads it. Without the comparison, the
-  place write can set a state that the request calculated for another block, for example a double slab
-  where the cascade removed the slab.
-- **Visible to the client**: yes, rarely. In both cases, the request reads the old replaceable block, so
-  its target position does not change. The cascade of the earlier write sets air at the target position,
-  so the place write is refused. Each case needs a cascade of an earlier write of the same tick that
-  changes the target position of a later placement. Step 12 adds only the properties of
-  `block-connections.md` (CON-RUN-006), and no block of PLC-TGT-003 has such a property. Thus an
-  earlier place write at the same target position does not give this refusal in this version.
+- **Rule**: PLC-TCK-007.
+- **Reference**: each request completes before the next packet. Thus a placement uses its item before a
+  later packet of the tick reads the stack, and a refused placement keeps its item for a later packet.
+  These cases give a different result:
+  - The held stack holds N items, and the placer sends more than N placement requests in one tick. The
+    turn refuses one of the first N requests. The reference places a block for request N + 1, with the
+    item that the refused request kept. mcrs refuses request N + 1 as an empty hand (PLC-REF-001).
+  - The turn refuses a placement, and a later packet of the same tick reads the held stack, for example
+    a drop of an item or a click in a menu. That packet reads one item less than in the reference.
+  - The held block item has the `minecraft:use_cooldown` component. The reference starts the cooldown at
+    the first placement, so a later request of the same tick with the item gets the cooldown refusal of
+    step 8. In mcrs, the cooldown starts after the turn, so the later request can place a block.
+- **Reason**: the result of a turn is not known when the server handles the later packets of the tick.
+  When the server takes the item at the handling, two requests cannot use one item. The turn refuses
+  only a small part of the requests that pass the handling.
+- **Visible to the client**: yes, rarely. Each case needs a refusal at the turn, or a block item with a
+  cooldown, and a later packet of the same tick that reads the held stack.
 - **Bug reference**: none.
-- **Test**: a differential test sends no placement request whose target position a cascade of an
-  earlier write of the same tick changes.
+- **Test**: in one tick, a differential test sends no more placement requests than the held stack
+  holds. After a placement request, it sends no other packet that reads the held stack in the same tick.
+  It gives no `minecraft:use_cooldown` component to a block item.
 
 ## 11. Unresolved
 
@@ -966,7 +958,7 @@ Each item names the experiment that decides it.
 - **U12**: a `moving_piston` at the clicked position changes to air in the one tested case. This looks
   like an accident, and this document does not state it.
 - **U15**: a command that sets a block in the same tick as a placement request. PLC-TCK-001 states only
-  the writes of break requests and placement requests. The reference runs a chat command between two
+  the turns of break requests and placement requests. The reference runs a chat command between two
   ticks, as a task outside the queue of the requests (`block-simulation.md`, SIM-TICK-001). Experiment
   E59.
 - **U13**: an experiment places a block on an armor stand, a minecart, a boat, an end crystal and a falling
@@ -1005,5 +997,5 @@ A mob that `kill` removes stays a blocker for about one second. Use a new positi
 | E57 | Put each entity at the centre of the target position, and send a request. Read the entity position with `data get entity` before the request. | U13, PLC-ENT-001 |
 | E58 | Load a data pack with the block tag `test:base` that holds stone. Give a stack with `can_place_on` for `#test:base`. Remove the tag, and run `reload`. In adventure mode, send a request on stone. | U14 |
 | E60 | Freeze the game. Put the placer so that its box overlaps the target position. Send `use_item_on` with dirt, and then a movement that moves the box out of the target position, with no tick between them. Read the block. Do it again with the movement first. | PLC-TCK-004 |
-| E61 | Freeze the game. Two players click the top face of one `oak_slab[type=bottom]` with `oak_slab`, with no tick between the requests. Read the block at the slab and above it. Then set stone at P. One player places dirt on the top face of the stone, and then dirt on the top face of P + up, with no tick between the requests. Read the blocks at P + up and P + 2up. | PLC-TCK-006 |
+| E61 | Freeze the game. Two players click the top face of one `oak_slab[type=bottom]` with `oak_slab`, with no tick between the requests. Read the block at the slab and above it. Then set stone at P. One player places dirt on the top face of the stone, and then dirt on the top face of P + up, with no tick between the requests. Read the blocks at P + up and P + 2up. | PLC-TCK-001 |
 | E59 | Freeze the game. Send a chat command `setblock` that removes stone at P + E. Without a tick between them, place `oak_fence` at P. Read the fence. Do it again with the placement first. | U15 |

@@ -44,6 +44,7 @@ reactions of blocks.
   drops, or when the main-hand item is a correct tool for the block (BRK-PRG-003).
 - **Survival break**: a break that a dig, or a start action with a rate of 1 or more, causes.
 - **Main-hand item**: the item stack in the selected hotbar slot.
+- **Handling**, **turn**, **request order**: as `block-placing.md`, section 0.1, defines them.
 
 ### 0.2 Provenance
 
@@ -126,7 +127,8 @@ observer gets the new block state while its client holds the chunk.
 
 **BRK-BRK-007** (`source_suggested_black_box_confirmed`, semantic). The server handles a request
 between two ticks. In the next tick, it sends the changed block states, and then the acknowledgement.
-The server sends the `block_update` of a refusal when it handles the request.
+The server sends the `block_update` of a refusal when it handles the request. A refusal at the turn
+(BRK-TCK-001) sends it after the turn, in the same tick.
 
 **BRK-BRK-008** (`black_box_confirmed`, semantic). Bedrock, barrier, end portal frame, structure void,
 light, moving piston, nether portal and end portal break like any other block.
@@ -379,6 +381,29 @@ translation key `disconnect.packetError`. The block breaks before the connection
 one section, the breaker gets the packet of BRK-BRK-002 for each section, and then one
 acknowledgement. The order of the sections is not specified. An observer gets the `level_event` of
 each break in the order of the requests, and then the block states.
+
+**BRK-TCK-001** (`source_suggested_black_box_confirmed`, semantic, confidence high). Break requests
+and placement requests of one tick take their places in one request order (`block-placing.md`,
+PLC-TCK-001). The server processes a break request in two places:
+
+1. At the handling, the steps of BRK-ORD-001 that read no block run. These steps are reach, the height
+   limit, spawn protection, the world border, the held item (BRK-REF-002) and the game mode. A refusal
+   there ends the request, and the request has no turn.
+2. At the turn, each step that reads the block at the position runs. These steps are the operator
+   blocks (BRK-REF-003, BRK-REF-004), the cases of section 3.3, the other part (section 4), the drops
+   (section 5) and the old state in `level_event`. In survival mode, each step of section 7 that a
+   request runs and that reads the block also runs at the turn.
+
+At the turn, these steps read the world after the turn of each earlier request of the tick and its
+cascades. The break then completes with its cascades before the next turn starts. The steps at the turn
+come after the steps at the handling in BRK-ORD-001, so the order of the checks does not change. The
+reference completes each request with its cascades before the next request starts, so it gives the
+same result.
+
+For example, one player places stone at P and then breaks P, in one tick. At the turn of the break, P
+holds stone, so the stone breaks. Observed (`block-connections.md`, E13): one player places a torch on
+the top face of stone and then breaks the stone, with no tick between the requests. The torch breaks
+and drops one item.
 
 ## 7. Survival mode
 
