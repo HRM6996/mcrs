@@ -7,6 +7,7 @@ pub enum RequestPurpose {
     Close = 3,
     Creative = 4,
     Pick = 5,
+    SetSlot = 6,
 }
 
 impl RequestPurpose {
@@ -24,6 +25,7 @@ impl RequestPurpose {
             Self::Close,
             Self::Creative,
             Self::Pick,
+            Self::SetSlot,
         ]
         .into_iter()
         .find(|purpose| purpose.serial() == serial)
