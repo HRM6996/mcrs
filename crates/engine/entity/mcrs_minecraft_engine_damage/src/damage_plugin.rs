@@ -1,27 +1,72 @@
 use bevy_app::App;
 use bevy_app::FixedUpdate;
 use bevy_app::Plugin;
+use bevy_app::Update;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::resource_exists_and_changed;
 use bevy_ecs::system::IntoSystem;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
-use mcrs_minecraft_engine_tick::{GameTickSystems, TickSet};
+use mcrs_minecraft_engine_tick::{
+    CommandSettle, GameTickSystems, SettleSet, TickSet, tick_runs_normally,
+};
 use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::DamageSet;
 use crate::Damaged;
 use crate::Died;
+use crate::HealthRequest;
 use crate::PendingHits;
 use crate::RespawnRequest;
 use crate::apply_hits::ApplyOrder;
-use crate::apply_hits::apply_hits;
+use crate::apply_hits::{apply_command_hits, apply_hits};
 use crate::bake_damage_types::bake_damage_types;
-use crate::pending_hits::has_pending_hits;
-use crate::vitals_countdown::VitalsWork;
-use crate::vitals_countdown::has_vitals_work;
-use crate::vitals_countdown::tick_vitals;
-use crate::vitals_countdown::track_inserted_vitals;
+use crate::count_timers::{count_player_timers, count_timers, has_other_timers, has_player_timers};
+use crate::health::TimerWork;
+use crate::health_request::{apply_health_requests, has_health_requests};
+use crate::pending_hits::{CommandHits, has_command_hits, has_pending_hits};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HealthRequestPlugin;
+
+impl Plugin for HealthRequestPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<HealthRequest>();
+        app.add_systems(
+            Update,
+            apply_health_requests
+                .run_if(has_health_requests)
+                .in_set(DamageSet::FrameRequests),
+        );
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HurtTimerCountPlugin;
+
+impl Plugin for HurtTimerCountPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<TimerWork>();
+        app.configure_sets(
+            FixedUpdate,
+            DamageSet::Count
+                .run_if(tick_runs_normally)
+                .in_set(GameTickSystems),
+        );
+        app.configure_sets(FixedUpdate, DamageSet::PlayerCount.in_set(GameTickSystems));
+        app.add_systems(
+            FixedUpdate,
+            (
+                count_timers
+                    .run_if(has_other_timers)
+                    .in_set(DamageSet::Count),
+                count_player_timers
+                    .run_if(has_player_timers)
+                    .in_set(DamageSet::PlayerCount),
+            ),
+        );
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DamagePlugin;
@@ -29,15 +74,19 @@ pub struct DamagePlugin;
 impl Plugin for DamagePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PendingHits>();
+        app.init_resource::<CommandHits>();
         app.init_resource::<DamageTypeRules>();
-        app.init_resource::<VitalsWork>();
-        app.add_observer(track_inserted_vitals);
+        if !app.is_plugin_added::<HurtTimerCountPlugin>() {
+            app.add_plugins(HurtTimerCountPlugin);
+        }
         app.add_message::<Damaged>();
         app.add_message::<Died>();
+        app.add_message::<HealthRequest>();
         app.add_message::<RespawnRequest>();
         app.configure_sets(
             FixedUpdate,
             (
+                DamageSet::PacketRequests,
                 DamageSet::PacketCollect,
                 DamageSet::PacketFilter,
                 DamageSet::PacketApply,
@@ -46,6 +95,13 @@ impl Plugin for DamagePlugin {
                 .chain()
                 .after(TickSet::ClientInput)
                 .before(TickSet::Simulate),
+        );
+        app.configure_sets(
+            FixedUpdate,
+            DamageSet::Count
+                .after(DamageSet::PacketReport)
+                .before(TickSet::Simulate)
+                .before(MotionPass),
         );
         app.configure_sets(
             FixedUpdate,
@@ -60,17 +116,23 @@ impl Plugin for DamagePlugin {
                 .in_set(GameTickSystems)
                 .after(MotionPass),
         );
+        app.configure_sets(
+            FixedUpdate,
+            (DamageSet::PlayerCount, DamageSet::Requests)
+                .chain()
+                .in_set(TickSet::WorldWrite)
+                .after(DamageSet::Report),
+        );
+        add_command_settle(app);
         app.add_systems(
             FixedUpdate,
             (
                 bake_damage_types
                     .run_if(resource_exists_and_changed::<CurrentRegistries>)
                     .in_set(TickSet::DomainInput),
-                tick_vitals
-                    .run_if(has_vitals_work)
-                    .in_set(TickSet::Simulate)
-                    .in_set(GameTickSystems)
-                    .before(MotionPass),
+                apply_health_requests
+                    .run_if(has_health_requests)
+                    .in_set(DamageSet::PacketRequests),
                 apply_hits
                     .with_input(ApplyOrder::Queue)
                     .run_if(has_pending_hits)
@@ -79,7 +141,30 @@ impl Plugin for DamagePlugin {
                     .with_input(ApplyOrder::Target)
                     .run_if(has_pending_hits)
                     .in_set(DamageSet::Apply),
+                apply_health_requests
+                    .run_if(has_health_requests)
+                    .in_set(DamageSet::Requests),
             ),
         );
     }
+}
+
+fn add_command_settle(app: &mut App) {
+    app.configure_sets(
+        CommandSettle,
+        (
+            (DamageSet::PacketFilter, DamageSet::PacketApply).in_set(SettleSet::Hits),
+            DamageSet::PacketReport.in_set(SettleSet::Report),
+        ),
+    );
+    app.configure_sets(
+        CommandSettle,
+        DamageSet::PacketFilter.before(DamageSet::PacketApply),
+    );
+    app.add_systems(
+        CommandSettle,
+        apply_command_hits
+            .run_if(has_command_hits)
+            .in_set(DamageSet::PacketApply),
+    );
 }

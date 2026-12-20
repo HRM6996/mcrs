@@ -132,6 +132,7 @@ where
         app.init_resource::<NoBlockLoot>();
         app.init_resource::<BlockSimulationConfig>();
         app.init_resource::<BlockSimulation>();
+        app.init_resource::<BlockTickTables>();
         app.init_resource::<RandomTickSpeed>();
         app.init_resource::<ScheduledTicks>();
         app.init_resource::<BroadcastMarks>();
@@ -179,11 +180,19 @@ where
 #[derive(Resource, Default)]
 pub struct BlockSimulation {
     shard: BlockShard<WorldKinds>,
+}
+
+#[derive(Resource, Default)]
+struct BlockTickTables {
+    random: RandomTickTable,
+    footprints: Footprints,
+}
+
+#[derive(Default)]
+struct StepScratch {
     tiles: TileScratch<WorldKinds>,
     out: StepOutput<WorldKinds>,
     inbound: Vec<Message<WorldKinds>>,
-    random_table: Option<RandomTickTable>,
-    footprints: Footprints,
     random_seed: Option<StreamSeed>,
     random_listing: RandomListing,
     drops: Vec<ItemStack>,
@@ -192,6 +201,7 @@ pub struct BlockSimulation {
 #[derive(SystemParam)]
 struct Kernel<'w, B: BlockBehaviour<WorldKinds> + Send + 'static> {
     simulation: ResMut<'w, BlockSimulation>,
+    tables: Res<'w, BlockTickTables>,
     scheduled: ResMut<'w, ScheduledTicks>,
     rules: Res<'w, BlockRules<B>>,
     definitions: Res<'w, Blocks>,
@@ -306,6 +316,7 @@ fn run_block_simulation<B, D>(
     loot: Option<Res<D::Loot>>,
     random: RandomTicking,
     mut outlets: StepOutlets,
+    mut scratch: Local<StepScratch>,
 ) where
     B: BlockBehaviour<WorldKinds> + Send + 'static,
     D: BlockDrops + Send + Sync + 'static,
@@ -314,12 +325,13 @@ fn run_block_simulation<B, D>(
         requests.clear();
         return;
     };
-    let (definitions, rules) = (&*kernel.definitions, &*kernel.rules);
+    let definitions = &*kernel.definitions;
     let now = GameTick(kernel.time.0);
     let partition = ShardId(0);
-    let simulation = &mut *kernel.simulation;
-    let mut inbound = mem::take(&mut simulation.inbound);
-    let mut out = mem::take(&mut simulation.out);
+    let shard = &mut kernel.simulation.shard;
+    let scratch = &mut *scratch;
+    let mut inbound = mem::take(&mut scratch.inbound);
+    let mut out = mem::take(&mut scratch.out);
 
     let mut counter: u32 = 0;
     for request in requests.read() {
@@ -367,12 +379,12 @@ fn run_block_simulation<B, D>(
             .contains(SectionProperties::RUNS_SCHEDULED_TICKS)
     });
 
-    let rules = &rules.0;
-    let table = simulation.random_table.get_or_insert_default();
+    let rules = &kernel.rules.0;
+    let tables = &*kernel.tables;
     let paused = random.paused();
     let runs_normally = random.runs_normally();
     let speed = random.speed();
-    let seed = *simulation
+    let seed = *scratch
         .random_seed
         .get_or_insert_with(|| random.stream_seed(dimension_key));
 
@@ -400,22 +412,22 @@ fn run_block_simulation<B, D>(
                     |_| true,
                     speed,
                     seed.sections(now),
-                    &mut simulation.random_listing,
+                    &mut scratch.random_listing,
                     &spread,
                 ),
-                None => simulation.random_listing = RandomListing::default(),
+                None => scratch.random_listing = RandomListing::default(),
             }
             let picks = RandomPicks {
-                columns: &simulation.random_listing.columns,
-                hits: &simulation.random_listing.hits,
+                columns: &scratch.random_listing.columns,
+                hits: &scratch.random_listing.hits,
                 speed,
-                table,
-                footprints: &simulation.footprints,
+                table: &tables.random,
+                footprints: &tables.footprints,
                 seed,
             };
             mcrs_minecraft_simulation::random_step(
                 StepState {
-                    shard: &mut simulation.shard,
+                    shard: &mut *shard,
                     block_ticks: &mut scheduled.block_ticks,
                     fluid_ticks: &mut scheduled.fluid_ticks,
                 },
@@ -425,7 +437,7 @@ fn run_block_simulation<B, D>(
                 picks,
                 &mut out,
                 TileRun {
-                    scratch: &mut simulation.tiles,
+                    scratch: &mut scratch.tiles,
                     spread: &spread,
                 },
             );
@@ -444,7 +456,7 @@ fn run_block_simulation<B, D>(
         let at = StepAt { now, phase };
         if let Err(error) = mcrs_minecraft_simulation::step(
             StepState {
-                shard: &mut simulation.shard,
+                shard: &mut *shard,
                 block_ticks: &mut scheduled.block_ticks,
                 fluid_ticks: &mut scheduled.fluid_ticks,
             },
@@ -497,15 +509,15 @@ fn run_block_simulation<B, D>(
                 loot,
                 &dropping,
                 |pos| view.block(pos).ok(),
-                &mut simulation.drops,
+                &mut scratch.drops,
             );
-            outlets.dropped.write(block.pos, simulation.drops.drain(..));
+            outlets.dropped.write(block.pos, scratch.drops.drain(..));
         }
     }
     out.clear();
-    simulation.out = out;
+    scratch.out = out;
     inbound.clear();
-    simulation.inbound = inbound;
+    scratch.inbound = inbound;
 }
 
 fn rebuild_block_rules<B, D>(
@@ -610,13 +622,6 @@ fn rules_changed<B: Send + Sync + 'static>() -> impl SystemCondition<()> {
 #[cfg_attr(
     mcrs_lint,
     expect(
-        mcrs::missed_set_if_neq,
-        reason = "runs once for each rebuild of the block rules, because its run condition stops it until they change"
-    )
-)]
-#[cfg_attr(
-    mcrs_lint,
-    expect(
         mcrs::exclusive_system,
         reason = "the observers of simulation tickets and of section despawns write the index, so it must exist before any later command applies"
     )
@@ -634,16 +639,17 @@ fn index_random_ticks<B: BlockBehaviour<WorldKinds> + Send + Sync + 'static>(wor
     let mut index = RandomTickIndex::new(table.clone());
     let mut dimensions = world.query::<(&SectionIndex, Option<&SectionSimulation>)>();
     for (section_index, simulation) in dimensions.iter(world) {
-        for (pos, _, blocks) in section_index.loaded() {
+        for (pos, _, blocks) in section_index.with_blocks() {
             let random_ticked =
                 simulation.is_some_and(|simulation| simulation.is_entity_ticking(pos));
             index.insert(pos, &PalettedSection(&blocks.0.0), random_ticked);
         }
     }
     world.insert_resource(index);
-    let mut simulation = world.resource_mut::<BlockSimulation>();
-    simulation.random_table = Some(table);
-    simulation.footprints = footprints;
+    world.insert_resource(BlockTickTables {
+        random: table,
+        footprints,
+    });
 }
 
 const TASKS_PER_THREAD: NonZeroUsize = NonZeroUsize::new(4).unwrap();
@@ -735,7 +741,6 @@ mod tests {
         let stone = block_state("minecraft:stone", &[]);
         let mut app = App::new();
         app.insert_resource(mcrs_minecraft_registry_fixtures::blocks().clone());
-        app.init_resource::<BlockSimulation>();
         app.insert_resource(BlockRules(Probe {
             ticks: false,
             reach: Footprints::DEFAULT,
@@ -745,30 +750,21 @@ mod tests {
             index_random_ticks::<Probe>.run_if(rules_changed::<Probe>()),
         );
         app.update();
-        let simulation = app.world().resource::<BlockSimulation>();
-        assert_eq!(
-            simulation.random_table.as_ref().map(|t| t.ticks(stone)),
-            Some(false)
-        );
-        assert_eq!(simulation.footprints.reach(stone), Footprints::DEFAULT);
+        let tables = app.world().resource::<BlockTickTables>();
+        assert!(!tables.random.ticks(stone));
+        assert_eq!(tables.footprints.reach(stone), Footprints::DEFAULT);
 
         app.insert_resource(BlockRules(Probe {
             ticks: true,
             reach: 5,
         }));
         app.update();
-        let simulation = app.world().resource::<BlockSimulation>();
-        assert_eq!(
-            simulation.random_table.as_ref().map(|t| t.ticks(stone)),
-            Some(true)
-        );
-        assert_eq!(simulation.footprints.reach(stone), 5);
+        let tables = app.world().resource::<BlockTickTables>();
+        assert!(tables.random.ticks(stone));
+        assert_eq!(tables.footprints.reach(stone), 5);
 
-        app.world_mut()
-            .resource_mut::<BlockSimulation>()
-            .random_table = None;
+        app.world_mut().remove_resource::<BlockTickTables>();
         app.update();
-        let simulation = app.world().resource::<BlockSimulation>();
-        assert!(simulation.random_table.is_none());
+        assert!(app.world().get_resource::<BlockTickTables>().is_none());
     }
 }
