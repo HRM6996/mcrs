@@ -109,7 +109,8 @@ world for each placement costs more and gives the same reads.
 
 ### The engine owns the bake
 
-`BlockSimulationPlugin` holds two `fn` pointers: one bakes the rules and one bakes the drops. The
+`BlockSimulationPlugin` holds two `fn` pointers and inserts them as the `BlockBake` resource: one
+bakes the rules and one bakes the drops. The
 plugin bakes the rules and the drops. It bakes the rules again when the blocks or the registries
 change. It bakes the drops again when these change or when the item table changes, and then it derives the tick tables, for example the random tick index, again. The
 vanilla layer names its rule type once.
@@ -122,16 +123,30 @@ callback is a `fn` pointer, as the rules of `CLAUDE.md` ask.
 Each dimension sub-app bakes its own rules. The baked rules are derived state with one owner in each
 world, as `FallingBlockRules` already are. `DimInput` stays without a type parameter.
 
-The reasons:
+The facts:
 
-- The only path from the main app to a dimension is a field of `DimInput`. A field for the rules makes
-  `DimInput` generic over the rule type, and each engine crate that names `DimInput` then names the
-  vanilla rules.
-- Type erasure would remove the type parameter. It needs `dyn` or `Any`, which the library rules forbid.
-- A shared pointer would let the dimensions share one bake. The rule "no shared ownership" forbids a
-  second shared pointer.
-- A bake for each dimension runs once at the start of the dimension and once for each change of the
-  registry snapshot. No measurement shows that this cost matters.
+- The registry snapshot reaches a dimension as `DimInput.registries` in each tick. It also reaches
+  the dimension at build, through `extract_registries` and `copy_host_resources`.
+- A bake in the main app can use only the copy of the build time. That copy is stale after a later
+  snapshot. The other way is a new field of `DimInput`. A field cannot name the rule type of a plugin
+  without a generic parameter or an erased value, and the library rules forbid `dyn` and `Any`.
+- `Versioned` already shares its snapshot through an `Arc`. A shared pointer for the baked rules
+  would add a second owner of shared data, and the rule "no shared ownership" forbids it.
+- A copy of the rules costs about 1 to 2 MB. The bake runs at the build of a dimension and at each
+  change of the snapshot. The rebuilds of dimensions run in parallel, each in its own sub-app.
+
+Tens of dimensions and a runtime `/reload` are expected. The cost of the per-dimension bake then
+grows with the count of dimensions, and a reload bakes in each dimension at the same time.
+
+The next step is a general mechanism for derived plugin data that crosses into dimensions. The main
+app bakes the data off the tick, and a dimension applies it at the start of a tick. The mechanism
+also covers the falling-block rules, the loot and the heightmap predicates. It is a separate design.
+The bake in each dimension stays until that design lands.
+
+The bake does not fail. Without registries, the bake of the rules returns tables in which every state
+is inert. A rebuild inserts the rules only when they differ from the stored rules, so
+`Changed<BlockRules<B>>` fires on a real change. The bake functions are a `BlockBake` resource that
+`BlockSimulationPlugin` inserts.
 
 ## Rejected options
 
@@ -144,7 +159,7 @@ The reasons:
 - The kernel applies all writes first and all cascades after them. The game completes each request
   with its cascades. Two writes with a common neighbour then give a different end state.
 - One bake in the main app that the dimensions share: through a generic `DimInput`, through type
-  erasure, or through a second shared pointer. See "The bake stays per dimension".
+  erasure, or through a shared pointer. See "The bake stays per dimension".
 
 ## What would reopen this
 
