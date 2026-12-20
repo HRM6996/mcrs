@@ -1,5 +1,6 @@
 use glam::IVec3;
-use mcrs_minecraft_core::{Direction, SideHeight};
+use mcrs_minecraft_block::side_height::SideHeight;
+use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random::Random;
 use mcrs_minecraft_random::worldgen::WorldgenRandom;
 use mcrs_minecraft_scheduled_tick::{PendingTick, TickUrgency};
@@ -369,8 +370,8 @@ mod tests {
 #[cfg(test)]
 mod carpet_tests {
     use super::*;
+    use mcrs_minecraft_block::side_height::SideHeight;
     use mcrs_minecraft_chunk::VoxelId;
-    use mcrs_minecraft_core::SideHeight;
     use mcrs_minecraft_worldgen_feature::placer::StateMask;
     use mcrs_minecraft_worldgen_feature::placer::{
         BoxRegion, DeniedAccesses, WorldStates, mask_of,
@@ -389,8 +390,8 @@ mod carpet_tests {
         let mut by_state = HashMap::default();
         for base in [false, true] {
             for code in 0..81 {
-                let sides =
-                    [code / 27, code / 9 % 3, code / 3 % 3, code % 3].map(SideHeight::from_code);
+                let sides = [code / 27, code / 9 % 3, code / 3 % 3, code % 3]
+                    .map(|digit| [SideHeight::None, SideHeight::Low, SideHeight::Tall][digit]);
                 let shape = CarpetShape { base, sides };
                 let id = VoxelId(CARPET_BASE + shape.index() as u16);
                 by_shape[shape.index()] = id;

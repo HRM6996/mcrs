@@ -211,7 +211,7 @@ fn a_subject_stays_on_the_bases_its_predicate_accepts() {
     for (subject, blocks, expected) in cases {
         let stays = support().can_stay(state(subject), P, {
             let mut read = world(blocks);
-            move |pos| Some(read(pos))
+            move |pos| Ok(read(pos))
         });
         assert_eq!(stays, *expected, "{subject} on {blocks:?}");
     }
@@ -269,7 +269,7 @@ fn each_part_of_a_tall_plant_stays_while_the_other_part_and_the_base_do() {
     assert!(!support().is_two_part(state("poppy")));
     assert!(support().can_stay(state(lower), P, {
         let mut read = world(&[(Down, "dirt")]);
-        move |pos| Some(read(pos))
+        move |pos| Ok(read(pos))
     }));
 }
 

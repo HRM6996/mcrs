@@ -1,5 +1,5 @@
+use mcrs_minecraft_block::side_height::SideHeight;
 use mcrs_minecraft_chunk::VoxelId;
-use mcrs_minecraft_core::SideHeight;
 use mcrs_minecraft_worldgen_feature::placer::StateMask;
 use rustc_hash::FxHashMap as HashMap;
 

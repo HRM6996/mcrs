@@ -12884,6 +12884,7 @@ dependencies = [
  "bytes",
  "fixedbitset",
  "glam",
+ "mcrs_minecraft_block",
  "mcrs_minecraft_block_entity",
  "mcrs_minecraft_block_key",
  "mcrs_minecraft_block_predicate",
@@ -12936,6 +12937,7 @@ name = "mcrs_minecraft_worldgen_vegetation_place"
 version = "0.5.8"
 dependencies = [
  "glam",
+ "mcrs_minecraft_block",
  "mcrs_minecraft_block_key",
  "mcrs_minecraft_chunk",
  "mcrs_minecraft_core",

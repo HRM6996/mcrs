@@ -53,7 +53,7 @@ Use the crate that owns the item. Do not write a second copy.
 
 - `mcrs_minecraft_cipher`: The AES-128 CFB8 stream cipher of the connection and the key and initial vector of one direction
 - `mcrs_minecraft_codec`: Serde helpers for the data pack and NBT: bounded numbers, compact lists, colours, flags, lenient readers, values of either of two forms and the default checks
-- `mcrs_minecraft_core`: Directions and axes, cave surfaces, rotation and mirror, heightmap names, the side height of a wall side, codec helpers such as is_default, and the game version
+- `mcrs_minecraft_core`: Directions and axes, cave surfaces, rotation and mirror, heightmap names, codec helpers such as is_default, and the game version
 - `mcrs_minecraft_fixtures`: Oracle fixtures by name, checked against the corpus version
 - `mcrs_minecraft_key_exchange`: The login key exchange of both forms on the server and the client side: the key pairs, the exchanges and the cipher keys they establish
 - `mcrs_minecraft_lang`: A language file of the game: translation patterns by key, and the strict parser of their placeholders
@@ -85,7 +85,7 @@ Use the crate that owns the item. Do not write a second copy.
 
 ### block
 
-- `mcrs_minecraft_block`: Block and fluid definitions, block tags and map colours
+- `mcrs_minecraft_block`: Block and fluid definitions, block tags, map colours and the side height of a wall side
 - `mcrs_minecraft_block_entity`: Block entities in the typed shape the save, the chunk packet and the anvil reader share
 - `mcrs_minecraft_block_key`: The keys of the block, fluid and block entity registries and of their tags
 - `mcrs_minecraft_block_predicate`: Block states, block predicates and block state providers as data packs write them

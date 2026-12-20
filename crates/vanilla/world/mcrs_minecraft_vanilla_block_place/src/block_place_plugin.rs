@@ -175,13 +175,12 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
         }
         let void_air = definitions.default_state_of(Block::VoidAir.id());
         let block_at = |writes: &BlockWrites, pos: BlockPos| match writes.block(&view, pos) {
-            Ok(state) => Some(state),
-            Err(Unavailable::Outside) => Some(void_air),
-            Err(_) => None,
+            Err(Unavailable::Outside) => Ok(void_air),
+            other => other,
         };
         let adjacent = clicked + request.face.normal();
-        let clicked_state = block_at(&writes, clicked);
-        let adjacent_state = block_at(&writes, adjacent);
+        let clicked_state = block_at(&writes, clicked).ok();
+        let adjacent_state = block_at(&writes, adjacent).ok();
         let held_stack = match request.hand {
             Hand::Main => selected.map(|selected| usize::from(selected.0)),
             Hand::Off => Some(usize::from(OFF_HAND)),
@@ -264,7 +263,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
             swings.write(held_item.swing);
         }
         for pos in [clicked, adjacent] {
-            if let Some(state) = block_at(&writes, pos) {
+            if let Ok(state) = block_at(&writes, pos) {
                 packets.write(to(session, block_state(pos, state)));
             }
         }

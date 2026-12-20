@@ -1,12 +1,14 @@
 use mcrs_minecraft_block::block_schema::PropertyValue;
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, ShapeId};
 use mcrs_minecraft_block::placement_filter::FaceTest;
+use mcrs_minecraft_block::side_height::SideHeight;
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_key::{block_keys::Block, block_tag_keys as tags};
-use mcrs_minecraft_core::{Axis, Direction, SideHeight, direction::DirectionSet};
+use mcrs_minecraft_core::{Axis, Direction, direction::DirectionSet};
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::TagKey;
 use mcrs_minecraft_scheduled_tick::Kinds;
+use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::block_support::BlockSupport;
@@ -146,7 +148,7 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Option<BlockStateId> {
         self.connections.initial_state(state, at, read)
     }
@@ -155,7 +157,7 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> bool {
         self.support.can_stay(state, at, read)
     }
@@ -177,7 +179,7 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
         } else {
             self.connections
                 .apply_update(state, at, from, neighbour, neighbour_state, |pos| {
-                    world.state(pos).ok()
+                    world.state(pos)
                 })
                 .unwrap_or(state)
         }
@@ -238,7 +240,7 @@ impl BlockConnections {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Option<BlockStateId> {
         let Some(subject) = self.subject(state) else {
             return Some(state);
@@ -253,7 +255,7 @@ impl BlockConnections {
         from: Direction,
         neighbour_pos: BlockPos,
         neighbour_state: BlockStateId,
-        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Option<BlockStateId> {
         let subject = self.subject(state)?;
         let mut kept = DirectionSet::all();
@@ -269,9 +271,11 @@ impl BlockConnections {
             _ => return Some(state),
         }
         self.eval_state(subject, at, kept, |pos| {
-            (pos == neighbour_pos)
-                .then_some(neighbour_state)
-                .or_else(|| read(pos))
+            if pos == neighbour_pos {
+                Ok(neighbour_state)
+            } else {
+                read(pos)
+            }
         })
     }
 
@@ -280,7 +284,7 @@ impl BlockConnections {
         subject: Subject,
         at: BlockPos,
         kept: DirectionSet,
-        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Option<BlockStateId> {
         match subject.kind {
             SubjectKind::WoodenFence | SubjectKind::OtherFence | SubjectKind::PaneOrBars => {
@@ -288,7 +292,7 @@ impl BlockConnections {
                 for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
                     if !kept.contains(dir) {
                         let bit = 1u8 << i;
-                        let n = self.neighbour(read(at + dir.normal())?);
+                        let n = self.neighbour(read(at + dir.normal()).ok()?);
                         mask = if connects(subject.kind, n, dir) {
                             mask | bit
                         } else {
@@ -299,11 +303,11 @@ impl BlockConnections {
                 self.lookup(subject, mask)
             }
             SubjectKind::Wall => {
-                let above = self.neighbour(read(at + Direction::Up.normal())?);
+                let above = self.neighbour(read(at + Direction::Up.normal()).ok()?);
                 let mut code = subject.value;
                 for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
                     if !kept.contains(dir) {
-                        let n = self.neighbour(read(at + dir.normal())?);
+                        let n = self.neighbour(read(at + dir.normal()).ok()?);
                         let height = if connects(subject.kind, n, dir) {
                             SideHeight::Low
                         } else {
@@ -330,8 +334,8 @@ impl BlockConnections {
                 let mut unknown = false;
                 for dir in sides {
                     match read(at + dir.normal()) {
-                        Some(found) => in_wall |= self.neighbour(found).contains(Bits::WALL),
-                        None => unknown = true,
+                        Ok(found) => in_wall |= self.neighbour(found).contains(Bits::WALL),
+                        Err(_) => unknown = true,
                     }
                 }
                 if unknown {
@@ -574,14 +578,14 @@ fn wall_up(code: u8, above: Bits) -> bool {
 
 fn wall_side(code: u8, i: usize) -> SideHeight {
     POW3.get(i).map_or(SideHeight::None, |pow| {
-        SideHeight::from_code(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
+        height_of_digit(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
     })
 }
 
 fn set_wall_side(code: u8, i: usize, v: SideHeight) -> u8 {
     POW3.get(i).map_or(code, |pow| {
-        code.wrapping_sub((wall_side(code, i) as u8).wrapping_mul(*pow))
-            .wrapping_add((v as u8).wrapping_mul(*pow))
+        code.wrapping_sub(digit_of_height(wall_side(code, i)).wrapping_mul(*pow))
+            .wrapping_add(digit_of_height(v).wrapping_mul(*pow))
     })
 }
 
@@ -589,10 +593,20 @@ fn set_wall_up(code: u8, up: bool) -> u8 {
     (code % WALL_SIDES_TOTAL).wrapping_add(if up { WALL_SIDES_TOTAL } else { 0 })
 }
 
-fn side_height_of(value: &PropertyValue) -> Option<SideHeight> {
-    SideHeight::ALL
-        .into_iter()
-        .find(|side| value.renders_to(side.name()))
+const fn height_of_digit(digit: u8) -> SideHeight {
+    match digit {
+        1 => SideHeight::Low,
+        2 => SideHeight::Tall,
+        _ => SideHeight::None,
+    }
+}
+
+const fn digit_of_height(height: SideHeight) -> u8 {
+    match height {
+        SideHeight::None => 0,
+        SideHeight::Low => 1,
+        SideHeight::Tall => 2,
+    }
 }
 
 fn bool_prop(entry: &BlockEntry, state: BlockStateId, name: &str) -> Option<bool> {
@@ -603,12 +617,12 @@ fn bool_prop(entry: &BlockEntry, state: BlockStateId, name: &str) -> Option<bool
 }
 
 fn intern_table(
-    base: BlockStateId,
+    key: BlockStateId,
     states: &mut Vec<BlockStateId>,
     offsets: &mut [Option<u32>],
     build: impl FnOnce(&mut Vec<BlockStateId>) -> Option<()>,
 ) -> Option<u32> {
-    if let Some(existing) = offsets.get(base.index()).copied().flatten() {
+    if let Some(existing) = offsets.get(key.index()).copied().flatten() {
         return Some(existing);
     }
     let start = states.len();
@@ -617,7 +631,7 @@ fn intern_table(
         states.truncate(start);
         return None;
     }
-    *offsets.get_mut(base.index())? = Some(offset);
+    *offsets.get_mut(key.index())? = Some(offset);
     Some(offset)
 }
 
@@ -628,16 +642,16 @@ fn bake_side(
     states: &mut Vec<BlockStateId>,
     offsets: &mut [Option<u32>],
 ) -> Option<Subject> {
-    let (mut mask, mut base) = (0u8, state);
+    let (mut mask, mut sides_cleared) = (0u8, state);
     for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
         if bool_prop(entry, state, dir.name())? {
             mask |= 1u8 << i;
         }
-        base = entry.with(base, dir.name(), &PropertyValue::Bool(false))?;
+        sides_cleared = entry.with(sides_cleared, dir.name(), &PropertyValue::Bool(false))?;
     }
-    let offset = intern_table(base, states, offsets, |out| {
+    let offset = intern_table(sides_cleared, states, offsets, |out| {
         for bits in 0..16u8 {
-            let mut next = base;
+            let mut next = sides_cleared;
             for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
                 let value = PropertyValue::Bool(bits & (1 << i) != 0);
                 next = entry.with(next, dir.name(), &value)?;
@@ -659,20 +673,19 @@ fn bake_wall(
     states: &mut Vec<BlockStateId>,
     offsets: &mut [Option<u32>],
 ) -> Option<Subject> {
-    let (mut code, mut base) = (0u8, state);
+    let (mut code, mut sides_cleared) = (0u8, state);
     for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-        let side = side_height_of(entry.value_of(state, dir.name())?)?;
+        let side = entry.side_height(state, dir.name())?;
         code = set_wall_side(code, i, side);
-        base = entry.with(base, dir.name(), &PropertyValue::Str("none".into()))?;
+        sides_cleared = entry.with_side_height(sides_cleared, dir.name(), SideHeight::None)?;
     }
     code = set_wall_up(code, bool_prop(entry, state, "up")?);
-    base = entry.with(base, "up", &PropertyValue::Bool(false))?;
-    let offset = intern_table(base, states, offsets, |out| {
+    sides_cleared = entry.with(sides_cleared, "up", &PropertyValue::Bool(false))?;
+    let offset = intern_table(sides_cleared, states, offsets, |out| {
         for bits in 0..WALL_STATES {
-            let mut next = base;
+            let mut next = sides_cleared;
             for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                let height = PropertyValue::Str(wall_side(bits, i).name().into());
-                next = entry.with(next, dir.name(), &height)?;
+                next = entry.with_side_height(next, dir.name(), wall_side(bits, i))?;
             }
             let up = PropertyValue::Bool(bits >= WALL_SIDES_TOTAL);
             out.push(entry.with(next, "up", &up)?);

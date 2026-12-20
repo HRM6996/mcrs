@@ -14,6 +14,7 @@ use mcrs_minecraft_registries::{Registries, TagEntry, Tags};
 use mcrs_minecraft_resource::{ResourceLocationBuf, TagKey};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_scheduled_tick::Kinds;
+use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::face_test;
@@ -195,20 +196,20 @@ impl BlockSupport {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> bool {
         let Some(subject) = self.subject(state) else {
             return true;
         };
         match subject.part {
             Part::Upper => read(at + Direction::Down.normal())
-                .is_some_and(|below| self.holds(subject, below, Part::Lower)),
+                .is_ok_and(|below| self.holds(subject, below, Part::Lower)),
             Part::Whole | Part::Lower => {
                 let Some(program) = self.programs.get(usize::from(subject.program)) else {
                     return false;
                 };
                 let readable = program.reads.into_iter().fold(true, |all, direction| {
-                    read(at + direction.normal()).is_some() & all
+                    read(at + direction.normal()).is_ok() & all
                 });
                 let void_air = self.void_air;
                 readable && self.eval(subject, at, &mut |pos| read(pos).unwrap_or(void_air))

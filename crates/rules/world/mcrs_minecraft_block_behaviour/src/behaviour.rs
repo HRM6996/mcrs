@@ -7,6 +7,7 @@ use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random::legacy::LegacyRandom;
 use mcrs_minecraft_random_tick::{Footprints, RandomTicks};
 use mcrs_minecraft_scheduled_tick::Kinds;
+use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 pub trait BlockFacts<K: Kinds> {
@@ -131,7 +132,7 @@ pub trait BlockBehaviour<K: Kinds>: Sync + Sized {
         &self,
         state: BlockStateId,
         _at: BlockPos,
-        _read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        _read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Option<BlockStateId> {
         Some(state)
     }
@@ -140,7 +141,7 @@ pub trait BlockBehaviour<K: Kinds>: Sync + Sized {
         &self,
         _state: BlockStateId,
         _at: BlockPos,
-        _read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        _read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> bool {
         true
     }

@@ -158,7 +158,7 @@ impl World {
             .owner(default)
             .and_then(|entry| entry.with_text(default, "facing", "north"))
             .unwrap_or(default);
-        let mut read = |at| Some(self.get(at));
+        let mut read = |at| Ok(self.get(at));
         let Some(state) =
             BlockBehaviour::<TestKinds>::placement_state(&RULES.1, facing_north, pos, &mut read)
         else {

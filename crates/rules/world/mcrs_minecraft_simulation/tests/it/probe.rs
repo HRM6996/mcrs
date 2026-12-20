@@ -544,10 +544,10 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Option<BlockStateId> {
-        let east = read(offset(at, Direction::East))?;
-        let west = read(offset(at, Direction::West))?;
+        let east = read(offset(at, Direction::East)).ok()?;
+        let west = read(offset(at, Direction::West)).ok()?;
         Some(match state {
             B if east == A => C,
             A_OTHER if west == A => C,
@@ -559,10 +559,10 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> bool {
         state != NEEDS_SUPPORT
-            || read(offset(at, Direction::Down)).is_some_and(|below| !ProbeFacts.is_air(below))
+            || read(offset(at, Direction::Down)).is_ok_and(|below| !ProbeFacts.is_air(below))
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<ProbeKinds>>(

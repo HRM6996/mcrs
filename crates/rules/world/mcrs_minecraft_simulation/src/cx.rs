@@ -428,13 +428,12 @@ where
         match self.volume.access(SectionPos::from(pos)) {
             Access::Write => {
                 let behaviour = self.behaviour;
-                let Some(state) = behaviour.placement_state(state, pos, |at| self.state(at).ok())
-                else {
+                let Some(state) = behaviour.placement_state(state, pos, |at| self.state(at)) else {
                     bump(&mut self.out.report.refused_sets);
                     return;
                 };
                 if self.set(pos, state, BlockUpdateFlags::ALL, limit)
-                    && !behaviour.can_place(state, pos, |at| self.state(at).ok())
+                    && !behaviour.can_place(state, pos, |at| self.state(at))
                 {
                     self.destroy(pos, true, limit);
                 }
