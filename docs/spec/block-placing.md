@@ -408,6 +408,7 @@ their order. The same is true of the two checks in step 6, except for the messag
 
 A step at the handling reads no block, with one exception: step 7 reads the clicked block (DEV-9). Each
 step at the turn reads a block, or the target position that step 10 selects.
+Section 10 (DEV-13) states a difference: the test of PLC-INV-003 runs at the handling.
 
 Thus step 9 and step 11 can refuse a request before the test of PLC-INV-003, and step 11 can refuse it
 before step 10. The order of the other steps does not change. The packets do not show this change:
@@ -472,7 +473,9 @@ that tick (`block-simulation.md`, SIM-TICK-001, SIM-TICK-002).
 
 The reference completes each request with its cascades before the next request starts, so it gives the
 same result. Section 10 states the differences that remain: the clicked block of step 7 (DEV-9), the
-order of steps 9 and 11 (DEV-10), and the held item (DEV-11).
+order of steps 9 and 11 (DEV-10), and the held item (DEV-11). Section 10 also states two differences that a
+later change removes: the break requests have no turn in the request order (DEV-12), and the test of
+PLC-INV-003 runs at the handling (DEV-13).
 
 When a step at the turn refuses the request, the result is the refusal of PLC-REF-001:
 
@@ -931,6 +934,81 @@ checks the sequence, so BRK-SEQ-005 breaks the block. Experiment E46.
 - **Test**: in one tick, a differential test sends no more placement requests than the held stack
   holds. After a placement request, it sends no other packet that reads the held stack in the same tick.
   It gives no `minecraft:use_cooldown` component to a block item.
+
+**DEV-12.**
+
+- **Rule**: PLC-TCK-001, and `block-breaking.md`, BRK-TCK-001.
+- **Reference**: each break request has a turn in the request order, between the turns of the
+  placement requests. At that turn, the break reads the world after each earlier request of the tick
+  and its cascades.
+- **Deviation**: the break requests of a tick have no place in the request order. The server handles
+  all break requests of the tick before the placement requests. The steps of BRK-TCK-001, item 2, run
+  at the handling of the break request, not at a turn. These steps read the world
+  before the turns of the tick. They read the block writes of the earlier break requests of the tick,
+  but not the cascades of these writes. Each break and its cascades complete before the first turn of
+  a placement request. The placement requests keep their order and their turns.
+- **Cases**: each case occurs in one tick. The requests can come from one player or from two players.
+  - `short_grass` is at P. One player places stone on a face of the short grass, and then breaks P. The
+    reference places the stone at P and then breaks it, so P holds air. In mcrs, the break removes the
+    short grass first. At the turn, P holds air and is the target position, so P holds stone. An
+    observer gets the `level_event` of the short grass, not of the stone.
+  - One player places a torch on the top face of stone, and then breaks the stone. In the reference,
+    the cascade of the break removes the torch, and the torch drops one item (`block-connections.md`,
+    E13). In mcrs, the
+    stone breaks first. At the turn, the torch has no support, so the turn refuses the placement
+    (PLC-REF-001). No torch drops.
+  - `oak_slab[type=bottom]` is at P. One player places `oak_slab` on the top face of P, and then breaks
+    P. The reference makes `oak_slab[type=double]` and breaks it, so P holds air. In mcrs, the bottom
+    slab breaks first. At the turn, P holds air and is the target position, so P holds
+    `oak_slab[type=bottom]`. In survival mode, the drops also differ.
+  - A torch is on stone at P. One player breaks P, and then breaks the torch. The cascade of the first
+    break removes the torch, so the reference reads air at the second break. In mcrs, the second break
+    reads the torch. An observer gets a second `level_event`, with the state of the torch. In survival
+    mode, the drops can also differ.
+
+  A break request that comes before a placement request in the request order gives the result of the
+  reference. The second example of PLC-TCK-001 is such a case.
+- **Reason**: the owner accepts this difference until each break request gets a turn (see
+  **Removal**).
+- **Visible to the client**: yes, rarely. Each case needs a break request after a placement request
+  in one tick, or two break requests in one tick where the cascade of the first changes the second.
+- **Bug reference**: none.
+- **Test**: in one tick, a differential test sends no break request after a placement request. It
+  sends no break request at a position that the cascade of an earlier break of the tick changes.
+- **Removal**: each break request gets a turn in the request order, as PLC-TCK-001 and BRK-TCK-001
+  state. The steps of BRK-TCK-001, item 2, run at that turn.
+
+**DEV-13.**
+
+- **Rule**: PLC-ORD-002. The test of PLC-INV-003 runs at the turn.
+- **Reference**: the test reads the clicked block at the turn, after each earlier request of the tick
+  and its cascades.
+- **Deviation**: the test runs at the handling, before step 11. It reads the clicked block before the
+  turns of the tick. It reads the block writes of all break requests of the tick (DEV-12), also of a
+  break request that comes after the placement request. It does not read the cascades of these
+  writes, and it does not read the placements of the tick.
+- **Cases**: each case is in adventure mode, with a held item that has the `minecraft:can_place_on`
+  component.
+  - An earlier placement of the tick changes the clicked block. For example, another player places
+    stone at P, and the placer then clicks P with an item that the component allows on stone. The
+    reference allows the request. mcrs tests the block at P before the turn of the stone, and refuses
+    the request when the component does not allow that block. The reverse case also occurs: mcrs
+    allows a request that the reference refuses.
+  - A break request that comes later in the same tick changes the clicked block to air. The reference
+    tests the old block, and mcrs tests air.
+  - The cascade of an earlier request changes the clicked block. For example, a break of dirt removes
+    the short grass above it. The reference tests air at the position of the short grass, and mcrs
+    tests the short grass.
+
+  A refusal of the test gives a refresh and one acknowledgement, and the held item does not change.
+  When the test allows the request, the turn can place the block.
+- **Reason**: the owner accepts this difference until the test runs at the turn (see **Removal**).
+- **Visible to the client**: yes, rarely. A player in adventure mode cannot break a block. Thus another
+  player, or an earlier placement of the placer, must change the clicked block in the same tick.
+- **Bug reference**: none.
+- **Test**: in adventure mode, a differential test sends no request with the `minecraft:can_place_on`
+  component whose clicked block another request of the same tick, or its cascade, changes.
+- **Removal**: the test of PLC-INV-003 runs at the turn, as PLC-ORD-002 states.
 
 ## 11. Unresolved
 

@@ -111,14 +111,24 @@ This rule applies to each form of CMD-FILL-003, except `strict`.
   3. Set the adapted state with the flags 258 (`block-simulation.md`, SIM-SET-001). The set makes
      its shape updates at once, before the command visits the next position.
   4. After the set of the last position, run the follow-up of each counted position, in the order
-     of the visits. The follow-up gives the neighbour updates (`block-simulation.md`, the note
-     "block changes by commands", step 3).
+     of the visits (`block-simulation.md`, the note "block changes by commands", step 3). The
+     follow-up of a position P has these parts, in this order:
+     1. When the set changed the block type at P, the removal side effect of the old state runs
+        (`block-simulation.md`, SIM-SET-002, step 2.5).
+     2. The neighbour updates around P, with the new block type as the source.
+     3. When the new state has an analog output signal, the comparator output updates.
 - **Postconditions:**
   - No neighbour update occurs between two sets of one command. A neighbour update from a position
     reads the states that the command wrote at all positions.
   - Each fence connects to the fences and the full blocks next to it, also to a fence of a later set.
   - The flags hold *sync-clients*, so each viewer of the column receives the change
     (SIM-SET-005).
+  - The removal side effect of part 1 has an effect that a player sees with the blocks of the shipped
+    data pack. For example, a `lever` with `face=floor` and `powered=true` is on stone at S, and a
+    `redstone_lamp` with `lit=true` is at S + down. A `fill` with `air` over the lever updates the
+    neighbours of S. The lamp gets no power, and it changes to `lit=false`. A container, such as a
+    `chest`, updates the comparators that read it, also through a full block. Section 4 (DEV-3) states
+    a difference that a later change removes. Part 1 of step 4 has the provenance `source_suggested`.
 
 Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiments F1 to F3):
 
@@ -141,6 +151,7 @@ Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: 
   - If no position counts (CMD-FILL-006), fail with `commands.fill.failed`.
   - Else send `commands.fill.success`, with the count as an int primitive, as a success message
     with the broadcast flag set (`commands-packet.md`, CMDP-EXEC-004). The result is the count.
+  - Section 4 (DEV-2) states a difference that a later change removes: the result is 0.
 
 Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiment F1): the first
 `fill` over the two fences replies `commands.fill.success` with 1. The second replies
@@ -202,6 +213,7 @@ a column that is not loaded. This rule applies to the sets without `strict`.
     neighbour in the same way.
   - The command does not refuse the position, and it does not write the command state there
     instead of the adapted state. The command does not fail because of such a neighbour.
+  - Section 4 (DEV-1) states a difference that a later change removes: the neighbour reads as air.
 
 Observed (trace `tools/mcrs_minecraft_probe/traces/fill_adapt.json`, experiment F5): x = 9967 is not
 loaded, and x = 9968 is loaded. A `fill` with `oak_fence` at x = 9968 and y = -61 counts 1. The
@@ -230,4 +242,78 @@ joins one client and sends the commands to the console. Read each property with
 
 ## 4. Intentional deviations
 
-None.
+**DEV-1.**
+
+- **Rule**: CMD-FILL-008.
+- **Reference**: the set loads or generates the neighbour column, and the adapted state reads its
+  block. A shape update to that column changes the neighbour.
+- **Deviation**: a neighbour in a section that is not loaded reads as air. The command does not load
+  the column. A shape update and a neighbour update to that position do not change the block there.
+- **Cases**: a position at a side of the region has a neighbour in a column that is not loaded.
+  - In experiment F5, the fence at x = 9968 gets `west=false`. The reference gives `west=true`.
+  - Each block of `block-connections.md` at such a position, for example a pane, a wall or iron bars,
+    connects to the neighbour as to air. A stair calculates its shape from air.
+  - The count of CMD-FILL-006 can differ, because the adapted state differs.
+  - When the column loads later, no shape update corrects the state.
+- **Reason**: the owner accepts this difference until the sets of the command can read a column that
+  is not loaded (see **Removal**).
+- **Visible to the client**: yes, rarely. A column at a distance of 2 or less from the column of a
+  player is loaded (`block-simulation.md`, SIM-TICK-005). Thus a region must touch the border of the
+  loaded area.
+- **Bug reference**: none.
+- **Test**: a differential test runs no `fill` whose region has a neighbour in a column that is not
+  loaded.
+- **Removal**: the adapted state reads the neighbour column after its load or its generation, as
+  CMD-FILL-008 states. A shape update to that column changes the neighbour.
+
+**DEV-2.**
+
+- **Rule**: CMD-FILL-005.
+- **Reference**: the result of the command is the count. When no position counts, the command fails
+  with `commands.fill.failed`, and it has no result.
+- **Deviation**: the command is a success with the result 0. The server sends the feedback later in
+  the same tick, after the block simulation of the tick. The feedback is `commands.fill.success` with
+  the count, or `commands.fill.failed`, as CMD-FILL-005 states.
+- **Cases**:
+  - `execute store result` stores 0, not the count.
+  - `execute store success` stores 1, also when the feedback is `commands.fill.failed`.
+  - Each other caller that reads the result or the success of the command, for example `return run`
+    in a function, gets 0 and a success.
+- **Reason**: the count is not known when the command returns, because the sets run in the block
+  simulation of the tick. The owner accepts this difference until the command can return the count
+  (see **Removal**).
+- **Visible to the client**: no. A player sees the same feedback. A data pack that stores the result
+  sees a different value.
+- **Bug reference**: none.
+- **Test**: a differential test compares the feedback, and it does not compare the result or the
+  success of `fill`.
+- **Removal**: the command returns the count as its result. When no position counts, the command
+  fails with `commands.fill.failed`.
+
+**DEV-3.**
+
+- **Rule**: CMD-FILL-004, step 4, part 1.
+- **Reference**: when the set changed the block type at a position, the follow-up runs the removal
+  side effect of the old state before the neighbour updates.
+- **Deviation**: the follow-up does not run the removal side effect. It runs only parts 2 and 3 of
+  step 4.
+- **Cases**: the old block has a removal side effect, and the new block has another type.
+  - A `lever`, a button or a pressure plate with `powered=true` updates the neighbours of the block
+    that it powers. Without these updates, the `redstone_lamp` of CMD-FILL-004 keeps `lit=true` until
+    another update reaches it.
+  - `redstone_wire` updates the neighbours of each neighbour. A redstone component at a distance of 2
+    keeps its power until another update reaches it.
+  - A container, such as a `chest`, a `barrel` or a `hopper`, does not update the comparators that
+    read it through a full block. Such a comparator keeps its output.
+  - The other blocks of the shipped data pack with a removal side effect act in the same way. These
+    are the other blocks of redstone circuits, the other containers, rails, sculk sensors, a lightning
+    rod, a jukebox, a lectern, a chiseled bookshelf, a shelf, a decorated pot, a copper golem statue, a
+    piston head and a creaking heart.
+- **Reason**: the owner accepts this difference until the follow-up runs the removal side effect (see
+  **Removal**).
+- **Visible to the client**: yes. A redstone circuit next to the region can keep a state that the
+  reference changes.
+- **Bug reference**: none.
+- **Test**: a differential test runs no `fill` without `strict` that replaces a block with a removal
+  side effect by a block of another type.
+- **Removal**: the follow-up runs part 1 of step 4, as CMD-FILL-004 states.

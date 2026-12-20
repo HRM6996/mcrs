@@ -405,6 +405,9 @@ holds stone, so the stone breaks. Observed (`block-connections.md`, E13): one pl
 the top face of stone and then breaks the stone, with no tick between the requests. The torch breaks
 and drops one item.
 
+Section 8 (D6) states a difference that a later change removes: the break requests have no turn in
+the request order.
+
 ## 7. Survival mode
 
 The rules of this section apply in survival mode. The checks of section 3 apply to each action
@@ -713,6 +716,37 @@ break, as BDR-ORD-001 of `block-drops.md` states. See experiment E63.
   sends can get a delayed break.
 - **Test**: a differential test compares the progress only with inputs that do not change, and
   accepts a stage one tick later than the reference.
+
+**D6.**
+
+- **Rule**: BRK-TCK-001.
+- **Reference**: each break request has a turn in the request order, between the turns of the
+  placement requests. The steps of BRK-TCK-001, item 2, read the world after each earlier request of
+  the tick and its cascades.
+- **Deviation**: the server handles all break requests of a tick before the placement requests. The
+  steps of BRK-TCK-001, item 2, run at the handling of the break request, not at a turn. They read the
+  world before the turns of the tick, with the block writes of the earlier break requests of the tick.
+  They do not read the cascades of these writes. The breaks and their cascades complete before the
+  first turn of a placement request.
+- **Cases**: `block-placing.md`, DEV-12, gives the cases. In each case of the break, the block at the
+  position at the handling is not the block at its turn in the reference:
+  - A placement request and then a break request at the position of that placement, in one tick. The
+    break reads the block before the placement, and the placed block stays.
+  - A placement request and then a break request at the block that supports the placed block. The
+    break removes the support first, and the turn of the placement refuses it.
+  - Two break requests, where the cascade of the first changes the position of the second. The second
+    break reads the block before the cascade. An observer gets its `level_event` with that block.
+
+  The drops of section 5 and the state in `level_event` come from the block that the break reads.
+- **Reason**: the owner accepts this difference until each break request gets a turn (see
+  **Removal**).
+- **Visible to the client**: yes, rarely. Each case needs two requests in one tick, in the order that
+  the cases state.
+- **Bug reference**: none.
+- **Test**: in one tick, a differential test sends no break request after a placement request. It
+  sends no break request at a position that the cascade of an earlier break of the tick changes.
+- **Removal**: each break request gets a turn in the request order, as BRK-TCK-001 states. The steps
+  of BRK-TCK-001, item 2, run at that turn.
 
 ## 9. Unresolved
 
