@@ -131,10 +131,9 @@ pub fn register(app: &mut App) {
     let objects = objects.unwrap_or_default().0;
     let root = Dir::default();
     let overlays = app
-        .world()
-        .get_resource::<OverlayPacks>()
-        .filter(|overlays| !overlays.is_empty())
-        .cloned();
+        .world_mut()
+        .remove_resource::<OverlayPacks>()
+        .filter(|overlays| !overlays.is_empty());
     if let Some(overlays) = overlays {
         let base = root.clone();
         app.register_asset_source(

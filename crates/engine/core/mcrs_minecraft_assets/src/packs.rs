@@ -174,20 +174,22 @@ impl PackLayers {
     }
 
     async fn read_lang(&self, path: &Path) -> Result<Vec<u8>, AssetReaderError> {
+        let normalized = normalize_curdir(path);
+        let lookup = normalized.as_path();
         let mut layers = Vec::new();
-        if let Some(bytes) = read_optional(&*self.inner, path).await? {
+        if let Some(bytes) = read_optional(&*self.inner, lookup).await? {
             layers.push(bytes);
         }
-        if let Some(bytes) = self.read_builtin(path) {
+        if let Some(bytes) = self.read_builtin(lookup) {
             layers.push(bytes);
         }
         for pack in self.packs().await {
-            if let Some(bytes) = read_optional(&*self.inner, &pack_path(pack, path)).await? {
+            if let Some(bytes) = read_optional(&*self.inner, &pack_path(pack, lookup)).await? {
                 layers.push(bytes);
             }
         }
         for overlay in &self.overlays {
-            if let Some(bytes) = read_optional(&**overlay, path).await? {
+            if let Some(bytes) = read_optional(&**overlay, lookup).await? {
                 layers.push(bytes);
             }
         }
@@ -195,8 +197,22 @@ impl PackLayers {
     }
 }
 
+fn normalize_curdir(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|part| !matches!(part, Component::CurDir))
+        .collect()
+}
+
 fn is_lang_file(path: &Path) -> bool {
-    let mut parts = path.components();
+    if path
+        .to_str()
+        .is_none_or(|s| s.ends_with('/') || s.ends_with('\\'))
+    {
+        return false;
+    }
+    let mut parts = path
+        .components()
+        .filter(|part| !matches!(part, Component::CurDir));
     matches!(
         (parts.next(), parts.next(), parts.next(), parts.next()),
         (
@@ -209,16 +225,20 @@ fn is_lang_file(path: &Path) -> bool {
 }
 
 fn pack_path(pack: &str, path: &Path) -> PathBuf {
-    let root = Path::new(PACKS_ROOT).join(pack);
-    if path.as_os_str().is_empty() {
-        root
-    } else {
-        root.join(path)
+    let mut out = Path::new(PACKS_ROOT).join(pack);
+    for part in path.components() {
+        if !matches!(part, Component::CurDir) {
+            out.push(part);
+        }
     }
+    out
 }
 
-fn invalid_data(error: serde_json::Error) -> AssetReaderError {
-    AssetReaderError::Io(Arc::new(io::Error::new(io::ErrorKind::InvalidData, error)))
+fn invalid_data(path: &Path, error: serde_json::Error) -> AssetReaderError {
+    AssetReaderError::Io(Arc::new(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("{}: {error}", path.display()),
+    )))
 }
 
 fn merge_lang_layers(path: &Path, layers: Vec<Vec<u8>>) -> Result<Vec<u8>, AssetReaderError> {
@@ -230,13 +250,13 @@ fn merge_lang_layers(path: &Path, layers: Vec<Vec<u8>>) -> Result<Vec<u8>, Asset
         return Ok(first);
     };
     let mut merged: BTreeMap<String, serde_json::Value> =
-        serde_json::from_slice(&first).map_err(invalid_data)?;
+        serde_json::from_slice(&first).map_err(|error| invalid_data(path, error))?;
     for bytes in std::iter::once(second).chain(iter) {
         let layer: BTreeMap<String, serde_json::Value> =
-            serde_json::from_slice(&bytes).map_err(invalid_data)?;
+            serde_json::from_slice(&bytes).map_err(|error| invalid_data(path, error))?;
         merged.extend(layer);
     }
-    serde_json::to_vec(&merged).map_err(invalid_data)
+    serde_json::to_vec(&merged).map_err(|error| invalid_data(path, error))
 }
 
 async fn read_optional(
@@ -245,6 +265,21 @@ async fn read_optional(
 ) -> Result<Option<Vec<u8>>, AssetReaderError> {
     match read_whole(reader, path).await {
         Ok(bytes) => Ok(Some(bytes)),
+        Err(AssetReaderError::NotFound(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+async fn read_meta_optional(
+    reader: &dyn ErasedAssetReader,
+    path: &Path,
+) -> Result<Option<Vec<u8>>, AssetReaderError> {
+    match reader.read_meta(path).await {
+        Ok(mut meta) => {
+            let mut bytes = Vec::new();
+            meta.read_to_end(&mut bytes).await?;
+            Ok(Some(bytes))
+        }
         Err(AssetReaderError::NotFound(_)) => Ok(None),
         Err(error) => Err(error),
     }
@@ -274,7 +309,10 @@ async fn collect_dir(
     };
     while let Some(entry) = stream.next().await {
         let entry = match strip_prefix {
-            Some(prefix) => entry.strip_prefix(prefix).unwrap_or(&entry).to_path_buf(),
+            Some(prefix) => match entry.strip_prefix(prefix) {
+                Ok(rel) => rel.to_path_buf(),
+                Err(_) => continue,
+            },
             None => entry,
         };
         entries.insert(entry);
@@ -350,6 +388,16 @@ impl AssetReader for PackLayers {
         &'a self,
         path: &'a Path,
     ) -> Result<Box<dyn Reader + 'a>, AssetReaderError> {
+        for overlay in self.overlays.iter().rev() {
+            if let Some(bytes) = read_meta_optional(&**overlay, path).await? {
+                return Ok(Box::new(VecReader::new(bytes)));
+            }
+        }
+        for pack in self.packs().await.iter().rev() {
+            if let Some(bytes) = read_meta_optional(&*self.inner, &pack_path(pack, path)).await? {
+                return Ok(Box::new(VecReader::new(bytes)));
+            }
+        }
         self.inner.read_meta(path).await
     }
 

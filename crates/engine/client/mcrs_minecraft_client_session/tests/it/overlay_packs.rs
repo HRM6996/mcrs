@@ -129,3 +129,127 @@ fn missing_file_returns_not_found() {
         Err(AssetReaderError::NotFound(_))
     ));
 }
+
+fn dir_with_meta(files: &[(&str, &str)], metas: &[(&str, &str)]) -> Dir {
+    let dir = dir_with(files);
+    for (path, text) in metas {
+        dir.insert_meta_text(Path::new(path), text);
+    }
+    dir
+}
+
+fn read_meta_text(layers: &PackLayers, path: &str) -> Result<String, AssetReaderError> {
+    let bytes = block_on(async {
+        let mut reader = layers.read_meta(Path::new(path)).await?;
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok::<_, AssetReaderError>(bytes)
+    })?;
+    Ok(String::from_utf8(bytes).unwrap())
+}
+
+#[test]
+fn read_meta_resolves_overlay_then_local_pack_then_base() {
+    let base = dir_with_meta(
+        &[("mcrs/datapacks/pack_a/pack.mcmeta", "{}")],
+        &[
+            ("minecraft/a.png", "base-a"),
+            ("minecraft/b.png", "base-b"),
+            ("mcrs/datapacks/pack_a/minecraft/b.png", "pack-b"),
+            ("minecraft/c.png", "base-c"),
+        ],
+    );
+    let overlay = dir_with_meta(&[], &[("minecraft/a.png", "overlay-a")]);
+
+    let layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }))
+        .with_overlay(Box::new(MemoryAssetReader { root: overlay }));
+
+    assert_eq!(
+        read_meta_text(&layers, "minecraft/a.png").unwrap(),
+        "overlay-a"
+    );
+    assert_eq!(
+        read_meta_text(&layers, "minecraft/b.png").unwrap(),
+        "pack-b"
+    );
+    assert_eq!(
+        read_meta_text(&layers, "minecraft/c.png").unwrap(),
+        "base-c"
+    );
+    assert!(matches!(
+        read_meta_text(&layers, "minecraft/missing.png"),
+        Err(AssetReaderError::NotFound(_))
+    ));
+}
+
+#[test]
+fn non_object_json_root_in_lang_merge_errors_with_path() {
+    let base = dir_with(&[("minecraft/lang/en_us.json", r#"["not","an","object"]"#)]);
+    let overlay = dir_with(&[("minecraft/lang/en_us.json", r#"{"b":"overlay"}"#)]);
+
+    let layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }))
+        .with_overlay(Box::new(MemoryAssetReader { root: overlay }));
+
+    let error = read_text(&layers, "minecraft/lang/en_us.json").unwrap_err();
+    assert!(
+        error.to_string().contains("minecraft/lang/en_us.json"),
+        "expected path in error: {error}"
+    );
+}
+
+#[test]
+fn missing_directory_reports_false_and_not_found() {
+    let base = dir_with(&[("minecraft/models/item/apple.json", "{}")]);
+    let layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }));
+
+    assert!(!block_on(layers.is_directory(Path::new("minecraft/missing"))).unwrap());
+    assert!(matches!(
+        block_on(layers.read_directory(Path::new("minecraft/missing"))),
+        Err(AssetReaderError::NotFound(_))
+    ));
+}
+
+#[test]
+fn curdir_prefixed_lang_path_still_merges() {
+    let base = dir_with(&[("minecraft/lang/en_us.json", r#"{"a":"base"}"#)]);
+    let overlay = dir_with(&[("minecraft/lang/en_us.json", r#"{"b":"overlay"}"#)]);
+
+    let layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }))
+        .with_overlay(Box::new(MemoryAssetReader { root: overlay }));
+
+    assert_eq!(
+        read_text(&layers, "./minecraft/lang/en_us.json").unwrap(),
+        r#"{"a":"base","b":"overlay"}"#
+    );
+}
+
+#[test]
+fn read_directory_deduplicates_shared_entries() {
+    let base = dir_with(&[
+        ("minecraft/models/item/apple.json", "{}"),
+        ("minecraft/models/item/bread.json", "{}"),
+    ]);
+    let overlay = dir_with(&[
+        ("minecraft/models/item/apple.json", r#"{"override":true}"#),
+        ("minecraft/models/item/carrot.json", "{}"),
+    ]);
+
+    let layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }))
+        .with_overlay(Box::new(MemoryAssetReader { root: overlay }));
+
+    let listed: Vec<PathBuf> = block_on(async {
+        let stream = layers
+            .read_directory(Path::new("minecraft/models/item"))
+            .await
+            .unwrap();
+        stream.collect().await
+    });
+    assert_eq!(
+        listed,
+        vec![
+            PathBuf::from("minecraft/models/item/apple.json"),
+            PathBuf::from("minecraft/models/item/bread.json"),
+            PathBuf::from("minecraft/models/item/carrot.json"),
+        ]
+    );
+}
