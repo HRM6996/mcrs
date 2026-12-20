@@ -5637,7 +5637,6 @@ dependencies = [
  "mcrs_minecraft_client_camera",
  "mcrs_minecraft_client_column_cache",
  "mcrs_minecraft_client_jar",
- "mcrs_minecraft_client_mob_effect",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_dimension",
  "mcrs_minecraft_dimension_environment",

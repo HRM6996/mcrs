@@ -1,6 +1,7 @@
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::SystemCondition;
+use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use mcrs_minecraft_engine_damage::{DamageSet, RespawnRequest};
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
@@ -14,6 +15,12 @@ use crate::effect_changed::EffectChanged;
 use crate::effect_edit::EffectEdit;
 use crate::send_effect_packets::{send_effect_packets, send_entered_effects};
 use crate::tick_effects::tick_effects;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MobEffectSet {
+    Write,
+    Project,
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MobEffectPlugin;
@@ -40,6 +47,7 @@ impl Plugin for MobEffectPlugin {
                     apply_effect_edits.run_if(on_message::<EffectEdit>),
                 )
                     .chain()
+                    .in_set(MobEffectSet::Write)
                     .in_set(TickSet::WorldWrite)
                     .before(DamageSet::Collect),
                 (
@@ -50,6 +58,7 @@ impl Plugin for MobEffectPlugin {
                     send_effect_packets.run_if(on_message::<EffectChanged>),
                 )
                     .chain()
+                    .in_set(MobEffectSet::Project)
                     .in_set(TickSet::Project),
             ),
         );

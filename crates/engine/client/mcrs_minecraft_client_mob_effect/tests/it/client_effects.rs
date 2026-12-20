@@ -1,9 +1,9 @@
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::Entity;
-use mcrs_minecraft_client_mob_effect::{ClientMobEffectPlugin, DarknessBlend};
+use mcrs_minecraft_client_mob_effect::ClientMobEffectPlugin;
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive};
-use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
+use mcrs_minecraft_mob_effect::{ActiveEffects, DarknessBlend, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_numeric::Ticked;
 use mcrs_minecraft_protocol::{ConnectionState, Encode, Packet, VarInt};

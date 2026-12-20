@@ -5,11 +5,9 @@ use bevy_ecs::world::{Mut, Ref};
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_engine_entity_motion_state::ticked;
 use mcrs_minecraft_entity_visual::ClientEntity;
-use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
+use mcrs_minecraft_mob_effect::{ActiveEffects, DarknessBlend, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_motion_state::Age;
-
-use crate::darkness_blend::DarknessBlend;
 
 type Holder<'a> = (Mut<'a, ActiveEffects>, Option<Mut<'a, DarknessBlend>>);
 

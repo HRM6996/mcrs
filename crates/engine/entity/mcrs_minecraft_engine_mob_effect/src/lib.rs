@@ -11,4 +11,4 @@ mod send_effect_packets;
 mod tick_effects;
 
 pub use effect_edit::{EffectAction, EffectEdit};
-pub use mob_effect_plugin::MobEffectPlugin;
+pub use mob_effect_plugin::{MobEffectPlugin, MobEffectSet};

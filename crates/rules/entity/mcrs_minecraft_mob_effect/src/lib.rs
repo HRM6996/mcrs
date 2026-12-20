@@ -3,6 +3,7 @@
 extern crate alloc;
 
 mod active_effects;
+mod darkness_blend;
 mod effect;
 mod effect_change;
 mod effect_duration;
@@ -12,6 +13,7 @@ mod immunity;
 mod saved_effect;
 
 pub use active_effects::ActiveEffects;
+pub use darkness_blend::{BlendStart, DarknessBlend};
 pub use effect::{Effect, EffectLevel};
 pub use effect_change::{EffectChange, EffectOutcome, EffectSnapshot};
 pub use effect_duration::EffectDuration;

@@ -20,7 +20,7 @@ mod teleport;
 
 pub use client_info::{ClientInfo, ClientInfoPlugin};
 pub use game_mode::{GameModePlugin, GameModeSendSet, ListedGameMode};
-pub use loaded_client::{LoadedClientPlugin, UnloadedClient};
+pub use loaded_client::{LoadedClientPlugin, LoadedClientTickSet, UnloadedClient};
 pub use movement::{ClientOnGround, MovementPlugin};
 pub use network_id::player_network_id;
 pub use own_attributes_set::OwnAttributesSet;

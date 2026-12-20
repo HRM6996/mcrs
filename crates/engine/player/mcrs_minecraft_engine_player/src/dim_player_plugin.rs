@@ -19,10 +19,10 @@ use mcrs_minecraft_engine_player_flow::{
     InboundPlayerDespawnSet, InboundPlayerSpawnSet, PlayerFlowPlugin,
 };
 use mcrs_minecraft_engine_player_state::{
-    ClientInfoPlugin, GameModePlugin, GameModeSendSet, LoadedClientPlugin, MovementPlugin,
-    OwnAttributesSet, PlayerMotionSet, PlayerSprintingPlugin, ShiftKeyPlugin,
+    ClientInfoPlugin, GameModePlugin, GameModeSendSet, LoadedClientPlugin, LoadedClientTickSet,
+    MovementPlugin, OwnAttributesSet, PlayerMotionSet, PlayerSprintingPlugin, ShiftKeyPlugin,
 };
-use mcrs_minecraft_engine_player_swing::PlayerSwingPlugin;
+use mcrs_minecraft_engine_player_swing::{PlayerSwingPlugin, SwingSimulateSet};
 use mcrs_minecraft_engine_session::DimPlayerIndex;
 use mcrs_minecraft_engine_shared::{
     DimInboxDrain, InboundPlayerDespawn, InboundPlayerPacket, PlayerEnteredWorld,
@@ -64,6 +64,7 @@ impl Plugin for DimPlayerPlugin {
                     .in_set(TickSet::Project)
                     .after(DamageSet::Clamp)
                     .before(OwnAttributesSet),
+                SwingSimulateSet.after(LoadedClientTickSet),
             ),
         );
         app.add_message::<AttributeChanged>();
