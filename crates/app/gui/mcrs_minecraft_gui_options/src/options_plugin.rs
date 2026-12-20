@@ -84,10 +84,10 @@ mod tests {
     use bevy::input::touch::TouchPhase;
     use bevy::window::PrimaryWindow;
     use mcrs_minecraft_client_widget::{Widget, WidgetValue};
-    use mcrs_minecraft_gui_geometry::GuiRect;
-    use mcrs_minecraft_gui_primitives::gui_test_app::{
+    use mcrs_minecraft_gui_fixtures::gui_test_app::{
         caption, click, key_down, menu_app, shown_menu, tap_escape,
     };
+    use mcrs_minecraft_gui_geometry::GuiRect;
     use mcrs_minecraft_gui_primitives::gui_test_assets::{GUI, corpus_font, corpus_language};
     use mcrs_minecraft_gui_screen::ScreenStack;
     use mcrs_minecraft_widget_kernel::WidgetId;

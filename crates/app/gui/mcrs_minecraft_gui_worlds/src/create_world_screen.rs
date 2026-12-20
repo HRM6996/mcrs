@@ -585,7 +585,7 @@ mod lay_out_create_world_tests {
         use crate::create_world_screen::CreateWorldParent;
         use crate::select_world_screen::SelectWorldScreen;
         use crate::worlds_test_app::{title_app, world_types};
-        use mcrs_minecraft_gui_primitives::gui_test_app::advance;
+        use mcrs_minecraft_gui_fixtures::gui_test_app::advance;
 
         fn backdrop_of<K: Component>(app: &mut App) -> (Backdrop, Option<BackdropInset>) {
             let world = app.world_mut();
@@ -640,7 +640,7 @@ mod follow_create_world_tests {
         use crate::worlds_test_app::{
             Stacked, read_like_the_store, stacked, title_app, top, world, world_types,
         };
-        use mcrs_minecraft_gui_primitives::gui_test_app::{
+        use mcrs_minecraft_gui_fixtures::gui_test_app::{
             caption, click, drained, tap_escape, type_text,
         };
 

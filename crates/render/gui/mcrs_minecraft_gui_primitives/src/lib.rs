@@ -1,6 +1,4 @@
 #[cfg(all(feature = "test-support", not(target_family = "wasm")))]
-pub mod gui_test_app;
-#[cfg(all(feature = "test-support", not(target_family = "wasm")))]
 pub mod gui_test_assets;
 mod outlined_box;
 mod sprite_draw;

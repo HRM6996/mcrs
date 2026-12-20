@@ -7,13 +7,13 @@ use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_game_mode::GameMode;
+use mcrs_minecraft_gui_fixtures::gui_test_app::{
+    click, grab_mode, key_down, menu_app, menu_app_without_assets, shown_menu, tap_escape,
+};
 use mcrs_minecraft_gui_hud::GameModeSwitcher;
 use mcrs_minecraft_gui_in_world::{PausePlugin, PauseScreen};
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
 use mcrs_minecraft_gui_options::{OptionsPlugin, OptionsScreen};
-use mcrs_minecraft_gui_primitives::gui_test_app::{
-    click, grab_mode, key_down, menu_app, menu_app_without_assets, shown_menu, tap_escape,
-};
 use mcrs_minecraft_gui_primitives::gui_test_assets::{ATLAS, insert_gui_assets};
 use mcrs_minecraft_gui_scene::GuiPointer;
 use mcrs_minecraft_gui_screen::ScreenStack;

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_gui_fixtures::gui_test_app::menu_app;
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
-use mcrs_minecraft_gui_primitives::gui_test_app::menu_app;
 use mcrs_minecraft_gui_render::{BackdropLayer, project_backdrop};
 use mcrs_minecraft_gui_scene::{GuiLayer, GuiPhase, GuiQuad};
 use mcrs_minecraft_gui_screen::ScreenStack;

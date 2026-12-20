@@ -368,7 +368,7 @@ mod follow_select_world_tests {
 
         use super::super::*;
         use crate::worlds_test_app::{Stacked, stacked, title_app, top, world};
-        use mcrs_minecraft_gui_primitives::gui_test_app::{
+        use mcrs_minecraft_gui_fixtures::gui_test_app::{
             advance, click, drained, grab_mode, press, shown_menu, tap_escape, type_text,
         };
 

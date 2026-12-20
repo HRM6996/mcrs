@@ -1,0 +1,23 @@
+[package]
+name = "mcrs_minecraft_gui_fixtures"
+description = "A GUI test app with the screen and menu plugins and the corpus assets, and the key, click and frame helpers that the GUI tests drive it with"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mcrs_minecraft_font = { workspace = true, features = ["bevy"] }
+mcrs_minecraft_gui_menu.workspace = true
+mcrs_minecraft_gui_primitives = { workspace = true, features = ["test-support"] }
+mcrs_minecraft_gui_scene.workspace = true
+mcrs_minecraft_gui_screen.workspace = true
+mcrs_minecraft_resource_set = { workspace = true, features = ["test-support"] }
+mcrs_minecraft_widget_kernel.workspace = true
+bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_window", "keyboard", "mouse"] }

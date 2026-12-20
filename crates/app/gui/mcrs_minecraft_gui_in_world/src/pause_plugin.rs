@@ -16,7 +16,9 @@ use mcrs_minecraft_gui_menu::lay_out_widget_screen;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_menu::{lays_out, spawned_without_menu};
 use mcrs_minecraft_gui_options::OptionsScreen;
-use mcrs_minecraft_gui_scene::{DebugChord, DebugChordPlugin, GuiPhase, GuiPointerSystems};
+use mcrs_minecraft_gui_scene::{
+    DebugChord, DebugChordPlugin, DebugChordSystems, GuiPhase, GuiPointerSystems,
+};
 use mcrs_minecraft_gui_screen::InventoryClickSystems;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::close_top_screen;
@@ -48,7 +50,8 @@ impl Plugin for PausePlugin {
                         .before(MenuInputSystems),
                     (follow_pause_screen, follow_pause_overlay)
                         .run_if(on_message::<MenuEvent>)
-                        .after(MenuInputSystems),
+                        .after(MenuInputSystems)
+                        .after(DebugChordSystems::Track),
                 ),
             )
             .add_systems(
@@ -68,7 +71,8 @@ impl Plugin for PausePlugin {
                         input_just_pressed(KeyCode::Escape).and_then(any_with_component::<Player>),
                     )
                     .after_ignore_deferred(close_top_screen)
-                    .before_ignore_deferred(InventoryClickSystems),
+                    .before_ignore_deferred(InventoryClickSystems)
+                    .in_set(DebugChordSystems::Handle),
             );
     }
 }
@@ -174,7 +178,7 @@ mod tests {
             Stacked, add_backdrop, backdrop_quads, in_world_app, stacked,
         };
         use crate::pause_screen::{LAST, pause_screen};
-        use mcrs_minecraft_gui_primitives::gui_test_app::{
+        use mcrs_minecraft_gui_fixtures::gui_test_app::{
             caption, click, grab_mode, hold, release, shown_menu, tap_escape,
         };
         use mcrs_minecraft_gui_primitives::gui_test_assets::{GUI, corpus_font, corpus_language};

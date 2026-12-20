@@ -28,7 +28,7 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord, DebugChordPlugin};
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugChordSystems};
 use mcrs_minecraft_gui_screen::Backdrop;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -111,7 +111,8 @@ impl Plugin for GameModeSwitcherPlugin {
                 switch_game_mode
                     .after(ClientNetworkSystems::Receive)
                     .before(ClientNetworkSystems::Flush)
-                    .before(close_top_screen),
+                    .before(close_top_screen)
+                    .in_set(DebugChordSystems::Handle),
             )
             .add_systems(
                 PostUpdate,
@@ -152,6 +153,7 @@ fn switch_game_mode(
     mut feedback: MessageWriter<DebugFeedback>,
     mut commands: Commands,
 ) {
+    let switches = chord.presses(SWITCH);
     let Ok((mode, permission)) = player.single() else {
         return;
     };
@@ -167,12 +169,13 @@ fn switch_game_mode(
             grab(&mut cursor, CursorGrab::Grabbed);
         } else if keys.just_pressed(KeyCode::Escape) {
             grab(&mut cursor, CursorGrab::Grabbed);
-        } else if keys.just_pressed(SWITCH) {
-            switcher.set_if_neq(GameModeSwitcher(next(selected)));
+        } else if switches > 0 {
+            let selected = (0..switches).fold(selected, |mode, _| next(mode));
+            switcher.set_if_neq(GameModeSwitcher(selected));
         }
         return;
     }
-    if !stack.is_empty() || mode.is_none() || !keys.just_pressed(SWITCH) || !chord.claim() {
+    if !stack.is_empty() || mode.is_none() || switches == 0 {
         return;
     }
     match open_on(mode, permission) {
@@ -286,7 +289,7 @@ mod tests {
     use bevy::input::keyboard::Key;
     use bevy::window::CursorGrabMode;
     use mcrs_minecraft_gui_debug::DebugOverlayPlugin;
-    use mcrs_minecraft_gui_primitives::gui_test_app::{drained, hold, release};
+    use mcrs_minecraft_gui_fixtures::gui_test_app::{drained, hold, release};
     use mcrs_minecraft_gui_scene::DebugOverlay;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 

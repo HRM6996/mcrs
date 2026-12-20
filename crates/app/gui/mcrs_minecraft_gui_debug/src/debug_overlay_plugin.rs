@@ -3,8 +3,8 @@ use bevy::prelude::*;
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_gui_scene::{
-    DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugModifier, DebugOverlay, GuiPhase,
-    chord_key_pressed,
+    DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugChordPressed, DebugChordSystems,
+    DebugModifier, DebugOverlay,
 };
 
 const ADVANCED_TOOLTIPS: KeyCode = KeyCode::KeyH;
@@ -19,15 +19,17 @@ impl Plugin for DebugOverlayPlugin {
         app.init_resource::<DebugOverlay>()
             .add_message::<DebugFeedback>()
             .add_systems(
-                PostUpdate,
-                toggle_overlay
-                    .run_if(input_just_released(DEBUG_MODIFIER))
-                    .before(GuiPhase::Draw),
-            )
-            .add_systems(
                 Update,
-                toggle_advanced_tooltips.run_if(
-                    chord_key_pressed(ADVANCED_TOOLTIPS).and_then(resource_exists::<ClientOptions>),
+                (
+                    toggle_advanced_tooltips
+                        .run_if(
+                            on_message::<DebugChordPressed>
+                                .and_then(resource_exists::<ClientOptions>),
+                        )
+                        .in_set(DebugChordSystems::Handle),
+                    toggle_overlay
+                        .run_if(input_just_released(DEBUG_MODIFIER))
+                        .in_set(DebugChordSystems::Toggle),
                 ),
             );
     }
@@ -44,15 +46,14 @@ fn toggle_advanced_tooltips(
     mut options: ResMut<ClientOptions>,
     mut feedback: MessageWriter<DebugFeedback>,
 ) {
-    if !chord.claim() {
-        return;
+    for _ in 0..chord.presses(ADVANCED_TOOLTIPS) {
+        options.advanced_tooltips = !options.advanced_tooltips;
+        feedback.write(DebugFeedback(if options.advanced_tooltips {
+            "debug.advanced_tooltips.on"
+        } else {
+            "debug.advanced_tooltips.off"
+        }));
     }
-    options.advanced_tooltips = !options.advanced_tooltips;
-    feedback.write(DebugFeedback(if options.advanced_tooltips {
-        "debug.advanced_tooltips.on"
-    } else {
-        "debug.advanced_tooltips.off"
-    }));
 }
 
 #[cfg(test)]
@@ -60,7 +61,7 @@ mod tests {
     use super::*;
     use bevy::input::InputPlugin;
     use bevy::input::keyboard::Key;
-    use mcrs_minecraft_gui_primitives::gui_test_app::{drained, hold, release};
+    use mcrs_minecraft_gui_fixtures::gui_test_app::{drained, hold, release};
 
     fn key_app() -> App {
         let mut app = App::new();

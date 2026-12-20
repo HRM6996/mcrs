@@ -144,7 +144,7 @@ mod tests {
         use mcrs_minecraft_client_session::Player;
 
         use crate::session_test_app::{Stacked, session_app, stacked};
-        use mcrs_minecraft_gui_primitives::gui_test_app::advance;
+        use mcrs_minecraft_gui_fixtures::gui_test_app::advance;
 
         fn fade(app: &App) -> GuiFade {
             *app.world().resource::<GuiFade>()

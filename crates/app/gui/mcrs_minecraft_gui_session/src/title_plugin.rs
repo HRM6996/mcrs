@@ -141,7 +141,7 @@ mod tests {
 
     use super::*;
     use crate::session_test_app::session_app;
-    use mcrs_minecraft_gui_primitives::gui_test_app::click;
+    use mcrs_minecraft_gui_fixtures::gui_test_app::click;
 
     #[test]
     fn a_click_in_a_resize_frame_hits_the_new_layout() {

@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use bevy::input::InputPlugin;
     use bevy::input::keyboard::Key;
-    use mcrs_minecraft_gui_primitives::gui_test_app::{hold, release};
+    use mcrs_minecraft_gui_fixtures::gui_test_app::{hold, release};
     use mcrs_minecraft_render::{DebugViews, SelectedView};
 
     #[test]

@@ -170,7 +170,7 @@ mod tests {
             Stacked, read_like_the_store, stacked, title_app, top, world,
         };
         use mcrs_minecraft_client_widget::Widget;
-        use mcrs_minecraft_gui_primitives::gui_test_app::{click, shown_menu, tap_escape};
+        use mcrs_minecraft_gui_fixtures::gui_test_app::{click, shown_menu, tap_escape};
         use mcrs_minecraft_gui_screen::Backdrop;
 
         #[test]

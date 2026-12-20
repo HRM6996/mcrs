@@ -247,7 +247,7 @@ mod tests {
     use bevy::window::CursorGrabMode;
     use mcrs_minecraft_engine_inventory_menu::MenuOf;
     use mcrs_minecraft_game_mode::GameMode;
-    use mcrs_minecraft_gui_primitives::gui_test_app;
+    use mcrs_minecraft_gui_fixtures::gui_test_app;
     use mcrs_minecraft_gui_scene::GuiPointer;
     use mcrs_minecraft_gui_screen::{EscapeRule, GuiScreenPlugin, ScreenEntry, ScreenReplace};
     use mcrs_minecraft_inventory_input::MenuInput;

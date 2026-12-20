@@ -186,7 +186,7 @@ mod tests {
     use mcrs_minecraft_engine_damage::{
         HealthRequest, HealthRequestPlugin, InitialHealth, spawn_health,
     };
-    use mcrs_minecraft_gui_primitives::gui_test_app::{caption, click, drained, tap_escape};
+    use mcrs_minecraft_gui_fixtures::gui_test_app::{caption, click, drained, tap_escape};
     use mcrs_minecraft_gui_scene::GuiQuad;
     use mcrs_minecraft_gui_screen::{ScreenEntry, ScreenReplace};
 

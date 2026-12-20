@@ -2,9 +2,9 @@ use bevy::prelude::*;
 use mcrs_minecraft_client_local_world::{ReadWorldList, WorldList};
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_gui_fixtures::gui_test_app::menu_app;
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
 use mcrs_minecraft_gui_options::{AccessibilitySettingsScreen, OptionsPlugin, OptionsScreen};
-use mcrs_minecraft_gui_primitives::gui_test_app::menu_app;
 use mcrs_minecraft_gui_screen::{ScreenStack, WorldShown};
 use mcrs_minecraft_gui_session::{
     DisconnectedScreen, LevelLoadingScreen, MessageScreen, ScreenMessage, SessionScreensPlugin,

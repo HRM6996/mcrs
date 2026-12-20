@@ -1263,61 +1263,6 @@
     },
     {
       "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::advance",
-      "fingerprint": "df93f53a94efe48d"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::caption",
-      "fingerprint": "744a70c78f4689d5"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::click",
-      "fingerprint": "32ed4a4791e32abf"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::drained",
-      "fingerprint": "c9af33eb38fc20e0"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::grab_mode",
-      "fingerprint": "39261ed5c1d86043"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::menu_app",
-      "fingerprint": "95bb1555bba6515a"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::menu_app_without_assets",
-      "fingerprint": "39f29406c1b1443f"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::press",
-      "fingerprint": "03764b7da45ddea4"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::shown_menu",
-      "fingerprint": "6fae88bc80a79c4c"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::tap_escape",
-      "fingerprint": "1e7af02031c424b8"
-    },
-    {
-      "rule": "test-only-api",
-      "key": "mcrs_minecraft_gui_primitives::gui_test_app::type_text",
-      "fingerprint": "3b1692999bd696d5"
-    },
-    {
-      "rule": "test-only-api",
       "key": "mcrs_minecraft_gui_primitives::gui_test_assets::ATLAS",
       "fingerprint": "38dba6236c1e5a32"
     },
