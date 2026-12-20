@@ -5,14 +5,19 @@ use mcrs_minecraft_gui_atlas::{StitchRequest, StitchRequests};
 use mcrs_minecraft_font::Weight;
 use mcrs_minecraft_gui_container::inventory_clicks::InventoryClicksPlugin;
 use mcrs_minecraft_gui_creative::creative_screen_plugin::CreativeScreenPlugin;
-use mcrs_minecraft_gui_hud::HealthHudPlugin;
+use mcrs_minecraft_gui_hud::{ExperienceHudPlugin, HealthHudPlugin};
 use mcrs_minecraft_gui_primitives::gui_test_assets::{corpus_font, gui_atlas, stitch_requests_of};
 use std::sync::LazyLock;
 
 static ATLAS: LazyLock<GuiAtlasParts> = LazyLock::new(|| gui_atlas(&stitch_requests()));
 
 fn stitch_requests() -> StitchRequests {
-    stitch_requests_of((InventoryClicksPlugin, CreativeScreenPlugin, HealthHudPlugin))
+    stitch_requests_of((
+        InventoryClicksPlugin,
+        CreativeScreenPlugin,
+        ExperienceHudPlugin,
+        HealthHudPlugin,
+    ))
 }
 
 #[test]

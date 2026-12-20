@@ -444,8 +444,8 @@ The enchantment seed (XP-SAV-001) carries to the new player in each case.
 
 ## 11. Packets that a client sees
 
-**XP-NET-001** (`source_suggested`, wire, confidence: high). The packet `set_experience` (play
-clientbound 105) has these fields in this order:
+**XP-NET-001** (`source_suggested_black_box_confirmed`, wire, confidence: high). The packet `set_experience` (play
+clientbound 106, `assets/mcrs/reports/packets.json` and live 26.4 capture 2026-12-20) has these fields in this order:
 
 | Order | Field | Type |
 |-------|-------|------|

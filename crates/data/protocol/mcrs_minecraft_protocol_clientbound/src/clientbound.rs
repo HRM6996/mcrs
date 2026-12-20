@@ -688,6 +688,13 @@ impl mcrs_minecraft_protocol::Decode<'_> for ClientboundSetEquipment {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
+pub struct ClientboundSetExperience {
+    pub experience_progress: f32,
+    pub experience_level: VarInt,
+    pub total_experience: VarInt,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
 pub struct ClientboundSetHealth {
     pub health: f32,
     pub food: VarInt,

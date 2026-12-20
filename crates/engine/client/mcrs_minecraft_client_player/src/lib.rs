@@ -1,6 +1,7 @@
 mod abilities;
 mod apply_entity_data;
 mod client_player_plugin;
+mod experience;
 mod game_mode;
 mod hardcore_mode;
 mod health_packets;
@@ -15,6 +16,7 @@ mod respawn_screen;
 
 pub use apply_entity_data::apply_entity_data;
 pub use client_player_plugin::ClientPlayerPlugin;
+pub use experience::Experience;
 pub use game_mode::PermissionLevel;
 pub use hardcore_mode::HardcoreMode;
 pub use health_packets::FoodLevel;
