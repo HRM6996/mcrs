@@ -249,10 +249,10 @@ fn merge_lang_layers(path: &Path, layers: Vec<Vec<u8>>) -> Result<Vec<u8>, Asset
     let Some(second) = iter.next() else {
         return Ok(first);
     };
-    let mut merged: BTreeMap<String, serde_json::Value> =
+    let mut merged: BTreeMap<String, String> =
         serde_json::from_slice(&first).map_err(|error| invalid_data(path, error))?;
     for bytes in std::iter::once(second).chain(iter) {
-        let layer: BTreeMap<String, serde_json::Value> =
+        let layer: BTreeMap<String, String> =
             serde_json::from_slice(&bytes).map_err(|error| invalid_data(path, error))?;
         merged.extend(layer);
     }
