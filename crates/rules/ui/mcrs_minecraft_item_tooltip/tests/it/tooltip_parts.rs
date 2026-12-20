@@ -18,6 +18,7 @@ use mcrs_minecraft_item_tooltip::TooltipDetail;
 use mcrs_minecraft_item_tooltip::TooltipInputs;
 use mcrs_minecraft_item_tooltip::TooltipView;
 use mcrs_minecraft_item_tooltip::append_tooltip_parts;
+use mcrs_minecraft_registry_fixtures::registry_id;
 use mcrs_minecraft_snbt::parse_compound;
 use mcrs_minecraft_text::Color;
 use mcrs_minecraft_text::IntoText;
@@ -287,15 +288,15 @@ fn tool_cases() -> Vec<Case> {
     );
     let mut levels = [
         EnchantmentLevel {
-            enchantment: CORPUS.enchantment("minecraft:sharpness"),
+            enchantment: registry_id("minecraft:enchantment", "minecraft:sharpness"),
             level: level(5),
         },
         EnchantmentLevel {
-            enchantment: CORPUS.enchantment("minecraft:mending"),
+            enchantment: registry_id("minecraft:enchantment", "minecraft:mending"),
             level: level(1),
         },
         EnchantmentLevel {
-            enchantment: CORPUS.enchantment("minecraft:vanishing_curse"),
+            enchantment: registry_id("minecraft:enchantment", "minecraft:vanishing_curse"),
             level: level(1),
         },
     ];
@@ -446,11 +447,10 @@ fn the_parts_of_a_tooltip_follow_the_groups_of_the_stack() {
         .chain(other_cases())
         .chain(modifier_cases());
     for case in cases {
-        let mut inputs = TooltipInputs::new(PLAYER);
+        let mut inputs = TooltipInputs::new(PLAYER, &CORPUS.enchantments);
         inputs.detail = case.detail;
         inputs.view = case.view;
         inputs.availability = case.availability;
-        inputs.enchantments = &CORPUS.enchantments;
         inputs.maps = &[MAP];
         let mut parts = vec![Text::text("kept")];
         append_tooltip_parts(

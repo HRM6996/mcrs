@@ -12,11 +12,6 @@ use mcrs_minecraft_text::{Color, IntoText, Text};
 const CURSE_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:curse"));
 const TOOLTIP_ORDER_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:tooltip_order"));
 
-pub(crate) static NO_ENCHANTMENTS: EnchantmentTooltips = EnchantmentTooltips {
-    entries: Vec::new(),
-    tooltip_order: Vec::new(),
-};
-
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct EnchantmentTooltips {
@@ -28,6 +23,7 @@ pub struct EnchantmentTooltips {
 pub(crate) struct EnchantmentEntry {
     pub(crate) description: Text,
     pub(crate) max_level: u8,
+    pub(crate) in_tooltip_order: bool,
 }
 
 impl EnchantmentTooltips {
@@ -38,38 +34,38 @@ impl EnchantmentTooltips {
         let tags = registries.tags::<Enchantment>();
         let tags = tags.as_ref();
         let curse = tags.and_then(|tags| Some((tags, tags.id(CURSE_TAG)?)));
-        let tooltip_order = tags
-            .and_then(|tags| {
-                tags.id(TOOLTIP_ORDER_TAG)
-                    .map(|tag| tags.members(tag).collect())
-            })
+        let is_curse = |id| curse.is_some_and(|(tags, curse)| tags.contains(curse, id));
+        let tooltip_order: Vec<Id<Enchantment>> = tags
+            .and_then(|tags| Some(tags.members(tags.id(TOOLTIP_ORDER_TAG)?).collect()))
             .unwrap_or_default();
-        let entries = registries
-            .registry::<EnchantmentFile>()
-            .map(|registry| {
-                registry
-                    .iter()
-                    .map(|(id, name, file)| {
-                        let description = file
-                            .description
-                            .name(registries)
-                            .and_then(|text| text.map(&ItemHoverMap))
-                            .unwrap_or_else(|error| {
-                                unresolved(name, error);
-                                Text::text(name.to_string())
-                            });
-                        let color = match curse {
-                            Some((tags, curse)) if tags.contains(curse, id) => Color::RED,
-                            _ => Color::GRAY,
-                        };
-                        EnchantmentEntry {
-                            description: description.default_color(color),
-                            max_level: u8::try_from(file.max_level).unwrap_or(u8::MAX),
-                        }
-                    })
-                    .collect()
+        let Some(registry) = registries.registry::<EnchantmentFile>() else {
+            return Self {
+                entries: Vec::new(),
+                tooltip_order,
+            };
+        };
+        let entries = registry
+            .iter()
+            .map(|(id, name, file)| {
+                let description = file
+                    .description
+                    .name(registries)
+                    .and_then(|text| text.map(&ItemHoverMap))
+                    .unwrap_or_else(|error| {
+                        unresolved(name, error);
+                        Text::text(name.to_string())
+                    });
+                EnchantmentEntry {
+                    description: description.default_color(if is_curse(id) {
+                        Color::RED
+                    } else {
+                        Color::GRAY
+                    }),
+                    max_level: u8::try_from(file.max_level).unwrap_or(u8::MAX),
+                    in_tooltip_order: tooltip_order.contains(&id),
+                }
             })
-            .unwrap_or_default();
+            .collect();
         Self {
             entries,
             tooltip_order,

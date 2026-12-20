@@ -22,7 +22,7 @@ use crate::container_screen::{close_menu_screen, follow_open_menu, place_contain
 use crate::gesture_input::{GestureInput, MenuStacksView};
 use crate::hover::NoGrid;
 use crate::menu_background::container_backgrounds;
-use crate::menu_item_tooltip::EnchantmentTooltipsPlugin;
+use crate::menu_item_tooltip::{ItemTooltipPlugin, tooltip_sources_changed};
 use crate::menu_screen_kind::ContainerScreen;
 use crate::menu_screen_kind::{self, MenuScreenKind, MenuScreenMarkers, MenuScreens};
 use mcrs_minecraft_gui_atlas::StitchRequests;
@@ -38,7 +38,6 @@ use mcrs_minecraft_gui_slots::MenuStacks;
 use mcrs_minecraft_gui_slots::ShownDragPreview;
 use mcrs_minecraft_gui_slots::redraws_on;
 use mcrs_minecraft_gui_slots::slot_view_changed;
-use mcrs_minecraft_item_tooltip::EnchantmentTooltips;
 
 pub struct InventoryClicksPlugin;
 
@@ -48,8 +47,8 @@ impl Plugin for InventoryClicksPlugin {
         app.world_mut()
             .get_resource_or_init::<StitchRequests>()
             .extend(container_backgrounds());
-        if !app.is_plugin_added::<EnchantmentTooltipsPlugin>() {
-            app.add_plugins(EnchantmentTooltipsPlugin);
+        if !app.is_plugin_added::<ItemTooltipPlugin>() {
+            app.add_plugins(ItemTooltipPlugin);
         }
         app.init_resource::<ShownDragPreview>()
             .init_resource::<PendingInput>()
@@ -102,7 +101,7 @@ impl Plugin for InventoryClicksPlugin {
                                         MenuTitle,
                                     )>,
                                 )
-                                .or_else(resource_changed::<EnchantmentTooltips>)
+                                .or_else(tooltip_sources_changed)
                                 .or_else(slot_view_changed()),
                         ),
                 ),

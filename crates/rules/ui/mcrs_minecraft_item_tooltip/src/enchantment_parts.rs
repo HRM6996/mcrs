@@ -13,12 +13,16 @@ pub(crate) fn enchantment_parts(
     inputs: &TooltipInputs<'_>,
     parts: &mut Vec<Text>,
 ) {
-    let order = inputs.enchantments.tooltip_order();
-    for enchantment in order {
+    let tooltips = inputs.enchantments;
+    for enchantment in tooltips.tooltip_order() {
         let ordered = levels.iter().find(|level| level.0 == *enchantment);
         parts.extend(ordered.and_then(|level| enchantment_part(*level, inputs)));
     }
-    let others = levels.iter().filter(|level| !order.contains(&level.0));
+    let others = levels.iter().filter(|level| {
+        tooltips
+            .entry(level.0)
+            .is_some_and(|entry| !entry.in_tooltip_order)
+    });
     parts.extend(others.filter_map(|level| enchantment_part(*level, inputs)));
 }
 

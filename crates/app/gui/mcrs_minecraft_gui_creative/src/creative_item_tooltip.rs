@@ -49,13 +49,13 @@ pub(crate) fn request_creative_item_tooltip(
     mut request: Single<&mut Tooltip, With<CreativeLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
+    if sources.changed() || creative.is_changed() || content.is_changed() {
+        tooltip.forget();
+    }
     let (Some(sources), Ok((player, player_menus, instances))) = (sources.lines(), player.single())
     else {
         return;
     };
-    let sources = sources
-        .changed_at(creative.last_changed())
-        .changed_at(content.last_changed());
     if screens.on_top(player_menus) != Some(MenuScreenKind::Creative) {
         return;
     }

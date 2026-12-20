@@ -1,5 +1,4 @@
-use bevy::ecs::change_detection::Tick;
-use bevy::ecs::system::{SystemChangeTick, SystemParam};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_engine_inventory_menu::{MenuParts, Menus};
@@ -35,9 +34,9 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::WHITE;
 
 const GRID_WIDGETS: u32 = 1 << 16;
-pub struct EnchantmentTooltipsPlugin;
+pub struct ItemTooltipPlugin;
 
-impl Plugin for EnchantmentTooltipsPlugin {
+impl Plugin for ItemTooltipPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<EnchantmentTooltips>().add_systems(
             PostUpdate,
@@ -107,7 +106,6 @@ struct ShownStack {
     stack: Option<Entity>,
     value: ItemStack,
     style: TooltipStyle,
-    revision: Tick,
 }
 
 #[derive(Default)]
@@ -127,33 +125,37 @@ pub struct TooltipSources<'w> {
     enchantments: Res<'w, EnchantmentTooltips>,
     language: Option<Res<'w, ClientLanguage>>,
     font: Option<Res<'w, Font>>,
-    ticks: SystemChangeTick,
 }
 
 impl TooltipSources<'_> {
     pub fn lines(&self) -> Option<LineSources<'_>> {
-        let (registries, language, font) = (
-            self.registries.as_ref()?,
-            self.language.as_ref()?,
-            self.font.as_ref()?,
-        );
-        let sources = LineSources {
+        Some(LineSources {
             items: &self.items,
-            registries,
+            registries: self.registries.as_ref()?,
             enchantments: &self.enchantments,
-            language,
-            font,
-            revision: self.items.last_changed(),
-            this_run: self.ticks.this_run(),
-        };
-        Some(
-            sources
-                .changed_at(registries.last_changed())
-                .changed_at(self.enchantments.last_changed())
-                .changed_at(language.last_changed())
-                .changed_at(font.last_changed()),
-        )
+            language: self.language.as_ref()?,
+            font: self.font.as_ref()?,
+        })
     }
+
+    pub fn changed(&self) -> bool {
+        self.items.is_changed()
+            || self.enchantments.is_changed()
+            || self
+                .registries
+                .as_ref()
+                .is_some_and(DetectChanges::is_changed)
+            || self
+                .language
+                .as_ref()
+                .is_some_and(DetectChanges::is_changed)
+            || self.font.as_ref().is_some_and(DetectChanges::is_changed)
+    }
+}
+
+#[cfg_attr(mcrs_lint, mcrs::event_condition)]
+pub fn tooltip_sources_changed(sources: TooltipSources) -> bool {
+    sources.changed()
 }
 
 pub struct LineSources<'a> {
@@ -162,21 +164,13 @@ pub struct LineSources<'a> {
     enchantments: &'a EnchantmentTooltips,
     language: &'a ClientLanguage,
     font: &'a Font,
-    revision: Tick,
-    this_run: Tick,
-}
-
-impl LineSources<'_> {
-    #[must_use]
-    pub fn changed_at(mut self, changed: Tick) -> Self {
-        if changed.is_newer_than(self.revision, self.this_run) {
-            self.revision = changed;
-        }
-        self
-    }
 }
 
 impl MenuItemTooltip {
+    pub fn forget(&mut self) {
+        self.shown = None;
+    }
+
     pub fn follow(
         &mut self,
         hovered: HoveredItem,
@@ -189,7 +183,6 @@ impl MenuItemTooltip {
             shown.menu == hovered.menu
                 && shown.slot == hovered.slot
                 && shown.style == style
-                && shown.revision == sources.revision
                 && match hovered.stack {
                     HoveredStack::Entity(stack) => {
                         shown.stack == Some(stack) && stacks.equals_value(stack, &shown.value)
@@ -211,7 +204,6 @@ impl MenuItemTooltip {
             stack,
             value,
             style,
-            revision: sources.revision,
         });
         if let Some(shown) = &shown {
             self.write(&shown.value, style, sources, added);
@@ -227,10 +219,9 @@ impl MenuItemTooltip {
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
         let items = sources.items;
-        let mut inputs = TooltipInputs::new(style.attack);
+        let mut inputs = TooltipInputs::new(style.attack, sources.enchantments);
         inputs.view = style.view;
         inputs.detail = style.detail;
-        inputs.enchantments = sources.enchantments;
         self.parts.clear();
         let names = RegistryNames::new(sources.registries, items);
         append_tooltip_parts(stack, items, &names, &inputs, &mut self.parts);
@@ -371,6 +362,9 @@ pub(crate) fn request_menu_item_tooltip(
     mut request: Single<&mut Tooltip, With<ContainerLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
+    if sources.changed() {
+        tooltip.forget();
+    }
     let shown = (player.single().ok()).and_then(|(_, menus, _)| screens.on_top(menus));
     let (Some(sources), Some(_)) = (sources.lines(), shown) else {
         return;
@@ -412,7 +406,6 @@ mod tests {
     use std::time::Duration;
 
     use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-    use mcrs_minecraft_enchantment::file::EnchantmentFile;
     use mcrs_minecraft_enchantment::{EnchantmentLevel, Enchantments};
     use mcrs_minecraft_engine_inventory_menu::{MenuButtons, MenuCommandsExt};
     use mcrs_minecraft_engine_item::{ItemCommandsExt, ItemPlugin, StackCommandsExt};
@@ -425,7 +418,7 @@ mod tests {
     use mcrs_minecraft_menu_key::menu_keys::MenuType;
     use mcrs_minecraft_player_holders::{PlayerHoldersPlugin, restore_holders};
     use mcrs_minecraft_registry_fixtures::{
-        registries_declaring, test_item_table, test_registries,
+        registries_declaring, registry_id, test_item_table, test_registries,
     };
     use mcrs_minecraft_resource::ResourceLocation;
     use mcrs_minecraft_resource_set::resource_set::ResourceSet;
@@ -493,7 +486,7 @@ mod tests {
                 GuiScreenPlugin,
                 ItemPlugin,
                 PlayerHoldersPlugin,
-                EnchantmentTooltipsPlugin,
+                ItemTooltipPlugin,
             ))
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(
@@ -626,13 +619,8 @@ mod tests {
     fn sharpness_sword(app: &App) -> ItemStack {
         let items = app.world().resource::<ItemTable>();
         let registries = app.world().resource::<CurrentRegistries>();
-        let sharpness = registries
-            .registry::<EnchantmentFile>()
-            .unwrap()
-            .by_name(ResourceLocation::read("minecraft:sharpness").unwrap())
-            .unwrap();
         let levels = [EnchantmentLevel {
-            enchantment: sharpness,
+            enchantment: registry_id("minecraft:enchantment", "minecraft:sharpness"),
             level: NonZeroU8::new(5).unwrap(),
         }];
         stack(items, "minecraft:diamond_sword")

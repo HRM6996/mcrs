@@ -26,7 +26,7 @@ use mcrs_minecraft_gui_atlas::StitchRequest;
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::container_screen::placed_at;
 use mcrs_minecraft_gui_container::menu_background::background_request;
-use mcrs_minecraft_gui_container::menu_item_tooltip::EnchantmentTooltipsPlugin;
+use mcrs_minecraft_gui_container::menu_item_tooltip::{ItemTooltipPlugin, tooltip_sources_changed};
 use mcrs_minecraft_gui_menu::capture_key;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -53,8 +53,8 @@ impl Plugin for CreativeScreenPlugin {
         app.world_mut()
             .get_resource_or_init::<StitchRequests>()
             .extend(creative_stitch_requests());
-        if !app.is_plugin_added::<EnchantmentTooltipsPlugin>() {
-            app.add_plugins(EnchantmentTooltipsPlugin);
+        if !app.is_plugin_added::<ItemTooltipPlugin>() {
+            app.add_plugins(ItemTooltipPlugin);
         }
         app.add_plugins(CreativeInventoryClicksPlugin)
             .insert_resource(LoadedCreativeReport::embedded())
@@ -115,7 +115,7 @@ impl Plugin for CreativeScreenPlugin {
                             .or_else(resource_changed::<CreativeScreenState>)
                             .or_else(resource_changed::<CreativeTabContent>)
                             .or_else(resource_changed::<CreativeTextTooltip>)
-                            .or_else(resource_changed::<EnchantmentTooltips>)
+                            .or_else(tooltip_sources_changed)
                             .or_else(slot_view_changed()),
                     ),
             );
@@ -127,6 +127,7 @@ impl Plugin for CreativeScreenPlugin {
 struct CreativeSession<'w, 's> {
     registries: Option<Res<'w, CurrentRegistries>>,
     items: Option<Res<'w, ItemTable>>,
+    enchantments: Res<'w, EnchantmentTooltips>,
     language: Option<Res<'w, ClientLanguage>>,
     options: Option<Res<'w, ClientOptions>>,
     player:
@@ -157,6 +158,7 @@ impl CreativeSession<'_, '_> {
         };
         registries.is_changed()
             || items.is_changed()
+            || self.enchantments.is_changed()
             || self
                 .language
                 .as_ref()
@@ -172,6 +174,7 @@ impl CreativeSession<'_, '_> {
             report,
             registries,
             items,
+            enchantments: &self.enchantments,
             language: self.language.as_deref(),
             operator: self.operator(),
         }))
