@@ -1,4 +1,3 @@
-use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_creative_content::SearchQuery;
@@ -48,7 +47,7 @@ pub(crate) fn request_creative_item_tooltip(
     content: Res<CreativeTabContent>,
     (size, pointer, screens): (Res<GuiSize>, Res<GuiPointer>, MenuScreens),
     mut request: Single<&mut Tooltip, With<CreativeLayer>>,
-    mut tooltip: Local<MenuItemTooltip<(Tick, Tick)>>,
+    mut tooltip: Local<MenuItemTooltip>,
 ) {
     let Ok((player, player_menus, instances)) = player.single() else {
         return;
@@ -113,13 +112,13 @@ pub(crate) fn request_creative_item_tooltip(
         attack: AttackBases::of(instances, attribute_bases(EntityType::Player)),
     };
     let search_text = creative.search_text();
-    let added_inputs = (creative.last_changed(), content.last_changed());
+    let added_sources = [creative.last_changed(), content.last_changed()];
     tooltip.follow(
         hovered,
         style,
         &mut stacks,
         &sources,
-        added_inputs,
+        &added_sources,
         |stack, parts| {
             push_added_parts(stack, added, &content, search_text, parts);
         },

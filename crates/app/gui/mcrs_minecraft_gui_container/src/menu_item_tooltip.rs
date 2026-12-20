@@ -1,5 +1,5 @@
 use bevy::ecs::change_detection::Tick;
-use bevy::ecs::system::{If, SystemParam};
+use bevy::ecs::system::{If, SystemChangeTick, SystemParam};
 use bevy::prelude::*;
 use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_engine_inventory_menu::{MenuParts, Menus};
@@ -72,19 +72,18 @@ pub struct TooltipStyle {
 }
 
 #[derive(Clone, Debug)]
-struct ShownStack<K> {
+struct ShownStack {
     menu: Entity,
     slot: TooltipSlot,
     stack: Option<Entity>,
     value: ItemStack,
     style: TooltipStyle,
-    sources: [Tick; 5],
-    added: K,
+    written: Tick,
 }
 
 #[derive(Default)]
-pub struct MenuItemTooltip<K = ()> {
-    shown: Option<ShownStack<K>>,
+pub struct MenuItemTooltip {
+    shown: Option<ShownStack>,
     gap_rows: usize,
     parts: Vec<Text>,
     added: Vec<Text>,
@@ -96,13 +95,15 @@ pub struct MenuItemTooltip<K = ()> {
 pub struct TooltipSources<'w> {
     items: If<Res<'w, ItemTable>>,
     registries: If<Res<'w, CurrentRegistries>>,
-    enchantments: If<Res<'w, EnchantmentTooltips>>,
+    enchantments: Res<'w, EnchantmentTooltips>,
     language: If<Res<'w, ClientLanguage>>,
     font: If<Res<'w, Font>>,
+    system: SystemChangeTick,
 }
 
 impl TooltipSources<'_> {
-    fn ticks(&self) -> [Tick; 5] {
+    fn changed_since(&self, tick: Tick, added_sources: &[Tick]) -> bool {
+        let this_run = self.system.this_run();
         [
             self.items.last_changed(),
             self.registries.last_changed(),
@@ -110,35 +111,32 @@ impl TooltipSources<'_> {
             self.language.last_changed(),
             self.font.last_changed(),
         ]
+        .iter()
+        .chain(added_sources)
+        .any(|changed| changed.is_newer_than(tick, this_run))
     }
 }
 
 #[cfg_attr(mcrs_lint, mcrs::event_condition)]
 pub fn tooltip_sources_changed(sources: TooltipSources) -> bool {
-    sources.items.is_changed()
-        || sources.registries.is_changed()
-        || sources.enchantments.is_changed()
-        || sources.language.is_changed()
-        || sources.font.is_changed()
+    sources.changed_since(sources.system.last_run(), &[])
 }
 
-impl<K: Copy + PartialEq> MenuItemTooltip<K> {
+impl MenuItemTooltip {
     pub fn follow(
         &mut self,
         hovered: HoveredItem,
         style: TooltipStyle,
         stacks: &mut Stacks,
         sources: &TooltipSources,
-        added_inputs: K,
+        added_sources: &[Tick],
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
-        let ticks = sources.ticks();
         let current = self.shown.as_ref().is_some_and(|shown| {
             shown.menu == hovered.menu
                 && shown.slot == hovered.slot
                 && shown.style == style
-                && shown.sources == ticks
-                && shown.added == added_inputs
+                && !sources.changed_since(shown.written, added_sources)
                 && match hovered.stack {
                     HoveredStack::Entity(stack) => {
                         shown.stack == Some(stack) && stacks.equals_value(stack, &shown.value)
@@ -160,8 +158,7 @@ impl<K: Copy + PartialEq> MenuItemTooltip<K> {
             stack,
             value,
             style,
-            sources: ticks,
-            added: added_inputs,
+            written: sources.system.this_run(),
         });
         if let Some(shown) = &shown {
             self.write(&shown.value, style, sources, added);
@@ -351,7 +348,7 @@ pub(crate) fn request_menu_item_tooltip(
         detail: tooltip_detail(&config),
         attack,
     };
-    tooltip.follow(hovered, style, &mut stacks, &sources, (), |_, _| {});
+    tooltip.follow(hovered, style, &mut stacks, &sources, &[], |_, _| {});
     tooltip.request(hovered, pointer, *size, &mut request);
 }
 
@@ -361,7 +358,7 @@ mod tests {
     use std::time::Duration;
 
     use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-    use mcrs_minecraft_enchantment::{EnchantmentLevel, Enchantments};
+    use mcrs_minecraft_enchantment::EnchantmentLevel;
     use mcrs_minecraft_engine_inventory_menu::{MenuButtons, MenuCommandsExt};
     use mcrs_minecraft_engine_item::{ItemCommandsExt, ItemPlugin, StackCommandsExt};
     use mcrs_minecraft_entity_attribute::InstanceEdit;
@@ -369,6 +366,7 @@ mod tests {
     use mcrs_minecraft_item_shape::NameLookup;
     use mcrs_minecraft_item_shape::NameTable;
     use mcrs_minecraft_item_stack::{Count, Kind};
+    use mcrs_minecraft_item_stack_fixtures::enchanted;
     use mcrs_minecraft_item_stack_wire::read_wire;
     use mcrs_minecraft_menu_key::menu_keys::MenuType;
     use mcrs_minecraft_player_holders::{PlayerHoldersPlugin, restore_holders};
@@ -579,13 +577,13 @@ mod tests {
             enchantment: registry_id("minecraft:enchantment", "minecraft:sharpness"),
             level: NonZeroU8::new(5).unwrap(),
         }];
-        stack(items, "minecraft:diamond_sword")
-            .set_typed(
-                Enchantments::new(&levels).unwrap(),
-                &RegistryNames::new(registries, items),
-                items,
-            )
-            .unwrap()
+        enchanted(
+            stack(items, "minecraft:diamond_sword"),
+            &levels,
+            &RegistryNames::new(registries, items),
+            items,
+        )
+        .unwrap()
     }
 
     fn steady_hover_allocations(app: &mut App) -> usize {

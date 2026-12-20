@@ -1,7 +1,6 @@
 use std::num::NonZeroU8;
 
 use mcrs_minecraft_enchantment::EnchantmentLevel;
-use mcrs_minecraft_enchantment::Enchantments;
 use mcrs_minecraft_item_component_key::component_type::ComponentType;
 use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;
 use mcrs_minecraft_item_shape::NoNames;
@@ -9,6 +8,7 @@ use mcrs_minecraft_item_stack::Damage;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack::PatchEntry;
 use mcrs_minecraft_item_stack::UndecodedWireValue;
+use mcrs_minecraft_item_stack_fixtures::enchanted as enchanted_stack;
 use mcrs_minecraft_item_stack_saved::read_saved;
 use mcrs_minecraft_item_tooltip::AttackBases;
 use mcrs_minecraft_item_tooltip::ItemAvailability;
@@ -301,14 +301,8 @@ fn tool_cases() -> Vec<Case> {
         },
     ];
     levels.sort_by_key(|level| level.enchantment);
-    enchanted.stack = enchanted
-        .stack
-        .set_typed(
-            Enchantments::new(&levels).expect("distinct enchantments"),
-            &NoNames,
-            &CORPUS.items,
-        )
-        .expect("a value in range");
+    enchanted.stack = enchanted_stack(enchanted.stack, &levels, &NoNames, &CORPUS.items)
+        .expect("sorted levels in range");
     let mut damaged = case(
         "damaged sword, advanced",
         "minecraft:iron_sword",

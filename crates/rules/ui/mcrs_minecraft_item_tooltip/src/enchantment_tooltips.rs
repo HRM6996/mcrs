@@ -2,15 +2,13 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use mcrs_minecraft_enchantment::file::EnchantmentFile;
+use mcrs_minecraft_enchantment_key::enchantment_tag_keys::{CURSE, TOOLTIP_ORDER};
 use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_item::ItemHoverMap;
 use mcrs_minecraft_registries::{Registries, Registry};
-use mcrs_minecraft_resource::{ResourceLocationBuf, TagKey, rl};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_resource_id::{Id, Resolve, ResolveError};
 use mcrs_minecraft_text::{Color, IntoText, Text};
-
-const CURSE_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:curse"));
-const TOOLTIP_ORDER_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:tooltip_order"));
 
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
@@ -31,13 +29,11 @@ impl EnchantmentTooltips {
         mut unresolved: impl FnMut(&ResourceLocationBuf, ResolveError),
     ) -> Self {
         let tags = registries.tags::<Enchantment>();
-        let curse = tags
-            .as_ref()
-            .and_then(|tags| Some((tags, tags.id(CURSE_TAG)?)));
+        let curse = tags.as_ref().and_then(|tags| Some((tags, tags.id(CURSE)?)));
         let is_curse = |id| curse.is_some_and(|(tags, curse)| tags.contains(curse, id));
         let tooltip_order: Vec<Id<Enchantment>> = tags
             .as_ref()
-            .and_then(|tags| Some(tags.members(tags.id(TOOLTIP_ORDER_TAG)?).collect()))
+            .and_then(|tags| Some(tags.members(tags.id(TOOLTIP_ORDER)?).collect()))
             .unwrap_or_default();
         let entries = registries
             .registry::<EnchantmentFile>()

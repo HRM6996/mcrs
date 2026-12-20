@@ -1,14 +1,13 @@
 use bevy_app::App;
 use bevy_app::Plugin;
 use mcrs_minecraft_engine_inventory_menu::MenuPlugin;
+use mcrs_minecraft_engine_registries::RegistriesDerivedPlugin;
 use mcrs_minecraft_engine_slot_gate::Gate;
 use mcrs_minecraft_engine_slot_gate::SlotGateAppExt;
 
 use crate::PlayerInventoryAction;
 use crate::enchantment_effects::EnchantmentEffectsPlugin;
 use crate::player_entity_type::PlayerEntityType;
-use crate::player_entity_type::derive_player_entity_type;
-use crate::player_entity_type::forget_player_entity_type;
 use crate::player_policy::{ArmourGates, armour_place, armour_take};
 use crate::restore_holders::hold_new_player;
 
@@ -38,10 +37,8 @@ impl Plugin for PlayerHoldersPlugin {
             }
         };
         app.insert_resource(ArmourGates { place, take })
-            .init_resource::<PlayerEntityType>()
+            .add_plugins(RegistriesDerivedPlugin::new(PlayerEntityType::of))
             .add_message::<PlayerInventoryAction>()
-            .add_observer(derive_player_entity_type)
-            .add_observer(forget_player_entity_type)
             .add_observer(hold_new_player);
     }
 }

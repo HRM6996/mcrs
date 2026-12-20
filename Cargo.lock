@@ -7944,6 +7944,7 @@ dependencies = [
  "mcrs_minecraft_engine_inventory_menu",
  "mcrs_minecraft_engine_item",
  "mcrs_minecraft_engine_packet_events",
+ "mcrs_minecraft_engine_registries",
  "mcrs_minecraft_engine_slots",
  "mcrs_minecraft_entity",
  "mcrs_minecraft_entity_attribute",
@@ -7968,6 +7969,7 @@ dependencies = [
  "mcrs_minecraft_item_registries",
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_stack",
+ "mcrs_minecraft_item_stack_fixtures",
  "mcrs_minecraft_item_stack_wire",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_item_tooltip",
@@ -8829,6 +8831,7 @@ dependencies = [
  "mcrs_minecraft_item_registries",
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_stack",
+ "mcrs_minecraft_item_stack_fixtures",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_model_file",
  "mcrs_minecraft_registries",
@@ -8983,8 +8986,10 @@ dependencies = [
 name = "mcrs_minecraft_item_stack_fixtures"
 version = "0.5.8"
 dependencies = [
+ "mcrs_minecraft_enchantment",
  "mcrs_minecraft_fixtures",
  "mcrs_minecraft_item_shape",
+ "mcrs_minecraft_item_stack",
  "mcrs_minecraft_nbt",
  "mcrs_minecraft_reports",
  "mcrs_minecraft_resource",
@@ -9857,6 +9862,7 @@ dependencies = [
  "mcrs_minecraft_engine_inventory_menu",
  "mcrs_minecraft_engine_item",
  "mcrs_minecraft_engine_item_request",
+ "mcrs_minecraft_engine_registries",
  "mcrs_minecraft_engine_slot_gate",
  "mcrs_minecraft_engine_slots",
  "mcrs_minecraft_entity_type_key",
