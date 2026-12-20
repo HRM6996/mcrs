@@ -126,7 +126,8 @@ impl World {
     }
 
     fn adapt(&mut self, pos: BlockPos, state: BlockStateId) -> BlockStateId {
-        let adapted = ChainOrder::VANILLA.shapes
+        let adapted = ChainOrder::VANILLA
+            .shapes
             .into_iter()
             .fold(state, |current, from| self.shape_update(pos, current, from));
         if adapted == BlockStateId::AIR {

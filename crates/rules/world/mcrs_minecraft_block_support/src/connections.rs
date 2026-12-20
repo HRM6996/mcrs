@@ -527,9 +527,15 @@ fn connects(kind: SubjectKind, n: Bits, side: Direction) -> bool {
     match kind {
         SubjectKind::WoodenFence => n.contains(Bits::WOOD_FENCE) || n.gate_across(side) || face,
         SubjectKind::OtherFence => n.contains(Bits::OTHER_FENCE) || n.gate_across(side) || face,
-        SubjectKind::PaneOrBars => n.contains(Bits::PANE) || n.contains(Bits::BARS) || n.contains(Bits::WALL) || face,
+        SubjectKind::PaneOrBars => {
+            n.contains(Bits::PANE) || n.contains(Bits::BARS) || n.contains(Bits::WALL) || face
+        }
         SubjectKind::Wall => {
-            n.contains(Bits::WALL) || n.contains(Bits::PANE) || n.contains(Bits::BARS) || n.gate_across(side) || face
+            n.contains(Bits::WALL)
+                || n.contains(Bits::PANE)
+                || n.contains(Bits::BARS)
+                || n.gate_across(side)
+                || face
         }
         SubjectKind::GateX | SubjectKind::GateZ => false,
     }

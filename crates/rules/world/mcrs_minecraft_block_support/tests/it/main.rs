@@ -40,11 +40,13 @@ fn state(defs: &BlockDefinitions, text: &str) -> BlockStateId {
     let entry = defs
         .block(&format!("minecraft:{name}"))
         .unwrap_or_else(|| panic!("unknown block {name} in {text:?}"));
-    props.into_iter().fold(entry.default_state_id, |cur, (k, v)| {
-        entry
-            .with_text(cur, k, v)
-            .unwrap_or_else(|| panic!("bad {k}={v} in {text:?}"))
-    })
+    props
+        .into_iter()
+        .fold(entry.default_state_id, |cur, (k, v)| {
+            entry
+                .with_text(cur, k, v)
+                .unwrap_or_else(|| panic!("bad {k}={v} in {text:?}"))
+        })
 }
 
 fn around(blocks: &[(Direction, BlockStateId)]) -> Vec<(BlockPos, BlockStateId)> {
