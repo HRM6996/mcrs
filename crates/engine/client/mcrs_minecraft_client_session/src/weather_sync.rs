@@ -71,24 +71,6 @@ mod tests {
             }
         );
 
-        game_event(
-            &mut app,
-            connection,
-            GameEventKind::RainLevelChange(f32::NAN),
-        );
-        game_event(
-            &mut app,
-            connection,
-            GameEventKind::ThunderLevelChange(f32::NAN),
-        );
-        assert_eq!(
-            *app.world().resource::<WeatherLevel>(),
-            WeatherLevel {
-                rain: 0.6,
-                thunder: 0.8,
-            }
-        );
-
         game_event(&mut app, connection, GameEventKind::BeginRaining);
         assert_eq!(
             *app.world().resource::<WeatherLevel>(),

@@ -315,9 +315,9 @@ Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet
 
 ### CWT-DEV-004: Handling of non-finite `partial_tick` or `rate` in `set_time`
 
-- **Rule:** CWT-TIM-002, step 3 and CWT-TIM-003 (reject clock entries with non-finite `partial_tick` or `rate`, and ignore non-finite catch-up results).
+- **Rule:** CWT-TIM-002, step 3 and CWT-TIM-003 (reject clock entries with non-finite `partial_tick` or `rate`).
 - **Reference:** the reference client stores and computes with the received `partial_tick` and `rate` without rejecting `NaN` or `±∞`.
-- **Reason:** a malformed `set_time` packet or overflowing catch-up must not poison clock state or sky calculations with `NaN` or `±∞`, and rejecting before mutation avoids spurious change notifications.
+- **Reason:** a malformed `set_time` packet must not poison clock state or sky calculations with `NaN` or `±∞`. With finite binary32 inputs and a 64-bit tick difference, the binary64 catch-up result is always finite. Thus the client checks only the entry.
 - **Visible to the client:** no against a valid server, because valid servers send finite values.
 - **Bug reference:** `none`.
 - **Test:** a differential test does not expect `NaN` or `±∞` to be stored when `set_time` carries non-finite `partial_tick` or `rate`.

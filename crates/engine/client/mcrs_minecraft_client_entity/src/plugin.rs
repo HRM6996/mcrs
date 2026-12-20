@@ -41,12 +41,7 @@ impl Plugin for ClientEntityPlugin {
             .add_plugins(EntityTickPlugin::<ColumnStore>::default())
             .configure_sets(FixedUpdate, MotionPass.after(ClientEntityTick))
             .configure_sets(FixedUpdate, MotionSteps.in_set(WorldTicks))
-            .configure_sets(
-                FixedUpdate,
-                WorldClockSystems.run_if(|ticking: Option<Res<ServerTicking>>| {
-                    ticking.is_none_or(|ticking| ticking.runs())
-                }),
-            )
+            .configure_sets(FixedUpdate, WorldClockSystems.in_set(WorldTicks))
             .add_systems(
                 FixedUpdate,
                 (

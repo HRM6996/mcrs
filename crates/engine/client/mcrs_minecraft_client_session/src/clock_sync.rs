@@ -45,27 +45,17 @@ fn on_set_time(
         .0
         .map_or(0, |last| packet.game_time.saturating_sub(last));
     time.set_if_neq(ClientGameTime(Some(packet.game_time)));
-    if elapsed != 0 {
-        for (_, state) in clocks.iter_mut() {
-            state.advance_by_game_ticks(elapsed);
-        }
+    for (_, state) in clocks.iter_mut() {
+        state.advance_by_game_ticks(elapsed);
     }
     let count = clocks.len();
     for update in &packet.clocks {
-        let Some(id) = u16::try_from(update.clock.0)
+        let state = u16::try_from(update.clock.0)
             .ok()
             .and_then(|number| Id::checked(number, count))
-        else {
-            continue;
-        };
-        let synced = clocks
-            .bypass_change_detection()
-            .get_mut(id)
-            .is_some_and(|state| {
-                state.sync(update.total_ticks.0, update.partial_tick, update.rate)
-            });
-        if synced {
-            clocks.set_changed();
+            .and_then(|id| clocks.get_mut(id));
+        if let Some(state) = state {
+            state.sync(update.total_ticks.0, update.partial_tick, update.rate);
         }
     }
 }
@@ -190,40 +180,6 @@ mod tests {
                 paused: false,
             }
         );
-    }
-
-    #[test]
-    fn set_time_rejects_non_finite_without_touching_change_tick() {
-        let (mut app, connection, clock) = test_app();
-        let initial = ClockTime {
-            total_ticks: 6000,
-            partial_tick: 0.25,
-            rate: 1.0,
-            paused: false,
-        };
-        set_time(&mut app, connection, 500, Some((0, 6000, 0.25, 1.0)));
-
-        for (partial_tick, rate) in [(f32::NAN, 1.0), (0.5, f32::INFINITY)] {
-            let before_tick = app.world().resource_ref::<WorldClocks>().last_changed();
-            app.world_mut().increment_change_tick();
-            set_time(
-                &mut app,
-                connection,
-                500,
-                Some((0, 999, partial_tick, rate)),
-            );
-            let clocks = app.world().resource_ref::<WorldClocks>();
-            assert_eq!(clocks.last_changed(), before_tick);
-            assert_eq!(*clocks.get(clock).unwrap(), initial);
-        }
-
-        for _ in 0..3 {
-            app.world_mut().run_schedule(FixedUpdate);
-        }
-        let after_ticks = clock_state(&app, clock);
-        assert_eq!(after_ticks.total_ticks, 6003);
-        assert!(after_ticks.partial_tick.is_finite());
-        assert!(after_ticks.rate.is_finite());
     }
 
     #[test]

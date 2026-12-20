@@ -27,15 +27,11 @@ pub struct WeatherLevel {
 
 impl WeatherLevel {
     pub fn set_rain(&mut self, value: f32) {
-        if let Some(level) = sanitize_level(value) {
-            self.rain = level;
-        }
+        store_level(&mut self.rain, value);
     }
 
     pub fn set_thunder(&mut self, value: f32) {
-        if let Some(level) = sanitize_level(value) {
-            self.thunder = level;
-        }
+        store_level(&mut self.thunder, value);
     }
 
     #[must_use]
@@ -44,11 +40,10 @@ impl WeatherLevel {
     }
 }
 
-fn sanitize_level(value: f32) -> Option<f32> {
-    if value.is_nan() {
-        return None;
+fn store_level(level: &mut f32, value: f32) {
+    if !value.is_nan() {
+        *level = value.clamp(0.0, 1.0);
     }
-    Some(value.clamp(0.0, 1.0))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -377,15 +372,18 @@ mod tests {
             }
         );
 
-        let rain_cases = [
+        for (input, expected) in [
             (1.8, 1.0),
             (-0.5, 0.0),
             (f32::INFINITY, 1.0),
             (f32::NEG_INFINITY, 0.0),
             (0.4, 0.4),
             (f32::NAN, 0.4),
-        ];
-        let thunder_cases = [
+        ] {
+            weather.set_rain(input);
+            assert_eq!(weather.rain, expected, "rain {input}");
+        }
+        for (input, expected) in [
             (0.4, 0.4),
             (2.0, 1.0),
             (-1.0, 0.0),
@@ -393,26 +391,9 @@ mod tests {
             (f32::NEG_INFINITY, 0.0),
             (0.8, 0.8),
             (f32::NAN, 0.8),
-        ];
-        let setters: [(
-            &str,
-            fn(&mut WeatherLevel, f32),
-            fn(WeatherLevel) -> f32,
-            &[(f32, f32)],
-        ); 2] = [
-            ("rain", WeatherLevel::set_rain, |w| w.rain, &rain_cases),
-            (
-                "thunder",
-                WeatherLevel::set_thunder,
-                |w| w.thunder,
-                &thunder_cases,
-            ),
-        ];
-        for (name, set, get, cases) in setters {
-            for &(input, expected) in cases {
-                set(&mut weather, input);
-                assert_eq!(get(weather), expected, "{name} {input}");
-            }
+        ] {
+            weather.set_thunder(input);
+            assert_eq!(weather.thunder, expected, "thunder {input}");
         }
 
         weather.set_rain(0.5);
@@ -460,12 +441,12 @@ mod tests {
                 &dim_type(has_skylight, has_ceiling, skybox),
                 &env,
             );
+            let attrs = DimensionAttributes::build(&shape, &[], 0).unwrap();
             assert_eq!(
-                shape.can_have_weather, expected,
+                attrs.can_have_weather(),
+                expected,
                 "{key:?} ({has_skylight}, {has_ceiling}, {skybox:?})"
             );
-            let attrs = DimensionAttributes::build(&shape, &[], 0).unwrap();
-            assert_eq!(attrs.can_have_weather(), expected);
         }
     }
 }

@@ -272,6 +272,25 @@ pub(crate) fn test_clock_count() -> usize {
 }
 
 #[cfg(test)]
+pub(crate) fn test_dimension(
+    name: &str,
+) -> (
+    DimensionAttributes,
+    &'static mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile,
+) {
+    use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
+    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+
+    let registries = mcrs_minecraft_registry_fixtures::test_registries();
+    let types = registries.registry::<DimensionTypeFile>().unwrap();
+    let location = ResourceLocationBuf::read(name).unwrap();
+    let id = types.by_name(&location).unwrap();
+    let key = ResourceKeyBuf::from_location(location);
+    let attributes = DimensionAttributes::of_dimension(registries, &key, id).unwrap();
+    (attributes, types.get(id).unwrap())
+}
+
+#[cfg(test)]
 mod tests {
     use mcrs_minecraft_dimension_environment::environment::{
         DimensionAttributes, DimensionEnvironment, EnvironmentContext, WeatherLevel,
@@ -280,7 +299,7 @@ mod tests {
     use mcrs_minecraft_environment::{ClockTime, WorldClocks};
 
     use super::*;
-    use super::{test_clock_count, test_resolved};
+    use super::{test_clock_count, test_dimension, test_resolved};
     use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
     use mcrs_minecraft_registries::Named;
     use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
@@ -341,9 +360,8 @@ mod tests {
         .unwrap()
     }
 
-    fn overworld() -> (DimensionAttributes, Vec<Timeline>) {
-        let timelines = tagged_timelines("in_overworld");
-        (build("minecraft:overworld", &timelines), timelines)
+    fn overworld() -> DimensionAttributes {
+        test_dimension("minecraft:overworld").0
     }
 
     fn ticks_at(attributes: &DimensionAttributes, total_ticks: i64) -> Vec<i64> {
@@ -390,7 +408,7 @@ mod tests {
 
     #[test]
     fn the_dimension_constant_set_comes_from_the_loaded_timelines() {
-        let (attributes, _timelines) = overworld();
+        let attributes = overworld();
         let layout = SkyLayout::derive(&attributes);
 
         let frame: Vec<EnvironmentAttribute> = layout.frame_attributes().collect();
@@ -459,7 +477,7 @@ mod tests {
 
     #[test]
     fn one_pass_fills_the_frame_block_in_layout_order() {
-        let (attributes, _timelines) = overworld();
+        let attributes = overworld();
         let layout = SkyLayout::derive(&attributes);
         let ticks = ticks_at(&attributes, NOON);
         let weather = WeatherLevel {
@@ -494,7 +512,7 @@ mod tests {
 
     #[test]
     fn the_overworld_draws_the_whole_sky() {
-        let (attributes, _timelines) = overworld();
+        let attributes = overworld();
         let layout = SkyLayout::derive(&attributes);
         let ticks = ticks_at(&attributes, NOON);
 
@@ -525,7 +543,7 @@ mod tests {
         assert_eq!(constants.key.draws(), 0);
 
         let overworld_draws = {
-            let (overworld, _timelines) = overworld();
+            let overworld = overworld();
             SkyLayout::derive(&overworld)
                 .constants(&overworld, &context(&ticks_at(&overworld, NOON)))
                 .key
@@ -554,8 +572,6 @@ mod tests {
 
     #[test]
     fn sky_layout_gates_weather_by_dimension() {
-        let registries = mcrs_minecraft_registry_fixtures::test_registries();
-        let types = registries.registry::<DimensionTypeFile>().unwrap();
         let weather = WeatherLevel {
             rain: 1.0,
             thunder: 0.8,
@@ -565,10 +581,7 @@ mod tests {
             ("minecraft:the_nether", WeatherLevel::default()),
         ];
         for (dimension, expected) in cases {
-            let loc = ResourceLocationBuf::read(dimension).unwrap();
-            let id = types.by_name(&loc).unwrap();
-            let key = ResourceKeyBuf::from_location(loc);
-            let attributes = DimensionAttributes::of_dimension(registries, &key, id).unwrap();
+            let (attributes, _) = test_dimension(dimension);
             let layout = SkyLayout::derive(&attributes);
             let ticks = vec![0; attributes.clocks().len()];
             let mut frame = SkyFrame::default();

@@ -629,19 +629,13 @@ mod tests {
 #[cfg(test)]
 mod sky_regression {
     use mcrs_minecraft_environment::ClockTime;
-    use mcrs_minecraft_registry_fixtures::test_registries;
-    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+    use mcrs_minecraft_resource::ResourceKeyBuf;
 
     use super::*;
+    use crate::sky_state::test_dimension;
 
     fn overworld() -> SkyEnvironment {
-        let registries = test_registries();
-        let types = registries.registry::<DimensionTypeFile>().unwrap();
-        let loc = ResourceLocationBuf::read("minecraft:overworld").unwrap();
-        let id = types.by_name(&loc).unwrap();
-        let min_y = types.get(id).unwrap().min_y;
-        let key = ResourceKeyBuf::from_location(loc);
-        let attributes = DimensionAttributes::of_dimension(registries, &key, id).unwrap();
+        let (attributes, file) = test_dimension("minecraft:overworld");
         let layout = SkyLayout::derive(&attributes);
         let statics = layout.constants(&attributes, &EnvironmentContext { ticks: &[] });
         SkyEnvironment {
@@ -649,7 +643,7 @@ mod sky_regression {
             layout,
             statics,
             clock: None,
-            min_y: min_y as f32,
+            min_y: file.min_y as f32,
         }
     }
 
