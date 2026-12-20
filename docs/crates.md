@@ -316,7 +316,7 @@ Use the crate that owns the item. Do not write a second copy.
 ### item
 
 - `mcrs_minecraft_item_entity`: The rules of an item entity: its counters, its start values, its pickup and its merge
-- `mcrs_minecraft_item_tooltip`: The parts of an item tooltip as text values, from an item stack, the item table and the inputs the caller fills
+- `mcrs_minecraft_item_tooltip`: The parts of an item tooltip as text values, from an item stack, the item table, the enchantment tooltips baked from the registries and the inputs the caller fills
 
 ### light
 

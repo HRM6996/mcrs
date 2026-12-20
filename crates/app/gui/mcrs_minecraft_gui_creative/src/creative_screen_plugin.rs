@@ -26,7 +26,7 @@ use mcrs_minecraft_gui_atlas::StitchRequest;
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::container_screen::placed_at;
 use mcrs_minecraft_gui_container::menu_background::background_request;
-use mcrs_minecraft_gui_container::menu_item_tooltip::EnchantmentTooltips;
+use mcrs_minecraft_gui_container::menu_item_tooltip::EnchantmentTooltipsPlugin;
 use mcrs_minecraft_gui_menu::capture_key;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -40,6 +40,7 @@ use mcrs_minecraft_gui_slots::redraws_on;
 use mcrs_minecraft_gui_slots::slot_view_changed;
 use mcrs_minecraft_inventory_client::CreativeScreen;
 use mcrs_minecraft_item_table::ItemTable;
+use mcrs_minecraft_item_tooltip::EnchantmentTooltips;
 use mcrs_minecraft_registries::CurrentRegistries;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,12 +53,14 @@ impl Plugin for CreativeScreenPlugin {
         app.world_mut()
             .get_resource_or_init::<StitchRequests>()
             .extend(creative_stitch_requests());
+        if !app.is_plugin_added::<EnchantmentTooltipsPlugin>() {
+            app.add_plugins(EnchantmentTooltipsPlugin);
+        }
         app.add_plugins(CreativeInventoryClicksPlugin)
             .insert_resource(LoadedCreativeReport::embedded())
             .init_resource::<CreativeTabContent>()
             .init_resource::<CreativeScreenState>()
             .init_resource::<CreativeTextTooltip>()
-            .init_resource::<EnchantmentTooltips>()
             .add_observer(open_creative_screen)
             .add_systems(
                 PreUpdate,
@@ -112,6 +115,7 @@ impl Plugin for CreativeScreenPlugin {
                             .or_else(resource_changed::<CreativeScreenState>)
                             .or_else(resource_changed::<CreativeTabContent>)
                             .or_else(resource_changed::<CreativeTextTooltip>)
+                            .or_else(resource_changed::<EnchantmentTooltips>)
                             .or_else(slot_view_changed()),
                     ),
             );

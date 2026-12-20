@@ -2,6 +2,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
+use mcrs_minecraft_enchantment::file::EnchantmentFile;
+use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_item_shape::NameLookup;
 use mcrs_minecraft_item_shape::NameTable;
 use mcrs_minecraft_item_stack::Count;
@@ -12,13 +14,17 @@ use mcrs_minecraft_item_stack_fixtures::report_names;
 use mcrs_minecraft_item_table::DefinitionFile;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_table::bake;
+use mcrs_minecraft_item_tooltip::EnchantmentTooltips;
+use mcrs_minecraft_registry_fixtures::test_registries;
 use mcrs_minecraft_resource::ResourceLocation;
+use mcrs_minecraft_resource_id::Id;
 
 const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets/mcrs");
 
 pub(crate) struct Corpus {
     pub(crate) items: ItemTable,
     pub(crate) names: &'static ReportNames,
+    pub(crate) enchantments: EnchantmentTooltips,
 }
 
 impl Corpus {
@@ -29,6 +35,14 @@ impl Corpus {
             .id(NameTable::Item, name)
             .expect("the item is defined");
         ItemStack::new(Kind(id), Count::new(1).expect("a count above 0"))
+    }
+
+    pub(crate) fn enchantment(&self, name: &str) -> Id<Enchantment> {
+        let name = ResourceLocation::read(name).expect("an enchantment name is an identifier");
+        test_registries()
+            .registry::<EnchantmentFile>()
+            .and_then(|registry| registry.by_name(name))
+            .expect("the enchantment is registered")
     }
 }
 
@@ -51,5 +65,12 @@ pub(crate) static CORPUS: LazyLock<Corpus> = LazyLock::new(|| {
     )
     .expect("the item definitions bake")
     .table;
-    Corpus { items, names }
+    let enchantments = EnchantmentTooltips::new(test_registries(), |name, error| {
+        panic!("the description of {name} does not resolve: {error}")
+    });
+    Corpus {
+        items,
+        names,
+        enchantments,
+    }
 });

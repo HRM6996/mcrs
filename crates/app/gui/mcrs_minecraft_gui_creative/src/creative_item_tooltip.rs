@@ -11,21 +11,16 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_gui_geometry::GuiRect;
 use mcrs_minecraft_inventory_menu::MenuLayout;
 use mcrs_minecraft_item_stack::ItemStack;
-use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_tooltip::AttackBases;
 use mcrs_minecraft_item_tooltip::TooltipView;
 use mcrs_minecraft_player_holders::PlayerHolders;
-use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_text::{Color, IntoText, Text};
 
 use crate::creative_screen_draw::{CreativeLayer, ENTRY_SIZE};
 use crate::creative_screen_state::CreativeScreenState;
 use crate::creative_tab_content::CreativeTabContent;
-use mcrs_minecraft_font::{ClientLanguage, Font};
-use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_container::menu_item_tooltip::{
-    self, EnchantmentTooltips, HoveredItem, HoveredStack, LineSources, MenuItemTooltip,
-    TooltipSlot, TooltipStyle,
+    self, HoveredItem, HoveredStack, MenuItemTooltip, TooltipSlot, TooltipSources, TooltipStyle,
 };
 use mcrs_minecraft_gui_container::menu_screen_kind::{MenuScreenKind, MenuScreens};
 use mcrs_minecraft_gui_primitives::Tooltip;
@@ -46,12 +41,7 @@ pub(crate) fn request_creative_item_tooltip(
     menus: Query<(&MenuLayout, &MenuParts)>,
     holders: Query<&Slots>,
     mut stacks: Stacks,
-    items: Res<ItemTable>,
-    registries: Option<Res<CurrentRegistries>>,
-    enchantments: Res<EnchantmentTooltips>,
-    language: Option<Res<ClientLanguage>>,
-    atlas: Option<Res<GuiAtlasLayout>>,
-    font: Option<Res<Font>>,
+    sources: TooltipSources,
     config: Res<GuiConfig>,
     creative: Res<CreativeScreenState>,
     content: Res<CreativeTabContent>,
@@ -59,26 +49,13 @@ pub(crate) fn request_creative_item_tooltip(
     mut request: Single<&mut Tooltip, With<CreativeLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
-    if language.as_ref().is_some_and(DetectChanges::is_changed)
-        || items.is_changed()
-        || registries.as_ref().is_some_and(DetectChanges::is_changed)
-        || atlas.as_ref().is_some_and(DetectChanges::is_changed)
-        || font.as_ref().is_some_and(DetectChanges::is_changed)
-        || creative.is_changed()
-        || content.is_changed()
-    {
-        tooltip.forget();
-    }
-    let (
-        Some(language),
-        Some(_),
-        Some(font),
-        Some(registries),
-        Ok((player, player_menus, instances)),
-    ) = (language, atlas, font, registries, player.single())
+    let (Some(sources), Ok((player, player_menus, instances))) = (sources.lines(), player.single())
     else {
         return;
     };
+    let sources = sources
+        .changed_at(creative.last_changed())
+        .changed_at(content.last_changed());
     if screens.on_top(player_menus) != Some(MenuScreenKind::Creative) {
         return;
     }
@@ -137,13 +114,6 @@ pub(crate) fn request_creative_item_tooltip(
         view,
         detail: menu_item_tooltip::tooltip_detail(&config),
         attack: AttackBases::of(instances, attribute_bases(EntityType::Player)),
-    };
-    let sources = LineSources {
-        items: &items,
-        registries: &registries,
-        enchantments: &enchantments,
-        language: &language,
-        font: &font,
     };
     let search_text = creative.search_text();
     tooltip.follow(hovered, style, &mut stacks, &sources, |stack, parts| {

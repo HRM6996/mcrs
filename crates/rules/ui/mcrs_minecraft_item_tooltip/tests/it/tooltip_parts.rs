@@ -2,7 +2,6 @@ use std::num::NonZeroU8;
 
 use mcrs_minecraft_enchantment::EnchantmentLevel;
 use mcrs_minecraft_enchantment::Enchantments;
-use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_item_component_key::component_type::ComponentType;
 use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;
 use mcrs_minecraft_item_shape::NoNames;
@@ -12,8 +11,6 @@ use mcrs_minecraft_item_stack::PatchEntry;
 use mcrs_minecraft_item_stack::UndecodedWireValue;
 use mcrs_minecraft_item_stack_saved::read_saved;
 use mcrs_minecraft_item_tooltip::AttackBases;
-use mcrs_minecraft_item_tooltip::EnchantmentClass;
-use mcrs_minecraft_item_tooltip::EnchantmentEntry;
 use mcrs_minecraft_item_tooltip::ItemAvailability;
 use mcrs_minecraft_item_tooltip::MapId;
 use mcrs_minecraft_item_tooltip::MapSummary;
@@ -21,7 +18,6 @@ use mcrs_minecraft_item_tooltip::TooltipDetail;
 use mcrs_minecraft_item_tooltip::TooltipInputs;
 use mcrs_minecraft_item_tooltip::TooltipView;
 use mcrs_minecraft_item_tooltip::append_tooltip_parts;
-use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_snbt::parse_compound;
 use mcrs_minecraft_text::Color;
 use mcrs_minecraft_text::IntoText;
@@ -34,9 +30,6 @@ const PLAYER: AttackBases = AttackBases {
     attack_damage: 1.0,
     attack_speed: 4.0,
 };
-const SHARPNESS: Id<Enchantment> = Id::checked(0, 3).unwrap();
-const MENDING: Id<Enchantment> = Id::checked(1, 3).unwrap();
-const VANISHING: Id<Enchantment> = Id::checked(2, 3).unwrap();
 const MAP: MapSummary = MapSummary {
     id: MapId(3),
     locked: true,
@@ -281,31 +274,32 @@ fn tool_cases() -> Vec<Case> {
         [
             vec![
                 named(Color::AQUA, key("item.minecraft.diamond_sword")),
-                key("enchantment.minecraft.mending").color(Color::GRAY),
+                key("enchantment.minecraft.vanishing_curse").color(Color::RED),
                 key("enchantment.minecraft.sharpness")
                     .color(Color::GRAY)
                     .add_child(Text::text(" "))
                     .add_child(key("enchantment.level.5")),
-                key("enchantment.minecraft.vanishing_curse").color(Color::RED),
+                key("enchantment.minecraft.mending").color(Color::GRAY),
             ],
             sword_lines("7"),
         ]
         .concat(),
     );
-    let levels = [
+    let mut levels = [
         EnchantmentLevel {
-            enchantment: SHARPNESS,
+            enchantment: CORPUS.enchantment("minecraft:sharpness"),
             level: level(5),
         },
         EnchantmentLevel {
-            enchantment: MENDING,
+            enchantment: CORPUS.enchantment("minecraft:mending"),
             level: level(1),
         },
         EnchantmentLevel {
-            enchantment: VANISHING,
+            enchantment: CORPUS.enchantment("minecraft:vanishing_curse"),
             level: level(1),
         },
     ];
+    levels.sort_by_key(|level| level.enchantment);
     enchanted.stack = enchanted
         .stack
         .set_typed(
@@ -446,23 +440,6 @@ fn with_value(stack: ItemStack, kind: DataComponentType, bytes: Vec<u8>) -> Item
 
 #[test]
 fn the_parts_of_a_tooltip_follow_the_groups_of_the_stack() {
-    let enchantments = [
-        EnchantmentEntry {
-            description: key("enchantment.minecraft.sharpness"),
-            max_level: 5,
-            class: EnchantmentClass::Other,
-        },
-        EnchantmentEntry {
-            description: key("enchantment.minecraft.mending"),
-            max_level: 1,
-            class: EnchantmentClass::Other,
-        },
-        EnchantmentEntry {
-            description: key("enchantment.minecraft.vanishing_curse"),
-            max_level: 1,
-            class: EnchantmentClass::Curse,
-        },
-    ];
     let cases = plain_cases()
         .into_iter()
         .chain(tool_cases())
@@ -473,8 +450,7 @@ fn the_parts_of_a_tooltip_follow_the_groups_of_the_stack() {
         inputs.detail = case.detail;
         inputs.view = case.view;
         inputs.availability = case.availability;
-        inputs.enchantments = &enchantments;
-        inputs.tooltip_order = &[MENDING, SHARPNESS];
+        inputs.enchantments = &CORPUS.enchantments;
         inputs.maps = &[MAP];
         let mut parts = vec![Text::text("kept")];
         append_tooltip_parts(

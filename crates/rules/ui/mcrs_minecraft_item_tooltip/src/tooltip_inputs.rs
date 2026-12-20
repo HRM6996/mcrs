@@ -1,7 +1,6 @@
 use crate::AttackBases;
-use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
-use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_text::Text;
+use crate::EnchantmentTooltips;
+use crate::enchantment_tooltips::NO_ENCHANTMENTS;
 
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
@@ -9,8 +8,7 @@ pub struct TooltipInputs<'a> {
     pub view: TooltipView,
     pub detail: TooltipDetail,
     pub availability: ItemAvailability,
-    pub enchantments: &'a [EnchantmentEntry],
-    pub tooltip_order: &'a [Id<Enchantment>],
+    pub enchantments: &'a EnchantmentTooltips,
     pub maps: &'a [MapSummary],
     pub attack: AttackBases,
 }
@@ -22,19 +20,11 @@ impl TooltipInputs<'_> {
             view: TooltipView::Standard,
             detail: TooltipDetail::Basic,
             availability: ItemAvailability::Enabled,
-            enchantments: &[],
-            tooltip_order: &[],
+            enchantments: &NO_ENCHANTMENTS,
             maps: &[],
             attack,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct EnchantmentEntry {
-    pub description: Text,
-    pub max_level: u8,
-    pub class: EnchantmentClass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -45,13 +35,6 @@ pub struct MapSummary {
     pub id: MapId,
     pub locked: bool,
     pub scale: u8,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum EnchantmentClass {
-    #[default]
-    Other,
-    Curse,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
