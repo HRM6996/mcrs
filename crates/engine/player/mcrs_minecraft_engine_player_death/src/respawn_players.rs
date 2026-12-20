@@ -17,6 +17,7 @@ use mcrs_minecraft_engine_player_state::{
     UnloadedClient, respawn_packet,
 };
 use mcrs_minecraft_engine_session::Owner;
+use mcrs_minecraft_engine_shared::PlayerEnteredWorld;
 use mcrs_minecraft_game_mode::PlayerGameMode;
 
 use crate::send_health::SentHealth;
@@ -53,6 +54,7 @@ pub(crate) fn respawn_players(
     mut changes: MessageWriter<ChangeDimensionRequest>,
     mut health: MessageWriter<HealthRequest>,
     mut placements: MessageWriter<PlayerRequest>,
+    mut entered: MessageWriter<PlayerEnteredWorld>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -129,6 +131,7 @@ pub(crate) fn respawn_players(
                 ..Arrival::absolute(request.transform)
             },
         ));
+        entered.write(PlayerEnteredWorld { player });
         let mut player = commands.entity(player);
         player.remove::<SentHealth>();
         if hidden {

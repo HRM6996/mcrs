@@ -1,11 +1,9 @@
-use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::system::Query;
-use bevy_ecs::world::Ref;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, send_own_entity_state};
 use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
-use mcrs_minecraft_engine_shared::OpLevelAnnounced;
+use mcrs_minecraft_engine_shared::PlayerEnteredWorld;
 use mcrs_minecraft_mob_effect::{ActiveEffects, EffectChange, EffectSnapshot};
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::MobEffectFlags;
@@ -49,17 +47,14 @@ pub(crate) fn send_effect_packets(
 }
 
 pub(crate) fn send_entered_effects(
-    mut announced: MessageReader<OpLevelAnnounced>,
-    players: Query<(Ref<ActiveEffects>, &Owner)>,
+    mut entered: MessageReader<PlayerEnteredWorld>,
+    players: Query<(&ActiveEffects, &Owner)>,
     mut writer: MessageWriter<OutboundPlayerPacket>,
 ) {
-    for announcement in announced.read() {
-        let Ok((effects, &Owner(session))) = players.get(announcement.player) else {
-            continue;
-        };
-        if !effects.is_added() {
-            continue;
-        }
+    for (effects, &Owner(session)) in players
+        .iter_many(entered.read().map(|entry| entry.player))
+        .flatten()
+    {
         for effect in effects.iter() {
             send_update(&mut writer, session, effect.snapshot(), Blend::Instant);
         }

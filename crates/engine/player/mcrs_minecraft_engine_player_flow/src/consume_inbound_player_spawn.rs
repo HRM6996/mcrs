@@ -24,8 +24,8 @@ use mcrs_minecraft_engine_player_state::{
 use mcrs_minecraft_engine_session::{Owner, PlayerViewDistance, SentChunkView};
 use mcrs_minecraft_engine_shared::{
     DefaultGameMode, DefaultOpLevel, GameProfile, InboundPlayerSpawn, OpLevelAnnounced, OpList,
-    OutboundPlayerAttached, PersistedSnapshot, PlayerFlying, PlayerOpLevel, SavedSpawn,
-    SpawnOverride,
+    OutboundPlayerAttached, PersistedSnapshot, PlayerEnteredWorld, PlayerFlying, PlayerOpLevel,
+    SavedSpawn, SpawnOverride,
 };
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
@@ -75,7 +75,8 @@ pub(crate) fn consume_inbound_player_spawn(
     ops: Res<OpList>,
     default_op_level: Res<DefaultOpLevel>,
     mut announced_levels: MessageWriter<OpLevelAnnounced>,
-    level: LevelState,
+    mut entered: MessageWriter<PlayerEnteredWorld>,
+    world_time: WorldTime,
     game_rules: Option<Res<GameRules>>,
     saved_spawn: Option<Res<SavedSpawn>>,
 ) {
@@ -185,6 +186,7 @@ pub(crate) fn consume_inbound_player_spawn(
             session,
             level: op_level,
         });
+        entered.write(PlayerEnteredWorld { player: new_entity });
         attached.write(OutboundPlayerAttached { session });
     }
 }

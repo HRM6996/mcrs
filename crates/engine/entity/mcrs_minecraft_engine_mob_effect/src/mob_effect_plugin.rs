@@ -4,7 +4,7 @@ use bevy_ecs::schedule::SystemCondition;
 use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use mcrs_minecraft_engine_damage::{DamageSet, RespawnRequest};
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
-use mcrs_minecraft_engine_shared::OpLevelAnnounced;
+use mcrs_minecraft_engine_shared::PlayerEnteredWorld;
 use mcrs_minecraft_engine_tick::{GameTickSystems, TickSet};
 use mcrs_minecraft_mob_effect::ActiveEffects;
 
@@ -23,7 +23,7 @@ impl Plugin for MobEffectPlugin {
         app.add_message::<EffectEdit>();
         app.add_message::<EffectChanged>();
         app.add_message::<RespawnRequest>();
-        app.add_message::<OpLevelAnnounced>();
+        app.add_message::<PlayerEnteredWorld>();
         app.add_systems(
             FixedUpdate,
             (
@@ -44,7 +44,7 @@ impl Plugin for MobEffectPlugin {
                     .before(DamageSet::Collect),
                 (
                     send_entered_effects.run_if(
-                        on_message::<OpLevelAnnounced>
+                        on_message::<PlayerEnteredWorld>
                             .and_then(any_with_component::<ActiveEffects>),
                     ),
                     send_effect_packets.run_if(on_message::<EffectChanged>),
