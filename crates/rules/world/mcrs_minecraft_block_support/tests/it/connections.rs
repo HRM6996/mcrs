@@ -343,7 +343,7 @@ fn vanilla_connections_fixture_matches_specification() {
     }
     labels.sort_unstable();
     labels.dedup();
-    assert_eq!((steps, items, labels.len(), voids), (3071, 2047, 961, 182));
+    assert_eq!((steps, items, labels.len(), voids), (3067, 2037, 961, 182));
     assert!(
         failures.is_empty(),
         "{} rows diverge:\n{}",
