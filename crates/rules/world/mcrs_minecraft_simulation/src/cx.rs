@@ -435,15 +435,16 @@ where
             Access::Write => {
                 let behaviour = self.behaviour;
                 let Some(state) = behaviour.placement_state(state, pos, |at| self.state(at)) else {
-                    if !self.task.as_ref().is_some_and(|task| task.overflowed) {
-                        bump(&mut self.out.report.refused_sets);
-                    }
+                    bump(&mut self.out.report.refused_sets);
                     return;
                 };
-                if self.set(pos, state, flags, limit)
-                    && !self.task.as_ref().is_some_and(|task| task.overflowed)
-                    && !behaviour.can_place(state, pos, |at| self.state(at))
-                {
+                let Ok(stays) = behaviour.can_place(state, pos, |at| {
+                    if at == pos { Ok(state) } else { self.state(at) }
+                }) else {
+                    bump(&mut self.out.report.refused_sets);
+                    return;
+                };
+                if self.set(pos, state, flags, limit) && !stays && self.state(pos) == Ok(state) {
                     self.destroy(pos, true, limit);
                 }
             }

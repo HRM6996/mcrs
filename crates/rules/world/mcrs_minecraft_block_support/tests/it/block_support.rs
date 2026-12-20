@@ -213,7 +213,7 @@ fn a_subject_stays_on_the_bases_its_predicate_accepts() {
             let mut read = world(blocks);
             move |pos| Ok(read(pos))
         });
-        assert_eq!(stays, *expected, "{subject} on {blocks:?}");
+        assert_eq!(stays, Ok(*expected), "{subject} on {blocks:?}");
     }
 }
 
@@ -267,10 +267,13 @@ fn each_part_of_a_tall_plant_stays_while_the_other_part_and_the_base_do() {
     }
     assert!(support().is_two_part(state(lower)));
     assert!(!support().is_two_part(state("poppy")));
-    assert!(support().can_stay(state(lower), P, {
-        let mut read = world(&[(Down, "dirt")]);
-        move |pos| Ok(read(pos))
-    }));
+    assert_eq!(
+        support().can_stay(state(lower), P, {
+            let mut read = world(&[(Down, "dirt")]);
+            move |pos| Ok(read(pos))
+        }),
+        Ok(true)
+    );
 }
 
 #[test]

@@ -560,9 +560,11 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         state: BlockStateId,
         at: BlockPos,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> bool {
-        state != NEEDS_SUPPORT
-            || read(offset(at, Direction::Down)).is_ok_and(|below| !ProbeFacts.is_air(below))
+    ) -> Result<bool, Unavailable> {
+        if state != NEEDS_SUPPORT {
+            return Ok(true);
+        }
+        read(offset(at, Direction::Down)).map(|below| !ProbeFacts.is_air(below))
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<ProbeKinds>>(

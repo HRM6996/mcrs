@@ -261,7 +261,11 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
             let resolve = |pos, state| {
                 let mut read = |at| block_at(&writes, at);
                 let state = rules.0.placement_state(state, pos, &mut read)?;
-                rules.0.can_place(state, pos, &mut read).then_some(state)
+                rules
+                    .0
+                    .can_place(state, pos, &mut read)
+                    .is_ok_and(|stays| stays)
+                    .then_some(state)
             };
             place(
                 &definitions,

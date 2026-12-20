@@ -544,3 +544,45 @@ fn sim_plc_003_a_place_beside_a_section_it_cannot_read_is_refused() {
         assert!(out.writes.is_empty(), "{access:?}");
     }
 }
+
+#[test]
+fn sim_plc_lod_a_place_whose_support_is_unreadable_is_refused_without_effect() {
+    let p = at(8, 16, 8);
+    for access in [Access::Foreign, Access::Unloaded] {
+        let mut host = filled(&[(0, 1, 0)]);
+        host.set_access(section(0, 0, 0), access);
+        let before = host.state(p);
+        let mut runner = Runner::new(host, Vec::new());
+        let out = runner
+            .step(100, Phase::Ingress, &[place_message(0, p, NEEDS_SUPPORT)])
+            .expect("owned messages");
+        assert_eq!(runner.host.state(p), before, "{access:?}");
+        assert!(out.writes.is_empty(), "{access:?}");
+        assert!(out.destroyed.is_empty(), "{access:?}");
+        assert_eq!(out.report.refused_sets, 1, "{access:?}");
+    }
+}
+
+#[test]
+fn sim_plc_tck_a_placed_callback_that_replaces_the_block_keeps_the_replacement() {
+    let p = at(8, 8, 8);
+    let rules = vec![
+        Rule::on(
+            Hook::Placed,
+            p,
+            vec![Action::Set {
+                pos: p,
+                state: B,
+                flags: 3,
+                limit: 512,
+            }],
+        )
+        .once(),
+    ];
+    let mut runner = Runner::new(filled(&[(0, 0, 0)]), rules);
+    let out = runner
+        .step(100, Phase::Ingress, &[place_message(0, p, NEEDS_SUPPORT)])
+        .expect("owned messages");
+    assert_eq!(runner.host.state(p), B);
+    assert!(out.destroyed.is_empty());
+}

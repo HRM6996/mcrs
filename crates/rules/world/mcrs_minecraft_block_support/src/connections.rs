@@ -158,7 +158,7 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
         state: BlockStateId,
         at: BlockPos,
         read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> bool {
+    ) -> Result<bool, Unavailable> {
         self.support.can_stay(state, at, read)
     }
 

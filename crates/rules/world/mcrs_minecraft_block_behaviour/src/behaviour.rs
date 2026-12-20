@@ -142,8 +142,8 @@ pub trait BlockBehaviour<K: Kinds>: Sync + Sized {
         _state: BlockStateId,
         _at: BlockPos,
         _read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> bool {
-        true
+    ) -> Result<bool, Unavailable> {
+        Ok(true)
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<K>>(

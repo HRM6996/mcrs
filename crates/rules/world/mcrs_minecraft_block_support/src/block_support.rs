@@ -197,22 +197,30 @@ impl BlockSupport {
         state: BlockStateId,
         at: BlockPos,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> bool {
+    ) -> Result<bool, Unavailable> {
         let Some(subject) = self.subject(state) else {
-            return true;
+            return Ok(true);
         };
         match subject.part {
-            Part::Upper => read(at + Direction::Down.normal())
-                .is_ok_and(|below| self.holds(subject, below, Part::Lower)),
+            Part::Upper => {
+                let below = read(at + Direction::Down.normal())?;
+                Ok(self.holds(subject, below, Part::Lower))
+            }
             Part::Whole | Part::Lower => {
                 let Some(program) = self.programs.get(usize::from(subject.program)) else {
-                    return false;
+                    return Ok(false);
                 };
-                let readable = program.reads.into_iter().fold(true, |all, direction| {
-                    read(at + direction.normal()).is_ok() & all
-                });
+                let mut unavailable = None;
+                for direction in program.reads {
+                    if let Err(error) = read(at + direction.normal()) {
+                        unavailable.get_or_insert(error);
+                    }
+                }
+                if let Some(error) = unavailable {
+                    return Err(error);
+                }
                 let void_air = self.void_air;
-                readable && self.eval(subject, at, &mut |pos| read(pos).unwrap_or(void_air))
+                Ok(self.eval(subject, at, &mut |pos| read(pos).unwrap_or(void_air)))
             }
         }
     }
