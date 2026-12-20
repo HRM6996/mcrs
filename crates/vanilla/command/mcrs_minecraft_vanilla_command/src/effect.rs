@@ -532,7 +532,11 @@ mod tests {
 
     #[test]
     fn hiding_particles_hides_the_icon_too() {
-        let flags = |hide| new_effect(MobEffect::Speed, Length::Default, 0, hide).flags;
+        let flags = |hide| {
+            new_effect(MobEffect::Speed, Length::Default, 0, hide)
+                .level
+                .flags
+        };
         assert_eq!(
             flags(true),
             EffectFlags {

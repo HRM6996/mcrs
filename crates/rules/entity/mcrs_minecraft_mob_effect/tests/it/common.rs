@@ -54,7 +54,7 @@ pub(crate) fn effects_of(levels: &[Level]) -> ActiveEffects {
 
 pub(crate) fn chain(effects: &ActiveEffects) -> Vec<Level> {
     let mut out = Vec::new();
-    let mut next = effects.get(KIND);
+    let mut next = effects.get(KIND).map(|effect| &effect.level);
     while let Some(effect) = next {
         out.push(Level {
             amplifier: effect.amplifier,

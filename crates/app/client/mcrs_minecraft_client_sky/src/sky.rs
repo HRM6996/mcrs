@@ -403,7 +403,7 @@ impl Viewer<'_, '_> {
             inputs.underwater_vision = underwater_vision(ticks.0, **in_water);
             inputs.spectator = game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator);
             if let Some(effects) = effects {
-                let duration = |kind| effects.get(kind).map(|effect| effect.duration);
+                let duration = |kind| effects.get(kind).map(|effect| effect.level.duration);
                 inputs.blindness = duration(MobEffect::Blindness).map(blindness_strength);
                 inputs.darkness = duration(MobEffect::Darkness)
                     .and(*blend)

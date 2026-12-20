@@ -33,14 +33,14 @@ pub(crate) fn tick_effects(
 fn tick_holder((mut effects, blend): Holder<'_>) {
     if effects
         .iter()
-        .any(|effect| matches!(effect.duration, EffectDuration::Ticks(1..)))
+        .any(|effect| matches!(effect.level.duration, EffectDuration::Ticks(1..)))
     {
         effects.count_down();
     }
     if let Some(mut blend) = blend
         && let Some(darkness) = effects.get(MobEffect::Darkness)
     {
-        let stepped = blend.stepped(darkness.duration);
+        let stepped = blend.stepped(darkness.level.duration);
         blend.set_if_neq(stepped);
     }
 }

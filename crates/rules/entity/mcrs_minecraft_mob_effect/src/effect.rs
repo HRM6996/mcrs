@@ -11,10 +11,15 @@ const REFRESH_PERIOD: u32 = 600;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Effect {
     pub kind: MobEffect,
+    pub level: EffectLevel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EffectLevel {
     pub amplifier: u8,
     pub duration: EffectDuration,
     pub flags: EffectFlags,
-    hidden: Option<Box<Effect>>,
+    hidden: Option<Box<EffectLevel>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +38,19 @@ impl Effect {
     ) -> Self {
         Self {
             kind,
+            level: EffectLevel::new(amplifier, duration, flags),
+        }
+    }
+
+    #[must_use]
+    pub const fn snapshot(&self) -> EffectSnapshot {
+        self.level.snapshot(self.kind)
+    }
+}
+
+impl EffectLevel {
+    pub(crate) const fn new(amplifier: u8, duration: EffectDuration, flags: EffectFlags) -> Self {
+        Self {
             amplifier,
             duration,
             flags,
@@ -41,31 +59,29 @@ impl Effect {
     }
 
     #[must_use]
-    pub fn hidden(&self) -> Option<&Effect> {
+    pub fn hidden(&self) -> Option<&EffectLevel> {
         self.hidden.as_deref()
     }
 
-    #[must_use]
-    pub const fn snapshot(&self) -> EffectSnapshot {
+    pub(crate) const fn snapshot(&self, kind: MobEffect) -> EffectSnapshot {
         EffectSnapshot {
-            kind: self.kind,
+            kind,
             amplifier: self.amplifier,
             duration: self.duration,
             flags: self.flags,
         }
     }
 
-    pub(crate) fn with_hidden(mut self, hidden: Option<Effect>) -> Self {
+    pub(crate) fn with_hidden(mut self, hidden: Option<EffectLevel>) -> Self {
         self.hidden = hidden.map(Box::new);
         self
     }
 
-    pub(crate) fn merge(&mut self, added: &Effect) -> EffectOutcome {
+    pub(crate) fn merge(&mut self, added: &EffectLevel) -> EffectOutcome {
         let mut outcome = EffectOutcome::Unchanged;
         if added.amplifier > self.amplifier {
             if added.duration.is_shorter_than(self.duration) {
-                let previous = Effect {
-                    kind: self.kind,
+                let previous = EffectLevel {
                     amplifier: self.amplifier,
                     duration: self.duration,
                     flags: self.flags,
@@ -104,15 +120,15 @@ impl Effect {
         outcome
     }
 
-    pub(crate) fn tick(&mut self, changes: &mut Vec<EffectChange>) -> Fate {
+    pub(crate) fn tick(&mut self, kind: MobEffect, changes: &mut Vec<EffectChange>) -> Fate {
         if self.duration == EffectDuration::Ticks(0) {
-            changes.push(EffectChange::Removed(self.kind));
+            changes.push(EffectChange::Removed(kind));
             return Fate::Ends;
         }
         let mut current = Some(&mut *self);
-        while let Some(effect) = current {
-            effect.duration.count_down();
-            current = effect.hidden.as_deref_mut();
+        while let Some(level) = current {
+            level.duration.count_down();
+            current = level.hidden.as_deref_mut();
         }
         if self.duration == EffectDuration::Ticks(0)
             && let Some(hidden) = self.hidden.take()
@@ -122,15 +138,15 @@ impl Effect {
             self.duration = hidden.duration;
             self.flags = hidden.flags;
             self.hidden = hidden.hidden;
-            changes.push(EffectChange::Updated(self.snapshot()));
+            changes.push(EffectChange::Updated(self.snapshot(kind)));
         }
         match self.duration {
             EffectDuration::Ticks(0) => {
-                changes.push(EffectChange::Removed(self.kind));
+                changes.push(EffectChange::Removed(kind));
                 Fate::Ends
             }
             EffectDuration::Ticks(ticks) if ticks % REFRESH_PERIOD == 0 => {
-                changes.push(EffectChange::Refreshed(self.snapshot()));
+                changes.push(EffectChange::Refreshed(self.snapshot(kind)));
                 Fate::Stays
             }
             EffectDuration::Ticks(_) | EffectDuration::Infinite => Fate::Stays,

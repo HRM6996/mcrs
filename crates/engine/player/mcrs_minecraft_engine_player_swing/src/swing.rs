@@ -152,8 +152,8 @@ fn swing_modifiers_for_player(effects: Option<&ActiveEffects>) -> SwingModifiers
     SwingModifiers::from_effects(
         effects
             .iter()
-            .filter(|effect| effect.duration != EffectDuration::Ticks(0))
-            .map(|effect| (effect.kind, effect.amplifier)),
+            .filter(|effect| effect.level.duration != EffectDuration::Ticks(0))
+            .map(|effect| (effect.kind, effect.level.amplifier)),
     )
 }
 

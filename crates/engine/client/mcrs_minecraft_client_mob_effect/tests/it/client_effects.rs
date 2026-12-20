@@ -87,7 +87,7 @@ impl Client {
 
     fn duration(&self, effect: MobEffect) -> Option<EffectDuration> {
         let effects = self.app.world().get::<ActiveEffects>(self.player)?;
-        effects.get(effect).map(|effect| effect.duration)
+        effects.get(effect).map(|effect| effect.level.duration)
     }
 
     fn blend(&self) -> Option<DarknessBlend> {

@@ -115,6 +115,13 @@ impl<T, K: for<'a> SortKey<'a, T>> SortedVec<T, K> {
         self.items.get_mut(at).map(K::value_mut)
     }
 
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut K::Value>
+    where
+        K: SortValue<T>,
+    {
+        self.items.iter_mut().map(K::value_mut)
+    }
+
     fn restore_order(&mut self) {
         if !self
             .items
