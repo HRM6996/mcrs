@@ -109,7 +109,8 @@ impl BlockPlacing {
         self.row(held)?.block
     }
 
-    pub(crate) fn replaceable(&self, state: BlockStateId, held: Id<Block>, spot: Spot) -> bool {
+    #[must_use]
+    pub fn replaceable(&self, state: BlockStateId, held: Id<Block>, spot: Spot) -> bool {
         self.row(state)
             .is_some_and(|row| row.block != Some(held) && replaces(row.block, row.replace, spot))
     }
@@ -138,17 +139,6 @@ fn replaces(block: Option<Id<Block>>, replace: Replace, spot: Spot) -> bool {
             Replace::Always => true,
             Replace::AdjacentOnly => spot == Spot::Adjacent,
         }
-}
-
-#[must_use]
-pub fn replaceable(
-    definitions: &BlockDefinitions,
-    state: BlockStateId,
-    held: Id<Block>,
-    spot: Spot,
-) -> bool {
-    let block = definitions.block_index(state);
-    block != Some(held) && replaces(block, replace_of(definitions, state), spot)
 }
 
 fn replace_of(definitions: &BlockDefinitions, state: BlockStateId) -> Replace {

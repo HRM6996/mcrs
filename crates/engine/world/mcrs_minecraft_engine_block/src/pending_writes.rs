@@ -15,6 +15,15 @@ use rustc_hash::FxHashMap;
 #[derive(Resource, Default)]
 pub(crate) struct PendingWrites(FxHashMap<BlockPos, BlockStateId>);
 
+impl PendingWrites {
+    fn block(&self, view: &DimensionView<'_>, pos: BlockPos) -> Result<BlockStateId, Unavailable> {
+        match self.0.get(&pos) {
+            Some(&state) => Ok(state),
+            None => view.block(pos),
+        }
+    }
+}
+
 pub(crate) struct PendingWritesPlugin;
 
 impl Plugin for PendingWritesPlugin {
@@ -47,10 +56,26 @@ impl BlockWrites<'_> {
         view: &DimensionView<'_>,
         pos: BlockPos,
     ) -> Result<BlockStateId, Unavailable> {
-        match self.pending.0.get(&pos) {
-            Some(&state) => Ok(state),
-            None => view.block(pos),
-        }
+        self.pending.block(view, pos)
+    }
+
+    pub fn is_pending(&self, pos: BlockPos) -> bool {
+        self.pending.0.contains_key(&pos)
+    }
+}
+
+#[derive(SystemParam)]
+pub struct PendingBlocks<'w> {
+    pending: Res<'w, PendingWrites>,
+}
+
+impl PendingBlocks<'_> {
+    pub fn block(
+        &self,
+        view: &DimensionView<'_>,
+        pos: BlockPos,
+    ) -> Result<BlockStateId, Unavailable> {
+        self.pending.block(view, pos)
     }
 
     pub fn is_pending(&self, pos: BlockPos) -> bool {

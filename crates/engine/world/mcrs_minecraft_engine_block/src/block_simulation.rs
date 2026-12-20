@@ -19,7 +19,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
 use mcrs_minecraft_engine_block_update::{
     BlockBroken, BlockDrops, BlockPlaceRequest, BlockPlaced, BlockSetRequest, BlockWriteOutcome,
-    DroppingBlock, ItemDropped, NoBlockLoot, VoxelUpdateSet, WriteIds,
+    DroppingBlock, ItemDropped, NoBlockLoot, VoxelUpdateSet, WriteAnswerSet, WriteIds,
 };
 use mcrs_minecraft_engine_column_lifecycle::SectionSimulation;
 use mcrs_minecraft_engine_dimension::{Dimension, GameRules};
@@ -149,6 +149,10 @@ where
         app.add_message::<BlockWriteOutcome>();
         app.add_message::<BlockPlaceRequest>();
         app.init_resource::<WriteIds>();
+        app.configure_sets(
+            FixedUpdate,
+            (WriteAnswerSet::Fill, WriteAnswerSet::Placement).chain(),
+        );
         app.add_systems(
             FixedFirst,
             (

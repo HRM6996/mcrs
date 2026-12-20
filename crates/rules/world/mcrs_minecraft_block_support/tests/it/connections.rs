@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_behaviour::{
-    BlockFacts, PlaceRequest, WorldFacts, WorldKinds, WriteId, WriteKind,
+    BlockFacts, PlaceRequest, WorldFacts, WorldKinds, WriteIdSequence, WriteKind,
 };
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
@@ -248,7 +248,7 @@ impl World {
             bounds: Aabb::new(DVec3::splat(-1000.0), DVec3::splat(-999.0)),
         };
         let place = self.message(MessageBody::Place {
-            id: WriteId(0),
+            id: WriteIdSequence::default().allocate(),
             clicked: pos,
             index: 0,
             limit: CASCADE_LIMIT,

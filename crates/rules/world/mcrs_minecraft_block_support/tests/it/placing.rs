@@ -1,7 +1,7 @@
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, PlaceRequest, WorldKinds, WriteRefusal};
 use mcrs_minecraft_block_key::block_keys::Block;
-use mcrs_minecraft_block_support::{Spot, replaceable};
+use mcrs_minecraft_block_support::{BlockPlacing, Spot};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -198,9 +198,10 @@ fn plc_tgt_002_the_replaceable_blocks_of_result_r13() {
         (state("stone", &[]), dirt, Spot::Adjacent, false),
         (state("fern", &[]), block("fern"), Spot::Clicked, false),
     ];
+    let placing = BlockPlacing::bake(blocks());
     for (target, held, spot, expected) in cases {
         assert_eq!(
-            replaceable(blocks(), *target, *held, *spot),
+            placing.replaceable(*target, *held, *spot),
             *expected,
             "{target:?} {spot:?}"
         );

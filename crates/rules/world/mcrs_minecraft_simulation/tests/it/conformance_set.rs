@@ -1,6 +1,6 @@
 use crate::probe::*;
 use mcrs_minecraft_block::block_schema::PropertySet;
-use mcrs_minecraft_block_behaviour::{WriteId, WriteKind, WriteRefusal, WriteResult};
+use mcrs_minecraft_block_behaviour::{WriteIdSequence, WriteKind, WriteRefusal, WriteResult};
 use mcrs_minecraft_collision_shape::Aabb as BodyBox;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
@@ -587,7 +587,7 @@ fn sim_plc_out_a_place_reports_the_state_that_it_wrote_or_the_reason_of_its_refu
         assert_eq!(
             out.outcomes,
             [WriteOutcome {
-                id: WriteId(7),
+                id: WriteIdSequence::starting_at(7).allocate(),
                 pos: p,
                 result
             }],

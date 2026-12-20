@@ -2,7 +2,7 @@ use glam::Vec3;
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block_behaviour::{
     BlockBehaviour, BlockFacts, Movement, PlaceRequest, Placement, StepBlocks, StepSchedule,
-    StepUpdates, StepWrites, WriteId, WriteKind, WriteRefusal,
+    StepUpdates, StepWrites, WriteIdSequence, WriteKind, WriteRefusal,
 };
 use mcrs_minecraft_collision_query::{BodyView, EntityCollider, GridRow};
 use mcrs_minecraft_collision_shape::Aabb as BodyBox;
@@ -1064,7 +1064,7 @@ pub fn place_message(counter: u32, clicked: BlockPos, index: u32) -> Message<Pro
     message(
         counter,
         MessageBody::Place {
-            id: WriteId(counter),
+            id: WriteIdSequence::starting_at(counter).allocate(),
             clicked,
             index,
             limit: 512,

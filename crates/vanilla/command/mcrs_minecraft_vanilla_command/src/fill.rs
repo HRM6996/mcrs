@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemParam;
 use mcrs_command_graph::{ArgumentHandle, BuildError, NodeId};
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_block_behaviour::{WriteId, WriteResult};
+use mcrs_minecraft_block_behaviour::{WriteIdRange, WriteResult};
 use mcrs_minecraft_command::{CommandLevel, PermissionCheck};
 use mcrs_minecraft_command_argument_vanilla::BlockStateArgument;
 use mcrs_minecraft_command_context::{CommandContext, CommandFailure, CommandResult, Invocation};
@@ -222,12 +222,16 @@ pub(crate) fn run(
     }
     let first = first.ok_or_else(CommandFailure::failed)?;
     if !strict {
-        sets.write(BlockSetRequest::follow_up(dimension, region.min));
+        sets.write(BlockSetRequest::follow_up(
+            dimension,
+            region.min,
+            ids.allocate(),
+            WriteIdRange::new(first, len),
+        ));
     }
     pending.0.push(PendingFill {
         invocation: call.invocation,
-        first,
-        len,
+        ids: WriteIdRange::new(first, len),
         changed: 0,
     });
     Ok(0)
@@ -238,15 +242,8 @@ pub(crate) struct PendingFills(Vec<PendingFill>);
 
 struct PendingFill {
     invocation: Invocation,
-    first: WriteId,
-    len: u32,
+    ids: WriteIdRange,
     changed: i32,
-}
-
-impl PendingFill {
-    fn owns(&self, id: WriteId) -> bool {
-        id.0.wrapping_sub(self.first.0) < self.len
-    }
 }
 
 #[cfg_attr(mcrs_lint, mcrs::event_condition)]
@@ -263,7 +260,11 @@ pub(crate) fn answer(
         if !matches!(outcome.result, WriteResult::Written { changed: true, .. }) {
             continue;
         }
-        if let Some(fill) = pending.0.iter_mut().find(|fill| fill.owns(outcome.id)) {
+        if let Some(fill) = pending
+            .0
+            .iter_mut()
+            .find(|fill| fill.ids.contains(outcome.id))
+        {
             fill.changed = fill.changed.saturating_add(1);
         }
     }
@@ -291,13 +292,12 @@ impl Plugin for FillAnswerPlugin {
         app.add_message::<BlockWriteOutcome>()
             .init_resource::<WriteIds>()
             .init_resource::<PendingFills>()
-            .configure_sets(FixedUpdate, WriteAnswerSet.ambiguous_with(WriteAnswerSet))
             .add_systems(
                 FixedUpdate,
                 answer
                     .run_if(fills_pending)
                     .in_set(TickSet::WorldWrite)
-                    .in_set(WriteAnswerSet)
+                    .in_set(WriteAnswerSet::Fill)
                     .after(BlockSimulationSet)
                     .before(DamageSet::Collect),
             );

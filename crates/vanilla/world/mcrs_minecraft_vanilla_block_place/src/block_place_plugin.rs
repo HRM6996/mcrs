@@ -13,7 +13,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, BlockSimulationSet, BlockWrites, UseItemOnRequest, block_state, eye_position,
+    BlockBreakSet, BlockSimulationSet, PendingBlocks, UseItemOnRequest, block_state, eye_position,
     in_reach, reach,
 };
 use mcrs_minecraft_engine_block_update::{
@@ -69,7 +69,6 @@ impl Plugin for BlockPlacePlugin {
             .add_message::<BlockPlaceRequest>()
             .init_resource::<WriteIds>()
             .init_resource::<PlaceAnswers>()
-            .configure_sets(FixedUpdate, WriteAnswerSet.ambiguous_with(WriteAnswerSet))
             .add_systems(
                 FixedUpdate,
                 (
@@ -80,7 +79,7 @@ impl Plugin for BlockPlacePlugin {
                     answer_placements
                         .run_if(answers_pending)
                         .in_set(TickSet::WorldWrite)
-                        .in_set(WriteAnswerSet)
+                        .in_set(WriteAnswerSet::Placement)
                         .after(BlockSimulationSet)
                         .before(DamageSet::Collect),
                     pick_blocks
@@ -125,6 +124,7 @@ struct Taken {
     slot: u16,
     stack: Entity,
     item: Option<ItemStack>,
+    room: u8,
     at: DVec3,
     swing: SwingPlayer,
 }
@@ -161,7 +161,7 @@ fn request_placements(
     definitions: Option<Res<Blocks>>,
     items: Option<Res<Items>>,
     adventure: AdventureRules,
-    writes: BlockWrites,
+    writes: PendingBlocks,
     mut packets: MessageWriter<OutboundPlayerPacket>,
     mut places: MessageWriter<BlockPlaceRequest>,
     mut ids: ResMut<WriteIds>,
@@ -265,7 +265,8 @@ fn request_placements(
             let consumes = mode.0 != GameMode::Creative;
             let returned = consumes.then(|| one_of(&mut stacks, stack)).flatten();
             if consumes {
-                *spent.entry(stack).or_default() += 1;
+                let count = spent.entry(stack).or_default();
+                *count = count.saturating_add(1);
                 commands.entity(stack).consume(1);
             }
             let id = ids.allocate();
@@ -291,6 +292,7 @@ fn request_placements(
                 slot,
                 stack,
                 item: returned,
+                room: capacity(&stacks, stack),
                 at: transform.translation,
                 swing: placement_swing(request.entity, request.hand, item.interact),
             }
@@ -327,29 +329,53 @@ fn answer_placements(
     stacks: Stacks,
     mut packets: MessageWriter<OutboundPlayerPacket>,
     mut swings: MessageWriter<SwingPlayer>,
-    mut seen: Local<Vec<BlockWriteOutcome>>,
+    mut waiting: Local<FxHashMap<WriteId, usize>>,
+    mut results: Local<Vec<Option<WriteResult>>>,
     mut returned: Local<FxHashMap<Entity, u8>>,
+    mut spawned: Local<Vec<Returned>>,
     mut commands: Commands,
 ) {
     returned.clear();
-    seen.clear();
-    seen.extend(outcomes.read().copied());
-    let outcomes = seen.as_slice();
-    for answer in answers.0.drain(..) {
-        let result = answer.taken.as_ref().and_then(|taken| {
-            outcomes
-                .iter()
-                .find(|outcome| outcome.id == taken.id && outcome.dimension == answer.dimension)
-                .map(|outcome| outcome.result)
-        });
-        let placed = matches!(result, Some(WriteResult::Written { .. }));
+    spawned.clear();
+    waiting.clear();
+    results.clear();
+    results.resize(answers.0.len(), None);
+    for (index, answer) in answers.0.iter().enumerate() {
+        if let Some(taken) = &answer.taken {
+            waiting.insert(taken.id, index);
+        }
+    }
+    for outcome in outcomes.read() {
+        let Some(&index) = waiting.get(&outcome.id) else {
+            continue;
+        };
+        let same_dimension = answers
+            .0
+            .get(index)
+            .is_some_and(|answer| answer.dimension == outcome.dimension);
+        if let (true, Some(slot)) = (same_dimension, results.get_mut(index)) {
+            *slot = Some(outcome.result);
+        }
+    }
+    for (index, answer) in answers.0.drain(..).enumerate() {
+        let placed = matches!(
+            results.get(index).copied().flatten(),
+            Some(WriteResult::Written { changed: true, .. })
+        );
         match answer.taken {
             Some(taken) if placed => {
                 swings.write(taken.swing);
             }
             taken => {
                 if let Some(taken) = taken {
-                    give_back(taken, &holders, &stacks, &mut returned, commands.reborrow());
+                    give_back(
+                        taken,
+                        &holders,
+                        &stacks,
+                        &mut returned,
+                        &mut spawned,
+                        commands.reborrow(),
+                    );
                 }
                 if answer.limit_message {
                     packets.write_batch(height_message(
@@ -373,6 +399,20 @@ fn answer_placements(
             }
         }
     }
+    for held in spawned.drain(..) {
+        let stack = commands.spawn_empty().id();
+        commands
+            .entity(stack)
+            .queue(move |entity: EntityWorldMut| spawn_stack(entity, held.item))
+            .put_at(held.player, held.slot);
+    }
+}
+
+struct Returned {
+    player: Entity,
+    slot: u16,
+    item: ItemStack,
+    room: u8,
 }
 
 fn give_back(
@@ -380,6 +420,7 @@ fn give_back(
     holders: &Query<&Slots>,
     stacks: &Stacks,
     returned: &mut FxHashMap<Entity, u8>,
+    spawned: &mut Vec<Returned>,
     mut commands: Commands,
 ) {
     let Some(item) = taken.item else {
@@ -390,13 +431,31 @@ fn give_back(
         .ok()
         .map(|slots| slots.get(usize::from(taken.slot)));
     match hand {
-        Some(None) if !returned.contains_key(&taken.player) => {
-            returned.insert(taken.player, 0);
-            let stack = commands.spawn_empty().id();
-            commands
-                .entity(stack)
-                .queue(move |entity: EntityWorldMut| spawn_stack(entity, item))
-                .put_at(taken.player, taken.slot);
+        Some(None) => {
+            let waiting = spawned
+                .iter_mut()
+                .find(|held| held.player == taken.player && held.slot == taken.slot);
+            match waiting {
+                None => spawned.push(Returned {
+                    player: taken.player,
+                    slot: taken.slot,
+                    item,
+                    room: taken.room,
+                }),
+                Some(held) => {
+                    let next = (held.item.same_item(&item) && held.item.same_components(&item))
+                        .then(|| held.item.count().get().checked_add(1))
+                        .flatten()
+                        .filter(|&next| next <= held.room)
+                        .and_then(Count::new);
+                    match next {
+                        Some(next) => held.item.set_count(next),
+                        None => {
+                            commands.entity(taken.player).give_or_drop(item, taken.at);
+                        }
+                    }
+                }
+            }
         }
         Some(Some(stack)) if stack == taken.stack => {
             let back = returned.get(&stack).copied().unwrap_or(0);

@@ -399,6 +399,31 @@ fn plc_inv_006_a_survival_placer_spends_its_last_block_once() {
 }
 
 #[test]
+fn plc_tck_007_two_placements_refused_at_their_turn_return_both_items_to_the_hand_slot() {
+    let (mut server, placer, ground) = placer_beside(on_the_ground);
+    let world = server.world();
+    world.get_mut::<PlayerGameMode>(placer.player).unwrap().0 = GameMode::Survival;
+    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+    world.entity_mut(stack).insert(Count::new(2).unwrap());
+    move_to(
+        &mut server,
+        &placer,
+        (ground + IVec3::Y).as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
+    );
+    server.queue(placer.anchor, &use_on(ground, Direction::Up, 1));
+
+    send(&mut server, &placer, &use_on(ground, Direction::Up, 2));
+
+    let world = server.world();
+    let held = world
+        .get::<Slots>(placer.player)
+        .unwrap()
+        .get(0)
+        .expect("the hand slot holds the returned items");
+    assert_eq!(world.get::<Count>(held).copied(), Count::new(2));
+}
+
+#[test]
 fn plc_sup_001_a_poppy_is_placed_only_where_it_can_stay() {
     let (mut server, placer, ground) =
         placer_in(placing_app_with(test_item_table()), on_the_ground);
