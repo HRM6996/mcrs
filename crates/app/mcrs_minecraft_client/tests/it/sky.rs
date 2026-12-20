@@ -4,7 +4,6 @@ use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_session::CurrentDimension;
 use mcrs_minecraft_client_sky::SkyFrame;
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_environment::{ClockTime, WorldClock, WorldClocks};
 use mcrs_minecraft_fog::FogRamp;
 use mcrs_minecraft_protocol::ConnectionState;
@@ -39,8 +38,7 @@ fn a_dimension_named_unlike_its_type_gets_its_types_sky() {
         app.add_plugins(SkyPlugin {
             ready: VanillaAssets::Ready,
         })
-        .init_resource::<ClearColor>()
-        .insert_resource(WeatherLevel::default());
+        .init_resource::<ClearColor>();
     });
 
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
@@ -120,8 +118,7 @@ fn the_fog_of_a_frame_reaches_the_clear_colour_the_world_and_the_sky() {
             ready: VanillaAssets::Ready,
         })
         .init_resource::<ClearColor>()
-        .init_resource::<WorldClocks>()
-        .insert_resource(WeatherLevel::default());
+        .init_resource::<WorldClocks>();
     });
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
     receive_registries(&mut app, connection, |_| {});

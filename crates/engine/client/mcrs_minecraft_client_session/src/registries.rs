@@ -43,6 +43,7 @@ use crate::joined_game::CurrentDimension;
 use crate::receive_error::ReceiveError;
 use crate::received::{received, received_tags};
 use crate::session::session_boundary;
+use crate::weather_sync;
 
 const REPORTS: Reports<'static> = Reports {
     datapack: include_bytes!("../../../../../assets/mcrs/reports/datapack.json"),
@@ -129,9 +130,10 @@ impl Plugin for ClientRegistriesPlugin {
             );
         crate::session::add_observers(app);
         crate::clock_sync::add_systems(app);
+        crate::weather_sync::add_systems(app);
         app.add_systems(
             Update,
-            clock_sync::reset_game_time
+            (clock_sync::reset_game_time, weather_sync::reset_weather)
                 .in_set(SessionSet::Clear)
                 .run_if(session_boundary),
         );

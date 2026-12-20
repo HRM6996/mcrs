@@ -7,7 +7,7 @@ use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_local_server::test_support::update_until;
 use mcrs_minecraft_client_local_world::LocalServerStopped;
-use mcrs_minecraft_client_session::LocalWorldPause;
+use mcrs_minecraft_client_session::{ClientGameTime, LocalWorldPause};
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_tick::PauseWish;
@@ -25,6 +25,7 @@ static SERVER_TICK_COUNT: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Copy, Debug)]
 struct Sides {
     game_time: i64,
+    client_game_time: ClientGameTime,
     gui_tick: u64,
     overstep: Duration,
 }
@@ -33,6 +34,7 @@ impl Sides {
     fn read(app: &App) -> Self {
         Self {
             game_time: GAME_TIME.load(Ordering::SeqCst),
+            client_game_time: *app.world().resource::<ClientGameTime>(),
             gui_tick: app.world().resource::<GuiTick>().0,
             overstep: app.world().resource::<Time<Fixed>>().overstep(),
         }
@@ -109,9 +111,9 @@ fn a_screen_that_pauses_stops_the_world_ticks_of_the_local_world_until_it_closes
         "the server runs at most one game tick after the frame of the screen, from {start:?} to {paused:?}"
     );
     assert_eq!(
-        (paused.gui_tick, paused.overstep),
-        (start.gui_tick, start.overstep),
-        "the client runs no world tick and keeps its partial tick"
+        (paused.gui_tick, paused.overstep, paused.client_game_time),
+        (start.gui_tick, start.overstep, start.client_game_time),
+        "the client runs no world tick and keeps its partial tick and game time"
     );
 
     app.world_mut().despawn(pausing);

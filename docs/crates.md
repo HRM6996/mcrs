@@ -576,7 +576,7 @@ Use the crate that owns the item. Do not write a second copy.
 - `mcrs_minecraft_client_local_server`: The local server of a Minecraft client: the integrated server thread for a singleplayer world and the world list on disk
 - `mcrs_minecraft_client_options_file`: The options file of a Minecraft client: save the client options to disk after each change and at exit
 - `mcrs_minecraft_client_scene_capture`: The scene capture of a Minecraft client: scene frames on request from a file, and the entities of a scene record
-- `mcrs_minecraft_client_sky`: The sky of a Minecraft client: the sky environment of the dimension, its frame values, the celestial and cloud textures and the frozen clocks
+- `mcrs_minecraft_client_sky`: The sky of a Minecraft client: the sky environment of the dimension, its frame values, and the celestial and cloud textures
 - `mcrs_minecraft_client_terrain`: The terrain stream of a Minecraft client
 
 ### gui

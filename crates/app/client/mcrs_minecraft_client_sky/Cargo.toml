@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_client_sky"
-description = "The sky of a Minecraft client: the sky environment of the dimension, its frame values, the celestial and cloud textures and the frozen clocks"
+description = "The sky of a Minecraft client: the sky environment of the dimension, its frame values, and the celestial and cloud textures"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,8 +16,6 @@ mcrs_minecraft_client_camera.workspace = true
 mcrs_minecraft_client_session.workspace = true
 mcrs_minecraft_dimension.workspace = true
 mcrs_minecraft_dimension_environment = { workspace = true, features = ["bevy"] }
-mcrs_minecraft_engine_registries.workspace = true
-mcrs_minecraft_entity_visual = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_environment = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_environment_attribute.workspace = true
 mcrs_minecraft_environment_key.workspace = true

@@ -1,6 +1,6 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy::asset::io::file::FileAssetReader;
 use bevy::ecs::system::NonSendMarker;
@@ -16,7 +16,6 @@ use mcrs_minecraft_client_session::{
     JoinedGame, LocalWorldPause, RequestedViewDistance, world_ticks_run,
 };
 use mcrs_minecraft_datapack::DirectoryPacks;
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_column_lifecycle::{
     ColumnTraceSender, ColumnTracing, column_trace_channel,
 };
@@ -36,7 +35,7 @@ use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_region_file::SynchronousWrites;
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_registry_load::{ErrorChain, RegistryAdditions};
-use mcrs_minecraft_save::{SaveError, SaveLock, read_weather};
+use mcrs_minecraft_save::{SaveError, SaveLock};
 use mcrs_minecraft_server::MinecraftServerPlugins;
 use mcrs_minecraft_server_settings::ServerSettings;
 use mcrs_minecraft_worldgen_builtin::add_vanilla_worldgen;
@@ -152,7 +151,7 @@ fn ready_to_open(waiting: Res<WaitingOpen>, running: Option<Res<LocalServerThrea
         reason = "the server build allocates only on the frame that opens a local world"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(46))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(44))]
 #[cfg_attr(
     mcrs_lint,
     expect(
@@ -169,7 +168,6 @@ fn open_local_world(
     mut waiting: ResMut<WaitingOpen>,
     mut opens: ResMut<Messages<OpenLocalWorld>>,
     (mut stopped, mut cancels): (MessageWriter<LocalServerStopped>, MessageWriter<CancelJoin>),
-    weather: Option<ResMut<WeatherLevel>>,
     mut commands: Commands,
     #[cfg(feature = "test-support")] tap: Option<Res<crate::test_support::CreativeSlotTap>>,
 ) {
@@ -192,9 +190,6 @@ fn open_local_world(
         .unwrap_or_else(|| offline_player_uuid(&settings.0.username));
     info!(world = %open.folder.display(), "opening a local world");
     cancels.write(CancelJoin);
-    if let Some(mut weather) = weather {
-        weather.set_if_neq(saved_weather(&open.folder));
-    }
     let column_traces = (tracing.as_deref() == Some(&ColumnTracing::On)).then(|| {
         let (sender, receiver) = column_trace_channel();
         commands.insert_resource(receiver);
@@ -223,22 +218,6 @@ fn open_local_world(
             let error = thread_error(error);
             error!(%error, "the local server did not start");
             stopped.write(LocalServerStopped(Err(error)));
-        }
-    }
-}
-
-fn saved_weather(folder: &Path) -> WeatherLevel {
-    match read_weather(folder) {
-        Ok(weather) => WeatherLevel {
-            rain: if weather.raining { 1.0 } else { 0.0 },
-            thunder: if weather.thundering { 1.0 } else { 0.0 },
-        },
-        Err(SaveError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-            WeatherLevel::default()
-        }
-        Err(error) => {
-            warn!(%error, "the saved weather of the world");
-            WeatherLevel::default()
         }
     }
 }
@@ -416,7 +395,6 @@ fn stop_local_server(mut server: ResMut<LocalServerThread>, local: ResMut<LocalS
 fn finish_local_server(
     mut server: ResMut<LocalServerThread>,
     mut stopped: MessageWriter<LocalServerStopped>,
-    weather: Option<ResMut<WeatherLevel>>,
     waiting: Res<WaitingOpen>,
     mut commands: Commands,
 ) {
@@ -431,9 +409,6 @@ fn finish_local_server(
     match &result {
         Ok(()) => info!("the local server saved the world and stopped"),
         Err(error) => error!(%error, "the local server stopped"),
-    }
-    if let Some(mut weather) = weather {
-        weather.set_if_neq(WeatherLevel::default());
     }
     commands.remove_resource::<LocalServerThread>();
     commands.remove_resource::<LocalServer>();

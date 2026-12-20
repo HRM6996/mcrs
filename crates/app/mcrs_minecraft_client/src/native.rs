@@ -20,7 +20,6 @@ use bevy::winit::WinitPlugin;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_inventory_menu::Menus;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
@@ -365,8 +364,7 @@ pub fn run() -> AppExit {
             singleplayer: cfg!(feature = "singleplayer"),
         },
     ));
-    app.insert_resource(AdvanceTime(frozen_at.is_none()))
-        .insert_resource(WeatherLevel::default());
+    app.insert_resource(AdvanceTime(frozen_at.is_none()));
 
     app.add_plugins(ClientTerrainPlugin {
         limits: terrain_limits(MAX_VIEW_DISTANCE),
@@ -613,7 +611,6 @@ fn log_seeded_resources(
     clocks: Res<WorldClocks>,
     registries: Res<CurrentRegistries>,
     advance_time: Res<AdvanceTime>,
-    weather: Res<WeatherLevel>,
 ) {
     let names = registries.registry::<WorldClock>();
     info!(
@@ -627,8 +624,6 @@ fn log_seeded_resources(
             })
             .collect::<Vec<_>>(),
         advance_time = advance_time.0,
-        rain = weather.rain,
-        thunder = weather.thunder,
         "seeded resources from save"
     );
 }

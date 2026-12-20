@@ -7,7 +7,6 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_assets::packs::PackLayers;
 use mcrs_minecraft_client_connection::{ClientNetworkPlugin, JoinRequest};
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
 use mcrs_minecraft_network::browser::target_from_query;
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -124,9 +123,7 @@ pub fn run() {
         InventoryPredictPlugin,
     ))
     .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND))
-    .insert_resource(WorldClocks::default())
-    .insert_resource(AdvanceTime(frozen_at.is_none()))
-    .insert_resource(WeatherLevel::default());
+    .insert_resource(AdvanceTime(frozen_at.is_none()));
 
     if let Some(ticks) = frozen_at {
         app.insert_resource(FrozenTicks(ticks)).add_systems(

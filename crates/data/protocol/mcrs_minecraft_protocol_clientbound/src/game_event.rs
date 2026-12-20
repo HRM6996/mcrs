@@ -5,8 +5,8 @@ use std::io::Write;
 #[derive(Debug, Clone, Copy)]
 pub enum GameEventKind {
     NoRespawnBlockAvailable,
-    EndRaining,
     BeginRaining,
+    EndRaining,
     ChangeGameMode(GameMode),
     WinGame(EnterCredits),
     DemoEvent(DemoMessage),
@@ -24,8 +24,8 @@ impl Encode for GameEventKind {
     fn encode(&self, mut w: impl Write) -> Result<()> {
         let a = match self {
             GameEventKind::NoRespawnBlockAvailable => (0, 0f32),
-            GameEventKind::EndRaining => (1, 0f32),
-            GameEventKind::BeginRaining => (2, 0f32),
+            GameEventKind::BeginRaining => (1, 0f32),
+            GameEventKind::EndRaining => (2, 0f32),
             GameEventKind::ChangeGameMode(mode) => (3, f32::from(*mode as u8)),
             GameEventKind::WinGame(credits) => (
                 4,
@@ -67,8 +67,8 @@ impl<'a> Decode<'a> for GameEventKind {
         let param = f32::decode(r)?;
         match event_id {
             0 => Ok(GameEventKind::NoRespawnBlockAvailable),
-            1 => Ok(GameEventKind::EndRaining),
-            2 => Ok(GameEventKind::BeginRaining),
+            1 => Ok(GameEventKind::BeginRaining),
+            2 => Ok(GameEventKind::EndRaining),
             3 => {
                 let mode = match param as i32 {
                     0 => GameMode::Survival,
@@ -138,4 +138,29 @@ pub enum DemoMessage {
 pub enum EnterCredits {
     SeenBefore,
     FirstTime,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rain_event_ids_match_wire_values() {
+        let cases = [
+            (1i8, GameEventKind::BeginRaining),
+            (2i8, GameEventKind::EndRaining),
+        ];
+        for (expected_id, kind) in cases {
+            let mut bytes = Vec::new();
+            kind.encode(&mut bytes).unwrap();
+            assert_eq!(bytes[0] as i8, expected_id);
+            let mut slice = bytes.as_slice();
+            let decoded = GameEventKind::decode(&mut slice).unwrap();
+            assert_eq!(
+                std::mem::discriminant(&decoded),
+                std::mem::discriminant(&kind)
+            );
+            assert!(slice.is_empty());
+        }
+    }
 }

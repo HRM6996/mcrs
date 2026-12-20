@@ -141,8 +141,11 @@ impl SkyLayout {
         frame: &mut SkyFrame,
     ) {
         frame.camera = camera.to_array();
-        frame.rain = weather.rain;
-        frame.thunder = weather.thunder;
+        frame.weather = if attributes.can_have_weather() {
+            weather
+        } else {
+            WeatherLevel::default()
+        };
         frame.values = [None; EnvironmentAttribute::ALL.len()];
         for &attribute in &self.frame {
             let value = attributes
@@ -211,8 +214,7 @@ fn effects(
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct SkyFrame {
     camera: [f32; 3],
-    pub rain: f32,
-    pub thunder: f32,
+    pub weather: WeatherLevel,
     pub values: SkyValues,
     pub fog: FogParameters,
 }
@@ -221,8 +223,7 @@ impl Default for SkyFrame {
     fn default() -> Self {
         Self {
             camera: [0.0; 3],
-            rain: 0.0,
-            thunder: 0.0,
+            weather: WeatherLevel::default(),
             values: [None; EnvironmentAttribute::ALL.len()],
             fog: FogParameters::from_inputs(&FogInputs::default()),
         }
@@ -281,7 +282,9 @@ mod tests {
 
     use super::*;
     use super::{test_clock_count, test_resolved};
+    use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
     use mcrs_minecraft_registries::Named;
+    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 
     const NOON: i64 = 6000;
 
@@ -344,18 +347,18 @@ mod tests {
             .collect()
     }
 
-    fn shape(proto: &Dimension) -> DimensionEnvironment<'_> {
+    fn shape<'a>(file: &str, proto: &'a Dimension) -> DimensionEnvironment<'a> {
         DimensionEnvironment {
             attributes: &proto.attributes,
             skybox: proto.skybox,
-            can_have_weather: proto.has_skylight && !proto.has_ceiling,
+            can_have_weather: proto.has_skylight && !proto.has_ceiling && file != "the_end.json",
         }
     }
 
     fn build(file: &str, timelines: &[Timeline]) -> DimensionAttributes {
         let proto = dimension_type(file);
         let borrowed: Vec<&Timeline> = timelines.iter().collect();
-        DimensionAttributes::build(&shape(&proto), &borrowed, test_clock_count()).unwrap()
+        DimensionAttributes::build(&shape(file, &proto), &borrowed, test_clock_count()).unwrap()
     }
 
     fn overworld() -> (DimensionAttributes, Vec<Timeline>) {
@@ -498,7 +501,7 @@ mod tests {
             layout.frame_attributes().count()
         );
         assert_eq!(frame.camera, [8.0, 64.0, -8.0]);
-        assert_eq!((frame.rain, frame.thunder), (0.5, 0.25));
+        assert_eq!(frame.weather, weather);
         assert_eq!(
             frame.get(EnvironmentAttribute::VisualSunAngle),
             Some(SkyValue::Scalar(0.0))
@@ -530,8 +533,12 @@ mod tests {
         let nether_timelines = [timeline("villager_schedule.json")];
         let borrowed: Vec<&Timeline> = nether_timelines.iter().collect();
         let proto = dimension_type("the_nether.json");
-        let attributes =
-            DimensionAttributes::build(&shape(&proto), &borrowed, test_clock_count()).unwrap();
+        let attributes = DimensionAttributes::build(
+            &shape("the_nether.json", &proto),
+            &borrowed,
+            test_clock_count(),
+        )
+        .unwrap();
 
         let layout = SkyLayout::derive(&attributes);
         let ticks = ticks_at(&attributes, NOON);
@@ -568,5 +575,36 @@ mod tests {
             0,
             "a fully transparent cloud colour is what removes the cloud draw"
         );
+    }
+
+    #[test]
+    fn sky_layout_gates_weather_in_nether_and_the_end() {
+        let registries = mcrs_minecraft_registry_fixtures::test_registries();
+        let types = registries.registry::<DimensionTypeFile>().unwrap();
+        let weather = WeatherLevel {
+            rain: 1.0,
+            thunder: 0.8,
+        };
+        let cases = [
+            ("minecraft:overworld", weather),
+            ("minecraft:the_nether", WeatherLevel::default()),
+            ("minecraft:the_end", WeatherLevel::default()),
+        ];
+        for (dimension, expected) in cases {
+            let loc = ResourceLocationBuf::read(dimension).unwrap();
+            let id = types.by_name(&loc).unwrap();
+            let key = ResourceKeyBuf::from_location(loc);
+            let attributes = DimensionAttributes::of_dimension(registries, &key, id).unwrap();
+            let layout = SkyLayout::derive(&attributes);
+            let ticks = vec![0; attributes.clocks().len()];
+            let mut frame = SkyFrame::default();
+            let time = SkyTime {
+                previous: context(&ticks),
+                current: context(&ticks),
+                partial: 1.0,
+            };
+            layout.evaluate(&attributes, &time, Vec3::ZERO, weather, &mut frame);
+            assert_eq!(frame.weather, expected, "{dimension}");
+        }
     }
 }

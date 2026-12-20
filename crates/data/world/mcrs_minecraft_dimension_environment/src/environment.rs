@@ -25,6 +25,41 @@ pub struct WeatherLevel {
     pub thunder: f32,
 }
 
+impl WeatherLevel {
+    pub fn begin_rain(&mut self) {
+        self.rain = 1.0;
+    }
+
+    pub fn end_rain(&mut self) {
+        self.rain = 0.0;
+    }
+
+    pub fn set_rain(&mut self, value: f32) {
+        if let Some(level) = sanitize_level(value) {
+            self.rain = level;
+        }
+    }
+
+    pub fn set_thunder(&mut self, value: f32) {
+        if let Some(level) = sanitize_level(value) {
+            self.thunder = level;
+        }
+    }
+
+    #[must_use]
+    pub fn effective_thunder(self) -> f32 {
+        self.thunder * self.rain
+    }
+}
+
+fn sanitize_level(value: f32) -> Option<f32> {
+    if value.is_nan() {
+        return None;
+    }
+    let clamped = value.clamp(0.0, 1.0);
+    Some(if clamped == 0.0 { 0.0 } else { clamped })
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum EnvironmentError {
     #[error("a timeline runs on a clock the world clock registry does not hold")]
@@ -151,6 +186,7 @@ impl<'a> DimensionEnvironment<'a> {
 #[cfg_attr(feature = "bevy", derive(Resource))]
 pub struct DimensionAttributes {
     skybox: Skybox,
+    can_have_weather: bool,
     clocks: Vec<Id<WorldClockKey>>,
     stacks: Vec<AttributeStack>,
 }
@@ -201,6 +237,7 @@ impl DimensionAttributes {
 
         Ok(DimensionAttributes {
             skybox: dimension.skybox,
+            can_have_weather: dimension.can_have_weather,
             clocks,
             stacks,
         })
@@ -257,6 +294,11 @@ impl DimensionAttributes {
     #[must_use]
     pub fn skybox(&self) -> Skybox {
         self.skybox
+    }
+
+    #[must_use]
+    pub fn can_have_weather(&self) -> bool {
+        self.can_have_weather
     }
 
     #[must_use]
@@ -330,5 +372,128 @@ mod tests {
         assert_eq!(trace.rows[0].index, None);
         assert_eq!(trace.rows[0].value, AttributeValue::Float(0.5));
         assert_eq!(trace.value, AttributeValue::Float(0.5));
+    }
+
+    #[test]
+    fn weather_level_sanitizes_and_computes_effective_thunder() {
+        let mut weather = WeatherLevel::default();
+        weather.set_rain(0.6);
+        assert_eq!(
+            weather,
+            WeatherLevel {
+                rain: 0.6,
+                thunder: 0.0,
+            }
+        );
+
+        let rain_cases = [
+            (1.8, 1.0),
+            (-0.5, 0.0),
+            (f32::INFINITY, 1.0),
+            (f32::NEG_INFINITY, 0.0),
+            (-0.0, 0.0),
+            (0.4, 0.4),
+            (f32::NAN, 0.4),
+        ];
+        for (input, expected) in rain_cases {
+            weather.set_rain(input);
+            assert_eq!(weather.rain, expected, "rain {input}");
+            assert_eq!(
+                weather.rain.to_bits(),
+                expected.to_bits(),
+                "rain bits {input}"
+            );
+        }
+
+        let thunder_cases = [
+            (0.4, 0.4),
+            (2.0, 1.0),
+            (-1.0, 0.0),
+            (f32::INFINITY, 1.0),
+            (f32::NEG_INFINITY, 0.0),
+            (-0.0, 0.0),
+            (0.8, 0.8),
+            (f32::NAN, 0.8),
+        ];
+        for (input, expected) in thunder_cases {
+            weather.set_thunder(input);
+            assert_eq!(weather.thunder, expected, "thunder {input}");
+            assert_eq!(
+                weather.thunder.to_bits(),
+                expected.to_bits(),
+                "thunder bits {input}"
+            );
+        }
+
+        weather.set_rain(0.5);
+        assert_eq!(weather.effective_thunder(), 0.4);
+        weather.begin_rain();
+        assert_eq!(
+            weather,
+            WeatherLevel {
+                rain: 1.0,
+                thunder: 0.8,
+            }
+        );
+        assert_eq!(weather.effective_thunder(), 0.8);
+        weather.end_rain();
+        assert_eq!(
+            weather,
+            WeatherLevel {
+                rain: 0.0,
+                thunder: 0.8,
+            }
+        );
+        assert_eq!(weather.effective_thunder(), 0.0);
+    }
+
+    #[test]
+    fn weather_dimension_gating_excludes_nether_and_the_end() {
+        use mcrs_minecraft_core::CardinalLight;
+        use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_END, THE_NETHER};
+        use mcrs_minecraft_registries::IdSet;
+        use mcrs_minecraft_value_provider::IntProvider;
+
+        let dim_type = |has_skylight, has_ceiling, skybox| DimensionType {
+            has_skylight,
+            has_ceiling,
+            has_ender_dragon_fight: false,
+            coordinate_scale: 1.0,
+            min_y: 0,
+            height: 256,
+            logical_height: 256,
+            infiniburn: IdSet::default(),
+            ambient_light: 0.0,
+            monster_spawn_block_light_limit: 0,
+            monster_spawn_light_level: IntProvider::Constant(0),
+            skybox,
+            cardinal_light: CardinalLight::default(),
+            has_fixed_time: false,
+        };
+        let env = DimensionTypeEnvironment {
+            attributes: ModifierMap::default(),
+            timelines: IdSet::default(),
+            default_clock: None,
+        };
+        let cases = [
+            (OVERWORLD, true, false, Skybox::Overworld, true),
+            (THE_NETHER, false, true, Skybox::None, false),
+            (THE_END, true, false, Skybox::End, false),
+            (THE_END, true, false, Skybox::Overworld, false),
+        ];
+        for (key, has_skylight, has_ceiling, skybox, expected) in cases {
+            let key_buf: ResourceKeyBuf<Dimension> = key.into();
+            let shape = DimensionEnvironment::of(
+                &key_buf,
+                &dim_type(has_skylight, has_ceiling, skybox),
+                &env,
+            );
+            assert_eq!(
+                shape.can_have_weather, expected,
+                "{key:?} ({has_skylight}, {has_ceiling}, {skybox:?})"
+            );
+            let attrs = DimensionAttributes::build(&shape, &[], 0).unwrap();
+            assert_eq!(attrs.can_have_weather(), expected);
+        }
     }
 }

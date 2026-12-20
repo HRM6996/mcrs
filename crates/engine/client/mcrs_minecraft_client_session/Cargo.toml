@@ -20,6 +20,7 @@ mcrs_minecraft_collision_query.workspace = true
 mcrs_minecraft_collision_table.workspace = true
 mcrs_minecraft_core = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_datapack.workspace = true
+mcrs_minecraft_dimension_environment = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_dimension_key.workspace = true
 mcrs_minecraft_engine_item.workspace = true
 mcrs_minecraft_engine_registries.workspace = true
@@ -59,6 +60,8 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 [dev-dependencies]
 bytes.workspace = true
 mcrs_minecraft_client_fixtures.workspace = true
+mcrs_minecraft_environment_key.workspace = true
+mcrs_minecraft_game_mode.workspace = true
 mcrs_minecraft_item_stack.workspace = true
 mcrs_minecraft_item_stack_fixtures.workspace = true
 mcrs_minecraft_nbt.workspace = true

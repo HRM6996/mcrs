@@ -13,6 +13,9 @@ mod receive_error;
 mod received;
 mod registries;
 mod session;
+#[cfg(test)]
+mod test_support;
+mod weather_sync;
 
 #[cfg(not(target_family = "wasm"))]
 pub use asset_source::asset_source;

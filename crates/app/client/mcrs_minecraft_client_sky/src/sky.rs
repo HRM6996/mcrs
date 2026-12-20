@@ -192,7 +192,7 @@ impl SkyEnvironment {
             ],
             moon: [
                 1.0 + self.scalar(frame, EnvironmentAttribute::VisualMoonPhase),
-                1.0 - frame.rain,
+                1.0 - frame.weather.rain,
                 0.0,
                 0.0,
             ],
@@ -241,8 +241,8 @@ impl SkyEnvironment {
             render_distance,
             cloud_distance: CLOUD_DISTANCE,
             view_east,
-            rain_level: frame.rain,
-            thunder_level: frame.thunder * frame.rain,
+            rain_level: frame.weather.rain,
+            thunder_level: frame.weather.effective_thunder(),
         }
     }
 }
@@ -682,6 +682,7 @@ mod sky_regression {
     }
 
     fn overworld() -> SkyEnvironment {
+        let dimension_key = "minecraft:overworld";
         let dimension: Dimension = read("dimension_type/overworld.json");
         let mut timelines = Vec::new();
         tagged_timelines("in_overworld", &mut timelines);
@@ -689,7 +690,9 @@ mod sky_regression {
             &DimensionEnvironment {
                 attributes: &dimension.attributes,
                 skybox: dimension.skybox,
-                can_have_weather: dimension.has_skylight && !dimension.has_ceiling,
+                can_have_weather: dimension.has_skylight
+                    && !dimension.has_ceiling
+                    && dimension_key != "minecraft:the_end",
             },
             &timelines.iter().collect::<Vec<_>>(),
             test_clock_count(),

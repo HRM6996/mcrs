@@ -9,6 +9,7 @@ use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
 use mcrs_minecraft_engine_entity_visual::{EntityTickPlugin, WorldTicks};
 use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEditPlugin, AttributeEdits};
+use mcrs_minecraft_engine_registries::WorldClockSystems;
 use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion, ServerTicking};
 
 use crate::fuse::burn_fuses;
@@ -40,6 +41,12 @@ impl Plugin for ClientEntityPlugin {
             .add_plugins(EntityTickPlugin::<ColumnStore>::default())
             .configure_sets(FixedUpdate, MotionPass.after(ClientEntityTick))
             .configure_sets(FixedUpdate, MotionSteps.in_set(WorldTicks))
+            .configure_sets(
+                FixedUpdate,
+                WorldClockSystems.run_if(|ticking: Option<Res<ServerTicking>>| {
+                    ticking.is_none_or(|ticking| ticking.runs())
+                }),
+            )
             .add_systems(
                 FixedUpdate,
                 (
