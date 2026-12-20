@@ -107,11 +107,10 @@ Provenance: `source_suggested_black_box_confirmed` (live 26.4 proxy run, 2026-12
   1. If `param` is `NaN`, reject the update and keep the stored previous and current levels unchanged (CWT-DEV-002).
   2. If `param` is `−∞` or less than `0.0`, return `0.0`.
   3. If `param` is `+∞` or greater than `1.0`, return `1.0`.
-  4. If `param` is `−0.0`, return `+0.0`.
-  5. Otherwise, return `param`.
+  4. Otherwise, return `param`.
 - **Postconditions:** every stored rain level and thunder level is a finite binary32 value in `[0.0, 1.0]`.
 
-Provenance: `source_suggested_black_box_confirmed` for clamping (`7=1.8` matches full rain, `7=-0.5` matches clear in live 26.4 proxy run, 2026-12-20); `design` for step 1 `NaN` rejection (CWT-DEV-002). Kind: deviation for step 1 (CWT-DEV-002); semantic for steps 2 to 5. Confidence: high. Experiment: CWT-EXP-01.
+Provenance: `source_suggested_black_box_confirmed` for clamping (`7=1.8` matches full rain, `7=-0.5` matches clear in live 26.4 proxy run, 2026-12-20); `design` for step 1 `NaN` rejection (CWT-DEV-002). Kind: deviation for step 1 (CWT-DEV-002); semantic for steps 2 to 4. Confidence: high. Experiment: CWT-EXP-01.
 
 ### CWT-WTH-004: Weather state during a client tick
 
@@ -177,7 +176,7 @@ Provenance: `source_suggested_black_box_confirmed` (`environment-attributes.md`,
   - A clock with `rate = 0.0` is stopped. Because `d · 0.0 = 0.0`, its `total_ticks` and `partial_tick` stay unchanged.
   - A clock with a custom positive rate (for example `0.25` or `2.5`) accumulates fractional ticks in `partial_tick` and carries whole ticks into `total_ticks`.
   - The advance formula applies no sign clamp to `d` or `rate`. A negative `d` or a negative `rate` moves the clock backward.
-  - A valid server sends only `0.0` or a finite positive rate (`command-time.md`, CMD-TIME-009, CMD-TIME-014). Malformed non-finite `partial_tick` or `rate` entries are rejected, and `−0.0` is normalized to `+0.0` (CWT-DEV-004).
+  - A valid server sends only `0.0` or a finite positive rate (`command-time.md`, CMD-TIME-009, CMD-TIME-014). Malformed non-finite `partial_tick` or `rate` entries are rejected (CWT-DEV-004).
 - **Postconditions:**
   - Clocks that were not yet read and did not yet appear in `set_time` are not in the clock table. When first read, they start with `total_ticks = 0`, `partial_tick = 0.0`, and `rate = 1.0`.
   - With `rate = 0.0` and `partial_tick = 0.7`, the clock keeps `partial_tick = 0.7` and the same `total_ticks` across any number of ticks.
@@ -316,10 +315,10 @@ Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet
 
 ### CWT-DEV-004: Handling of non-finite `partial_tick` or `rate` in `set_time`
 
-- **Rule:** CWT-TIM-002, step 3 and CWT-TIM-003 (reject clock entries with non-finite `partial_tick` or `rate`, normalize `−0.0` to `+0.0`, and ignore non-finite catch-up results).
+- **Rule:** CWT-TIM-002, step 3 and CWT-TIM-003 (reject clock entries with non-finite `partial_tick` or `rate`, and ignore non-finite catch-up results).
 - **Reference:** the reference client stores and computes with the received `partial_tick` and `rate` without rejecting `NaN` or `±∞`.
 - **Reason:** a malformed `set_time` packet or overflowing catch-up must not poison clock state or sky calculations with `NaN` or `±∞`, and rejecting before mutation avoids spurious change notifications.
-- **Visible to the client:** no against a valid server, because valid servers send finite values (and `−0.0` equals `+0.0` in arithmetic).
+- **Visible to the client:** no against a valid server, because valid servers send finite values.
 - **Bug reference:** `none`.
 - **Test:** a differential test does not expect `NaN` or `±∞` to be stored when `set_time` carries non-finite `partial_tick` or `rate`.
 

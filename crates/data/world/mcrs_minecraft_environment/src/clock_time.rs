@@ -70,12 +70,8 @@ impl ClockTime {
             return false;
         }
         self.total_ticks = total_ticks;
-        self.partial_tick = if partial_tick == 0.0 {
-            0.0
-        } else {
-            partial_tick
-        };
-        self.rate = if rate == 0.0 { 0.0 } else { rate };
+        self.partial_tick = partial_tick;
+        self.rate = rate;
         true
     }
 
@@ -95,7 +91,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sync_rejects_non_finite_and_normalizes_negative_zero() {
+    fn sync_rejects_non_finite_entries() {
         let initial = ClockTime {
             total_ticks: 6000,
             partial_tick: 0.25,
@@ -117,12 +113,6 @@ mod tests {
         }
 
         let mut clock = initial;
-        assert!(clock.sync(123, -0.0, -0.0));
-        assert_eq!(clock.total_ticks, 123);
-        assert_eq!(clock.partial_tick.to_bits(), 0.0_f32.to_bits());
-        assert_eq!(clock.rate.to_bits(), 0.0_f32.to_bits());
-        assert!(clock.paused);
-
         assert!(clock.sync(456, 0.75, 2.5));
         assert_eq!(
             clock,

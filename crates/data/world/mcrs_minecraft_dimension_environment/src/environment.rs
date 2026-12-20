@@ -48,8 +48,7 @@ fn sanitize_level(value: f32) -> Option<f32> {
     if value.is_nan() {
         return None;
     }
-    let clamped = value.clamp(0.0, 1.0);
-    Some(if clamped == 0.0 { 0.0 } else { clamped })
+    Some(value.clamp(0.0, 1.0))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -383,7 +382,6 @@ mod tests {
             (-0.5, 0.0),
             (f32::INFINITY, 1.0),
             (f32::NEG_INFINITY, 0.0),
-            (-0.0, 0.0),
             (0.4, 0.4),
             (f32::NAN, 0.4),
         ];
@@ -393,7 +391,6 @@ mod tests {
             (-1.0, 0.0),
             (f32::INFINITY, 1.0),
             (f32::NEG_INFINITY, 0.0),
-            (-0.0, 0.0),
             (0.8, 0.8),
             (f32::NAN, 0.8),
         ];
@@ -414,7 +411,7 @@ mod tests {
         for (name, set, get, cases) in setters {
             for &(input, expected) in cases {
                 set(&mut weather, input);
-                assert_eq!(get(weather).to_bits(), expected.to_bits(), "{name} {input}");
+                assert_eq!(get(weather), expected, "{name} {input}");
             }
         }
 
