@@ -11340,6 +11340,7 @@ dependencies = [
  "mcrs_minecraft_pose",
  "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_protocol_field",
+ "mcrs_minecraft_random_tick",
  "mcrs_minecraft_registries",
  "mcrs_minecraft_registry_fixtures",
  "mcrs_minecraft_resource_id",

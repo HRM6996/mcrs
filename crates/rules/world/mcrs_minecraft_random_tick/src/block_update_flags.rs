@@ -11,6 +11,7 @@ bitflags::bitflags! {
         const SKIP_SHAPE_UPDATE_ON_WIRE = 128;
         const SKIP_BLOCK_ENTITY_SIDEEFFECTS = 256;
         const SKIP_ON_PLACE = 512;
+        const PLACEMENT = 1024;
         const NONE = BlockUpdateFlags::SKIP_BLOCK_ENTITY_SIDEEFFECTS.bits() | BlockUpdateFlags::INVISIBLE.bits();
         const ALL = BlockUpdateFlags::NEIGHBORS.bits() | BlockUpdateFlags::CLIENTS.bits();
         const ALL_IMMEDIATE = BlockUpdateFlags::ALL.bits() | BlockUpdateFlags::IMMEDIATE.bits();

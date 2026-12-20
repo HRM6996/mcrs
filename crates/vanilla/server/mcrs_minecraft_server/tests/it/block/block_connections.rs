@@ -255,6 +255,79 @@ fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
 }
 
 #[test]
+fn plc_tck_002_a_fence_placed_beside_snow_whose_support_breaks_in_the_same_tick_has_no_connection()
+{
+    let mut app = host_app::make_host_app();
+    install_item_table(app.world_mut(), test_item_table()).unwrap();
+    app.add_plugins((
+        VanillaBlocksPlugin::default(),
+        VanillaEntityPhysicsPlugin,
+        VanillaItemEntityPlugin,
+        VanillaBlockPlacePlugin,
+    ));
+    let (mut server, placer, ground) = placer_in(app, on_the_ground);
+    let world = server.world();
+    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
+    let blocks = world.resource::<Blocks>();
+    let stone = blocks.default_state("minecraft:stone").unwrap();
+    let fence = blocks.default_state("minecraft:oak_fence").unwrap();
+    let snow_entry = blocks.block("minecraft:snow").unwrap();
+    let snow = snow_entry
+        .with_text(snow_entry.default_state_id, "layers", "8")
+        .unwrap();
+    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+    world
+        .entity_mut(stack)
+        .insert(Kind(Item::OakFence.id().number()));
+    let target = ground + Direction::Up.normal();
+    let support = ground + Direction::East.normal();
+    let write = |server: &mut PlayServer, pos, new_state, flags| {
+        server
+            .world()
+            .resource_mut::<Messages<BlockSetRequest>>()
+            .write(BlockSetRequest {
+                dimension,
+                pos,
+                new_state,
+                flags,
+                recursion_left: 1,
+            });
+    };
+    write(&mut server, support, stone, KEEP_SHAPE);
+    write(
+        &mut server,
+        support + Direction::Up.normal(),
+        snow,
+        KEEP_SHAPE,
+    );
+    ticks(&mut server, 2);
+
+    write(
+        &mut server,
+        support,
+        BlockStateId::AIR,
+        BlockUpdateFlags::ALL,
+    );
+    server.queue(placer.anchor, &use_on(ground, Direction::Up, 1));
+    ticks(&mut server, 1);
+
+    let at = |server: &mut PlayServer, pos| {
+        server
+            .world()
+            .get::<SectionIndex>(dimension)
+            .unwrap()
+            .blocks(SectionPos::from(pos))
+            .unwrap()
+            .get(LocalPos::from(pos))
+    };
+    assert_eq!(
+        at(&mut server, support + Direction::Up.normal()),
+        BlockStateId::AIR
+    );
+    assert_eq!(at(&mut server, target), fence);
+}
+
+#[test]
 fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
     let mut app = host_app::make_host_app();
     install_item_table(app.world_mut(), test_item_table()).unwrap();
