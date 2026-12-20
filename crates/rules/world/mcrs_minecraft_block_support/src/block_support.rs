@@ -19,7 +19,7 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::face_test;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockSupport {
     subjects: Box<[Option<Subject>]>,
     programs: Vec<Program>,
@@ -54,7 +54,7 @@ impl<K: Kinds> BlockBehaviour<K> for BlockSupport {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Subject {
     program: u16,
     part: Part,
@@ -68,13 +68,13 @@ enum Part {
     Upper,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Program {
     node: Node,
     tested: DirectionSet,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Node {
     True,
     Leaf { at: Option<Direction>, set: usize },
@@ -114,6 +114,17 @@ impl fmt::Display for SupportIssue {
 }
 
 impl BlockSupport {
+    #[must_use]
+    pub fn inert(definitions: &BlockDefinitions) -> Self {
+        Self {
+            subjects: vec![None; definitions.state_count()].into_boxed_slice(),
+            programs: Vec::new(),
+            sets: Vec::new(),
+            air: definitions.default_state_of(Block::Air.id()),
+            void_air: definitions.default_state_of(Block::VoidAir.id()),
+        }
+    }
+
     pub fn bake(
         definitions: &BlockDefinitions,
         registries: &Registries,
