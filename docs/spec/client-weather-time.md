@@ -389,7 +389,7 @@ Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet
   3. Send `respawn` with the same dimension id. Inspect weather levels, `game_time`, and the clock entry.
   4. Send `respawn` with a different dimension id (for example `minecraft:the_nether`). Inspect weather levels, `game_time`, and the clock entry before the next tick.
   5. Send `start_configuration`, complete configuration with `finish_configuration`, and send `login`. Inspect weather levels, `game_time`, and the clock entry.
-- **Expected result:** step 1 shows all zeros with `rate = 1.0`. Step 3 keeps `curr_rain = 0.7`, `game_time = 500`, and `total_ticks = 6000`. Step 4 resets weather levels and `game_time` to `0`, and keeps `minecraft:overworld` at `total_ticks = 6000`, `partial_tick = 0.25`, `rate = 1.0`. Step 5 resets weather levels, `game_time`, `last_tick_game_time`, and the clock table to their initial values.
+- **Expected result:** step 1 shows all zeros with `rate = 1.0`. Step 3 keeps `curr_rain = 0.7`, `game_time = 500`, and `total_ticks = 6000`. Step 4 resets weather levels to `0`, retains `game_time = 500`, and keeps `minecraft:overworld` at `total_ticks = 6000`, `partial_tick = 0.25`, `rate = 1.0`. Step 5 resets weather levels, `game_time`, `last_tick_game_time`, and the clock table to their initial values.
 
 ---
 

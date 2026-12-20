@@ -18,7 +18,7 @@ use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
 use mcrs_minecraft_client_player::{
     ClientPlayerPlugin, GameModePlugin, TICKS_PER_SECOND, player_at,
 };
-use mcrs_minecraft_client_session::{ClientRegistriesPlugin, SessionSet};
+use mcrs_minecraft_client_session::{ClientGameTime, ClientRegistriesPlugin, SessionSet};
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_client_world::hotbar_sync::HotbarSyncPlugin;
 use mcrs_minecraft_inventory_predict::InventoryPredictPlugin;
@@ -128,9 +128,10 @@ pub fn run() {
     if let Some(ticks) = frozen_at {
         app.insert_resource(FrozenTicks(ticks)).add_systems(
             Update,
-            freeze_clocks
-                .after(SessionSet::Derive)
-                .run_if(resource_exists_and_changed::<CurrentRegistries>),
+            freeze_clocks.after(SessionSet::Derive).run_if(
+                resource_exists_and_changed::<CurrentRegistries>
+                    .or_else(resource_changed::<WorldClocks>),
+            ),
         );
     }
 
@@ -182,10 +183,22 @@ const TERRAIN_LIMITS: TerrainLimits = TerrainLimits {
     tint_span: std::num::NonZero::new(512).unwrap(),
 };
 
-fn freeze_clocks(mut clocks: ResMut<WorldClocks>, frozen: Res<FrozenTicks>) {
-    for (_, state) in clocks.iter_mut() {
-        state.total_ticks = frozen.0;
-        state.partial_tick = 0.0;
+fn freeze_clocks(
+    mut clocks: ResMut<WorldClocks>,
+    frozen: Res<FrozenTicks>,
+    time: Res<ClientGameTime>,
+) {
+    if time.0.is_some() {
+        return;
+    }
+    if clocks
+        .iter()
+        .any(|(_, state)| state.total_ticks != frozen.0 || state.partial_tick != 0.0)
+    {
+        for (_, state) in clocks.iter_mut() {
+            state.total_ticks = frozen.0;
+            state.partial_tick = 0.0;
+        }
     }
 }
 

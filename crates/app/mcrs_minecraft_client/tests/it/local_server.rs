@@ -8,10 +8,11 @@ use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_local_server::test_support::{joined, open, update_until};
 use mcrs_minecraft_client_local_world::{LocalServer, LocalServerError, LocalServerStopped};
 use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_slots::Selected;
 use mcrs_minecraft_game_mode::{PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_item::inventory::slots;
-use mcrs_minecraft_save::SaveLock;
+use mcrs_minecraft_save::{SaveLock, WeatherData, write_weather};
 use mcrs_minecraft_server_settings::ServerSettings;
 
 use crate::local_world::{client, local_client, world_folder};
@@ -174,4 +175,43 @@ fn an_open_waits_for_the_running_server_and_a_further_open_is_refused() {
     for folder in &folders {
         std::fs::remove_dir_all(folder).ok();
     }
+}
+
+#[test]
+fn reopening_a_rainy_local_world_syncs_weather_from_server_packets() {
+    let folder = world_folder("rainy");
+    std::fs::create_dir_all(&folder).unwrap();
+    write_weather(
+        &folder,
+        &WeatherData {
+            clear_weather_time: 0,
+            rain_time: 6000,
+            thunder_time: 6000,
+            raining: true,
+            thundering: true,
+        },
+    )
+    .unwrap();
+    let mut app = client();
+    open(&mut app, &folder);
+    update_until(&mut app, joined);
+    update_until(&mut app, |app| {
+        app.world().get_resource::<WeatherLevel>().copied()
+            == Some(WeatherLevel {
+                rain: 1.0,
+                thunder: 1.0,
+            })
+    });
+    assert_eq!(
+        app.world().resource::<WeatherLevel>(),
+        &WeatherLevel {
+            rain: 1.0,
+            thunder: 1.0,
+        }
+    );
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    let lock = SaveLock::take(&folder).expect("the server released the world");
+    drop(lock);
+    std::fs::remove_dir_all(&folder).ok();
 }
