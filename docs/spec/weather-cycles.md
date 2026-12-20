@@ -25,7 +25,8 @@ an implementation architecture.
   entities.
 - **Strike position**: the block coordinates `(floor(x), floor(y - 1e-6), floor(z))` of a bolt at
   `(x, y, z)`.
-- **Remaining fire duration**: the entity's remaining ticks on fire (`0` when not burning; negative
+- **Remaining fire duration**: the entity's remaining ticks on fire (when not burning, `0` for
+  non-player entities and `-20` for players per `environment-damage.md` ENV-FIR-005; negative
   values count up toward `0` as the ignition grace period before catching fire).
 - **Uniform inclusive `[a, b]`**: each integer from `a` through `b` has equal probability.
 
@@ -142,8 +143,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   3. The dimension counts as raining when it is a weather dimension and `rain_level > 0.2`.
   4. The dimension counts as thundering when it is a weather dimension and the effective thunder
      level at `a = 1.0` (`thunder_level * rain_level`) is greater than `0.9`.
-- **Postconditions:** a full ramp from `0.0` to `1.0` or back takes `100` ticks. Thunder does not
-  count as active unless rain is also high enough that `thunder_level * rain_level > 0.9`.
+- **Postconditions:** under IEEE-754 binary32 arithmetic, ramping by `0.01` from `0.0` reaches
+  `0.99999934` after `100` ticks and clamps to `1.0` on tick `101`; ramping from `1.0` reaches
+  `0.00000067` after `100` ticks and clamps to `0.0` on tick `101`. Thunder does not count as active
+  unless rain is also high enough that `thunder_level * rain_level > 0.9`.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: WTH-EXP-002.
 
@@ -188,8 +191,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
      dimension counts as raining, reset weather by setting `rain_time = 0`, `raining = false`,
      `thunder_time = 0`, and `thundering = false`.
   2. Do not modify `clear_weather_time`.
-- **Postconditions:** rain and thunder fade to `0.0` over the next 100 ticks and fresh clear delays
-  draw on the next tick.
+- **Postconditions:** rain and thunder ramp down to `0.0` over the next `101` ticks (WTH-CYC-003)
+  and fresh clear delays draw on the next tick.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: WTH-EXP-003.
 
@@ -242,9 +245,11 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
        dimensions.
   4. When a player joins or respawns into a dimension that counts as raining, send event `1`
      (`0.0`), event `7` (`rain_level`), and event `8` (`thunder_level * rain_level`).
-- **Postconditions:** the client receives consistent rain and thunder levels on join, respawn, and
-  every tick where levels change. Event `1` and event `2` have inverted client resets that the
-  immediately following event `7` corrects.
+- **Postconditions:** event `1` and event `2` have inverted client resets that the immediately
+  following event `7` corrects. For event `8`, join and respawn send the multiplied effective
+  thunder level (`thunder_level * rain_level`), whereas tick updates and threshold flips send raw
+  `thunder_level`; for example, when `rain_level = 0.5` and `thunder_level = 0.8`, join sends `0.4`
+  while a tick update sends `0.8`.
 
 Provenance: `source_suggested`. Kind: wire. Confidence: medium. Experiment: WTH-EXP-005.
 
@@ -429,8 +434,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
      `(x - 3, y - 3, z - 3)` to `(x + 3, y + 9, z + 3)`.
   2. Unless overridden by WTH-ENT-002, for each collected entity:
      - Add `1` to the entity's remaining fire duration.
-     - If the remaining fire duration equals `0` after the increment, ignite for `8.0` seconds
-       (`160` ticks).
+     - If the remaining fire duration equals `0` after the increment (it was `-1` before the
+       strike), ignite for `8.0` seconds (`160` ticks).
      - Apply `5.0` damage of type `minecraft:lightning_bolt` (exhaustion `0.1`, message id
        `lightningBolt`).
   3. Standard living entity damage cooldown (`entity-damage.md` DMG-HIT-003) governs repeated hits
@@ -438,7 +443,9 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   4. The bolt entity itself accepts no server damage, stores no save data, and discards on the
      server when `life < 0` and `flashes == 0`.
 - **Postconditions:** lightning hits entities in a `6 × 12 × 6` box extending upward from `y - 3`
-  to `y + 9`.
+  to `y + 9`. A non-player entity idling at `0` increments to `1` and burns briefly without
+  triggering the `160`-tick ignition; a player idling at `-20` increments to `-19` and does not
+  ignite unless its remaining fire duration was `-1` before the strike.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: WTH-EXP-008.
 
