@@ -1,12 +1,11 @@
-use crate::camera_distance::{NEAR_PLANE, block_or_air, near_plane_half_height};
+use crate::camera_distance::{NEAR_PLANE, near_plane_half_height};
 use bevy::math::{DVec3, IVec3};
 use mcrs_minecraft_block::definition::BlockDefinitions;
+use mcrs_minecraft_block::{fluid_height, in_fluid};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
-use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_fog::CameraMedium;
-use mcrs_minecraft_voxel_shape::{Aabb, FACE_MASK_EMPTY, FACE_MASK_FULL, FACE_RESOLUTION};
-use mcrs_voxel::BlockPos;
+use mcrs_voxel::{BlockPos, BlockStateId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NearPlaneFrame {
@@ -18,120 +17,20 @@ pub(crate) struct NearPlaneFrame {
     pub(crate) aspect_ratio: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FluidKind {
-    Water,
-    Lava,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CellFluid {
-    pub(crate) kind: FluidKind,
-    pub(crate) level: u8,
-    pub(crate) source: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct CellSample {
-    pub(crate) fluid: Option<CellFluid>,
-    pub(crate) powder_snow: bool,
-}
-
-fn bottom_face_full(boxes: &[Aabb]) -> bool {
-    let mut mask = FACE_MASK_EMPTY;
-    let res = FACE_RESOLUTION as f32;
-    for aabb in boxes {
-        if aabb.min.y > 0.0 || aabb.max.y <= 0.0 {
-            continue;
-        }
-        let x0 = (aabb.min.x.max(0.0) * res).round() as usize;
-        let x1 = (aabb.max.x.min(1.0) * res).round() as usize;
-        let z0 = (aabb.min.z.max(0.0) * res).round() as usize;
-        let z1 = (aabb.max.z.min(1.0) * res).round() as usize;
-        for z in z0..z1.min(FACE_RESOLUTION) {
-            for x in x0..x1.min(FACE_RESOLUTION) {
-                let bit = z * FACE_RESOLUTION + x;
-                if let Some(word) = mask.get_mut(bit / 64) {
-                    *word |= 1u64 << (bit % 64);
-                }
-            }
-        }
-    }
-    mask == FACE_MASK_FULL
-}
-
-pub(crate) fn bottom_sturdy_at(
-    blocks: &BlockDefinitions,
-    store: &ColumnStore,
-    pos: BlockPos,
-) -> bool {
-    let state = block_or_air(store, pos);
-    bottom_face_full(blocks.shape(blocks.support_shape(state)))
-}
-
-pub(crate) fn sample_cell(
-    blocks: &BlockDefinitions,
-    store: &ColumnStore,
-    pos: BlockPos,
-) -> CellSample {
-    let state = block_or_air(store, pos);
-    let data = blocks.state(state);
-    let fluid = data.fluid.and_then(|f| {
-        let kind = if f.fluid == Fluid::Water.id() {
-            FluidKind::Water
-        } else if f.fluid == Fluid::Lava.id() {
-            FluidKind::Lava
-        } else {
-            return None;
-        };
-        Some(CellFluid {
-            kind,
-            level: f.level,
-            source: f.source,
-        })
-    });
-    let powder_snow = blocks.block_index(state) == Some(Block::PowderSnow.id());
-    CellSample { fluid, powder_snow }
-}
-
-fn surface_height(
-    pos: BlockPos,
-    fluid: CellFluid,
-    sample: &impl Fn(BlockPos) -> CellSample,
-    bottom_sturdy: &impl Fn(BlockPos) -> bool,
-) -> f64 {
-    let above_pos = pos + IVec3::Y;
-    if (fluid.source && bottom_sturdy(above_pos))
-        || sample(above_pos)
-            .fluid
-            .is_some_and(|above| above.kind == fluid.kind)
-    {
-        1.0
-    } else {
-        f64::from(fluid.level) / 9.0
-    }
-}
-
 pub(crate) fn is_in_water(
+    blocks: &BlockDefinitions,
     point: DVec3,
-    sample: impl Fn(BlockPos) -> CellSample,
-    bottom_sturdy: impl Fn(BlockPos) -> bool,
+    read: impl Fn(BlockPos) -> BlockStateId,
 ) -> bool {
-    let cell = BlockPos::from(point);
-    sample(cell)
-        .fluid
-        .filter(|fluid| fluid.kind == FluidKind::Water)
-        .is_some_and(|fluid| {
-            point.y < f64::from(cell.y) + surface_height(cell, fluid, &sample, &bottom_sturdy)
-        })
+    in_fluid(blocks, Fluid::Water.id(), point, |pos| Some(read(pos)))
 }
 
 pub(crate) fn detect_medium(
+    blocks: &BlockDefinitions,
     frame: NearPlaneFrame,
-    sample: impl Fn(BlockPos) -> CellSample,
-    bottom_sturdy: impl Fn(BlockPos) -> bool,
+    read: impl Fn(BlockPos) -> BlockStateId,
 ) -> CameraMedium {
-    if is_in_water(frame.position, &sample, &bottom_sturdy) {
+    if is_in_water(blocks, frame.position, &read) {
         return CameraMedium::Water;
     }
     let h = f64::from(near_plane_half_height(f32::from(frame.option_fov_degrees)));
@@ -146,17 +45,18 @@ pub(crate) fn detect_medium(
         center - up - left,
     ] {
         let cell = BlockPos::from(point);
-        let s = sample(cell);
-        match s.fluid {
-            Some(fluid) if fluid.kind == FluidKind::Lava => {
-                if point.y
-                    <= f64::from(cell.y) + surface_height(cell, fluid, &sample, &bottom_sturdy)
-                {
-                    return CameraMedium::Lava;
-                }
+        let state = read(cell);
+        let lava = blocks
+            .state(state)
+            .fluid
+            .is_some_and(|fluid| fluid.fluid == Fluid::Lava.id());
+        if lava {
+            let height = fluid_height(blocks, state, read(cell + IVec3::Y)).unwrap_or(0.0);
+            if point.y <= f64::from(cell.y) + height {
+                return CameraMedium::Lava;
             }
-            _ if s.powder_snow => return CameraMedium::PowderSnow,
-            _ => {}
+        } else if blocks.block_index(state) == Some(Block::PowderSnow.id()) {
+            return CameraMedium::PowderSnow;
         }
     }
     CameraMedium::Air
@@ -165,7 +65,7 @@ pub(crate) fn detect_medium(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::math::Vec3;
+    use mcrs_minecraft_registry_fixtures::{block_state, corpus};
 
     fn frame(position: DVec3) -> NearPlaneFrame {
         NearPlaneFrame {
@@ -178,100 +78,78 @@ mod tests {
         }
     }
 
+    fn world(cells: &[(BlockPos, BlockStateId)]) -> impl Fn(BlockPos) -> BlockStateId + '_ {
+        move |pos| {
+            cells
+                .iter()
+                .find(|(at, _)| *at == pos)
+                .map_or(BlockStateId::AIR, |(_, state)| *state)
+        }
+    }
+
     #[test]
     fn detects_water_lava_and_powder_snow_boundaries() {
-        let surface = 62.0 + 8.0 / 9.0;
-        let water_snow = |p: BlockPos| CellSample {
-            fluid: (p == BlockPos::new(0, 62, 0)).then_some(CellFluid {
-                kind: FluidKind::Water,
-                level: 8,
-                source: true,
-            }),
-            powder_snow: p == BlockPos::new(0, 63, 0),
+        let blocks = corpus();
+        let water = block_state("minecraft:water", &[]);
+        let lava = block_state("minecraft:lava", &[]);
+        let snow = block_state("minecraft:powder_snow", &[]);
+        let stone = block_state("minecraft:stone", &[]);
+        let detect = |position: DVec3, cells: &[(BlockPos, BlockStateId)]| {
+            detect_medium(blocks, frame(position), world(cells))
         };
-        let none = |_| false;
+        let surface = 62.0 + 8.0 / 9.0;
+        let water_snow = [
+            (BlockPos::new(0, 62, 0), water),
+            (BlockPos::new(0, 63, 0), snow),
+        ];
         assert_eq!(
-            detect_medium(
-                frame(DVec3::new(0.5, surface - 1e-4, 0.5)),
-                water_snow,
-                none
-            ),
+            detect(DVec3::new(0.5, surface - 1e-4, 0.5), &water_snow),
             CameraMedium::Water
         );
         assert_eq!(
-            detect_medium(frame(DVec3::new(0.5, surface, 0.5)), water_snow, none),
+            detect(DVec3::new(0.5, surface, 0.5), &water_snow),
             CameraMedium::Air
         );
         assert_eq!(
-            detect_medium(frame(DVec3::new(0.5, surface + 0.1, 0.5)), water_snow, none),
+            detect(DVec3::new(0.5, surface + 0.1, 0.5), &water_snow),
             CameraMedium::PowderSnow
         );
 
-        let lava_cap = |p: BlockPos| CellSample {
-            fluid: (p == BlockPos::new(0, 10, 0)).then_some(CellFluid {
-                kind: FluidKind::Lava,
-                level: 8,
-                source: true,
-            }),
-            powder_snow: p == BlockPos::new(0, 10, 0),
-        };
-        let cap = |p: BlockPos| p == BlockPos::new(0, 11, 0);
+        let lava_cap = [
+            (BlockPos::new(0, 10, 0), lava),
+            (BlockPos::new(0, 11, 0), stone),
+        ];
         assert_eq!(
-            detect_medium(frame(DVec3::new(0.5, 11.0, 0.5)), lava_cap, cap),
+            detect(DVec3::new(0.5, 11.0, 0.5), &lava_cap),
             CameraMedium::Lava
         );
         assert_eq!(
-            detect_medium(frame(DVec3::new(0.5, 11.05, 0.5)), lava_cap, cap),
+            detect(DVec3::new(0.5, 11.05, 0.5), &lava_cap),
             CameraMedium::Air
         );
         assert_eq!(
-            detect_medium(frame(DVec3::new(0.5, 10.95, 0.5)), lava_cap, none),
-            CameraMedium::Air
-        );
-
-        let water_below_corner = |p: BlockPos| CellSample {
-            fluid: (p == BlockPos::new(0, 62, 0)).then_some(CellFluid {
-                kind: FluidKind::Water,
-                level: 8,
-                source: true,
-            }),
-            powder_snow: false,
-        };
-        assert_eq!(
-            detect_medium(
-                frame(DVec3::new(0.5, surface + 0.01, 0.5)),
-                water_below_corner,
-                none
+            detect(
+                DVec3::new(0.5, 10.95, 0.5),
+                &[(BlockPos::new(0, 10, 0), lava)]
             ),
             CameraMedium::Air
         );
 
-        let snow_before_lava = |p: BlockPos| CellSample {
-            fluid: (p == BlockPos::new(0, 10, 1)).then_some(CellFluid {
-                kind: FluidKind::Lava,
-                level: 8,
-                source: true,
-            }),
-            powder_snow: p == BlockPos::new(0, 10, 0),
-        };
         assert_eq!(
-            detect_medium(frame(DVec3::new(0.5, 10.5, 0.99)), snow_before_lava, none),
-            CameraMedium::PowderSnow
+            detect(
+                DVec3::new(0.5, surface + 0.01, 0.5),
+                &[(BlockPos::new(0, 62, 0), water)]
+            ),
+            CameraMedium::Air
         );
 
-        assert!(bottom_face_full(&[
-            Aabb {
-                min: Vec3::new(0.0, 0.0, 0.0),
-                max: Vec3::new(0.5, 1.0, 1.0)
-            },
-            Aabb {
-                min: Vec3::new(0.5, 0.0, 0.0),
-                max: Vec3::new(1.0, 0.5, 1.0)
-            },
-        ]));
-        assert!(!bottom_face_full(&[Aabb {
-            min: Vec3::new(0.0, 0.0, 0.0),
-            max: Vec3::new(0.5, 1.0, 1.0),
-        }]));
+        let snow_before_lava = [
+            (BlockPos::new(0, 10, 1), lava),
+            (BlockPos::new(0, 10, 0), snow),
+        ];
+        assert_eq!(
+            detect(DVec3::new(0.5, 10.5, 0.99), &snow_before_lava),
+            CameraMedium::PowderSnow
+        );
     }
 }

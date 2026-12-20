@@ -4,7 +4,8 @@ use core::fmt;
 use fixedbitset::FixedBitSet;
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags};
 use mcrs_minecraft_block::placement_filter::{
-    FaceShape, PlacementCondition, PlacementRule, StateMatch, SupportPredicate, ValueMatch,
+    FaceShape, FaceTest, PlacementCondition, PlacementRule, StateMatch, SupportPredicate,
+    ValueMatch,
 };
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_key::block_keys::Block;
@@ -445,6 +446,9 @@ impl Baker<'_> {
                 let definitions = self.definitions;
                 let set = self.states(|state| {
                     let shape = match shape {
+                        FaceShape::Support if matches!(face_test, FaceTest::Full) => {
+                            return definitions.full_faces(state).contains(*direction);
+                        }
                         FaceShape::Support => definitions.support_shape(state),
                         FaceShape::Collision => definitions.state(state).collision_shape,
                     };

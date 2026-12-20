@@ -16,11 +16,12 @@ use crate::side_height::SideHeight;
 use crate::state_condition::{ConditionError, StateCondition, StateInputs};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
+use mcrs_minecraft_core::{Direction, DirectionSet};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation, ResourceLocationBuf};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_sound_key::registry_keys::BlockSoundSet;
 use mcrs_minecraft_value_provider::IntProvider;
-use mcrs_minecraft_voxel_shape::Aabb;
+use mcrs_minecraft_voxel_shape::{Aabb, FACE_MASK_FULL, VoxelShape};
 use mcrs_molang_vm::ScalarVm;
 use mcrs_voxel::BlockStateId;
 
@@ -226,6 +227,7 @@ pub struct BlockDefinitions {
     filters: Vec<PlacementFilter>,
     filter_of: FxHashMap<BlockStateId, u16>,
     support_of: FxHashMap<BlockStateId, ShapeId>,
+    full_faces: Vec<DirectionSet>,
     blocks: Vec<BlockEntry>,
     owners: Vec<Id<Block>>,
     ids: hashbrown::HashMap<ResourceLocationBuf, Id<Block>>,
@@ -277,6 +279,11 @@ impl BlockDefinitions {
             .get(&id)
             .copied()
             .unwrap_or(self.state(id).collision_shape)
+    }
+
+    #[inline]
+    pub fn full_faces(&self, id: BlockStateId) -> DirectionSet {
+        self.full_faces.get(id.index()).copied().unwrap_or_default()
     }
 
     pub fn states(&self) -> impl Iterator<Item = BlockStateId> + use<> {
@@ -337,7 +344,8 @@ impl BlockDefinitions {
         let support = (self.filter_of.capacity() + self.support_of.capacity())
             * size_of::<(BlockStateId, u32)>()
             + self.filters.capacity() * size_of::<PlacementFilter>();
-        states + shapes + support
+        let faces = self.full_faces.len() * size_of::<DirectionSet>();
+        states + shapes + support + faces
     }
 }
 
@@ -896,6 +904,35 @@ impl Builder {
         })
     }
 
+    fn bake_full_faces(&self) -> Vec<DirectionSet> {
+        let mut by_shape: Vec<Option<DirectionSet>> = vec![None; self.shapes.len()];
+        self.states
+            .iter()
+            .enumerate()
+            .map(|(index, data)| {
+                let shape = u16::try_from(index)
+                    .ok()
+                    .and_then(|number| BlockStateId::checked(number, self.states.len()))
+                    .and_then(|id| self.support_of.get(&id).copied())
+                    .unwrap_or(data.collision_shape);
+                let Some(slot) = by_shape.get_mut(shape.0 as usize) else {
+                    return DirectionSet::default();
+                };
+                *slot.get_or_insert_with(|| {
+                    let boxes = self.shapes.get(shape.0 as usize).map_or(&[][..], |b| b);
+                    let voxel = VoxelShape::from_boxes(boxes);
+                    let mut faces = DirectionSet::default();
+                    for direction in Direction::ALL {
+                        if *voxel.face_mask(direction) == FACE_MASK_FULL {
+                            faces.insert(direction);
+                        }
+                    }
+                    faces
+                })
+            })
+            .collect()
+    }
+
     fn finish(&mut self) -> Result<BlockDefinitions, LoadError> {
         let mut blocks = Vec::with_capacity(self.blocks.len());
         for (index, slot) in std::mem::take(&mut self.blocks).into_iter().enumerate() {
@@ -914,6 +951,7 @@ impl Builder {
             .enumerate()
             .map(|(state, owner)| owner.ok_or(LoadError::UnclaimedState(state as u16)))
             .collect::<Result<_, _>>()?;
+        let full_faces = self.bake_full_faces();
         Ok(BlockDefinitions {
             states: std::mem::take(&mut self.states),
             shapes: std::mem::take(&mut self.shapes),
@@ -923,6 +961,7 @@ impl Builder {
             filters: std::mem::take(&mut self.filters),
             filter_of: std::mem::take(&mut self.filter_of),
             support_of: std::mem::take(&mut self.support_of),
+            full_faces,
             blocks,
             owners,
             ids: std::mem::take(&mut self.ids),

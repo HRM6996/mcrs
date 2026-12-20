@@ -1,3 +1,4 @@
+use crate::camera_distance::block_or_air;
 use crate::medium;
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -80,11 +81,9 @@ pub(crate) fn tick_underwater_vision(
 ) {
     let (physics, motion, game_mode, mut ticks, mut in_water) = player.into_inner();
     let eye = physics.translation + DVec3::Y * f64::from(eye_height(motion));
-    let now = EyeInWater(medium::is_in_water(
-        eye,
-        |pos| medium::sample_cell(&blocks, &store, pos),
-        |pos| medium::bottom_sturdy_at(&blocks, &store, pos),
-    ));
+    let now = EyeInWater(medium::is_in_water(&blocks, eye, |pos| {
+        block_or_air(&store, pos)
+    }));
     in_water.set_if_neq(now);
     let next = next_vision_ticks(ticks.0, now, watcher_of(game_mode));
     ticks.set_if_neq(UnderwaterVisionTicks(next));
