@@ -1,4 +1,4 @@
-use crate::{CreativeReportBuilder, ItemsTab, ListKind, ReportError, StackList};
+use crate::{ItemsTab, ListKind, ReportError, StackList};
 use mcrs_minecraft_keys::creative_mode_tab;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_resource::{ResourceLocation, ResourceLocationBuf, rl};
@@ -47,14 +47,6 @@ impl CreativeReport {
         })
     }
 
-    pub fn builder() -> CreativeReportBuilder {
-        CreativeReportBuilder::default()
-    }
-
-    pub fn into_builder(self) -> CreativeReportBuilder {
-        CreativeReportBuilder::from_parts(self.item_features, self.tabs)
-    }
-
     pub(crate) fn from_parts(
         item_features: BTreeMap<ResourceLocationBuf, Vec<ResourceLocationBuf>>,
         tabs: Vec<ItemsTab>,
@@ -63,6 +55,15 @@ impl CreativeReport {
             item_features,
             tabs,
         }
+    }
+
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        BTreeMap<ResourceLocationBuf, Vec<ResourceLocationBuf>>,
+        Vec<ItemsTab>,
+    ) {
+        (self.item_features, self.tabs)
     }
 
     pub fn tabs(&self) -> impl ExactSizeIterator<Item = &ItemsTab> {

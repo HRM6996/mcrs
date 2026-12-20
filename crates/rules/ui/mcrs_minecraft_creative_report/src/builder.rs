@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_resource::ResourceLocationBuf;
@@ -10,6 +10,17 @@ pub struct CreativeReportBuilder {
     item_features: BTreeMap<ResourceLocationBuf, Vec<ResourceLocationBuf>>,
     tabs: BTreeMap<ResourceLocationBuf, CreativeTabBuilder>,
     order: Vec<ResourceLocationBuf>,
+}
+
+impl CreativeReport {
+    pub fn builder() -> CreativeReportBuilder {
+        CreativeReportBuilder::default()
+    }
+
+    pub fn into_builder(self) -> CreativeReportBuilder {
+        let (item_features, tabs) = self.into_parts();
+        CreativeReportBuilder::from_parts(item_features, tabs)
+    }
 }
 
 impl CreativeReportBuilder {
@@ -27,8 +38,8 @@ impl CreativeReportBuilder {
                 CreativeTabBuilder {
                     id: tab.id,
                     needs_operator: tab.needs_operator,
-                    tab_list: tab.tab_list.into_stacks(),
-                    search_list: tab.search_list.into_stacks(),
+                    tab_list: VecDeque::from(tab.tab_list.into_stacks()),
+                    search_list: VecDeque::from(tab.search_list.into_stacks()),
                 },
             );
         }
@@ -45,8 +56,8 @@ impl CreativeReportBuilder {
             CreativeTabBuilder {
                 id,
                 needs_operator: false,
-                tab_list: Vec::new(),
-                search_list: Vec::new(),
+                tab_list: VecDeque::new(),
+                search_list: VecDeque::new(),
             }
         })
     }
@@ -67,10 +78,16 @@ impl CreativeReportBuilder {
             let Some(tab) = self.tabs.remove(&id) else {
                 continue;
             };
-            let tab_list =
-                StackList::locate(tab.id.as_location(), ListKind::TabList, tab.tab_list)?;
-            let search_list =
-                StackList::locate(tab.id.as_location(), ListKind::SearchList, tab.search_list)?;
+            let tab_list = StackList::locate(
+                tab.id.as_location(),
+                ListKind::TabList,
+                Vec::from(tab.tab_list),
+            )?;
+            let search_list = StackList::locate(
+                tab.id.as_location(),
+                ListKind::SearchList,
+                Vec::from(tab.search_list),
+            )?;
             tabs.push(ItemsTab {
                 id: tab.id,
                 needs_operator: tab.needs_operator,
@@ -86,8 +103,8 @@ impl CreativeReportBuilder {
 pub struct CreativeTabBuilder {
     id: ResourceLocationBuf,
     needs_operator: bool,
-    tab_list: Vec<NbtCompound>,
-    search_list: Vec<NbtCompound>,
+    tab_list: VecDeque<NbtCompound>,
+    search_list: VecDeque<NbtCompound>,
 }
 
 impl CreativeTabBuilder {
@@ -97,34 +114,34 @@ impl CreativeTabBuilder {
     }
 
     pub fn push_tab_stack(&mut self, stack: NbtCompound) -> &mut Self {
-        self.tab_list.push(stack);
+        self.tab_list.push_back(stack);
         self
     }
 
     pub fn push_search_stack(&mut self, stack: NbtCompound) -> &mut Self {
-        self.search_list.push(stack);
+        self.search_list.push_back(stack);
         self
     }
 
     pub fn push_stack(&mut self, stack: NbtCompound) -> &mut Self {
-        self.tab_list.push(stack.clone());
-        self.search_list.push(stack);
+        self.tab_list.push_back(stack.clone());
+        self.search_list.push_back(stack);
         self
     }
 
     pub fn prepend_tab_stack(&mut self, stack: NbtCompound) -> &mut Self {
-        self.tab_list.insert(0, stack);
+        self.tab_list.push_front(stack);
         self
     }
 
     pub fn prepend_search_stack(&mut self, stack: NbtCompound) -> &mut Self {
-        self.search_list.insert(0, stack);
+        self.search_list.push_front(stack);
         self
     }
 
     pub fn prepend_stack(&mut self, stack: NbtCompound) -> &mut Self {
-        self.tab_list.insert(0, stack.clone());
-        self.search_list.insert(0, stack);
+        self.tab_list.push_front(stack.clone());
+        self.search_list.push_front(stack);
         self
     }
 }
