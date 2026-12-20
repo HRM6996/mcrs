@@ -376,6 +376,7 @@ mcrs_minecraft_client_column_cache = { path = "crates/engine/client/mcrs_minecra
 mcrs_minecraft_client_player = { path = "crates/engine/client/mcrs_minecraft_client_player" }
 mcrs_minecraft_client_control = { path = "crates/app/mcrs_minecraft_client_control" }
 mcrs_minecraft_client_entity = { path = "crates/engine/client/mcrs_minecraft_client_entity" }
+mcrs_minecraft_client_mob_effect = { path = "crates/engine/client/mcrs_minecraft_client_mob_effect" }
 mcrs_minecraft_gui_debug = { path = "crates/app/gui/mcrs_minecraft_gui_debug" }
 mcrs_minecraft_gui_figure = { path = "crates/app/gui/mcrs_minecraft_gui_figure" }
 mcrs_minecraft_client_headless = { path = "crates/app/client/mcrs_minecraft_client_headless" }

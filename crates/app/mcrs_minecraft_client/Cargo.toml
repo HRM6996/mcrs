@@ -52,6 +52,7 @@ mcrs_minecraft_client_local_world.workspace = true
 mcrs_minecraft_client_column.workspace = true
 mcrs_minecraft_client_terrain.workspace = true
 mcrs_minecraft_client_entity.workspace = true
+mcrs_minecraft_client_mob_effect.workspace = true
 mcrs_minecraft_client_headless.workspace = true
 mcrs_minecraft_client_camera.workspace = true
 mcrs_minecraft_client_sky.workspace = true

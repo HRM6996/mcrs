@@ -3,6 +3,7 @@ use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 
 use crate::effect::{Effect, Fate};
 use crate::effect_change::{EffectChange, EffectOutcome};
+use crate::effect_duration::EffectDuration;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
@@ -85,7 +86,15 @@ impl ActiveEffects {
         EffectOutcome::Changed
     }
 
-    pub(crate) fn replace(&mut self, effect: Effect) {
+    pub fn count_down(&mut self) {
+        for effect in &mut self.effects {
+            if let EffectDuration::Ticks(ticks) = &mut effect.duration {
+                *ticks = ticks.saturating_sub(1);
+            }
+        }
+    }
+
+    pub fn replace(&mut self, effect: Effect) {
         match self.position(effect.kind) {
             Ok(index) => {
                 if let Some(slot) = self.effects.get_mut(index) {

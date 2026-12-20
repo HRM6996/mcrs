@@ -4783,6 +4783,7 @@ dependencies = [
  "mcrs_minecraft_client_local_player",
  "mcrs_minecraft_client_local_server",
  "mcrs_minecraft_client_local_world",
+ "mcrs_minecraft_client_mob_effect",
  "mcrs_minecraft_client_options",
  "mcrs_minecraft_client_options_file",
  "mcrs_minecraft_client_player",
@@ -5246,6 +5247,7 @@ dependencies = [
  "mcrs_minecraft_client_connection",
  "mcrs_minecraft_client_entity",
  "mcrs_minecraft_client_local_player",
+ "mcrs_minecraft_client_mob_effect",
  "mcrs_minecraft_client_player",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_client_world",
@@ -5403,6 +5405,31 @@ dependencies = [
  "mcrs_minecraft_resource",
  "mcrs_minecraft_save",
  "mcrs_minecraft_world_preset",
+]
+
+[[package]]
+name = "mcrs_minecraft_client_mob_effect"
+version = "0.5.8"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "mcrs_minecraft_client_entity",
+ "mcrs_minecraft_client_session",
+ "mcrs_minecraft_dimension_key",
+ "mcrs_minecraft_engine_entity_motion_state",
+ "mcrs_minecraft_engine_packet_events",
+ "mcrs_minecraft_entity_type_key",
+ "mcrs_minecraft_entity_visual",
+ "mcrs_minecraft_game_mode",
+ "mcrs_minecraft_mob_effect",
+ "mcrs_minecraft_mob_effect_key",
+ "mcrs_minecraft_motion_state",
+ "mcrs_minecraft_numeric",
+ "mcrs_minecraft_protocol",
+ "mcrs_minecraft_protocol_clientbound",
+ "mcrs_minecraft_protocol_field",
+ "mcrs_minecraft_registries",
+ "mcrs_minecraft_resource_id",
 ]
 
 [[package]]
@@ -5613,6 +5640,7 @@ dependencies = [
  "mcrs_minecraft_client_camera",
  "mcrs_minecraft_client_column_cache",
  "mcrs_minecraft_client_jar",
+ "mcrs_minecraft_client_mob_effect",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_dimension",
  "mcrs_minecraft_dimension_environment",
@@ -5621,6 +5649,8 @@ dependencies = [
  "mcrs_minecraft_environment_key",
  "mcrs_minecraft_fog",
  "mcrs_minecraft_game_mode",
+ "mcrs_minecraft_mob_effect",
+ "mcrs_minecraft_mob_effect_key",
  "mcrs_minecraft_registries",
  "mcrs_minecraft_registry_fixtures",
  "mcrs_minecraft_render",
@@ -7074,7 +7104,6 @@ dependencies = [
  "mcrs_minecraft_protocol",
  "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_registries",
- "mcrs_minecraft_resource",
 ]
 
 [[package]]
@@ -7954,6 +7983,7 @@ name = "mcrs_minecraft_fog"
 version = "0.5.8"
 dependencies = [
  "libm",
+ "mcrs_minecraft_numeric",
 ]
 
 [[package]]
@@ -9726,7 +9756,10 @@ name = "mcrs_minecraft_mob_effect"
 version = "0.5.8"
 dependencies = [
  "bevy_ecs",
+ "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_mob_effect_key",
+ "mcrs_minecraft_registries",
+ "mcrs_minecraft_resource",
  "serde",
 ]
 

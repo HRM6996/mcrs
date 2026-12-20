@@ -7,6 +7,7 @@ use mcrs_minecraft_client_connection::{ClientAccount, ClientNetworkPlugin, JoinR
 use mcrs_minecraft_client_entity::ClientEntityPlugin;
 use mcrs_minecraft_client_local_player::block_breaking::BlockBreakingPlugin;
 use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
+use mcrs_minecraft_client_mob_effect::ClientMobEffectPlugin;
 use mcrs_minecraft_client_player::{ClientPlayerPlugin, GameModePlugin, TICKS_PER_SECOND};
 use mcrs_minecraft_client_session::{ClientRegistriesPlugin, GAME_CLIENTBOUND};
 use mcrs_minecraft_client_world::GuiTickPlugin;
@@ -35,6 +36,7 @@ impl PluginGroup for ClientCorePlugins {
             .add(ColumnCachePlugin::default())
             .add(GameModePlugin)
             .add(ClientEntityPlugin)
+            .add(ClientMobEffectPlugin)
             .add(GuiTickPlugin)
             .add(ClientChatPlugin {
                 command_history: None,

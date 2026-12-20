@@ -148,6 +148,7 @@ pub fn run() {
             });
             app.add_plugins(mcrs_minecraft_client_column_cache::ColumnCachePlugin::default());
             app.add_plugins(mcrs_minecraft_client_entity::ClientEntityPlugin);
+            app.add_plugins(mcrs_minecraft_client_mob_effect::ClientMobEffectPlugin);
         }
         None => {
             warn!(
