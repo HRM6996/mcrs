@@ -15,11 +15,11 @@ use mcrs_minecraft_item_tooltip::AttackBases;
 use mcrs_minecraft_item_tooltip::EnchantmentTooltips;
 use mcrs_minecraft_item_tooltip::TooltipInputs;
 use mcrs_minecraft_item_tooltip::TooltipView;
-use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_text::Text;
 
+use crate::creative_tab_content::CreativeInputs;
 use mcrs_minecraft_font::ClientLanguage;
 
 #[derive(Clone, Debug, Default)]
@@ -40,13 +40,14 @@ struct SearchEntry {
 
 impl CreativeSearchIndex {
     #[must_use]
-    pub fn build(
-        search_list: Vec<ItemStack>,
-        items: &ItemTable,
-        registries: &Registries,
-        enchantments: &EnchantmentTooltips,
-        language: Option<&ClientLanguage>,
-    ) -> Self {
+    pub fn build(search_list: Vec<ItemStack>, inputs: CreativeInputs<'_>) -> Self {
+        let CreativeInputs {
+            registries,
+            items,
+            enchantments,
+            language,
+            ..
+        } = inputs;
         let mut index = Self {
             entries: Vec::with_capacity(search_list.len()),
             ..Self::default()

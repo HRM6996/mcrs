@@ -23,7 +23,6 @@ pub struct EnchantmentTooltips {
 pub(crate) struct EnchantmentEntry {
     pub(crate) description: Text,
     pub(crate) max_level: u8,
-    pub(crate) in_tooltip_order: bool,
 }
 
 impl EnchantmentTooltips {
@@ -32,10 +31,12 @@ impl EnchantmentTooltips {
         mut unresolved: impl FnMut(&ResourceLocationBuf, ResolveError),
     ) -> Self {
         let tags = registries.tags::<Enchantment>();
-        let tags = tags.as_ref();
-        let curse = tags.and_then(|tags| Some((tags, tags.id(CURSE_TAG)?)));
+        let curse = tags
+            .as_ref()
+            .and_then(|tags| Some((tags, tags.id(CURSE_TAG)?)));
         let is_curse = |id| curse.is_some_and(|(tags, curse)| tags.contains(curse, id));
         let tooltip_order: Vec<Id<Enchantment>> = tags
+            .as_ref()
             .and_then(|tags| Some(tags.members(tags.id(TOOLTIP_ORDER_TAG)?).collect()))
             .unwrap_or_default();
         let Some(registry) = registries.registry::<EnchantmentFile>() else {
@@ -62,7 +63,6 @@ impl EnchantmentTooltips {
                         Color::GRAY
                     }),
                     max_level: u8::try_from(file.max_level).unwrap_or(u8::MAX),
-                    in_tooltip_order: tooltip_order.contains(&id),
                 }
             })
             .collect();

@@ -453,10 +453,14 @@ fn the_search_finds_a_player_head_by_the_name_of_its_player() {
     let named = ItemStack::normalize(template, &*TABLE);
     let index = CreativeSearchIndex::build(
         vec![named, head],
-        &TABLE,
-        test_registries(),
-        &ENCHANTMENTS,
-        Some(corpus_language()),
+        CreativeInputs {
+            report: None,
+            registries: test_registries(),
+            items: &TABLE,
+            enchantments: &ENCHANTMENTS,
+            language: Some(corpus_language()),
+            operator: OperatorCondition::NotMet,
+        },
     );
     let query = SearchQuery::new("steve");
     assert!(index.matches(0, &query), "the named head is found");

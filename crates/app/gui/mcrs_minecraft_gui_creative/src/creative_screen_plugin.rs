@@ -25,8 +25,9 @@ use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_atlas::StitchRequest;
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::container_screen::placed_at;
+use mcrs_minecraft_gui_container::item_tooltip_plugin::ItemTooltipPlugin;
 use mcrs_minecraft_gui_container::menu_background::background_request;
-use mcrs_minecraft_gui_container::menu_item_tooltip::{ItemTooltipPlugin, tooltip_sources_changed};
+use mcrs_minecraft_gui_container::menu_item_tooltip::tooltip_sources_changed;
 use mcrs_minecraft_gui_menu::capture_key;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -104,7 +105,6 @@ impl Plugin for CreativeScreenPlugin {
                     draw_creative_screen,
                     request_creative_item_tooltip
                         .after(draw_creative_screen)
-                        .run_if(resource_exists::<ItemTable>)
                         .run_if(any_with_component::<CreativeScreen>),
                 )
                     .chain()

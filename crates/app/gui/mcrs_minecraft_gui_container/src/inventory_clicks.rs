@@ -11,7 +11,6 @@ use mcrs_minecraft_engine_inventory_menu::{MenuTitle, Menus};
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_inventory_input::InventoryClientSet;
-use mcrs_minecraft_item_table::ItemTable;
 
 use crate::click_state::{
     ClickOutputs, ClickState, FrameEnd, Gestures, INVENTORY, LocalStacks, OpenMenu, PendingInput,
@@ -21,8 +20,9 @@ use crate::container_draw::{ContainerLayer, container_draw};
 use crate::container_screen::{close_menu_screen, follow_open_menu, place_container_figure};
 use crate::gesture_input::{GestureInput, MenuStacksView};
 use crate::hover::NoGrid;
+use crate::item_tooltip_plugin::ItemTooltipPlugin;
 use crate::menu_background::container_backgrounds;
-use crate::menu_item_tooltip::{ItemTooltipPlugin, tooltip_sources_changed};
+use crate::menu_item_tooltip::tooltip_sources_changed;
 use crate::menu_screen_kind::ContainerScreen;
 use crate::menu_screen_kind::{self, MenuScreenKind, MenuScreenMarkers, MenuScreens};
 use mcrs_minecraft_gui_atlas::StitchRequests;
@@ -86,7 +86,6 @@ impl Plugin for InventoryClicksPlugin {
                     (
                         container_draw,
                         crate::menu_item_tooltip::request_menu_item_tooltip
-                            .run_if(resource_exists::<ItemTable>)
                             .run_if(not(MenuScreenKind::Creative.on_any_menu())),
                     )
                         .chain()

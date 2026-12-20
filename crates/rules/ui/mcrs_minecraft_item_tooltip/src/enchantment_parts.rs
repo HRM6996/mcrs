@@ -18,11 +18,9 @@ pub(crate) fn enchantment_parts(
         let ordered = levels.iter().find(|level| level.0 == *enchantment);
         parts.extend(ordered.and_then(|level| enchantment_part(*level, inputs)));
     }
-    let others = levels.iter().filter(|level| {
-        tooltips
-            .entry(level.0)
-            .is_some_and(|entry| !entry.in_tooltip_order)
-    });
+    let others = levels
+        .iter()
+        .filter(|level| !tooltips.tooltip_order().contains(&level.0));
     parts.extend(others.filter_map(|level| enchantment_part(*level, inputs)));
 }
 

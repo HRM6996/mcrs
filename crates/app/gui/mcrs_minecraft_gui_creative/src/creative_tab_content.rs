@@ -77,13 +77,7 @@ impl CreativeTabContent {
             ),
             None => BuiltCreativeContent::default(),
         };
-        let search = CreativeSearchIndex::build(
-            search_list,
-            inputs.items,
-            inputs.registries,
-            inputs.enchantments,
-            inputs.language,
-        );
+        let search = CreativeSearchIndex::build(search_list, inputs);
         let visible = CreativeTab::all()
             .filter(|tab| {
                 tab.kind() == CreativeTabKind::Items && !lists.tab_list(tab.id()).is_empty()

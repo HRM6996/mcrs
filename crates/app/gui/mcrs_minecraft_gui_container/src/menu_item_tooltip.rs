@@ -1,4 +1,5 @@
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::change_detection::Tick;
+use bevy::ecs::system::{If, SystemParam};
 use bevy::prelude::*;
 use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_engine_inventory_menu::{MenuParts, Menus};
@@ -28,40 +29,11 @@ use crate::menu_screen_kind::MenuScreens;
 use mcrs_minecraft_font::{ClientLanguage, Font, Span, Wrap, text_spans, wrap};
 use mcrs_minecraft_gui_primitives::{LineGap, Tooltip};
 use mcrs_minecraft_gui_scene::GuiConfig;
-use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiPointer;
 use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::WHITE;
 
 const GRID_WIDGETS: u32 = 1 << 16;
-pub struct ItemTooltipPlugin;
-
-impl Plugin for ItemTooltipPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<EnchantmentTooltips>().add_systems(
-            PostUpdate,
-            rebuild_enchantment_tooltips
-                .before(GuiPhase::Draw)
-                .run_if(resource_exists_and_changed::<CurrentRegistries>),
-        );
-    }
-}
-
-fn rebuild_enchantment_tooltips(
-    registries: Res<CurrentRegistries>,
-    mut tooltips: ResMut<EnchantmentTooltips>,
-) {
-    tooltips.set_if_neq(EnchantmentTooltips::new(
-        &registries,
-        |enchantment, error| {
-            bevy::log::warn!(
-                %error,
-                %enchantment,
-                "enchantment description failed to resolve; using its id"
-            );
-        },
-    ));
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TooltipSlot {
@@ -100,17 +72,18 @@ pub struct TooltipStyle {
 }
 
 #[derive(Clone, Debug)]
-struct ShownStack {
+struct ShownStack<K> {
     menu: Entity,
     slot: TooltipSlot,
     stack: Option<Entity>,
     value: ItemStack,
     style: TooltipStyle,
+    sources: [Tick; 5],
+    added: K,
 }
 
-#[derive(Default)]
-pub struct MenuItemTooltip {
-    shown: Option<ShownStack>,
+pub struct MenuItemTooltip<K = ()> {
+    shown: Option<ShownStack<K>>,
     gap_rows: usize,
     parts: Vec<Text>,
     added: Vec<Text>,
@@ -118,71 +91,66 @@ pub struct MenuItemTooltip {
     lines: Vec<Vec<Span>>,
 }
 
+impl<K> Default for MenuItemTooltip<K> {
+    fn default() -> Self {
+        Self {
+            shown: None,
+            gap_rows: 0,
+            parts: Vec::new(),
+            added: Vec::new(),
+            spans: Vec::new(),
+            lines: Vec::new(),
+        }
+    }
+}
+
 #[derive(SystemParam)]
 pub struct TooltipSources<'w> {
-    items: Res<'w, ItemTable>,
-    registries: Option<Res<'w, CurrentRegistries>>,
-    enchantments: Res<'w, EnchantmentTooltips>,
-    language: Option<Res<'w, ClientLanguage>>,
-    font: Option<Res<'w, Font>>,
+    items: If<Res<'w, ItemTable>>,
+    registries: If<Res<'w, CurrentRegistries>>,
+    enchantments: If<Res<'w, EnchantmentTooltips>>,
+    language: If<Res<'w, ClientLanguage>>,
+    font: If<Res<'w, Font>>,
 }
 
 impl TooltipSources<'_> {
-    pub fn lines(&self) -> Option<LineSources<'_>> {
-        Some(LineSources {
-            items: &self.items,
-            registries: self.registries.as_ref()?,
-            enchantments: &self.enchantments,
-            language: self.language.as_ref()?,
-            font: self.font.as_ref()?,
-        })
-    }
-
-    pub fn changed(&self) -> bool {
-        self.items.is_changed()
-            || self.enchantments.is_changed()
-            || self
-                .registries
-                .as_ref()
-                .is_some_and(DetectChanges::is_changed)
-            || self
-                .language
-                .as_ref()
-                .is_some_and(DetectChanges::is_changed)
-            || self.font.as_ref().is_some_and(DetectChanges::is_changed)
+    fn ticks(&self) -> [Tick; 5] {
+        [
+            self.items.last_changed(),
+            self.registries.last_changed(),
+            self.enchantments.last_changed(),
+            self.language.last_changed(),
+            self.font.last_changed(),
+        ]
     }
 }
 
 #[cfg_attr(mcrs_lint, mcrs::event_condition)]
 pub fn tooltip_sources_changed(sources: TooltipSources) -> bool {
-    sources.changed()
+    sources.items.is_changed()
+        || sources.registries.is_changed()
+        || sources.enchantments.is_changed()
+        || sources.language.is_changed()
+        || sources.font.is_changed()
 }
 
-pub struct LineSources<'a> {
-    items: &'a ItemTable,
-    registries: &'a CurrentRegistries,
-    enchantments: &'a EnchantmentTooltips,
-    language: &'a ClientLanguage,
-    font: &'a Font,
-}
-
-impl MenuItemTooltip {
-    pub fn forget(&mut self) {
-        self.shown = None;
-    }
-
+impl<K: Copy + PartialEq> MenuItemTooltip<K> {
     pub fn follow(
         &mut self,
         hovered: HoveredItem,
         style: TooltipStyle,
         stacks: &mut Stacks,
-        sources: &LineSources,
+        sources: &TooltipSources,
+        added_inputs: K,
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
+        let ticks = sources.ticks();
         let current = self.shown.as_ref().is_some_and(|shown| {
             shown.menu == hovered.menu
                 && shown.slot == hovered.slot
                 && shown.style == style
+                && shown.sources == ticks
+                && shown.added == added_inputs
                 && match hovered.stack {
                     HoveredStack::Entity(stack) => {
                         shown.stack == Some(stack) && stacks.equals_value(stack, &shown.value)
@@ -204,6 +172,8 @@ impl MenuItemTooltip {
             stack,
             value,
             style,
+            sources: ticks,
+            added: added_inputs,
         });
         if let Some(shown) = &shown {
             self.write(&shown.value, style, sources, added);
@@ -215,15 +185,15 @@ impl MenuItemTooltip {
         &mut self,
         stack: &ItemStack,
         style: TooltipStyle,
-        sources: &LineSources,
+        sources: &TooltipSources,
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
-        let items = sources.items;
-        let mut inputs = TooltipInputs::new(style.attack, sources.enchantments);
+        let items = &sources.items;
+        let mut inputs = TooltipInputs::new(style.attack, &sources.enchantments);
         inputs.view = style.view;
         inputs.detail = style.detail;
         self.parts.clear();
-        let names = RegistryNames::new(sources.registries, items);
+        let names = RegistryNames::new(&sources.registries, items);
         append_tooltip_parts(stack, items, &names, &inputs, &mut self.parts);
         if !self.parts.is_empty() {
             self.added.clear();
@@ -239,14 +209,14 @@ impl MenuItemTooltip {
         }
     }
 
-    fn part_spans(part: &Text, sources: &LineSources, spans: &mut Vec<Span>) {
+    fn part_spans(part: &Text, sources: &TooltipSources, spans: &mut Vec<Span>) {
         match part.map(&ItemHoverMap) {
-            Ok(part) => spans.extend(text_spans(&part, sources.language, WHITE)),
+            Ok(part) => spans.extend(text_spans(&part, &sources.language, WHITE)),
             Err(_) => spans.push(Span::new(sources.language.plain_text(part), WHITE)),
         }
     }
 
-    fn write_split(&mut self, sources: &LineSources) {
+    fn write_split(&mut self, sources: &TooltipSources) {
         self.spans.clear();
         if let Some(title) = self.parts.first() {
             Self::part_spans(title, sources, &mut self.spans);
@@ -255,7 +225,7 @@ impl MenuItemTooltip {
             &self.spans,
             TOOLTIP_WRAP_WIDTH,
             Wrap::Tooltip,
-            sources.font,
+            &sources.font,
             &mut self.lines,
         );
         self.gap_rows = self.lines.len();
@@ -270,12 +240,12 @@ impl MenuItemTooltip {
             &self.spans,
             TOOLTIP_WRAP_WIDTH,
             Wrap::Tooltip,
-            sources.font,
+            &sources.font,
             &mut self.lines,
         );
     }
 
-    fn write_unwrapped(&mut self, sources: &LineSources) {
+    fn write_unwrapped(&mut self, sources: &TooltipSources) {
         self.gap_rows = 1;
         for part in &self.parts {
             let mut row = Vec::new();
@@ -362,13 +332,10 @@ pub(crate) fn request_menu_item_tooltip(
     mut request: Single<&mut Tooltip, With<ContainerLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
-    if sources.changed() {
-        tooltip.forget();
-    }
     let shown = (player.single().ok()).and_then(|(_, menus, _)| screens.on_top(menus));
-    let (Some(sources), Some(_)) = (sources.lines(), shown) else {
+    if shown.is_none() {
         return;
-    };
+    }
     let occupant = |slot: SlotRef| holders.get(slot.holder).ok()?.get(usize::from(slot.index));
     let pointer = pointer.point();
     let player = player.single().ok();
@@ -396,7 +363,7 @@ pub(crate) fn request_menu_item_tooltip(
         detail: tooltip_detail(&config),
         attack,
     };
-    tooltip.follow(hovered, style, &mut stacks, &sources, |_, _| {});
+    tooltip.follow(hovered, style, &mut stacks, &sources, (), |_, _| {});
     tooltip.request(hovered, pointer, *size, &mut request);
 }
 
@@ -426,6 +393,7 @@ mod tests {
 
     use super::*;
     use crate::container_test_app::insert_gui_assets;
+    use crate::item_tooltip_plugin::ItemTooltipPlugin;
     use crate::menu_screen_kind::ContainerScreen;
     use mcrs_minecraft_gui_primitives::gui_test_assets::GUI;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
