@@ -165,6 +165,8 @@ mcrs_minecraft_path = { path = "crates/rules/mob/mcrs_minecraft_path" }
 mcrs_minecraft_pathfind = { path = "crates/rules/mob/mcrs_minecraft_pathfind" }
 mcrs_minecraft_pose = { path = "crates/data/entity/mcrs_minecraft_pose" }
 mcrs_minecraft_swing = { path = "crates/rules/entity/mcrs_minecraft_swing" }
+mcrs_minecraft_mob_effect = { path = "crates/rules/entity/mcrs_minecraft_mob_effect" }
+mcrs_minecraft_engine_mob_effect = { path = "crates/engine/entity/mcrs_minecraft_engine_mob_effect" }
 mcrs_minecraft_collision_table = { path = "crates/rules/entity/mcrs_minecraft_collision_table" }
 mcrs_minecraft_engine_mob = { path = "crates/engine/entity/mcrs_minecraft_engine_mob" }
 mcrs_minecraft_engine_physics = { path = "crates/engine/entity/mcrs_minecraft_engine_physics" }

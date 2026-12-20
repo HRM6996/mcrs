@@ -3,6 +3,7 @@ use crate::advancement::{AdvancementProgress, PositionedAdvancement};
 use crate::chat::{ChatTypeId, CompletionAction, FilterMask, PackedSignature};
 use crate::chunk::ChunkBlockUpdateEntry;
 use crate::game_event::GameEventKind;
+use crate::mob_effect_flags::MobEffectFlags;
 use crate::player_list::{PlayerListActions, PlayerListEntry};
 use crate::recipe::{RecipeBookEntry, RecipeBookSettings, RecipePropertySet, SelectableRecipe};
 use crate::trade::MerchantOffer;
@@ -17,6 +18,7 @@ use mcrs_minecraft_game_mode::{Abilities, GameMode};
 use mcrs_minecraft_item_equipment::EquipmentSlot;
 use mcrs_minecraft_item_stack_wire::WireStack;
 use mcrs_minecraft_menu_key::menu_keys::MenuType;
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_particle::ParticleOptions;
 use mcrs_minecraft_protocol::common::ClientboundPayload;
@@ -595,6 +597,12 @@ pub struct ClientboundRemoveEntities {
     pub entity_ids: Vec<VarInt>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct ClientboundRemoveMobEffect {
+    pub entity_id: VarInt,
+    pub effect: MobEffect,
+}
+
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct ClientboundRespawn {
     pub player_spawn_info: PlayerSpawnInfo,
@@ -748,6 +756,15 @@ pub struct ClientboundUpdateAdvancements {
         AdvancementProgress,
     )>,
     pub show_advancements: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct ClientboundUpdateMobEffect {
+    pub entity_id: VarInt,
+    pub effect: MobEffect,
+    pub amplifier: VarInt,
+    pub duration: VarInt,
+    pub flags: MobEffectFlags,
 }
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]

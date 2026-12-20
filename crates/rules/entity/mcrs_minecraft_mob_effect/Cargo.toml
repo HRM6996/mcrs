@@ -1,0 +1,21 @@
+[package]
+name = "mcrs_minecraft_mob_effect"
+description = "The status effects of a living entity without Bevy: the effect, the set of active effects, the add and merge, the tick, the removal and the saved form"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy = ["dep:bevy_ecs"]
+
+[dependencies]
+bevy_ecs = { workspace = true, optional = true }
+mcrs_minecraft_mob_effect_key.workspace = true
+serde.workspace = true

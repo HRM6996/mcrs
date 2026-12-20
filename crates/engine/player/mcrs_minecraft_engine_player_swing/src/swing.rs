@@ -12,12 +12,13 @@ use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
 use mcrs_minecraft_replication::SwingRecipients;
 use mcrs_minecraft_swing::{SwingModifiers, SwingTracker};
 
-use mcrs_minecraft_engine_player_state::{LoadedClientTickSet, PlayerFileState};
+use mcrs_minecraft_engine_player_state::LoadedClientTickSet;
 
 const DEFAULT_DURATION: i32 = 6;
 
@@ -148,16 +149,15 @@ fn player_can_swing(
     }
 }
 
-fn swing_modifiers_for_player(state: Option<&PlayerFileState>) -> SwingModifiers {
-    let Some(state) = state else {
+fn swing_modifiers_for_player(effects: Option<&ActiveEffects>) -> SwingModifiers {
+    let Some(effects) = effects else {
         return SwingModifiers::default();
     };
     SwingModifiers::from_effects(
-        state
-            .active_effects
+        effects
             .iter()
-            .filter(|effect| effect.duration == -1 || effect.duration > 0)
-            .map(|effect| (effect.id.as_str(), effect.amplifier)),
+            .filter(|effect| effect.duration != EffectDuration::Ticks(0))
+            .map(|effect| (effect.kind, effect.amplifier)),
     )
 }
 
@@ -166,7 +166,7 @@ fn apply_player_swings(
     clock: Option<Res<BirthClock>>,
     mut players: Query<(
         Option<&PlayerGameMode>,
-        Option<&PlayerFileState>,
+        Option<&ActiveEffects>,
         Option<&Dying>,
         &mut PlayerSwing,
     )>,
@@ -174,7 +174,7 @@ fn apply_player_swings(
 ) {
     let now = clock.map_or(0, |clock| clock.0);
     for &request in requests.read() {
-        let Ok((mode, file_state, dying, mut swing)) = players.get_mut(request.player) else {
+        let Ok((mode, effects, dying, mut swing)) = players.get_mut(request.player) else {
             continue;
         };
         if !player_can_swing(request.eligibility, mode, dying.map(Dying::state)) {
@@ -183,7 +183,7 @@ fn apply_player_swings(
         if !swing.0.can_start(now) {
             continue;
         }
-        let modifiers = swing_modifiers_for_player(file_state);
+        let modifiers = swing_modifiers_for_player(effects);
         let base_duration = request.duration.max(0);
         if swing.0.try_start(now, base_duration, modifiers).is_none() {
             continue;
