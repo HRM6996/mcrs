@@ -13,9 +13,10 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, BlockRules, BlockWrites, PendingWrites, UseItemOnRequest, WorldKinds,
-    block_state, eye_position, in_reach, reach,
+    BlockBreakSet, BlockRules, BlockWrites, UseItemOnRequest, WorldKinds, block_state,
+    eye_position, in_reach, reach,
 };
+use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -67,8 +68,7 @@ impl<B> Default for BlockPlacePlugin<B> {
 
 impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin<B> {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PendingWrites>()
-            .add_message::<SwingPlayer>()
+        app.add_message::<SwingPlayer>()
             .add_message::<PickBlockRequest>()
             .add_message::<PlayerInventoryAction>()
             .add_systems(
@@ -260,7 +260,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 commands.entity(held_item.stack).consume(1);
                 *spent.entry(held_item.stack).or_default() += 1;
             }
-            writes.place(dimension.0, pos, new_state);
+            writes.write(BlockSetRequest::place(dimension.0, pos, new_state));
             swings.write(held_item.swing);
         }
         for pos in [clicked, adjacent] {

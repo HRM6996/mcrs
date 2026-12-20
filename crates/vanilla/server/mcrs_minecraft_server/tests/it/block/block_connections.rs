@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_core::Direction;
-use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
+use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
 use mcrs_minecraft_engine_registries::{install_item_table, replace_registries};
 use mcrs_minecraft_engine_section::SectionIndex;
@@ -58,12 +58,9 @@ fn write(
         .world()
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
-            kind: WriteKind::Set,
-            dimension,
-            pos,
-            new_state,
             flags,
             recursion_left: 1,
+            ..BlockSetRequest::set(dimension, pos, new_state)
         });
 }
 

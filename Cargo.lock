@@ -6200,7 +6200,6 @@ dependencies = [
  "mcrs_minecraft_engine_packet_events",
  "mcrs_minecraft_engine_player",
  "mcrs_minecraft_engine_player_state",
- "mcrs_minecraft_engine_registries",
  "mcrs_minecraft_engine_section",
  "mcrs_minecraft_engine_session",
  "mcrs_minecraft_engine_tick",
@@ -6240,12 +6239,9 @@ name = "mcrs_minecraft_engine_block_update"
 version = "0.5.8"
 dependencies = [
  "bevy_ecs",
- "mcrs_minecraft_engine_section",
  "mcrs_minecraft_item_stack",
  "mcrs_minecraft_random_tick",
- "mcrs_minecraft_volume",
  "mcrs_voxel",
- "tracing",
 ]
 
 [[package]]

@@ -1,9 +1,7 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{Message, MessageWriter};
+use bevy_ecs::message::Message;
 use bevy_ecs::schedule::SystemSet;
-use mcrs_minecraft_engine_section::WorldViewMut;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
-use mcrs_minecraft_volume::BlockVolumeMut;
 use mcrs_voxel::SectionPos;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
@@ -54,51 +52,6 @@ impl BlockSetRequest {
 pub struct BlockChange {
     pub pos: BlockPos,
     pub state: BlockStateId,
-}
-
-pub fn apply_write(
-    blocks: &mut WorldViewMut,
-    writer: &mut MessageWriter<BlockPlaced>,
-    write: &BlockSetRequest,
-) {
-    let Some(mut view) = blocks.get_mut(write.dimension) else {
-        tracing::warn!(
-            target: "voxel_update",
-            dimension = ?write.dimension,
-            pos = ?write.pos,
-            "a block write names no dimension; dropping",
-        );
-        return;
-    };
-    let chunk_pos = SectionPos::from(write.pos);
-    let old_state = match view.set_block(write.pos, write.new_state) {
-        Ok(old_state) => old_state,
-        Err(why) => {
-            if view.section_entity(chunk_pos).is_none() {
-                tracing::trace!(
-                    target: "voxel_update",
-                    %why,
-                    pos = ?write.pos,
-                    "a block write found no section; dropping",
-                );
-            }
-            return;
-        }
-    };
-    if old_state == write.new_state {
-        return;
-    }
-    let Some(chunk) = view.section_entity(chunk_pos) else {
-        return;
-    };
-    writer.write(BlockPlaced {
-        chunk,
-        chunk_pos,
-        block_pos: write.pos,
-        old_state,
-        new_state: write.new_state,
-        flags: write.flags,
-    });
 }
 
 #[derive(Message, Clone, Copy)]

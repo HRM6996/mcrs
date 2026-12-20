@@ -68,8 +68,8 @@ SIM-NBR-003). The result of a write then does not depend on the writes after it 
 
 ### One overlay of pending writes
 
-`PendingWrites` in `mcrs_minecraft_engine_block` holds the direct writes of the tick. A break and a
-placement record each write that they request, and a placement reads through the overlay. These are
+`PendingWrites` in `mcrs_minecraft_engine_block` holds the direct writes of the tick. `BlockWrites`
+is its one public handle. A break and a placement record each write that they request, and a placement reads through the overlay. These are
 the properties of the overlay:
 
 - It holds only the direct writes, never a cascade. The kernel calculates the cascades later, and the
@@ -78,16 +78,17 @@ the properties of the overlay:
 - It holds only loaded positions. A write never makes an unloaded position readable (PLC-LOD-001).
 - A command such as `/fill` does not record its writes. The order of a command and a placement in one
   tick is open (`block-placing.md`, U15).
-- The block simulation of the tick clears it. After the block simulation, the world holds each write.
+- `BlockBreakPlugin` owns it and clears it after the block simulation of the tick. After the block
+  simulation, the world holds each write.
 
 Without the overlay, the placement reads the world before the breaks of the same tick. A copy of the
 world for each placement costs more and gives the same reads.
 
 ### The engine owns the bake
 
-`BlockSimulationPlugin::new` takes a `BlockRulesBake`: one `fn` pointer that bakes the rules and one
-that bakes the drops. The plugin bakes the rules and the drops. It bakes them again when the registry
-snapshot changes, and then it derives the tick tables, for example the random tick index, again. The
+`BlockSimulationPlugin` holds two `fn` pointers: one bakes the rules and one bakes the drops. The
+plugin bakes the rules and the drops. It bakes the rules again when the blocks or the registries
+change. It bakes the drops again when these change or when the item table changes, and then it derives the tick tables, for example the random tick index, again. The
 vanilla layer names its rule type once.
 
 The bake, the rebuild and the derived tables are one materialization, so they get one owner. A stored

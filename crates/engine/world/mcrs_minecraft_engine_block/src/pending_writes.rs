@@ -1,4 +1,3 @@
-use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Res, ResMut, SystemParam};
@@ -9,10 +8,10 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 use rustc_hash::FxHashMap;
 
 #[derive(Resource, Default)]
-pub struct PendingWrites(FxHashMap<BlockPos, BlockStateId>);
+pub(crate) struct PendingWrites(FxHashMap<BlockPos, BlockStateId>);
 
 impl PendingWrites {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
@@ -28,16 +27,9 @@ pub struct BlockWrites<'w> {
 }
 
 impl BlockWrites<'_> {
-    pub fn set(&mut self, dimension: Entity, pos: BlockPos, state: BlockStateId) {
-        self.pending.0.insert(pos, state);
-        self.requests
-            .write(BlockSetRequest::set(dimension, pos, state));
-    }
-
-    pub fn place(&mut self, dimension: Entity, pos: BlockPos, state: BlockStateId) {
-        self.pending.0.insert(pos, state);
-        self.requests
-            .write(BlockSetRequest::place(dimension, pos, state));
+    pub fn write(&mut self, request: BlockSetRequest) {
+        self.pending.0.insert(request.pos, request.new_state);
+        self.requests.write(request);
     }
 
     pub fn block(

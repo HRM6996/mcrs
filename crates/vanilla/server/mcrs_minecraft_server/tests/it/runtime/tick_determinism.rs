@@ -9,7 +9,7 @@ use bevy_ecs::world::World;
 use bevy_math::DVec3;
 use mcrs_engine_link::Placement;
 use mcrs_minecraft_chunk::{BlockLight, LightStorage, SkyLight};
-use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
+use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_edge::TileDeltaLog;
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -40,12 +40,9 @@ impl Scenario {
         world
             .resource_mut::<Messages<BlockSetRequest>>()
             .write(BlockSetRequest {
-                kind: WriteKind::Set,
-                dimension: self.dimension,
-                pos,
-                new_state,
                 flags: BlockUpdateFlags::all(),
                 recursion_left: BlockSetRequest::RECURSION_LIMIT,
+                ..BlockSetRequest::set(self.dimension, pos, new_state)
             });
     }
 

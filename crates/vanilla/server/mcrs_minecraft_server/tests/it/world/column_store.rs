@@ -6,7 +6,7 @@ use bevy_ecs::message::{MessageReader, Messages};
 use bevy_ecs::prelude::{ResMut, Resource};
 use bevy_ecs::world::World;
 use bevy_math::DVec3;
-use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
+use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_bus::{ColumnChange, ColumnVersion, PacketPayload};
 use mcrs_minecraft_engine_column_lifecycle::{LOADING_RINGS, SimulationDistance};
 use mcrs_minecraft_engine_dimension::DimensionTypeConfig;
@@ -103,12 +103,9 @@ fn a_change_survives_the_column_going_cold_and_coming_back() {
     world
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
-            kind: WriteKind::Set,
-            dimension,
-            pos,
-            new_state: glowstone,
             flags: BlockUpdateFlags::all(),
             recursion_left: BlockSetRequest::RECURSION_LIMIT,
+            ..BlockSetRequest::set(dimension, pos, glowstone)
         });
     tick_until(&mut app, label, "the block was placed", |world| {
         block_at(world, dimension, pos) == Some(glowstone)

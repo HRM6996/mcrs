@@ -18,10 +18,10 @@ pub use cell_volume::CellVolume;
 pub use block_break::{BlockBreakSet, block_state, eye_position, in_reach, reach};
 pub use block_break_plugin::BlockBreakPlugin;
 pub use block_simulation::{
-    BlockDropRules, BlockRules, BlockRulesBake, BlockSimulation, BlockSimulationConfig,
+    BakedDrops, BlockDropRules, BlockRules, BlockSimulation, BlockSimulationConfig,
     BlockSimulationPlugin, BlockSimulationSet, DimensionBlockRules, InertBlocks, PoolSpread,
 };
-pub use pending_writes::{BlockWrites, PendingWrites};
+pub use pending_writes::BlockWrites;
 pub use random_tick_speed::RandomTickSpeed;
 pub use use_item_on_request::UseItemOnRequest;
 pub use world_kinds::WorldKinds;
