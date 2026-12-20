@@ -327,6 +327,7 @@ impl World {
         let place = self.message(MessageBody::Place {
             pos,
             state: facing_north,
+            flags: BlockUpdateFlags::ALL,
             limit: CASCADE_LIMIT,
         });
         self.step(Phase::Ingress, &[place]);

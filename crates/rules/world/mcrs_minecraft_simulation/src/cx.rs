@@ -424,15 +424,24 @@ where
         }
     }
 
-    pub(crate) fn place(&mut self, pos: BlockPos, state: BlockStateId, limit: u16) {
+    pub(crate) fn place(
+        &mut self,
+        pos: BlockPos,
+        state: BlockStateId,
+        flags: BlockUpdateFlags,
+        limit: u16,
+    ) {
         match self.volume.access(SectionPos::from(pos)) {
             Access::Write => {
                 let behaviour = self.behaviour;
                 let Some(state) = behaviour.placement_state(state, pos, |at| self.state(at)) else {
-                    bump(&mut self.out.report.refused_sets);
+                    if !self.task.as_ref().is_some_and(|task| task.overflowed) {
+                        bump(&mut self.out.report.refused_sets);
+                    }
                     return;
                 };
-                if self.set(pos, state, BlockUpdateFlags::ALL, limit)
+                if self.set(pos, state, flags, limit)
+                    && !self.task.as_ref().is_some_and(|task| task.overflowed)
                     && !behaviour.can_place(state, pos, |at| self.state(at))
                 {
                     self.destroy(pos, true, limit);
@@ -440,7 +449,15 @@ where
             }
             Access::Read | Access::Foreign => {
                 let stamp = self.shard.clock.stamp(self.now);
-                self.send(stamp, MessageBody::Place { pos, state, limit });
+                self.send(
+                    stamp,
+                    MessageBody::Place {
+                        pos,
+                        state,
+                        flags,
+                        limit,
+                    },
+                );
             }
             Access::Unloaded | Access::Outside => bump(&mut self.out.report.refused_sets),
         }

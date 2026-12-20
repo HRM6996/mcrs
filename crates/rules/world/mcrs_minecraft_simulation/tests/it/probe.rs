@@ -989,6 +989,7 @@ pub fn place_message(counter: u32, pos: BlockPos, state: BlockStateId) -> Messag
         MessageBody::Place {
             pos,
             state,
+            flags: BlockUpdateFlags::ALL,
             limit: 512,
         },
     )

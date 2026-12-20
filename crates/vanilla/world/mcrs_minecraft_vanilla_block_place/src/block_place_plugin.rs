@@ -39,6 +39,7 @@ use mcrs_minecraft_pose::Dimensions;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSystemChatPacket;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
+use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_swing::{SwingAnimation, SwingKind};
 use mcrs_minecraft_text::{Color, IntoText, RawText, Text, TranslateArg};
@@ -91,6 +92,7 @@ impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin
                     report_missing_rules::<B>
                         .run_if(
                             resource_exists::<Blocks>
+                                .and_then(resource_exists::<CurrentRegistries>)
                                 .and_then(not(resource_exists::<BlockRules<B>>)),
                         )
                         .in_set(TickSet::ClientInput),
@@ -202,7 +204,9 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
             other => other,
         };
         let adjacent = clicked + request.face.normal();
-        let clicked_state = block_at(&writes, clicked).ok();
+        let Ok(clicked_state) = block_at(&writes, clicked) else {
+            continue;
+        };
         let adjacent_state = block_at(&writes, adjacent).ok();
         let held_stack = match request.hand {
             Hand::Main => selected.map(|selected| usize::from(selected.0)),
@@ -224,53 +228,51 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
             })
         });
         let teleporting = teleport.is_some_and(|teleport| teleport.pending().is_some());
-        let placement = held.filter(|_| !teleporting).zip(clicked_state).and_then(
-            |(held_item, clicked_state)| {
-                let placer = Placer {
-                    mode: mode.0,
-                    op_level: op_level.map_or(0, |level| level.clamped()),
-                    held: held_item.block,
-                    body: body_of(transform, dimensions),
-                    can_place_on: mode.0 != GameMode::Adventure
-                        || adventure.allows(
-                            &stacks,
-                            held_item.stack,
-                            &definitions,
-                            Clicked {
-                                dimension: dimension.0,
-                                pos: clicked,
-                                state: clicked_state,
-                                entity_current: !writes.is_pending(clicked),
-                            },
-                        ),
-                };
-                let click = Click {
-                    face: request.face,
-                    cursor_y: request.cursor.y,
-                    yaw: transform.rotation.yaw(),
-                    pitch: transform.rotation.pitch(),
-                };
-                let others = bodies
-                    .iter()
-                    .filter(|(_, mode, ..)| mode.0 != GameMode::Spectator)
-                    .map(|(transform, _, body)| body_of(transform, body.dimensions()));
-                let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
-                let resolve = |pos, state| {
-                    let mut read = |at| block_at(&writes, at);
-                    let state = rules.0.placement_state(state, pos, &mut read)?;
-                    rules.0.can_place(state, pos, &mut read).then_some(state)
-                };
-                place(
-                    &definitions,
-                    &placer,
-                    &click,
-                    spots,
-                    resolve,
-                    others,
-                    heights,
-                )
-            },
-        );
+        let placement = held.filter(|_| !teleporting).and_then(|held_item| {
+            let placer = Placer {
+                mode: mode.0,
+                op_level: op_level.map_or(0, |level| level.clamped()),
+                held: held_item.block,
+                body: body_of(transform, dimensions),
+                can_place_on: mode.0 != GameMode::Adventure
+                    || adventure.allows(
+                        &stacks,
+                        held_item.stack,
+                        &definitions,
+                        Clicked {
+                            dimension: dimension.0,
+                            pos: clicked,
+                            state: clicked_state,
+                            entity_current: !writes.is_pending(clicked),
+                        },
+                    ),
+            };
+            let click = Click {
+                face: request.face,
+                cursor_y: request.cursor.y,
+                yaw: transform.rotation.yaw(),
+                pitch: transform.rotation.pitch(),
+            };
+            let others = bodies
+                .iter()
+                .filter(|(_, mode, ..)| mode.0 != GameMode::Spectator)
+                .map(|(transform, _, body)| body_of(transform, body.dimensions()));
+            let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
+            let resolve = |pos, state| {
+                let mut read = |at| block_at(&writes, at);
+                let state = rules.0.placement_state(state, pos, &mut read)?;
+                rules.0.can_place(state, pos, &mut read).then_some(state)
+            };
+            place(
+                &definitions,
+                &placer,
+                &click,
+                spots,
+                resolve,
+                others,
+                heights,
+            )
+        });
         if placement.is_none()
             && (held.is_some() || ignites)
             && at_limit(request.face, clicked.y, heights)

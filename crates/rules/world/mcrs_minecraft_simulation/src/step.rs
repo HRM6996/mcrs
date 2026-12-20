@@ -196,7 +196,12 @@ where
             } => {
                 self.set(pos, state, flags, limit);
             }
-            MessageBody::Place { pos, state, limit } => self.place(pos, state, limit),
+            MessageBody::Place {
+                pos,
+                state,
+                flags,
+                limit,
+            } => self.place(pos, state, flags, limit),
             MessageBody::BlockTick {
                 pos,
                 block,

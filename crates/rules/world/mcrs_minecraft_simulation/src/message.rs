@@ -59,6 +59,7 @@ pub enum MessageBody<K: Kinds> {
     Place {
         pos: BlockPos,
         state: BlockStateId,
+        flags: BlockUpdateFlags,
         limit: u16,
     },
     BlockTick {

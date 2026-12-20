@@ -67,13 +67,17 @@ fn bake_drops(
     })
 }
 
-fn bake_rules(blocks: &Blocks, registries: &Registries) -> SupportAndConnections {
+fn bake_rules(blocks: &Blocks, registries: Option<&Registries>) -> Option<SupportAndConnections> {
+    let Some(registries) = registries else {
+        tracing::warn!("blocks do not simulate without registries");
+        return None;
+    };
     let (support, issues) = BlockSupport::bake(blocks, registries);
     for issue in &issues {
         tracing::warn!("{issue}");
     }
-    SupportAndConnections {
+    Some(SupportAndConnections {
         support,
         connections: BlockConnections::bake(blocks, registries),
-    }
+    })
 }

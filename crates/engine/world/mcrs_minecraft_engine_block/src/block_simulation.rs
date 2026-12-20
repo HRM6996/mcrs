@@ -94,7 +94,7 @@ pub struct BakedDrops<D: BlockDrops> {
 
 #[derive(Resource)]
 pub struct BlockSimulationPlugin<B: 'static, D: BlockDrops + 'static> {
-    pub rules: fn(&Blocks, &Registries) -> B,
+    pub rules: fn(&Blocks, Option<&Registries>) -> Option<B>,
     pub drops: fn(&Blocks, &Registries, &ItemTable) -> Option<BakedDrops<D>>,
 }
 
@@ -108,7 +108,7 @@ impl<B, D: BlockDrops> Copy for BlockSimulationPlugin<B, D> {}
 
 impl BlockSimulationPlugin<InertBlocks, InertBlocks> {
     pub const INERT: Self = Self {
-        rules: |_, _| InertBlocks,
+        rules: |_, _| Some(InertBlocks),
         drops: |_, _, _| {
             Some(BakedDrops {
                 drops: InertBlocks,
@@ -355,6 +355,7 @@ fn run_block_simulation<B, D>(
                 WriteKind::Place => MessageBody::Place {
                     pos: request.pos,
                     state: request.new_state,
+                    flags: request.flags,
                     limit,
                 },
             },
@@ -529,10 +530,13 @@ fn rebuild_block_rules<B, D>(
     B: Send + Sync + 'static,
     D: BlockDrops + Send + Sync + 'static,
 {
-    let (Some(blocks), Some(registries)) = (blocks, registries) else {
+    let Some(blocks) = blocks else {
         return;
     };
-    commands.insert_resource(BlockRules((bake.rules)(&blocks, &registries)));
+    match (bake.rules)(&blocks, registries.as_deref().map(|current| &**current)) {
+        Some(rules) => commands.insert_resource(BlockRules(rules)),
+        None => commands.remove_resource::<BlockRules<B>>(),
+    }
 }
 
 fn rebuild_block_drops<B, D>(
@@ -548,9 +552,15 @@ fn rebuild_block_drops<B, D>(
     let (Some(blocks), Some(registries), Some(items)) = (blocks, registries, items) else {
         return;
     };
-    if let Some(baked) = (bake.drops)(&blocks, &registries, &items) {
-        commands.insert_resource(baked.loot);
-        commands.insert_resource(BlockDropRules(baked.drops));
+    match (bake.drops)(&blocks, &registries, &items) {
+        Some(baked) => {
+            commands.insert_resource(baked.loot);
+            commands.insert_resource(BlockDropRules(baked.drops));
+        }
+        None => {
+            commands.remove_resource::<D::Loot>();
+            commands.remove_resource::<BlockDropRules<D>>();
+        }
     }
 }
 
@@ -652,8 +662,7 @@ fn index_random_ticks<B: BlockBehaviour<WorldKinds> + Send + Sync + 'static>(wor
     {
         return;
     }
-    let table = next.random.clone();
-    let mut index = RandomTickIndex::new(table.clone());
+    let mut index = RandomTickIndex::new(next.random.clone());
     let mut dimensions = world.query::<(&SectionIndex, Option<&SectionSimulation>)>();
     for (section_index, simulation) in dimensions.iter(world) {
         for (pos, _, blocks) in section_index.with_blocks() {
