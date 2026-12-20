@@ -49,12 +49,12 @@ fn lighting(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     } @else {
         @if(IMPROVED_FOG) {
             if (l.a > 0.5) {
-                let values = fog_values(relative - camera.offset, camera.fog_environmental, camera.fog_render_distance);
+                let values = fog_values(relative - camera.offset, camera.fog_environmental, camera.fog_environmental_scale, camera.fog_render_distance);
                 let terrain = transparent_fog(lit, pixel, d, values, camera.fog_color);
                 return vec4<f32>(with_clouds(terrain, pixel, d), 1.0);
             }
         }
-        let fog = fog_value(relative - camera.offset, camera.fog_environmental, camera.fog_render_distance);
+        let fog = fog_value(relative - camera.offset, camera.fog_environmental, camera.fog_environmental_scale, camera.fog_render_distance);
         let m = fog_mix(lit, fog, camera.fog_color);
         @if(IMPROVED)
         return vec4<f32>(with_clouds(m, pixel, d), 1.0);

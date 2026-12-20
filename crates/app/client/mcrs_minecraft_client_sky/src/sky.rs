@@ -462,6 +462,7 @@ fn evaluate_sky(
     world_fog.set_if_neq(WorldFog {
         color: fog.color,
         environmental: fog.environmental,
+        environmental_scale: fog.environmental_scale,
         render_distance: fog.render_distance,
     });
     let view = SkyView {

@@ -8,14 +8,27 @@ fn fog_ramp(distance: f32, ramp: vec2<f32>) -> f32 {
     return (distance - ramp.x) / (ramp.y - ramp.x);
 }
 
-fn fog_values(offset: vec3<f32>, environmental: vec2<f32>, render_distance: vec2<f32>) -> vec2<f32> {
+fn fog_values(
+    offset: vec3<f32>,
+    environmental: vec2<f32>,
+    environmental_scale: f32,
+    render_distance: vec2<f32>,
+) -> vec2<f32> {
     let spherical = length(offset);
     let cylindrical = max(length(offset.xz), abs(offset.y));
-    return vec2<f32>(fog_ramp(spherical, environmental), fog_ramp(cylindrical, render_distance));
+    return vec2<f32>(
+        fog_ramp(spherical, environmental) * environmental_scale,
+        fog_ramp(cylindrical, render_distance),
+    );
 }
 
-fn fog_value(offset: vec3<f32>, environmental: vec2<f32>, render_distance: vec2<f32>) -> f32 {
-    let values = fog_values(offset, environmental, render_distance);
+fn fog_value(
+    offset: vec3<f32>,
+    environmental: vec2<f32>,
+    environmental_scale: f32,
+    render_distance: vec2<f32>,
+) -> f32 {
+    let values = fog_values(offset, environmental, environmental_scale, render_distance);
     return max(values.x, values.y);
 }
 

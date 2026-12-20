@@ -66,6 +66,7 @@ impl Default for RenderDistance {
 pub struct WorldFog {
     pub color: [f32; 3],
     pub environmental: FogRamp,
+    pub environmental_scale: f32,
     pub render_distance: FogRamp,
 }
 
@@ -74,6 +75,7 @@ impl Default for WorldFog {
         Self {
             color: [0.0; 3],
             environmental: FogRamp::NONE,
+            environmental_scale: 0.0,
             render_distance: FogRamp::NONE,
         }
     }
@@ -283,6 +285,7 @@ pub(crate) fn write_camera(
             shade_table: face_shade::shader_index(shade.0),
             render_distance: u32::from(render_distance.0),
             fog_color: fog.color,
+            fog_environmental_scale: fog.environmental_scale,
             fog_environmental: [fog.environmental.start, fog.environmental.end],
             fog_render_distance: [fog.render_distance.start, fog.render_distance.end],
             ..default()

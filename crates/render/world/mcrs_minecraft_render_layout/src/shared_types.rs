@@ -89,7 +89,7 @@ pub struct CameraUniform {
     pub render_distance: u32,
     pub raster_viewport: [f32; 2],
     pub fog_color: [f32; 3],
-    pub _pad_236: u32,
+    pub fog_environmental_scale: f32,
     pub fog_environmental: [f32; 2],
     pub fog_render_distance: [f32; 2],
 }

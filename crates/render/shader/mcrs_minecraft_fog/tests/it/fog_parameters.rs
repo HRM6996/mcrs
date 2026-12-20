@@ -188,16 +188,19 @@ fn partial_rain_fog_scaling_and_sanitization() {
         ..parity_scene(12)
     });
     assert_ramp("CFOG-DEV-003 zero q", zero.environmental, FogRamp::NONE);
+    assert_eq!(zero.environmental_scale, 0.0);
     let nan = FogParameters::from_inputs(&FogInputs {
         rain_fog_factor: f32::NAN,
         ..parity_scene(12)
     });
     assert_ramp("CFOG-DEV-003 nan q", nan.environmental, FogRamp::NONE);
+    assert_eq!(nan.environmental_scale, 0.0);
     let neg = FogParameters::from_inputs(&FogInputs {
         rain_fog_factor: -0.5,
         ..parity_scene(12)
     });
     assert_ramp("CFOG-DEV-003 neg q", neg.environmental, FogRamp::NONE);
+    assert_eq!(neg.environmental_scale, 0.0);
     let over = FogParameters::from_inputs(&FogInputs {
         rain_fog_factor: 2.0,
         ..parity_scene(12)
@@ -210,6 +213,11 @@ fn partial_rain_fog_scaling_and_sanitization() {
             end: 768.0,
         },
     );
+    assert_eq!(over.environmental_scale, 1.0);
+}
+
+#[test]
+fn partial_rain_fog_scales_ramp_without_overshoot() {
     let tiny = FogParameters::from_inputs(&FogInputs {
         rain_level: 1e-4,
         rain_fog_factor: 1e-4,
@@ -218,20 +226,54 @@ fn partial_rain_fog_scaling_and_sanitization() {
     assert_near(
         "CFOG-DEV-003 tiny q",
         "ve",
-        ramp(512.0, tiny.environmental.start, tiny.environmental.end),
+        fog_value(
+            512.0,
+            0.0,
+            tiny.environmental,
+            tiny.environmental_scale,
+            FogRamp::NONE,
+        ),
         1e-4 * ramp(512.0, -0.016, 1023.9744),
         1e-6,
     );
     let desert = FogParameters::from_inputs(&FogInputs {
         rain_level: 1.0,
         rain_fog_factor: 0.5,
-        ..parity_scene(12)
+        ..parity_scene(96)
     });
+    assert_ramp(
+        "CFOG-ENV-002 desert q=0.5 ramp",
+        desert.environmental,
+        FogRamp {
+            start: -80.0,
+            end: 896.0,
+        },
+    );
+    assert_eq!(desert.environmental_scale, 0.5);
     assert_near(
         "CFOG-ENV-002 desert q=0.5 d=20",
         "ve",
-        ramp(20.0, desert.environmental.start, desert.environmental.end),
+        fog_value(
+            20.0,
+            20.0,
+            desert.environmental,
+            desert.environmental_scale,
+            desert.render_distance,
+        ),
         0.5 * ramp(20.0, -80.0, 896.0),
+        DISTANCE_TOLERANCE,
+    );
+    assert_near(
+        "CFOG-ENV-002 desert q=0.5 d=1200 cap",
+        "ve",
+        fog_value(
+            1200.0,
+            1200.0,
+            desert.environmental,
+            desert.environmental_scale,
+            desert.render_distance,
+        ),
+        0.5,
         DISTANCE_TOLERANCE,
     );
     let dense_half = FogParameters::from_inputs(&FogInputs {
@@ -248,6 +290,32 @@ fn partial_rain_fog_scaling_and_sanitization() {
             end: 96.0,
         },
     );
+    assert_eq!(dense_half.environmental_scale, 1.0);
+}
+
+#[test]
+fn equal_distance_rain_fog_scales_continuously() {
+    for q in [0.0_f32, 0.0001, 0.5, 1.0] {
+        let fog = FogParameters::from_inputs(&FogInputs {
+            fog_start_distance: 1024.0,
+            fog_end_distance: 1024.0,
+            rain_fog_factor: q,
+            ..parity_scene(96)
+        });
+        assert_near(
+            "equal-distance step ramp",
+            "v",
+            fog_value(
+                1100.0,
+                1100.0,
+                fog.environmental,
+                fog.environmental_scale,
+                fog.render_distance,
+            ),
+            q,
+            1e-6,
+        );
+    }
 }
 
 #[test]
@@ -267,7 +335,13 @@ fn rain_fog_values_match_parity_test_four() {
         assert_near(
             "CFOG-TEST-004",
             "v",
-            fog_value(ds, dc, rain.environmental, rain.render_distance),
+            fog_value(
+                ds,
+                dc,
+                rain.environmental,
+                rain.environmental_scale,
+                rain.render_distance,
+            ),
             expected,
             DISTANCE_TOLERANCE,
         );
@@ -414,8 +488,13 @@ fn underwater_vision_and_water_fog_match_parity_tables() {
             FogRamp { start: -8.0, end },
         );
         assert_eq!(
-            (fog.sky_end, fog.cloud_end, to_bytes(fog.color)),
-            (fog.environmental.end, fog.environmental.end, rgb)
+            (
+                fog.sky_end,
+                fog.cloud_end,
+                fog.environmental_scale,
+                to_bytes(fog.color)
+            ),
+            (fog.environmental.end, fog.environmental.end, 1.0, rgb)
         );
         assert_near(
             "CMFG-TEST-001",
@@ -492,7 +571,13 @@ fn water_fog_void_darkness_other_entities_and_render_clamp() {
     assert_near(
         "CMFG-TEST-006",
         "v",
-        fog_value(32.0, 32.0, clamped.environmental, clamped.render_distance),
+        fog_value(
+            32.0,
+            32.0,
+            clamped.environmental,
+            clamped.environmental_scale,
+            clamped.render_distance,
+        ),
         1.0,
         DISTANCE_TOLERANCE,
     );
@@ -576,6 +661,7 @@ fn lava_and_powder_snow_ignore_void_darkness_and_match_modes() {
             ..parity_scene(12)
         });
         assert_eq!(to_bytes(fog.color), rgb, "{name}");
+        assert_eq!(fog.environmental_scale, 1.0, "{name}");
         assert_ramp(name, fog.environmental, FogRamp { start, end });
         assert_eq!((fog.sky_end, fog.cloud_end), (end, end));
         assert_near(name, "v", ramp(ds, start, end), v, DISTANCE_TOLERANCE);

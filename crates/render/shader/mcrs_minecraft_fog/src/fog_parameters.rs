@@ -182,6 +182,7 @@ impl FogRamp {
 pub struct FogParameters {
     pub color: [f32; 3],
     pub environmental: FogRamp,
+    pub environmental_scale: f32,
     pub render_distance: FogRamp,
     pub sky_end: f32,
     pub cloud_end: f32,
@@ -196,14 +197,14 @@ impl FogParameters {
             start: render_end - render_length,
             end: render_end,
         };
-        let (color, environmental, sky_end, cloud_end) = match inputs.medium {
+        let (color, environmental, environmental_scale, sky_end, cloud_end) = match inputs.medium {
             CameraMedium::Lava => {
                 let ramp = liquid_ramp(inputs, CameraMedium::Lava);
-                (LAVA_FOG_COLOR, ramp, ramp.end, ramp.end)
+                (LAVA_FOG_COLOR, ramp, 1.0, ramp.end, ramp.end)
             }
             CameraMedium::PowderSnow => {
                 let ramp = liquid_ramp(inputs, CameraMedium::PowderSnow);
-                (POWDER_SNOW_FOG_COLOR, ramp, ramp.end, ramp.end)
+                (POWDER_SNOW_FOG_COLOR, ramp, 1.0, ramp.end, ramp.end)
             }
             CameraMedium::Water => {
                 let scale = match inputs.camera_subject {
@@ -214,7 +215,7 @@ impl FogParameters {
                     start: inputs.water_fog_start_distance,
                     end: inputs.water_fog_end_distance * scale,
                 };
-                (water_color(inputs), ramp, ramp.end, ramp.end)
+                (water_color(inputs), ramp, 1.0, ramp.end, ramp.end)
             }
             CameraMedium::Air => {
                 let color = void_darkness(air_color(inputs), inputs);
@@ -223,26 +224,25 @@ impl FogParameters {
                 } else {
                     0.0
                 };
-                let env = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END && q <= 1e-6 {
-                    FogRamp::NONE
-                } else {
-                    let raw_es = inputs.fog_start_distance - 160.0 * q;
-                    let raw_ee = (inputs.fog_end_distance - 256.0 * q)
-                        .max(inputs.fog_end_distance.min(96.0));
-                    let end = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END
-                        && q < 1.0
-                        && raw_ee > raw_es
-                    {
-                        raw_es + (raw_ee - raw_es) / q
+                let (env, env_scale) =
+                    if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END && q == 0.0 {
+                        (FogRamp::NONE, 0.0)
                     } else {
-                        raw_ee
+                        let start = inputs.fog_start_distance - 160.0 * q;
+                        let end = (inputs.fog_end_distance - 256.0 * q)
+                            .max(inputs.fog_end_distance.min(96.0));
+                        let scale = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END {
+                            q
+                        } else {
+                            1.0
+                        };
+                        (FogRamp { start, end }, scale)
                     };
-                    FogRamp { start: raw_es, end }
-                };
                 let cloud_end = BLOCKS_PER_CHUNK * f32::from(inputs.cloud_distance);
                 (
                     color,
                     env,
+                    env_scale,
                     render_end.min(inputs.sky_fog_end_distance),
                     cloud_end.min(inputs.cloud_fog_end_distance),
                 )
@@ -251,6 +251,7 @@ impl FogParameters {
         Self {
             color,
             environmental,
+            environmental_scale,
             render_distance,
             sky_end,
             cloud_end,
@@ -270,8 +271,8 @@ pub fn ramp(distance: f32, start: f32, end: f32) -> f32 {
 }
 
 #[must_use]
-pub fn fog_value(ds: f32, dc: f32, env: FogRamp, render: FogRamp) -> f32 {
-    ramp(ds, env.start, env.end).max(ramp(dc, render.start, render.end))
+pub fn fog_value(ds: f32, dc: f32, env: FogRamp, env_scale: f32, render: FogRamp) -> f32 {
+    (ramp(ds, env.start, env.end) * env_scale).max(ramp(dc, render.start, render.end))
 }
 
 fn liquid_ramp(inputs: &FogInputs, medium: CameraMedium) -> FogRamp {
