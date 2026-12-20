@@ -11,7 +11,6 @@ use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_generation::GenerationPlugin;
 use mcrs_minecraft_engine_player_death::PlayerDeathPlugin;
 use mcrs_minecraft_engine_server::{DimensionWorldsPlugin, ServerCorePlugin, ServerNetworkPlugin};
-use mcrs_minecraft_engine_shared::PersistedAppExt;
 use mcrs_minecraft_engine_world::DimensionBuilders;
 use mcrs_minecraft_vanilla_attributes::{CreativeRangePlugin, SprintAttributePlugin};
 use mcrs_minecraft_vanilla_block_place::BlockPlacePlugin;
@@ -182,7 +181,7 @@ pub struct VanillaItemPlugin;
 
 impl Plugin for VanillaItemPlugin {
     fn build(&self, app: &mut App) {
-        app.add_persistence_plugin(InventoryPersistencePlugin);
+        app.add_dimension_plugin(InventoryPersistencePlugin);
     }
 }
 

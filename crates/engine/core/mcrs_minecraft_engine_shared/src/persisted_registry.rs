@@ -1,9 +1,8 @@
-use bevy_app::{App, Plugin};
+use bevy_app::App;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_nbt_serde::tag_deserializer::from_tag;
@@ -179,12 +178,19 @@ pub trait PersistedForm<T>: Serialize + DeserializeOwned {
 type Capture = fn(&World, Entity, CaptureCause) -> Result<Option<NbtTag>, PersistedError>;
 type Apply = fn(&mut World, Entity, &NbtTag) -> Result<(), PersistedError>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CodecOrigin {
+    Local,
+    Imported,
+}
+
 #[derive(Clone, Copy)]
 struct PersistedCodec {
     keys: &'static [&'static str],
     scope: PersistScope,
     capture: Capture,
     apply: Apply,
+    origin: CodecOrigin,
 }
 
 #[derive(Default, Resource)]
@@ -197,13 +203,7 @@ impl PersistedRegistry {
         Self::default()
     }
 
-    pub fn register_codec(
-        &mut self,
-        keys: &'static [&'static str],
-        scope: PersistScope,
-        capture: Capture,
-        apply: Apply,
-    ) -> Result<(), PersistedError> {
+    fn check_overlap(&self, keys: &'static [&'static str]) -> Result<(), PersistedError> {
         for codec in &self.codecs {
             let overlaps = codec.keys.iter().any(|key| keys.contains(key));
             if overlaps && codec.keys != keys {
@@ -213,13 +213,78 @@ impl PersistedRegistry {
                 });
             }
         }
+        Ok(())
+    }
+
+    pub fn register_codec(
+        &mut self,
+        keys: &'static [&'static str],
+        scope: PersistScope,
+        capture: Capture,
+        apply: Apply,
+    ) -> Result<(), PersistedError> {
+        self.check_overlap(keys)?;
         self.codecs.retain(|codec| codec.keys != keys);
         self.codecs.push(PersistedCodec {
             keys,
             scope,
             capture,
             apply,
+            origin: CodecOrigin::Local,
         });
+        Ok(())
+    }
+
+    pub fn import_registered(&mut self, source: &Self) -> Result<(), PersistedError> {
+        let local = || {
+            source
+                .codecs
+                .iter()
+                .filter(|codec| codec.origin == CodecOrigin::Local)
+        };
+        for codec in local() {
+            self.check_overlap(codec.keys)?;
+        }
+        for codec in local() {
+            self.codecs.retain(|existing| existing.keys != codec.keys);
+            self.codecs.push(PersistedCodec {
+                origin: CodecOrigin::Imported,
+                ..*codec
+            });
+        }
+        Ok(())
+    }
+
+    pub fn import_missing(&mut self, source: &Self) -> Result<(), PersistedError> {
+        for codec in source
+            .codecs
+            .iter()
+            .filter(|codec| codec.origin == CodecOrigin::Local)
+        {
+            if !self
+                .codecs
+                .iter()
+                .any(|existing| existing.keys == codec.keys)
+            {
+                self.check_overlap(codec.keys)?;
+            }
+        }
+        for codec in source
+            .codecs
+            .iter()
+            .filter(|codec| codec.origin == CodecOrigin::Local)
+        {
+            if !self
+                .codecs
+                .iter()
+                .any(|existing| existing.keys == codec.keys)
+            {
+                self.codecs.push(PersistedCodec {
+                    origin: CodecOrigin::Imported,
+                    ..*codec
+                });
+            }
+        }
         Ok(())
     }
 
@@ -339,8 +404,6 @@ pub trait PersistedAppExt {
         capture: Capture,
         apply: Apply,
     ) -> &mut Self;
-
-    fn add_persistence_plugin(&mut self, plugin: impl Plugin + Clone) -> &mut Self;
 }
 
 impl PersistedAppExt for App {
@@ -387,11 +450,6 @@ impl PersistedAppExt for App {
             .register_codec(keys, scope, capture, apply)
             .unwrap_or_else(|err| tracing::error!("persisted codec not registered: {err}"));
         self
-    }
-
-    fn add_persistence_plugin(&mut self, plugin: impl Plugin + Clone) -> &mut Self {
-        self.add_plugins(plugin.clone());
-        self.add_dimension_plugin(plugin)
     }
 }
 
@@ -640,5 +698,172 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(registry.file_key("test:counter"), None);
+    }
+
+    fn capture_const<const V: i32>(
+        _: &World,
+        _: Entity,
+        _: CaptureCause,
+    ) -> Result<Option<NbtTag>, PersistedError> {
+        Ok(Some(NbtTag::Int(V)))
+    }
+
+    fn apply_counter_const<const V: u32>(
+        world: &mut World,
+        entity: Entity,
+        _: &NbtTag,
+    ) -> Result<(), PersistedError> {
+        insert(world, entity, Counter(V))
+    }
+
+    #[test]
+    fn import_registered_copies_only_local_codecs_and_is_atomic_on_overlap() {
+        let mut donor = PersistedRegistry::new();
+        donor
+            .register::<Counter>(&["I"], PersistScope::Persisted)
+            .unwrap();
+
+        let mut source = PersistedRegistry::new();
+        source.import_registered(&donor).unwrap();
+        source
+            .register::<Counter>(&["Z"], PersistScope::Persisted)
+            .unwrap();
+        source
+            .register::<Counter>(&["X", "Y"], PersistScope::TravelOnly)
+            .unwrap();
+
+        let mut target = PersistedRegistry::new();
+        target
+            .register::<Counter>(&["X", "Y"], PersistScope::Persisted)
+            .unwrap();
+        target.import_registered(&source).unwrap();
+        assert_eq!(target.file_keys().collect::<Vec<_>>(), ["Z"]);
+        assert_eq!(target.file_key("I"), None);
+        assert_eq!(target.file_key("X"), None);
+
+        let mut world = World::new();
+        let entity = world.spawn_empty().id();
+        let mut replace_check = PersistedRegistry::new();
+        replace_check
+            .register_codec(
+                &["R"],
+                PersistScope::Persisted,
+                capture_const::<1>,
+                apply_counter_const::<1>,
+            )
+            .unwrap();
+        let mut replacer = PersistedRegistry::new();
+        replacer
+            .register_codec(
+                &["R"],
+                PersistScope::TravelOnly,
+                capture_const::<2>,
+                apply_counter_const::<2>,
+            )
+            .unwrap();
+        replace_check.import_registered(&replacer).unwrap();
+        assert_eq!(replace_check.file_key("R"), None);
+        assert_eq!(
+            replace_check
+                .capture(&world, entity, CaptureCause::Autosave)
+                .unwrap()
+                .get("R"),
+            Some(&NbtTag::Int(2))
+        );
+
+        let mut downstream = PersistedRegistry::new();
+        downstream.import_registered(&target).unwrap();
+        assert_eq!(downstream.file_keys().count(), 0);
+
+        let mut atomic_target = PersistedRegistry::new();
+        atomic_target
+            .register::<Counter>(&["X", "Y"], PersistScope::Persisted)
+            .unwrap();
+        let mut overlapping = PersistedRegistry::new();
+        overlapping
+            .register::<Counter>(&["W"], PersistScope::Persisted)
+            .unwrap();
+        overlapping
+            .register::<Counter>(&["X"], PersistScope::Persisted)
+            .unwrap();
+        let refused = atomic_target.import_registered(&overlapping);
+        assert!(matches!(
+            refused,
+            Err(PersistedError::OverlappingKeys {
+                keys: ["X"],
+                existing: ["X", "Y"]
+            })
+        ));
+        assert_eq!(atomic_target.file_keys().collect::<Vec<_>>(), ["X", "Y"]);
+    }
+
+    #[test]
+    fn import_missing_keeps_existing_codecs_skips_imported_and_is_atomic_on_overlap() {
+        let mut donor = PersistedRegistry::new();
+        donor
+            .register::<Counter>(&["I"], PersistScope::Persisted)
+            .unwrap();
+
+        let mut source = PersistedRegistry::new();
+        source.import_registered(&donor).unwrap();
+        source
+            .register::<Counter>(&["Z"], PersistScope::Persisted)
+            .unwrap();
+        source
+            .register_codec(
+                &["K"],
+                PersistScope::TravelOnly,
+                capture_const::<2>,
+                apply_counter_const::<2>,
+            )
+            .unwrap();
+
+        let mut target = PersistedRegistry::new();
+        target
+            .register_codec(
+                &["K"],
+                PersistScope::Persisted,
+                capture_const::<1>,
+                apply_counter_const::<1>,
+            )
+            .unwrap();
+        target.import_missing(&source).unwrap();
+        assert_eq!(target.file_keys().collect::<Vec<_>>(), ["K", "Z"]);
+        assert_eq!(target.file_key("I"), None);
+
+        let mut world = World::new();
+        let entity = world.spawn_empty().id();
+        let captured = target
+            .capture_file(&world, entity, CaptureCause::Autosave)
+            .unwrap();
+        assert_eq!(captured.get("K"), Some(&NbtTag::Int(1)));
+        target.apply(&mut world, entity, &captured).unwrap();
+        assert_eq!(world.get::<Counter>(entity), Some(&Counter(1)));
+
+        let mut downstream = PersistedRegistry::new();
+        downstream.import_registered(&target).unwrap();
+        assert_eq!(downstream.file_keys().collect::<Vec<_>>(), ["K"]);
+        assert_eq!(downstream.file_key("Z"), None);
+
+        let mut atomic_target = PersistedRegistry::new();
+        atomic_target
+            .register::<Counter>(&["X", "Y"], PersistScope::Persisted)
+            .unwrap();
+        let mut overlapping = PersistedRegistry::new();
+        overlapping
+            .register::<Counter>(&["W"], PersistScope::Persisted)
+            .unwrap();
+        overlapping
+            .register::<Counter>(&["X"], PersistScope::Persisted)
+            .unwrap();
+        let refused = atomic_target.import_missing(&overlapping);
+        assert!(matches!(
+            refused,
+            Err(PersistedError::OverlappingKeys {
+                keys: ["X"],
+                existing: ["X", "Y"]
+            })
+        ));
+        assert_eq!(atomic_target.file_keys().collect::<Vec<_>>(), ["X", "Y"]);
     }
 }

@@ -41,13 +41,13 @@ A cell owns a box of a world, and a player who walks out of the box moves to the
 
 The server moves a player between worlds as a snapshot. When the player leaves a world for another dimension or another cell, the old world captures the registered components of the player and despawns the entity, and the new world applies the snapshot to a new entity. The same registry decides what goes into the player file.[^159]
 
-Register the component in the `build` of your plugin with `register_persisted`, and add the plugin with `add_persistence_plugin`. Both come from the trait `PersistedAppExt` of `mcrs_minecraft_engine_shared`:[^pr744]
+Register the component in the `build` of your plugin with `register_persisted` from `PersistedAppExt` of `mcrs_minecraft_engine_shared`, and add the plugin with `add_dimension_plugin` from `AddDimensionPlugins` of `mcrs_minecraft_engine_dimension`:[^pr744]
 
 <Example file="crates/engine/core/mcrs_minecraft_engine_shared/src/persisted_registry.rs" from="pub trait PersistedAppExt" title="PersistedAppExt" />
 
 `register_persisted::<T>(keys, scope)` needs a component with `Serialize` and `Deserialize`, because the snapshot keeps it as NBT under the keys you give. The keys are a static list of top-level keys, the same in the snapshot and in the player file. With one key, the whole value sits under that key. With several keys, the component must serialize to a compound, and each field goes under the key of the same name.
 
-`add_persistence_plugin(plugin)` adds the plugin to the main app and builds a clone of it in every dimension world, so the plugin must be `Clone`. The dimension worlds need the registration to capture and apply the component. The main app needs it because it reads the player file when a player joins, and a key of the file that no registered component claims makes the whole file unreadable. The player then joins empty, and the server never writes over that file.
+`add_dimension_plugin(plugin)` builds a clone of the plugin in every dimension world, so the plugin must be `Clone`. Codecs registered in a dimension plugin reach the host automatically when dimensions build, and codecs registered on the host reach every dimension. The dimension worlds need the registration to capture and apply the component. The main app needs it because it reads the player file when a player joins, and a key of the file that no registered component claims makes the whole file unreadable. The player then joins empty, and the server never writes over that file.
 
 A second registration over the same keys in the same order replaces the first. A registration that shares only some of its keys with an earlier one is refused, and the server logs an error. If the player has no such component when the server captures the snapshot, nothing is stored for it. Applying a snapshot inserts the component and replaces the one the player had.
 
@@ -87,7 +87,7 @@ A test can drive the registry directly. It applies a `PersistedSnapshot` that ho
 
 <Example file="crates/vanilla/server/mcrs_minecraft_server/tests/it/world/persistence.rs" from={"#[test]\nfn an_inventory_crosses_a_dimension_change"} title="Test: an inventory crosses a dimension change" />
 
-After the move, the part of the snapshot that goes to the file in the End holds the same items. For your own component, add your plugin with `add_persistence_plugin`, put your key into the snapshot and compare what comes back. Use `capture_file` for a `Persisted` component and `capture` for a `TravelOnly` one, because only `capture` includes the travel-only keys. The harness `PlayServer` lives in the integration tests of the server crate, as [Test a plugin without a client](/docs/en/plugins/testing/) explains.
+After the move, the part of the snapshot that goes to the file in the End holds the same items. For your own component, add your plugin with `add_dimension_plugin`, put your key into the snapshot and compare what comes back. Use `capture_file` for a `Persisted` component and `capture` for a `TravelOnly` one, because only `capture` includes the travel-only keys. The harness `PlayServer` lives in the integration tests of the server crate, as [Test a plugin without a client](/docs/en/plugins/testing/) explains.
 
 Next: [Test a plugin without a client](/docs/en/plugins/testing/).
 
