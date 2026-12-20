@@ -424,8 +424,18 @@ later, in the block simulation of the tick. Section 10 (DEV-6) states the differ
 The block simulation of the tick applies the block writes of this rule in the same order. Each write
 completes with its cascades before the next write starts. When the server writes a placed block, it
 calculates again each property that the neighbours give, from the state after the earlier writes and
-their cascades. Then the support test of the placed block runs on that state (PLC-SUP-001). If the test
-fails, the server writes the block and then breaks it with its drop.
+their cascades. Then the support test of the placed block runs (PLC-SUP-001). This test reads these
+states:
+
+- at the target position, the placed state, not the block that the placement replaces;
+- at each other position, the state after the earlier writes and their cascades.
+
+If the test fails, the server writes the block and then breaks it with its drop. The support test of
+PLC-ORD-001, step 13, also reads the placed state at the target position. A later shape update reads
+the same predicate with the placed block at the target position (`block-support.md`, SUP-RUN-002). Thus
+a block that passes the test does not break at the next shape update. The reference reads the old block
+at the target position. No vanilla block that a player can place has a support test that reads its own
+position, so the two readings give the same result.
 
 **PLC-TCK-002** (`black_box_confirmed`, semantic, confidence high). After the tick, a placed block of
 `block-connections.md` has the connections that its rules give from the neighbours after the tick. This
@@ -639,6 +649,9 @@ the same tick. `block-connections.md` states which neighbours give a connection.
 holds the tested cases: a fence, a pane, bars, a wall and a gate. The placer and the observer get
 both changes in one `section_blocks_update`. A fence is the tested case for this packet. Stairs take
 their shape from a neighbour, and the neighbour stays.
+
+The connection rules never refuse a placement (CON-RUN-006). A block that `block-connections.md` does
+not state gets no property from it. Its placed state comes only from the other rules of this section.
 
 **PLC-STA-007**. A door or a trapdoor next to a powered block has `powered=true` and `open=true`.
 

@@ -50,6 +50,8 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
   the outline shape when the block at P + U is in the tag `#minecraft:wall_side_shape_override`.
   If not, it is the collision shape. The **bottom area** of a wall lid shape is its face area on its
   bottom face.
+- **Calculated property**: a property of a subject that sections 1 to 4 give. These are the property of
+  each side, `up` of a wall and `in_wall` of a gate.
 - **Line**: the set of connected sides of a wall is a line when it is exactly `W` and `E`, exactly
   `N` and `S`, or all four sides.
 
@@ -59,7 +61,8 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
   wrote the fixture `crates/rules/world/mcrs_minecraft_block_support/tests/fixtures/vanilla/connections.txt`. A
   line of the fixture that starts with `#INVALID` or `#UNSTABLE` is void; the text in brackets gives
   the reason and the valid repeat. E13 wrote the trace
-  `tools/mcrs_minecraft_probe/traces/block_same_tick.json`.
+  `tools/mcrs_minecraft_probe/traces/block_same_tick.json`. E14 wrote the trace
+  `tools/mcrs_minecraft_probe/traces/block_set_properties.json`.
 
   Each row of the fixture is one step: `<case> | <op> | <expect>`. Consecutive rows with the same
   case share one world, and each case starts with air at each position. The operation is a
@@ -224,16 +227,58 @@ axis, and a wall at P + U or P + D keep `in_wall` false. With walls at both side
 ## 5. When a connection is calculated
 
 **CON-RUN-001** (`black_box_confirmed`, semantic, confidence high). A set of a subject with
-`setblock` calculates each side that the command does not give, from the neighbours at that time. A
-side that the command gives stays as given. A set with `strict` calculates no side.
+`setblock` and without `strict` writes this state at P:
 
-Observed (fixture, sections 2.1 and F7): `oak_fence` with no properties next to stone gets
-`east=true`; `oak_fence[east=false]` next to stone keeps `east=false`; `oak_fence[north=true]` with
-nothing at the north keeps `north=true`; `oak_fence` with `strict` next to stone keeps `east=false`.
+1. Each property that the command lists has the value of the command. This is true for each property
+   of the subject, for example a side, `up`, `in_wall`, `waterlogged`, `facing` and `open`.
+2. Each calculated property that the command does not list has the value that sections 1 to 4 give
+   from the neighbours at that time. This calculation does not read the listed calculated properties.
+   It reads the listed values of the other properties, for example `facing` of a gate.
+3. Each other property has its default value.
+
+A listed value of a calculated property stays only until a shape update reaches P (CON-RUN-002,
+CON-RUN-003). The set itself can cause such an update. The set makes shape updates around P
+(`block-simulation.md`, note "Block changes by commands"). A neighbour that changes because of these
+updates makes a shape update back to P. Thus a listed side does not stay when its neighbour connects
+to P because of the set. No shape update changes a property that is not calculated, for example
+`waterlogged`.
+
+A set with `strict` calculates no property. Each listed property has its value, and each other
+property has its default value. The set makes no shape update.
+
+Observed (fixture, sections 2.1, F6, F7 and I, and E14):
+
+- Stone does not change when a subject is set next to it. Thus `oak_fence` with no properties next to
+  stone gets `east=true`, and `oak_fence[east=false]` next to stone keeps `east=false`.
+- `oak_fence[north=true]` with nothing at the north keeps `north=true`. `oak_fence` with `strict` next
+  to stone keeps `east=false`.
+- With stone at `E` and `W`, `cobblestone_wall[east=none]` gets `east=none`, `west=low` and `up=false`.
+  The `up` value comes from the calculated sides `E` and `W`, not from the listed side.
+  `cobblestone_wall[up=true]` gets `east=low`, `west=low` and `up=true`.
+- `cobblestone_wall[up=false]` with no neighbours keeps `up=false`. `oak_fence_gate[facing=north,in_wall=true]`
+  with no wall next to it keeps `in_wall=true`.
+- Section I: a wall at P + U keeps its listed `up`. The wall at P changes and makes a shape update from
+  `D`, which changes no wall (CON-WALL-004).
+- With walls at `E` and `W`, the walls connect to P because of the set. `cobblestone_wall[east=none]`
+  and `cobblestone_wall[up=true]` get `east=low`, `west=low` and `up=false`.
+  `oak_fence_gate[facing=north,in_wall=false]` gets `in_wall=true`. With a wall at `E` only,
+  `cobblestone_wall[east=tall]` gets `east=low` and `up=true`.
+- With walls at `E` and `W`, `oak_fence_gate[facing=east]` gets `in_wall=false`. The calculation reads
+  the listed `facing`.
+- `oak_fence` at `E` has `west=false`, and `oak_fence[east=false]` at P gets `east=true`. When
+  `oak_fence[west=true]` at `E` comes from a `strict` set, it does not change, and P keeps `east=false`.
+- `oak_fence[waterlogged=true]` and `glass_pane[waterlogged=true]` next to stone, and
+  `cobblestone_wall[waterlogged=true]` between walls, keep `waterlogged=true`. Their sides connect.
 
 **CON-RUN-006** (`black_box_confirmed`, semantic, confidence high). A placement by a player
-calculates each side and `in_wall` of the placed subject from the neighbours at that time. The result
-is the result of a set without `strict` and with no properties (CON-RUN-001).
+calculates each calculated property of the placed subject from the neighbours at that time. The values
+are the values of a set without `strict` that lists no calculated property (CON-RUN-001). The other
+properties come from `block-placing.md`, section 7, for example `facing` of a gate and `waterlogged`
+(PLC-STA-005).
+
+The rules of this document never refuse a placement. Each combination of neighbours gives a state of
+the subject. A placed block that is not a subject gets no property from this document, and its state
+comes only from `block-placing.md`.
 
 A placement is a set, so each neighbour gets a shape update in the same tick (PLC-STA-006). Thus the
 neighbour calculates its side to P again, as CON-RUN-002 states. The placed subject and a subject
@@ -320,10 +365,12 @@ None.
 
 Use a vanilla server of the game version of `assets/minecraft/version.json`, with
 `online-mode=false` and `level-type=minecraft:flat`, in creative mode. E1 to E8, E10 and E12 send
-commands to the console only. E9 and E11 also need one scripted client of `tools/mcrs_minecraft_probe`,
+commands to the console only. E14 joins one client of `tools/mcrs_minecraft_probe` and sends commands to
+the console only. E9 and E11 also need one scripted client of `tools/mcrs_minecraft_probe`,
 and E13 needs two. The scenario of E9, E11 and E12 is
 `tools/mcrs_minecraft_probe/scenarios/block_connections.json`. The scenario of E13 is
-`tools/mcrs_minecraft_probe/scenarios/block_same_tick.json`.
+`tools/mcrs_minecraft_probe/scenarios/block_same_tick.json`. The scenario of E14 is
+`tools/mcrs_minecraft_probe/scenarios/block_set_properties.json`.
 
 Set each block with `setblock` without `strict`, except where a step states `strict`. A `strict` set
 calculates no side of the subject and sends no shape update to the neighbours. Read each property with
@@ -345,9 +392,10 @@ subject, the step and the full state.
 | E11 | Set air, stone, `cobblestone_wall`, `oak_fence` or `glass_pane` at P + E. Put the client in reach with yaw 180. Place the subject at P with the face up of the block at P + D. Record the subject and the block at P + E. Do it with `oak_fence`, `glass_pane`, `iron_bars`, `cobblestone_wall` and `oak_fence_gate`. |
 | E12 | Set `cobblestone_wall` at P with walls at `E` and `W`. Change the block at P + U with a `strict` set. Then set a block at P + N, or remove the wall at P + E. Record the wall at P after each step. |
 | E13 | Freeze the game with `tick freeze`. Check that the game is frozen before and after each sequence of requests. Set stone at P + E. Send a break of the stone and a placement of `oak_fence` at P without a pause. Use one client, then two clients, in both orders. Put `oak_fence` at P + W in these cases. Then put a torch or `snow[layers=8]` on the stone, and place the fence next to it. Then break the stone under `snow[layers=8]` and place a torch on the snow. Place a torch on stone and break the stone. Record the blocks and the item entities. |
+| E14 | Set the neighbours of P without `strict`, or with `strict` where the case states it. Then set the subject at P with some properties listed. Use stone at `E` and `W`, walls at `E` and `W`, a wall at `E`, a fence at `E`, and no neighbour. Do it with `cobblestone_wall`, `oak_fence_gate`, `oak_fence` and `glass_pane`. Record each listed and each calculated property. |
 
 The fixture holds the records of each experiment. Section I holds E3 with the powered gate, E6 with
-`honey_block`, E8 and E10. Section J holds E9, E11 and E12. The trace of E13 holds its records.
+`honey_block`, E8 and E10. Section J holds E9, E11 and E12. The traces of E13 and E14 hold their records.
 
 ## 9. Intentional deviations
 
