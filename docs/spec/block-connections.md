@@ -60,6 +60,14 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
   line of the fixture that starts with `#INVALID` or `#UNSTABLE` is void; the text in brackets gives
   the reason and the valid repeat. E13 wrote the trace
   `tools/mcrs_minecraft_probe/traces/block_same_tick.json`.
+
+  Each row of the fixture is one step: `<case> | <op> | <expect>`. Consecutive rows with the same
+  case share one world, and each case starts with air at each position. The operation is a
+  `/setblock` (`init`, `set`, `strict` or `remove`), a placement by a player (`place`), the opening of
+  a container by a player (`open`) or a number of game ticks (`wait`). The expectation lists states
+  at offsets from P, for example `P=oak_fence[east=true,...]` or `E=stone`. The header of the fixture
+  gives the full grammar. A line that starts with `## ` starts a section of the fixture, and this
+  document cites the sections.
 - `derived`: a consequence of other rules of this document. No record shows it on its own.
 - `design`: a choice of mcrs. The rule states the reason.
 - `unresolved`: not decided. Section 7 collects these items.
@@ -334,7 +342,7 @@ subject, the step and the full state.
 | E10 | Do E1 with `oxidized_copper_bars` and `waxed_copper_bars` as the candidate and as the subject, and with `tuff_wall` as the subject. |
 | E11 | Set air, stone, `cobblestone_wall`, `oak_fence` or `glass_pane` at P + E. Put the client in reach with yaw 180. Place the subject at P with the face up of the block at P + D. Record the subject and the block at P + E. Do it with `oak_fence`, `glass_pane`, `iron_bars`, `cobblestone_wall` and `oak_fence_gate`. |
 | E12 | Set `cobblestone_wall` at P with walls at `E` and `W`. Change the block at P + U with a `strict` set. Then set a block at P + N, or remove the wall at P + E. Record the wall at P after each step. |
-| E13 | Freeze the game with `tick freeze`. Set stone at P + E. Send a break of the stone and a placement of `oak_fence` at P without a pause. Use one client, then two clients, in both orders. Put `oak_fence` at P + W in these cases. Then put a torch or `snow[layers=8]` on the stone, and place the fence next to it. Then break the stone under `snow[layers=8]` and place a torch on the snow. Place a torch on stone and break the stone. Record the blocks and the item entities. |
+| E13 | Freeze the game with `tick freeze`. Check that the game is frozen before and after each sequence of requests. Set stone at P + E. Send a break of the stone and a placement of `oak_fence` at P without a pause. Use one client, then two clients, in both orders. Put `oak_fence` at P + W in these cases. Then put a torch or `snow[layers=8]` on the stone, and place the fence next to it. Then break the stone under `snow[layers=8]` and place a torch on the snow. Place a torch on stone and break the stone. Record the blocks and the item entities. |
 
 The fixture holds the records of each experiment. Section I holds E3 with the powered gate, E6 with
 `honey_block`, E8 and E10. Section J holds E9, E11 and E12. The trace of E13 holds its records.

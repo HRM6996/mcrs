@@ -72,7 +72,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13a_read",
@@ -156,7 +168,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13b_read",
@@ -287,7 +311,19 @@
       ],
       "swing_bytes": {
         "canonical": true
-      }
+      },
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13c_read",
@@ -423,7 +459,19 @@
       ],
       "swing_bytes": {
         "canonical": true
-      }
+      },
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13c2_read",
@@ -513,7 +561,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13d_read",
@@ -594,7 +654,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13e_read",
@@ -675,7 +747,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13f_read",
@@ -753,7 +837,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13f0_read",
@@ -826,7 +922,19 @@
           "disconnects": []
         }
       },
-      "swings": []
+      "swings": [],
+      "checkpoints": [
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        },
+        {
+          "game_ticks": {
+            "ticks": 0
+          }
+        }
+      ]
     },
     {
       "id": "e13g_read",

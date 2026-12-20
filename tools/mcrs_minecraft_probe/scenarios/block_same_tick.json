@@ -47,6 +47,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "player_action": {
               "client": "conntickplacea",
               "status": "start_destroy_block",
@@ -69,6 +74,11 @@
               ],
               "face": "up",
               "sequence": 41
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -128,6 +138,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "use_item_on": {
               "client": "conntickplaceb",
               "hand": "main",
@@ -150,6 +165,11 @@
                 2
               ],
               "face": "up"
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -221,6 +241,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "player_action": {
               "client": "conntickbreakc",
               "status": "start_destroy_block",
@@ -243,6 +268,11 @@
               ],
               "face": "up",
               "sequence": 43
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -318,6 +348,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "use_item_on": {
               "client": "conntickplacec2",
               "hand": "main",
@@ -340,6 +375,11 @@
                 2
               ],
               "face": "up"
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -404,6 +444,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "player_action": {
               "client": "conntickplaced",
               "status": "start_destroy_block",
@@ -426,6 +471,11 @@
               ],
               "face": "up",
               "sequence": 45
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -482,6 +532,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "player_action": {
               "client": "conntickplacee",
               "status": "start_destroy_block",
@@ -504,6 +559,11 @@
               ],
               "face": "up",
               "sequence": 46
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -559,6 +619,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "player_action": {
               "client": "conntickplacef",
               "status": "start_destroy_block",
@@ -581,6 +646,11 @@
               ],
               "face": "up",
               "sequence": 47
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -635,6 +705,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "use_item_on": {
               "client": "conntickplacef0",
               "hand": "main",
@@ -645,6 +720,11 @@
               ],
               "face": "up",
               "sequence": 49
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]
@@ -692,6 +772,11 @@
       "sequence": {
         "steps": [
           {
+            "advance_ticks": {
+              "ticks": 0
+            }
+          },
+          {
             "use_item_on": {
               "client": "conntickplaceg",
               "hand": "main",
@@ -714,6 +799,11 @@
                 2
               ],
               "face": "up"
+            }
+          },
+          {
+            "advance_ticks": {
+              "ticks": 0
             }
           }
         ]

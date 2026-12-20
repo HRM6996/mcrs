@@ -417,17 +417,26 @@ A placement reads the positions of PLC-LOD-001 after these block writes:
 - each position that an earlier placement of this tick sets: the target position, and the other part
   of a block with two parts (section 8).
 
-The placement does not read the cascades of these writes. For example, a torch on a block that a break
-request of this tick removes stays in the state that the placement reads. The cascade removes the torch
-later in the same tick. Section 10 (DEV-6) states the difference of the reference.
+The placement does not read the cascades of these writes. For example, a torch stands on a block that a
+break request of this tick removes. The placement reads the torch, because the cascade of the break runs
+later, in the block simulation of the tick. Section 10 (DEV-6) states the difference of the reference.
+
+The block simulation of the tick applies the block writes of this rule in the same order. Each write
+completes with its cascades before the next write starts. When the server writes a placed block, it
+calculates again each property that the neighbours give, from the state after the earlier writes and
+their cascades. Then the support test of the placed block runs on that state (PLC-SUP-001). If the test
+fails, the server writes the block and then breaks it with its drop.
 
 **PLC-TCK-002** (`black_box_confirmed`, semantic, confidence high). After the tick, a placed block of
 `block-connections.md` has the connections that its rules give from the neighbours after the tick. This
 is also true when a cascade of an earlier write changes a neighbour after the placement reads it. Each
 neighbour of the placed block also has the connections that its rules give after the tick.
 
-Observed (`block-connections.md`, E13). Stone is at P + E. The game is frozen, so no tick runs between
-the requests. The subject is `oak_fence` at P:
+Observed (`block-connections.md`, E13). Stone is at P + E. The game is frozen, so game time does not
+advance, and no block tick, fluid tick or random tick runs between the requests (SIM-TICK-002,
+SIM-TICK-004). The experiment does not record the server tick of each request. The result does not
+need one server tick, because the reference completes each request with its cascades before the next
+request (DEV-6). The subject is `oak_fence` at P:
 
 - One player breaks the stone and then places the fence. The fence gets `east=false`. An `oak_fence`
   at P + W gets `east=true`.
@@ -758,12 +767,14 @@ checks the sequence, so BRK-SEQ-005 breaks the block. Experiment E46.
     The snow breaks, and the reference refuses the torch. No item drops. Without the break, the torch
     stands on the snow.
   - One player places a torch on stone and then breaks the stone. The torch breaks and drops one item.
-- **Reason**: the requests of a tick do not run the cascades of other requests. The cascades of all
-  requests run after the requests, in the block simulation of the tick. PLC-TCK-002 keeps each
-  connection equal to the reference. Requests of two players in one tick are a race also in the
+- **Reason**: a request of a tick does not run the cascades of other requests. The block simulation of
+  the tick applies the writes of all requests, each with its cascades. The server writes a placed block
+  from the state at write time, so PLC-TCK-002 keeps each connection equal to the reference. Requests of two players in one tick are a race also in the
   reference, so a player cannot depend on their order.
-- **Visible to the client**: yes, rarely. In the first case, mcrs places the torch on the snow. The
-  cascade then breaks the snow and the torch, and the torch drops one item. In the second case, mcrs
+- **Visible to the client**: yes, rarely. In the first case, mcrs accepts the torch, because the
+  placement reads the snow. The block simulation then applies the break with its cascade, and the snow
+  breaks. Then mcrs writes the torch. The support test of the torch fails, so the torch breaks at once
+  and drops one item (PLC-TCK-001). In the second case, mcrs
   breaks the stone first. The position of the stone is then replaceable (PLC-TGT-001), so the torch goes
   to that position. In normal play, this needs a placement and a break of the same block or of its
   support in one tick.
