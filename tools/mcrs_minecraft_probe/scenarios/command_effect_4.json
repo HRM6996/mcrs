@@ -1,0 +1,85 @@
+{
+  "target": {
+    "operators": [
+      "effectspecopera"
+    ]
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "join": "effectspecopera"
+    },
+    {
+      "id": "prepare",
+      "console": {
+        "lines": [
+          "difficulty peaceful",
+          "effect clear @a"
+        ]
+      }
+    },
+    {
+      "id": "give-hide",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed 10 2 true"
+      }
+    },
+    {
+      "id": "read-hide",
+      "command": {
+        "client": "effectspecopera",
+        "line": "data get entity @s active_effects"
+      }
+    },
+    {
+      "id": "give-instant-1000",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:instant_health 1000"
+      }
+    },
+    {
+      "id": "read-instant",
+      "command": {
+        "client": "effectspecopera",
+        "line": "data get entity @s active_effects"
+      }
+    },
+    {
+      "id": "clear",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @s"
+      }
+    },
+    {
+      "id": "give-default",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:luck"
+      }
+    },
+    {
+      "id": "give-default-instant",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:saturation infinite"
+      }
+    },
+    {
+      "id": "give-inf",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:haste infinite 3"
+      }
+    },
+    {
+      "id": "read-default",
+      "command": {
+        "client": "effectspecopera",
+        "line": "data get entity @s active_effects"
+      }
+    }
+  ]
+}

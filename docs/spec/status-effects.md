@@ -552,7 +552,7 @@ in a loaded dimension. A player that leaves with the duration `d` rejoins with `
 | Subject | Reason |
 |---------|--------|
 | the effects of a beacon, a conduit, a potion item, an arrow, a suspicious stew, a golden apple and a totem of undying | items and blocks that give effects are other domains |
-| the commands `effect give` and `effect clear`, except the instant duration in EFX-ACT-004 | another document |
+| the commands `effect give` and `effect clear` | `command-effect.md` states them. Its rule CMD-EFF-004 states the duration of an instant effect that EFX-ACT-004 cites |
 | the effects `nausea`, `blindness`, `darkness`, `night_vision`, `glowing`, `levitation`, `slow_falling`, `jump_boost` motion, `haste` mining speed, `conduit_power`, `dolphins_grace`, `bad_omen`, `trial_omen`, `raid_omen`, `hero_of_the_village`, `wind_charged`, `weaving`, `oozing`, `infested`, `freezing` | these effects act in the client or in a later domain; this document only keeps the effect and its modifier. `entity-physics.md`, PHY-ATT-004, states the effects that the motion reads |
 | the natural regeneration, the food level and the exhaustion rules | `hunger.md` states them |
 | the advancement trigger that fires when the effects of a player change | advancements are another domain |
