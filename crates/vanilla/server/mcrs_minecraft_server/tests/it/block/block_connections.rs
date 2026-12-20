@@ -1,7 +1,7 @@
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
+use mcrs_minecraft_block_support::SupportAndConnections;
 use mcrs_minecraft_core::{Direction, Versioned};
 use mcrs_minecraft_engine_block::BlockRules;
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
@@ -195,8 +195,6 @@ fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
     let (mut server, placer, ground) = placer_in(app, on_the_ground);
     let world = server.world();
     world.remove_resource::<mcrs_minecraft_item_table::ItemTable>();
-    world.remove_resource::<BlockConnections>();
-    world.remove_resource::<BlockSupport>();
     world.remove_resource::<BlockRules<SupportAndConnections>>();
     world
         .resource_mut::<Versioned<RegistrySnapshot>>()
@@ -204,8 +202,6 @@ fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
     ticks(&mut server, 2);
 
     let world = server.world();
-    assert!(world.contains_resource::<BlockConnections>());
-    assert!(world.contains_resource::<BlockSupport>());
     assert!(world.contains_resource::<BlockRules<SupportAndConnections>>());
     world.insert_resource(test_item_table());
 

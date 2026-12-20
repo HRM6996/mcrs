@@ -11,7 +11,6 @@ doctest = false
 workspace = true
 
 [dependencies]
-bevy_ecs = { workspace = true, optional = true }
 fixedbitset.workspace = true
 mcrs_minecraft_block.workspace = true
 mcrs_minecraft_block_behaviour.workspace = true
@@ -23,9 +22,6 @@ mcrs_minecraft_resource.workspace = true
 mcrs_minecraft_voxel_shape.workspace = true
 mcrs_minecraft_resource_id.workspace = true
 mcrs_voxel.workspace = true
-
-[features]
-bevy = ["dep:bevy_ecs"]
 
 [dev-dependencies]
 glam.workspace = true

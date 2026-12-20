@@ -19,7 +19,6 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 use crate::face_test;
 
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct BlockSupport {
     subjects: Box<[Option<Subject>]>,
     programs: Vec<Program>,

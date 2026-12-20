@@ -7,11 +7,11 @@ use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_key::block_keys::Block;
-use mcrs_minecraft_block_support::{BlockConnections, BlockSupport};
+use mcrs_minecraft_block_support::SupportAndConnections;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, UseItemOnRequest, block_state, eye_position, in_reach, reach,
+    BlockBreakSet, BlockRules, UseItemOnRequest, block_state, eye_position, in_reach, reach,
 };
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
@@ -109,8 +109,7 @@ fn place_blocks(
     stacks: Stacks,
     world: WorldView,
     definitions: Option<Res<Blocks>>,
-    support: Option<Res<BlockSupport>>,
-    connections: Option<Res<BlockConnections>>,
+    rules: Option<Res<BlockRules<SupportAndConnections>>>,
     items: Option<Res<Items>>,
     adventure: AdventureRules,
     mut packets: MessageWriter<OutboundPlayerPacket>,
@@ -170,9 +169,7 @@ fn place_blocks(
                 },
             };
         let adjacent = clicked + request.face.normal();
-        let Some(clicked_state) = block_at(&placed, clicked) else {
-            continue;
-        };
+        let clicked_state = block_at(&placed, clicked);
         let adjacent_state = block_at(&placed, adjacent);
         let held_stack = match request.hand {
             Hand::Main => selected.map(|selected| usize::from(selected.0)),
@@ -194,65 +191,67 @@ fn place_blocks(
             })
         });
         let teleporting = teleport.is_some_and(|teleport| teleport.pending().is_some());
-        let placement = held.filter(|_| !teleporting).and_then(|held_item| {
-            let placer = Placer {
-                mode: mode.0,
-                op_level: op_level.map_or(0, |level| level.clamped()),
-                held: held_item.block,
-                body: body_of(transform, dimensions),
-                can_place_on: mode.0 != GameMode::Adventure
-                    || adventure.allows(
-                        &stacks,
-                        held_item.stack,
-                        &definitions,
-                        Clicked {
-                            dimension: dimension.0,
-                            pos: clicked,
-                            state: clicked_state,
-                            entity_current: !placed.contains_key(&clicked),
-                        },
-                    ),
-            };
-            let click = Click {
-                face: request.face,
-                cursor_y: request.cursor.y,
-                yaw: transform.rotation.yaw(),
-                pitch: transform.rotation.pitch(),
-            };
-            let others = bodies
-                .iter()
-                .filter(|(_, mode, ..)| mode.0 != GameMode::Spectator)
-                .map(|(transform, _, body)| body_of(transform, body.dimensions()));
-            let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
-            let resolve = |pos, state| {
-                let mut unavailable = false;
-                let mut read = |at| {
-                    if let Some(neighbour) = block_at(&placed, at) {
-                        neighbour
-                    } else {
-                        unavailable = true;
-                        void_air
-                    }
+        let placement = held.filter(|_| !teleporting).zip(clicked_state).and_then(
+            |(held_item, clicked_state)| {
+                let placer = Placer {
+                    mode: mode.0,
+                    op_level: op_level.map_or(0, |level| level.clamped()),
+                    held: held_item.block,
+                    body: body_of(transform, dimensions),
+                    can_place_on: mode.0 != GameMode::Adventure
+                        || adventure.allows(
+                            &stacks,
+                            held_item.stack,
+                            &definitions,
+                            Clicked {
+                                dimension: dimension.0,
+                                pos: clicked,
+                                state: clicked_state,
+                                entity_current: !placed.contains_key(&clicked),
+                            },
+                        ),
                 };
-                let state = connections
-                    .as_deref()
-                    .map_or(state, |c| c.initial_state(state, pos, &mut read));
-                let stayed = support
-                    .as_deref()
-                    .is_none_or(|s| s.can_stay(state, pos, &mut read));
-                drop(read);
-                (stayed && !unavailable).then_some(state)
-            };
-            place(
-                &definitions,
-                &placer,
-                &click,
-                spots,
-                resolve,
-                others,
-                heights,
-            )
-        });
+                let click = Click {
+                    face: request.face,
+                    cursor_y: request.cursor.y,
+                    yaw: transform.rotation.yaw(),
+                    pitch: transform.rotation.pitch(),
+                };
+                let others = bodies
+                    .iter()
+                    .filter(|(_, mode, ..)| mode.0 != GameMode::Spectator)
+                    .map(|(transform, _, body)| body_of(transform, body.dimensions()));
+                let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
+                let resolve = |pos, state| {
+                    let mut unavailable = false;
+                    let mut read = |at| {
+                        if let Some(neighbour) = block_at(&placed, at) {
+                            neighbour
+                        } else {
+                            unavailable = true;
+                            void_air
+                        }
+                    };
+                    let state = rules.as_deref().map_or(state, |rules| {
+                        rules.0.connections.initial_state(state, pos, &mut read)
+                    });
+                    let stayed = rules
+                        .as_deref()
+                        .is_none_or(|rules| rules.0.support.can_stay(state, pos, &mut read));
+                    drop(read);
+                    (stayed && !unavailable).then_some(state)
+                };
+                place(
+                    &definitions,
+                    &placer,
+                    &click,
+                    spots,
+                    resolve,
+                    others,
+                    heights,
+                )
+            },
+        );
         if placement.is_none()
             && (held.is_some() || ignites)
             && at_limit(request.face, clicked.y, heights)

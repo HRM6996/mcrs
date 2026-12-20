@@ -11,7 +11,7 @@ use mcrs_minecraft_block_predicate::fluid_state::FluidState;
 use mcrs_minecraft_block_predicate::provider::DirectBlockStateProvider;
 use mcrs_minecraft_block_predicate::state_properties::StatePropertiesPredicate;
 use mcrs_minecraft_chunk::VoxelId;
-use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_core::{Direction, SideHeight};
 use mcrs_minecraft_registries::{IdSet, KeySet, Named, Registries, Resolve, Tags};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, TagKey, TagKeyBuf};
 use mcrs_minecraft_resource_id::Id;
@@ -28,7 +28,7 @@ use mcrs_minecraft_worldgen_feature::placer::{
 use mcrs_minecraft_worldgen_key::registry_keys::Biome;
 use mcrs_minecraft_worldgen_template_place::block_mask;
 use mcrs_minecraft_worldgen_tree_place::mossy_carpet::{
-    CarpetShape, MossyCarpetStates, SHAPE_COUNT, WallSide,
+    CarpetShape, MossyCarpetStates, SHAPE_COUNT,
 };
 use mcrs_minecraft_worldgen_tree_place::tables::{
     BlockTables, DoublePlant, MushroomFaces, Waterlogging,
@@ -98,19 +98,19 @@ fn mossy_carpet_states(resolver: &Resolver<'_>) -> Compiled<Option<MossyCarpetSt
     const BLOCK: Block = Block::PaleMossCarpet;
     const FACES: [&str; 4] = ["north", "east", "south", "west"];
 
-    let text = |side: WallSide| match side {
-        WallSide::None => "none",
-        WallSide::Low => "low",
-        WallSide::Tall => "tall",
+    let text = |side: SideHeight| match side {
+        SideHeight::None => "none",
+        SideHeight::Low => "low",
+        SideHeight::Tall => "tall",
     };
 
     let mut by_shape = [VoxelId::default(); SHAPE_COUNT];
     let mut by_state = FxHashMap::default();
     for index in 0..SHAPE_COUNT {
         let side = |place: u32| match index / 3usize.pow(place) % 3 {
-            0 => WallSide::None,
-            1 => WallSide::Low,
-            _ => WallSide::Tall,
+            0 => SideHeight::None,
+            1 => SideHeight::Low,
+            _ => SideHeight::Tall,
         };
         let base = index >= SHAPE_COUNT / 2;
         let shape = CarpetShape {

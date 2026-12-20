@@ -1,6 +1,7 @@
 use bevy_app::{App, FixedFirst, Plugin, SubApp};
-use bevy_ecs::prelude::{Commands, Res, resource_changed};
-use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::prelude::{Commands, Res, resource_added, resource_changed, resource_exists};
+use bevy_ecs::schedule::common_conditions::not;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_core::Versioned;
@@ -62,6 +63,17 @@ fn bake_drops(
     })
 }
 
+fn bake_rules(blocks: &Blocks, registries: &Registries) -> SupportAndConnections {
+    let (support, issues) = BlockSupport::bake(blocks, registries);
+    for issue in &issues {
+        tracing::warn!("{issue}");
+    }
+    SupportAndConnections {
+        support,
+        connections: BlockConnections::bake(blocks, registries),
+    }
+}
+
 fn rebuild_drop_rules(
     blocks: Option<Res<Blocks>>,
     registries: Option<Res<CurrentRegistries>>,
@@ -71,17 +83,7 @@ fn rebuild_drop_rules(
     let (Some(blocks), Some(registries)) = (blocks, registries) else {
         return;
     };
-    let (support, issues) = BlockSupport::bake(&blocks, &registries);
-    for issue in &issues {
-        tracing::warn!("{issue}");
-    }
-    let connections = BlockConnections::bake(&blocks, &registries);
-    commands.insert_resource(support.clone());
-    commands.insert_resource(connections.clone());
-    commands.insert_resource(BlockRules(SupportAndConnections {
-        support,
-        connections,
-    }));
+    commands.insert_resource(BlockRules(bake_rules(&blocks, &registries)));
     let Some(items) = items else {
         return;
     };
@@ -100,43 +102,40 @@ fn rebuild_drop_rules(
 fn add_loot_rules(sub_app: &mut SubApp) {
     sub_app.add_systems(
         FixedFirst,
-        rebuild_drop_rules.run_if(resource_changed::<Versioned<RegistrySnapshot>>),
+        rebuild_drop_rules.run_if(
+            resource_changed::<Versioned<RegistrySnapshot>>
+                .and_then(not(resource_added::<Versioned<RegistrySnapshot>>))
+                .or_else(not(resource_exists::<BlockRules<SupportAndConnections>>)),
+        ),
     );
     let world = sub_app.world();
-    let parts = (
+    let (Some(blocks), Some(registries)) = (
         world.get_resource::<Blocks>(),
         world.get_resource::<CurrentRegistries>(),
-        world.get_resource::<ItemTable>(),
-    );
-    let (Some(blocks), Some(registries), Some(items)) = parts else {
+    ) else {
         tracing::warn!("the dimension world has no registries; its blocks drop nothing");
         sub_app.add_plugins(BlockSimulationPlugin::new(InertBlocks, InertBlocks));
         return;
     };
-    let baked = match bake_drops(blocks, registries, items) {
-        Ok(baked) => baked,
-        Err(error) => {
-            tracing::error!("{error}; the blocks drop nothing");
-            sub_app.add_plugins(BlockSimulationPlugin::new(InertBlocks, InertBlocks));
-            return;
+    let rules = bake_rules(blocks, registries);
+    let baked = world
+        .get_resource::<ItemTable>()
+        .map(|items| bake_drops(blocks, registries, items));
+    match baked {
+        Some(Ok(baked)) => {
+            for issue in &baked.issues {
+                tracing::error!("{issue}");
+            }
+            sub_app.world_mut().insert_resource(baked.loot);
+            sub_app.add_plugins(BlockSimulationPlugin::new(rules, baked.drops));
         }
-    };
-    for issue in &baked.issues {
-        tracing::error!("{issue}");
+        Some(Err(error)) => {
+            tracing::error!("{error}; the blocks drop nothing");
+            sub_app.add_plugins(BlockSimulationPlugin::new(rules, InertBlocks));
+        }
+        None => {
+            tracing::warn!("the dimension world has no item table; its blocks drop nothing");
+            sub_app.add_plugins(BlockSimulationPlugin::new(rules, InertBlocks));
+        }
     }
-    let (support, issues) = BlockSupport::bake(blocks, registries);
-    for issue in &issues {
-        tracing::warn!("{issue}");
-    }
-    let connections = BlockConnections::bake(blocks, registries);
-    sub_app.world_mut().insert_resource(baked.loot);
-    sub_app.world_mut().insert_resource(support.clone());
-    sub_app.world_mut().insert_resource(connections.clone());
-    sub_app.add_plugins(BlockSimulationPlugin::new(
-        SupportAndConnections {
-            support,
-            connections,
-        },
-        baked.drops,
-    ));
 }

@@ -114,6 +114,8 @@ struct Seq {
     gate_fence: BlockStateId,
     trap_fence: BlockStateId,
     replace_fence: BlockStateId,
+    wall_update: BlockStateId,
+    wall_around: Vec<(Direction, BlockStateId)>,
 }
 
 fn check_subject_line(
@@ -264,6 +266,83 @@ fn check_special_subject_line(
     } else {
         panic!("L{line_id}: {head} | {middle}");
     }
+}
+
+fn check_player_line(line_id: usize, head: &str, parts: &[&str], seq: &mut Seq) -> bool {
+    use Direction::{East, North, Up, West};
+    let (air, stone, wall) = (BlockStateId::AIR, state("stone"), state("cobblestone_wall"));
+    if head == "wall update" {
+        let (_, text) = part(parts, 1, line_id)
+            .split_once(": ")
+            .unwrap_or_else(|| panic!("L{line_id}: case"));
+        let set = |around: &mut Vec<(Direction, BlockStateId)>, side, block| {
+            around.retain(|(d, _)| *d != side);
+            around.push((side, block));
+        };
+        let around = &mut seq.wall_around;
+        match text {
+            "walls east,west" | "walls east,west, stone above" => {
+                *around = vec![(East, wall), (West, wall)];
+                if text.ends_with("stone above") {
+                    around.push((Up, stone));
+                }
+                seq.wall_update = init(wall, around);
+            }
+            "then stone above (strict)" => set(around, Up, stone),
+            "then air above (strict)" => set(around, Up, air),
+            "then cobblestone_wall north" | "then stone north" => {
+                let block = if text == "then stone north" {
+                    stone
+                } else {
+                    wall
+                };
+                set(around, North, block);
+                seq.wall_update = update(seq.wall_update, North, block, around);
+            }
+            "then east wall removed" => {
+                set(around, East, air);
+                seq.wall_update = update(seq.wall_update, East, air, around);
+            }
+            other => panic!("L{line_id}: {other}"),
+        }
+        assert_eq!(
+            describe(seq.wall_update),
+            part(parts, 2, line_id),
+            "L{line_id}"
+        );
+    } else if let Some(name) = head.strip_prefix("place ") {
+        let candidate = part(parts, 1, line_id).trim_start_matches("east: ");
+        let candidate = state(first_token(candidate));
+        let placed = init(state(name), &[(East, candidate)]);
+        assert_eq!(
+            describe(placed),
+            part(parts, 2, line_id),
+            "L{line_id} placed"
+        );
+        let after =
+            WORLD
+                .1
+                .update_after_neighbour(candidate, P + East.normal(), West, placed, |pos| {
+                    if pos == P { placed } else { air }
+                });
+        assert_eq!(
+            describe(after),
+            part(parts, 3, line_id).trim_start_matches("east "),
+            "L{line_id} neighbour"
+        );
+    } else if let Some(name) = head.strip_prefix("open ") {
+        let candidate = state(first_token(
+            part(parts, 1, line_id).trim_start_matches("east: "),
+        ));
+        assert_eq!(
+            describe(init(state(name), &[(East, candidate)])),
+            part(parts, 2, line_id),
+            "L{line_id}"
+        );
+    } else {
+        return false;
+    }
+    true
 }
 
 fn check_gate_line(line_id: usize, head: &str, parts: &[&str]) {
@@ -464,6 +543,8 @@ fn vanilla_connections_fixture_matches_specification() {
         gate_fence: fence,
         trap_fence: fence,
         replace_fence: fence,
+        wall_update: state("cobblestone_wall"),
+        wall_around: Vec::new(),
     };
     let mut checked = 0usize;
     for (line_no, raw) in FIXTURE.lines().enumerate() {
@@ -483,6 +564,10 @@ fn vanilla_connections_fixture_matches_specification() {
         }
         let parts: Vec<&str> = line.split(" | ").collect();
         let head = part(&parts, 0, line_id);
+        if check_player_line(line_id, head, &parts, &mut seq) {
+            checked += 1;
+            continue;
+        }
         if let Some(subject_name) = (head != "wall column")
             .then(|| {
                 head.strip_prefix("fence ")
@@ -501,60 +586,4 @@ fn vanilla_connections_fixture_matches_specification() {
         checked += 1;
     }
     assert!(checked > 1500, "only checked {checked} fixture lines");
-}
-
-#[test]
-fn honey_override_and_e8_stacked_wall_order() {
-    use Direction::{East, North, South, Up, West};
-    let wall = state("cobblestone_wall");
-    let honey = state("honey_block");
-    let ew = init(wall, &[(East, wall), (West, wall)]);
-    assert_eq!(
-        describe(update(
-            ew,
-            Up,
-            honey,
-            &[(East, wall), (West, wall), (Up, honey)]
-        )),
-        "cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]"
-    );
-    let upper_up = state("cobblestone_wall[east=low,west=low,up=true]");
-    let upper_flat = state("cobblestone_wall[east=low,west=low,up=false]");
-    assert_eq!(
-        describe(update(
-            ew,
-            Up,
-            upper_up,
-            &[(East, wall), (West, wall), (Up, upper_up)]
-        )),
-        "cobblestone_wall[east=tall,north=none,south=none,up=true,waterlogged=false,west=tall]"
-    );
-    assert_eq!(
-        describe(update(
-            ew,
-            Up,
-            upper_flat,
-            &[(East, wall), (West, wall), (Up, upper_flat)]
-        )),
-        "cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]"
-    );
-    let four = init(
-        wall,
-        &[(East, wall), (West, wall), (North, wall), (South, wall)],
-    );
-    assert_eq!(
-        describe(update(
-            four,
-            Up,
-            upper_up,
-            &[
-                (East, wall),
-                (West, wall),
-                (North, wall),
-                (South, wall),
-                (Up, upper_up)
-            ]
-        )),
-        "cobblestone_wall[east=tall,north=low,south=low,up=true,waterlogged=false,west=tall]"
-    );
 }

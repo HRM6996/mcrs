@@ -4643,7 +4643,6 @@ dependencies = [
 name = "mcrs_minecraft_block_support"
 version = "0.5.8"
 dependencies = [
- "bevy_ecs",
  "fixedbitset",
  "glam",
  "mcrs_minecraft_block",

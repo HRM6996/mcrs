@@ -3,7 +3,7 @@ use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry};
 use mcrs_minecraft_block::placement_filter::FaceTest;
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_key::{block_keys::Block, block_tag_keys as tags};
-use mcrs_minecraft_core::{Axis, Direction, direction::DirectionSet};
+use mcrs_minecraft_core::{Axis, Direction, SideHeight, direction::DirectionSet};
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::TagKey;
 use mcrs_minecraft_scheduled_tick::Kinds;
@@ -79,39 +79,6 @@ const POW3: [u8; 4] = [1, 3, 9, 27];
 const LINE_NS: u8 = 0b0101;
 const LINE_EW: u8 = 0b1010;
 const LINE_ALL: u8 = 0b1111;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WallSide {
-    None = 0,
-    Low = 1,
-    Tall = 2,
-}
-
-impl WallSide {
-    const ALL: [WallSide; 3] = [WallSide::None, WallSide::Low, WallSide::Tall];
-
-    fn name(self) -> &'static str {
-        match self {
-            WallSide::None => "none",
-            WallSide::Low => "low",
-            WallSide::Tall => "tall",
-        }
-    }
-
-    fn from_code(code: u8) -> WallSide {
-        match code {
-            1 => WallSide::Low,
-            2 => WallSide::Tall,
-            _ => WallSide::None,
-        }
-    }
-
-    fn from_value(value: &PropertyValue) -> Option<WallSide> {
-        Self::ALL
-            .into_iter()
-            .find(|side| value.renders_to(side.name()))
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GivenProps {
@@ -193,7 +160,6 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
 }
 
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct BlockConnections {
     neighbours: Box<[Neighbour]>,
     subjects: Box<[Subject]>,
@@ -310,7 +276,7 @@ impl BlockConnections {
             let above = self.neighbour(neighbour_state);
             let mut code = subject.value;
             for i in 0..4 {
-                if wall_side(code, i) != WallSide::None {
+                if wall_side(code, i) != SideHeight::None {
                     code = set_wall_side(code, i, wall_height(above, i));
                 }
             }
@@ -381,11 +347,18 @@ impl BlockConnections {
                     if !given.sides.contains(dir) {
                         let n = self.neighbour(read(at + dir.normal())?);
                         let height = if connects(subject.kind, n, dir) {
-                            wall_height(above, i)
+                            SideHeight::Low
                         } else {
-                            WallSide::None
+                            SideHeight::None
                         };
                         code = set_wall_side(code, i, height);
+                    }
+                }
+                if need_up {
+                    for i in 0..4 {
+                        if wall_side(code, i) != SideHeight::None {
+                            code = set_wall_side(code, i, wall_height(above, i));
+                        }
                     }
                 }
                 if !given.up {
@@ -406,15 +379,11 @@ impl BlockConnections {
                 let mut unknown = false;
                 for dir in sides {
                     match read(at + dir.normal()) {
-                        Some(found) if self.neighbour(found).has(WALL) => {
-                            in_wall = true;
-                            break;
-                        }
-                        Some(_) => {}
+                        Some(found) => in_wall |= self.neighbour(found).has(WALL),
                         None => unknown = true,
                     }
                 }
-                if !in_wall && unknown {
+                if unknown {
                     return None;
                 }
                 self.lookup(subject, u8::from(in_wall))
@@ -564,11 +533,11 @@ fn connects(kind: SubjectKind, n: Neighbour, side: Direction) -> bool {
     }
 }
 
-fn wall_height(above: Neighbour, i: usize) -> WallSide {
+fn wall_height(above: Neighbour, i: usize) -> SideHeight {
     if above.lid_arm(i) {
-        WallSide::Tall
+        SideHeight::Tall
     } else {
-        WallSide::Low
+        SideHeight::Low
     }
 }
 
@@ -577,7 +546,7 @@ fn wall_up(code: u8, above: Neighbour) -> bool {
         return true;
     }
     let connected = (0..4).fold(0u8, |m, i| {
-        if wall_side(code, i) != WallSide::None {
+        if wall_side(code, i) != SideHeight::None {
             m | (1 << i)
         } else {
             m
@@ -586,21 +555,22 @@ fn wall_up(code: u8, above: Neighbour) -> bool {
     if !matches!(connected, LINE_NS | LINE_EW | LINE_ALL) {
         return true;
     }
-    let opp_tall = (wall_side(code, 0) == WallSide::Tall && wall_side(code, 2) == WallSide::Tall)
-        || (wall_side(code, 1) == WallSide::Tall && wall_side(code, 3) == WallSide::Tall);
+    let opp_tall = (wall_side(code, 0) == SideHeight::Tall
+        && wall_side(code, 2) == SideHeight::Tall)
+        || (wall_side(code, 1) == SideHeight::Tall && wall_side(code, 3) == SideHeight::Tall);
     if opp_tall {
         return false;
     }
     above.has(POST_OVR) || above.has(LID_POST)
 }
 
-fn wall_side(code: u8, i: usize) -> WallSide {
-    POW3.get(i).map_or(WallSide::None, |pow| {
-        WallSide::from_code(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
+fn wall_side(code: u8, i: usize) -> SideHeight {
+    POW3.get(i).map_or(SideHeight::None, |pow| {
+        SideHeight::from_code(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
     })
 }
 
-fn set_wall_side(code: u8, i: usize, v: WallSide) -> u8 {
+fn set_wall_side(code: u8, i: usize, v: SideHeight) -> u8 {
     POW3.get(i).map_or(code, |pow| {
         code.wrapping_sub((wall_side(code, i) as u8).wrapping_mul(*pow))
             .wrapping_add((v as u8).wrapping_mul(*pow))
@@ -619,6 +589,12 @@ fn side_index(dir: Direction) -> Option<usize> {
         Direction::West => Some(3),
         Direction::Down | Direction::Up => None,
     }
+}
+
+fn side_height_of(value: &PropertyValue) -> Option<SideHeight> {
+    SideHeight::ALL
+        .into_iter()
+        .find(|side| value.renders_to(side.name()))
 }
 
 fn bool_prop(entry: &BlockEntry, state: BlockStateId, name: &str) -> Option<bool> {
@@ -695,7 +671,7 @@ fn bake_wall(
 ) -> Option<Subject> {
     let (mut code, mut base) = (0u8, state);
     for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-        let side = WallSide::from_value(entry.value_of(state, dir.name())?)?;
+        let side = side_height_of(entry.value_of(state, dir.name())?)?;
         code = set_wall_side(code, i, side);
         base = entry.with_text(base, dir.name(), "none")?;
     }
