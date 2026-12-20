@@ -41,6 +41,9 @@ not a block item.
 - **Replaceable block**: a block that a placement can overwrite (PLC-TGT-002).
 - **Operator**: a player in the operator list of the server. Its permission level is 4 by default.
 - **Block predicate**: as `predicates.md`, section 5.1, defines it (REG-FLD-614).
+- **Break request**: a request that breaks a block (`block-breaking.md`).
+- **Cascade**: the shape updates and the neighbour updates that a block write causes, and the block
+  writes that they cause in turn (`block-simulation.md`, SIM-SHP-001 and SIM-NBR-001).
 
 ### 0.2 Provenance
 
@@ -401,6 +404,44 @@ The server never reads a position that is not loaded as air. Such a read can giv
 disagrees with the real neighbour. No shape update corrects that state when the section loads later.
 Section 10 (DEV-5) states the difference of the reference.
 
+### 4.8 Block writes earlier in the same tick
+
+**PLC-TCK-001** (`design`, deviation, confidence high). In one tick, the server handles each break
+request before each placement request. Requests of one kind keep the order of their arrival, also
+across players.
+
+A placement reads the positions of PLC-LOD-001 after these block writes:
+
+- each block write of the previous ticks;
+- each position that a break request of this tick sets;
+- each position that an earlier placement of this tick sets: the target position, and the other part
+  of a block with two parts (section 8).
+
+The placement does not read the cascades of these writes. For example, a torch on a block that a break
+request of this tick removes stays in the state that the placement reads. The cascade removes the torch
+later in the same tick. Section 10 (DEV-6) states the difference of the reference.
+
+**PLC-TCK-002** (`black_box_confirmed`, semantic, confidence high). After the tick, a placed block of
+`block-connections.md` has the connections that its rules give from the neighbours after the tick. This
+is also true when a cascade of an earlier write changes a neighbour after the placement reads it. Each
+neighbour of the placed block also has the connections that its rules give after the tick.
+
+Observed (`block-connections.md`, E13). Stone is at P + E. The game is frozen, so no tick runs between
+the requests. The subject is `oak_fence` at P:
+
+- One player breaks the stone and then places the fence. The fence gets `east=false`. An `oak_fence`
+  at P + W gets `east=true`.
+- The player places the fence and then breaks the stone. The states are the same.
+- One player breaks the stone, and another player places the fence. In the reverse order, the states
+  are the same.
+- A torch stands on the stone, and the fence is placed next to the torch. The torch breaks and drops one
+  item. The fence gets `east=false`.
+- `snow[layers=8]` stands on the stone, and the fence is placed next to the snow. The snow breaks, and
+  the fence gets `east=false`. With the snow in place, its face gives a connection (CON-FENCE-001).
+
+The rule rests on the fence. For the other subjects of `block-connections.md`, it is `derived` from
+CON-RUN-002 and CON-RUN-003.
+
 ## 5. The use of the clicked block
 
 **PLC-INT-001** (`black_box_confirmed`, semantic). The use of the clicked block comes before a placement.
@@ -706,6 +747,31 @@ checks the sequence, so BRK-SEQ-005 breaks the block. Experiment E46.
 - **Bug reference**: none.
 - **Test**: a differential test sends no request whose positions are not loaded.
 
+**DEV-6.**
+
+- **Rule**: PLC-TCK-001.
+- **Reference**: the server handles the requests of all players in the order of arrival. Each request
+  completes with its cascades before the next request starts. Thus a placement reads the state after
+  the cascades of each earlier request. A placement that arrives before a break request reads the block
+  before the break. Experiment E13 of `block-connections.md` shows two results:
+  - `snow[layers=8]` stands on stone. One player breaks the stone and then places a torch on the snow.
+    The snow breaks, and the reference refuses the torch. No item drops. Without the break, the torch
+    stands on the snow.
+  - One player places a torch on stone and then breaks the stone. The torch breaks and drops one item.
+- **Reason**: the requests of a tick do not run the cascades of other requests. The cascades of all
+  requests run after the requests, in the block simulation of the tick. PLC-TCK-002 keeps each
+  connection equal to the reference. Requests of two players in one tick are a race also in the
+  reference, so a player cannot depend on their order.
+- **Visible to the client**: yes, rarely. In the first case, mcrs places the torch on the snow. The
+  cascade then breaks the snow and the torch, and the torch drops one item. In the second case, mcrs
+  breaks the stone first. The position of the stone is then replaceable (PLC-TGT-001), so the torch goes
+  to that position. In normal play, this needs a placement and a break of the same block or of its
+  support in one tick.
+- **Bug reference**: none.
+- **Test**: a differential test does not compare the steps of E13 that carry `deviation`. Another
+  differential test sends a break request and then a placement request in one tick. The cascades of the
+  break change no position that the placement reads, except a neighbour of a connection (PLC-TCK-002).
+
 ## 11. Unresolved
 
 Each item names the experiment that decides it.
@@ -731,6 +797,10 @@ Each item names the experiment that decides it.
   The behaviour that mcrs must have is not decided. Experiment E58.
 - **U12**: a `moving_piston` at the clicked position changes to air in the one tested case. This looks
   like an accident, and this document does not state it.
+- **U15**: a command that sets a block in the same tick as a placement request. PLC-TCK-001 states only
+  the writes of break requests and placement requests. The reference runs a chat command between two
+  ticks, as a task outside the queue of the requests (`block-simulation.md`, SIM-TICK-001). Experiment
+  E59.
 - **U13**: an experiment places a block on an armor stand, a minecart, a boat, an end crystal and a falling
   block. The reference refuses these placements (PLC-ENT-001). Experiment E57.
 
@@ -766,3 +836,4 @@ A mob that `kill` removes stays a blocker for about one second. Use a new positi
 | E56 | Hold glow berries. Send a request on stone with no space above. In adventure mode, send a request on stone with glow berries that have no `can_place_on`. | PLC-INV-009 |
 | E57 | Put each entity at the centre of the target position, and send a request. Read the entity position with `data get entity` before the request. | U13, PLC-ENT-001 |
 | E58 | Load a data pack with the block tag `test:base` that holds stone. Give a stack with `can_place_on` for `#test:base`. Remove the tag, and run `reload`. In adventure mode, send a request on stone. | U14 |
+| E59 | Freeze the game. Send a chat command `setblock` that removes stone at P + E. Without a tick between them, place `oak_fence` at P. Read the fence. Do it again with the placement first. | U15 |

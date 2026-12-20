@@ -58,7 +58,8 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
 - `black_box_confirmed`: shown by an experiment on a vanilla server. The experiments of section 8
   wrote the fixture `crates/rules/world/mcrs_minecraft_block_support/tests/fixtures/vanilla/connections.txt`. A
   line of the fixture that starts with `#INVALID` or `#UNSTABLE` is void; the text in brackets gives
-  the reason and the valid repeat.
+  the reason and the valid repeat. E13 wrote the trace
+  `tools/mcrs_minecraft_probe/traces/block_same_tick.json`.
 - `derived`: a consequence of other rules of this document. No record shows it on its own.
 - `design`: a choice of mcrs. The rule states the reason.
 - `unresolved`: not decided. Section 7 collects these items.
@@ -227,7 +228,7 @@ is the result of a set without `strict` and with no properties (CON-RUN-001).
 A placement is a set, so each neighbour gets a shape update in the same tick (PLC-STA-006). Thus the
 neighbour calculates its side to P again, as CON-RUN-002 states. The placed subject and a subject
 next to it get their new states together. PLC-LOD-001 states the placement when a neighbour is not
-loaded.
+loaded. PLC-TCK-001 and PLC-TCK-002 state a placement after a break in the same tick.
 
 Observed (fixture, section J, E11): a player places a fence, a pane, bars, a wall and a gate. The
 neighbour at `E` is air, stone, a wall, a fence or a pane. Each placed state is the state of
@@ -309,8 +310,10 @@ None.
 
 Use a vanilla server of the game version of `assets/minecraft/version.json`, with
 `online-mode=false` and `level-type=minecraft:flat`, in creative mode. E1 to E8, E10 and E12 send
-commands to the console only. E9 and E11 also need one scripted client of `tools/mcrs_minecraft_probe`.
-The scenario of E9, E11 and E12 is `tools/mcrs_minecraft_probe/scenarios/block_connections.json`.
+commands to the console only. E9 and E11 also need one scripted client of `tools/mcrs_minecraft_probe`,
+and E13 needs two. The scenario of E9, E11 and E12 is
+`tools/mcrs_minecraft_probe/scenarios/block_connections.json`. The scenario of E13 is
+`tools/mcrs_minecraft_probe/scenarios/block_same_tick.json`.
 
 Set each block with `setblock` without `strict`, except where a step states `strict`. A `strict` set
 calculates no side of the subject and sends no shape update to the neighbours. Read each property with
@@ -331,9 +334,10 @@ subject, the step and the full state.
 | E10 | Do E1 with `oxidized_copper_bars` and `waxed_copper_bars` as the candidate and as the subject, and with `tuff_wall` as the subject. |
 | E11 | Set air, stone, `cobblestone_wall`, `oak_fence` or `glass_pane` at P + E. Put the client in reach with yaw 180. Place the subject at P with the face up of the block at P + D. Record the subject and the block at P + E. Do it with `oak_fence`, `glass_pane`, `iron_bars`, `cobblestone_wall` and `oak_fence_gate`. |
 | E12 | Set `cobblestone_wall` at P with walls at `E` and `W`. Change the block at P + U with a `strict` set. Then set a block at P + N, or remove the wall at P + E. Record the wall at P after each step. |
+| E13 | Freeze the game with `tick freeze`. Set stone at P + E. Send a break of the stone and a placement of `oak_fence` at P without a pause. Use one client, then two clients, in both orders. Put `oak_fence` at P + W in these cases. Then put a torch or `snow[layers=8]` on the stone, and place the fence next to it. Then break the stone under `snow[layers=8]` and place a torch on the snow. Place a torch on stone and break the stone. Record the blocks and the item entities. |
 
 The fixture holds the records of each experiment. Section I holds E3 with the powered gate, E6 with
-`honey_block`, E8 and E10. Section J holds E9, E11 and E12.
+`honey_block`, E8 and E10. Section J holds E9, E11 and E12. The trace of E13 holds its records.
 
 ## 9. Intentional deviations
 
