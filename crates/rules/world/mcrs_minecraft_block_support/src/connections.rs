@@ -46,30 +46,45 @@ const EXCEPTED: [Block; 5] = [
     Block::Pumpkin,
 ];
 const LID_SHIFT: u32 = 4;
-const LID_POST: u32 = 1 << LID_SHIFT;
-const POST_OVR: u32 = 1 << 9;
-const WOOD_FENCE: u32 = 1 << 10;
-const OTHER_FENCE: u32 = 1 << 11;
-const PANE: u32 = 1 << 12;
-const BARS: u32 = 1 << 13;
-const WALL: u32 = 1 << 14;
-const GATE_X: u32 = 1 << 15;
-const GATE_Z: u32 = 1 << 16;
-const EXCEPT: u32 = 1 << 17;
-const FENCE: u32 = 1 << 18;
-const GATE: u32 = 1 << 19;
-const SIDE_OVR: u32 = 1 << 20;
-const WALL_UP: u32 = 1 << 21;
-const TAG_BITS: [(TagKey<'static, Block>, u32); 9] = [
-    (tags::FENCES, FENCE),
-    (tags::WOODEN_FENCES, WOOD_FENCE),
-    (tags::FENCE_GATES, GATE),
-    (tags::WALLS, WALL),
-    (tags::BARS, BARS),
-    (tags::WALL_POST_OVERRIDE, POST_OVR),
-    (tags::WALL_SIDE_SHAPE_OVERRIDE, SIDE_OVR),
-    (tags::SHULKER_BOXES, EXCEPT),
-    (tags::LEAVES, EXCEPT),
+
+bitflags::bitflags! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct Bits: u32 {
+        const FACE_NORTH = 1 << 0;
+        const FACE_EAST = 1 << 1;
+        const FACE_SOUTH = 1 << 2;
+        const FACE_WEST = 1 << 3;
+        const LID_POST = 1 << 4;
+        const LID_NORTH = 1 << 5;
+        const LID_EAST = 1 << 6;
+        const LID_SOUTH = 1 << 7;
+        const LID_WEST = 1 << 8;
+        const POST_OVR = 1 << 9;
+        const WOOD_FENCE = 1 << 10;
+        const OTHER_FENCE = 1 << 11;
+        const PANE = 1 << 12;
+        const BARS = 1 << 13;
+        const WALL = 1 << 14;
+        const GATE_X = 1 << 15;
+        const GATE_Z = 1 << 16;
+        const EXCEPT = 1 << 17;
+        const FENCE = 1 << 18;
+        const GATE = 1 << 19;
+        const SIDE_OVR = 1 << 20;
+        const WALL_UP = 1 << 21;
+    }
+}
+
+const TAG_BITS: [(TagKey<'static, Block>, Bits); 9] = [
+    (tags::FENCES, Bits::FENCE),
+    (tags::WOODEN_FENCES, Bits::WOOD_FENCE),
+    (tags::FENCE_GATES, Bits::GATE),
+    (tags::WALLS, Bits::WALL),
+    (tags::BARS, Bits::BARS),
+    (tags::WALL_POST_OVERRIDE, Bits::POST_OVR),
+    (tags::WALL_SIDE_SHAPE_OVERRIDE, Bits::SIDE_OVR),
+    (tags::SHULKER_BOXES, Bits::EXCEPT),
+    (tags::LEAVES, Bits::EXCEPT),
 ];
 const WALL_RADIX: u8 = 3;
 const WALL_SIDES_TOTAL: u8 = 81;
@@ -79,29 +94,25 @@ const LINE_NS: u8 = 0b0101;
 const LINE_EW: u8 = 0b1010;
 const LINE_ALL: u8 = 0b1111;
 
-#[derive(Clone, Copy, Debug, Default)]
-struct Neighbour(u32);
-
-impl Neighbour {
-    fn has(self, bit: u32) -> bool {
-        self.0 & bit != 0
-    }
-
+impl Bits {
     fn face_full(self, side: Direction) -> bool {
-        Direction::HORIZONTAL
-            .iter()
-            .position(|direction| *direction == side.opposite())
-            .is_some_and(|i| self.has(1u32 << i))
+        match side.opposite() {
+            Direction::North => self.contains(Bits::FACE_NORTH),
+            Direction::East => self.contains(Bits::FACE_EAST),
+            Direction::South => self.contains(Bits::FACE_SOUTH),
+            Direction::West => self.contains(Bits::FACE_WEST),
+            Direction::Up | Direction::Down => false,
+        }
     }
 
     fn lid_arm(self, side_idx: usize) -> bool {
-        self.has(1u32 << (LID_SHIFT + 1 + side_idx as u32))
+        self.bits() & (1 << (LID_SHIFT + 1 + side_idx as u32)) != 0
     }
 
     fn gate_across(self, side: Direction) -> bool {
         match side.axis() {
-            Axis::X => self.has(GATE_Z),
-            Axis::Z => self.has(GATE_X),
+            Axis::X => self.contains(Bits::GATE_Z),
+            Axis::Z => self.contains(Bits::GATE_X),
             Axis::Y => false,
         }
     }
@@ -165,40 +176,26 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
             next
         } else {
             self.connections
-                .update_shape(world, at, state, from, neighbour, neighbour_state)
+                .apply_update(state, at, from, neighbour, neighbour_state, |pos| {
+                    world.state(pos).ok()
+                })
+                .unwrap_or(state)
         }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct BlockConnections {
-    neighbours: Box<[Neighbour]>,
+    neighbours: Box<[Bits]>,
     subjects: Box<[Option<Subject>]>,
     states: Vec<BlockStateId>,
-}
-
-impl<K: Kinds> BlockBehaviour<K> for BlockConnections {
-    fn update_shape<W: StepBlocks + StepSchedule<K>>(
-        &self,
-        world: &mut W,
-        at: BlockPos,
-        state: BlockStateId,
-        from: Direction,
-        neighbour: BlockPos,
-        neighbour_state: BlockStateId,
-    ) -> BlockStateId {
-        self.apply_update(state, at, from, neighbour, neighbour_state, |pos| {
-            world.state(pos).ok()
-        })
-        .unwrap_or(state)
-    }
 }
 
 impl BlockConnections {
     pub fn bake(definitions: &BlockDefinitions, registries: &Registries) -> Self {
         let block_bits = bake_block_bits(definitions, registries);
         let count = definitions.state_count();
-        let mut neighbours = vec![Neighbour::default(); count].into_boxed_slice();
+        let mut neighbours = vec![Bits::empty(); count].into_boxed_slice();
         let mut subjects = vec![None; count].into_boxed_slice();
         let mut shapes = ShapeMasks::default();
         let mut states = Vec::new();
@@ -212,7 +209,7 @@ impl BlockConnections {
                 block_bits
                     .get(usize::from(id.number()))
                     .copied()
-                    .unwrap_or(0),
+                    .unwrap_or_default(),
             );
             for off in 0..entry.state_count {
                 let Some(state) = entry.state_at(off) else {
@@ -333,7 +330,7 @@ impl BlockConnections {
                 let mut unknown = false;
                 for dir in sides {
                     match read(at + dir.normal()) {
-                        Some(found) => in_wall |= self.neighbour(found).has(WALL),
+                        Some(found) => in_wall |= self.neighbour(found).contains(Bits::WALL),
                         None => unknown = true,
                     }
                 }
@@ -349,7 +346,7 @@ impl BlockConnections {
         self.subjects.get(state.index()).copied().flatten()
     }
 
-    fn neighbour(&self, state: BlockStateId) -> Neighbour {
+    fn neighbour(&self, state: BlockStateId) -> Bits {
         self.neighbours
             .get(state.index())
             .copied()
@@ -363,47 +360,47 @@ impl BlockConnections {
     }
 }
 
-fn bake_block_bits(definitions: &BlockDefinitions, registries: &Registries) -> Vec<u32> {
-    let mut bits = vec![0u32; definitions.blocks().len()];
+fn bake_block_bits(definitions: &BlockDefinitions, registries: &Registries) -> Vec<Bits> {
+    let mut bits = vec![Bits::empty(); definitions.blocks().len()];
     if let Some(block_tags) = registries.tags::<Block>() {
         for (key, flag) in TAG_BITS {
             if let Some(id) = block_tags.id(key) {
                 for block in block_tags.members(id) {
                     if let Some(slot) = bits.get_mut(usize::from(block.number())) {
-                        *slot |= flag;
+                        slot.insert(flag);
                     }
                 }
             }
         }
     }
-    for (blocks, flag) in [(&PANES[..], PANE), (&EXCEPTED[..], EXCEPT)] {
+    for (blocks, flag) in [(&PANES[..], Bits::PANE), (&EXCEPTED[..], Bits::EXCEPT)] {
         for block in blocks {
             if let Some(slot) = bits.get_mut(usize::from(block.id().number())) {
-                *slot |= flag;
+                slot.insert(flag);
             }
         }
     }
     bits
 }
 
-fn normalize_block_flags(mut flags: u32) -> u32 {
-    if flags & FENCE != 0 && flags & WOOD_FENCE == 0 {
-        flags |= OTHER_FENCE;
-    } else if flags & FENCE == 0 {
-        flags &= !WOOD_FENCE;
+fn normalize_block_flags(mut flags: Bits) -> Bits {
+    if flags.contains(Bits::FENCE) && !flags.contains(Bits::WOOD_FENCE) {
+        flags.insert(Bits::OTHER_FENCE);
+    } else if !flags.contains(Bits::FENCE) {
+        flags.remove(Bits::WOOD_FENCE);
     }
     flags
 }
 
 #[derive(Default)]
 struct ShapeMasks {
-    faces: Vec<Option<u32>>,
-    lids: Vec<Option<u32>>,
+    faces: Vec<Option<Bits>>,
+    lids: Vec<Option<Bits>>,
     area: Vec<Rect>,
 }
 
 impl ShapeMasks {
-    fn faces(&mut self, definitions: &BlockDefinitions, shape: ShapeId) -> u32 {
+    fn faces(&mut self, definitions: &BlockDefinitions, shape: ShapeId) -> Bits {
         let index = shape.0 as usize;
         if let Some(Some(mask)) = self.faces.get(index) {
             return *mask;
@@ -414,27 +411,30 @@ impl ShapeMasks {
             .enumerate()
             .filter(|(_, dir)| face_test::passes(aabbs, *dir, FaceTest::Full))
             .fold(0u32, |mask, (i, _)| mask | (1u32 << i));
+        let mask = Bits::from_bits_retain(mask);
         remember(&mut self.faces, index, mask);
         mask
     }
 
-    fn lid(&mut self, definitions: &BlockDefinitions, shape: ShapeId) -> u32 {
+    fn lid(&mut self, definitions: &BlockDefinitions, shape: ShapeId) -> Bits {
         let index = shape.0 as usize;
         if let Some(Some(mask)) = self.lids.get(index) {
             return *mask;
         }
-        let mask = face_test::covered_mask(
-            definitions.shape(shape),
-            Direction::Down,
-            &LID_REGIONS,
-            &mut self.area,
-        ) << LID_SHIFT;
+        let mask = Bits::from_bits_retain(
+            face_test::covered_mask(
+                definitions.shape(shape),
+                Direction::Down,
+                &LID_REGIONS,
+                &mut self.area,
+            ) << LID_SHIFT,
+        );
         remember(&mut self.lids, index, mask);
         mask
     }
 }
 
-fn remember(slots: &mut Vec<Option<u32>>, index: usize, mask: u32) {
+fn remember(slots: &mut Vec<Option<Bits>>, index: usize, mask: Bits) {
     if slots.len() <= index {
         slots.resize(index + 1, None);
     }
@@ -447,61 +447,67 @@ fn bake_neighbour(
     definitions: &BlockDefinitions,
     entry: &BlockEntry,
     state: BlockStateId,
-    flags: u32,
+    flags: Bits,
     shapes: &mut ShapeMasks,
-) -> Neighbour {
-    let mut bits = flags & (POST_OVR | WOOD_FENCE | OTHER_FENCE | PANE | BARS | WALL);
-    if flags & (EXCEPT | FENCE | GATE) == 0 {
+) -> Bits {
+    let mut bits = flags
+        & (Bits::POST_OVR
+            | Bits::WOOD_FENCE
+            | Bits::OTHER_FENCE
+            | Bits::PANE
+            | Bits::BARS
+            | Bits::WALL);
+    if !flags.intersects(Bits::EXCEPT | Bits::FENCE | Bits::GATE) {
         bits |= shapes.faces(definitions, definitions.support_shape(state));
     }
     let data = definitions.state(state);
-    let lid = if flags & SIDE_OVR != 0 {
+    let lid = if flags.contains(Bits::SIDE_OVR) {
         data.selection_shape
     } else {
         data.collision_shape
     };
     bits |= shapes.lid(definitions, lid);
-    if flags & WALL != 0 && bool_prop(entry, state, "up").unwrap_or(false) {
-        bits |= WALL_UP;
+    if flags.contains(Bits::WALL) && bool_prop(entry, state, "up").unwrap_or(false) {
+        bits |= Bits::WALL_UP;
     }
-    if flags & GATE != 0
+    if flags.contains(Bits::GATE)
         && let Some(PropertyValue::Str(name)) = entry.value_of(state, "facing")
         && let Some(direction) = Direction::from_name(name)
     {
         match direction.axis() {
-            Axis::X => bits |= GATE_X,
-            Axis::Z => bits |= GATE_Z,
+            Axis::X => bits |= Bits::GATE_X,
+            Axis::Z => bits |= Bits::GATE_Z,
             Axis::Y => {}
         }
     }
-    Neighbour(bits)
+    bits
 }
 
 fn bake_subject(
     entry: &BlockEntry,
     state: BlockStateId,
-    flags: u32,
-    neighbour: Neighbour,
+    flags: Bits,
+    neighbour: Bits,
     states: &mut Vec<BlockStateId>,
     offsets: &mut [Option<u32>],
 ) -> Option<Subject> {
-    if flags & WOOD_FENCE != 0 {
+    if flags.contains(Bits::WOOD_FENCE) {
         bake_side(entry, state, SubjectKind::WoodenFence, states, offsets)
-    } else if flags & OTHER_FENCE != 0 {
+    } else if flags.contains(Bits::OTHER_FENCE) {
         bake_side(entry, state, SubjectKind::OtherFence, states, offsets)
-    } else if flags & (PANE | BARS) != 0 {
+    } else if flags.intersects(Bits::PANE | Bits::BARS) {
         bake_side(entry, state, SubjectKind::PaneOrBars, states, offsets)
-    } else if flags & WALL != 0 {
+    } else if flags.contains(Bits::WALL) {
         bake_wall(entry, state, states, offsets)
-    } else if neighbour.has(GATE_X | GATE_Z) {
+    } else if neighbour.intersects(Bits::GATE_X | Bits::GATE_Z) {
         let in_wall = bool_prop(entry, state, "in_wall")?;
-        let base = entry.with_text(state, "in_wall", "false")?;
+        let base = entry.with(state, "in_wall", &PropertyValue::Bool(false))?;
         let offset = intern_table(base, states, offsets, |out| {
             out.push(base);
-            out.push(entry.with_text(base, "in_wall", "true")?);
+            out.push(entry.with(base, "in_wall", &PropertyValue::Bool(true))?);
             Some(())
         })?;
-        let kind = if neighbour.has(GATE_X) {
+        let kind = if neighbour.contains(Bits::GATE_X) {
             SubjectKind::GateX
         } else {
             SubjectKind::GateZ
@@ -516,20 +522,20 @@ fn bake_subject(
     }
 }
 
-fn connects(kind: SubjectKind, n: Neighbour, side: Direction) -> bool {
+fn connects(kind: SubjectKind, n: Bits, side: Direction) -> bool {
     let face = n.face_full(side);
     match kind {
-        SubjectKind::WoodenFence => n.has(WOOD_FENCE) || n.gate_across(side) || face,
-        SubjectKind::OtherFence => n.has(OTHER_FENCE) || n.gate_across(side) || face,
-        SubjectKind::PaneOrBars => n.has(PANE) || n.has(BARS) || n.has(WALL) || face,
+        SubjectKind::WoodenFence => n.contains(Bits::WOOD_FENCE) || n.gate_across(side) || face,
+        SubjectKind::OtherFence => n.contains(Bits::OTHER_FENCE) || n.gate_across(side) || face,
+        SubjectKind::PaneOrBars => n.contains(Bits::PANE) || n.contains(Bits::BARS) || n.contains(Bits::WALL) || face,
         SubjectKind::Wall => {
-            n.has(WALL) || n.has(PANE) || n.has(BARS) || n.gate_across(side) || face
+            n.contains(Bits::WALL) || n.contains(Bits::PANE) || n.contains(Bits::BARS) || n.gate_across(side) || face
         }
-        _ => false,
+        SubjectKind::GateX | SubjectKind::GateZ => false,
     }
 }
 
-fn wall_height(above: Neighbour, i: usize) -> SideHeight {
+fn wall_height(above: Bits, i: usize) -> SideHeight {
     if above.lid_arm(i) {
         SideHeight::Tall
     } else {
@@ -537,8 +543,8 @@ fn wall_height(above: Neighbour, i: usize) -> SideHeight {
     }
 }
 
-fn wall_up(code: u8, above: Neighbour) -> bool {
-    if above.has(WALL_UP) {
+fn wall_up(code: u8, above: Bits) -> bool {
+    if above.contains(Bits::WALL_UP) {
         return true;
     }
     let connected = (0..4).fold(0u8, |m, i| {
@@ -557,7 +563,7 @@ fn wall_up(code: u8, above: Neighbour) -> bool {
     if opp_tall {
         return false;
     }
-    above.has(POST_OVR) || above.has(LID_POST)
+    above.contains(Bits::POST_OVR) || above.contains(Bits::LID_POST)
 }
 
 fn wall_side(code: u8, i: usize) -> SideHeight {
@@ -584,13 +590,9 @@ fn side_height_of(value: &PropertyValue) -> Option<SideHeight> {
 }
 
 fn bool_prop(entry: &BlockEntry, state: BlockStateId, name: &str) -> Option<bool> {
-    let value = entry.value_of(state, name)?;
-    if value.renders_to("true") {
-        Some(true)
-    } else if value.renders_to("false") {
-        Some(false)
-    } else {
-        None
+    match entry.value_of(state, name)? {
+        PropertyValue::Bool(value) => Some(*value),
+        _ => None,
     }
 }
 
@@ -625,18 +627,14 @@ fn bake_side(
         if bool_prop(entry, state, dir.name())? {
             mask |= 1u8 << i;
         }
-        base = entry.with_text(base, dir.name(), "false")?;
+        base = entry.with(base, dir.name(), &PropertyValue::Bool(false))?;
     }
     let offset = intern_table(base, states, offsets, |out| {
         for bits in 0..16u8 {
             let mut next = base;
             for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                let value = if bits & (1 << i) != 0 {
-                    "true"
-                } else {
-                    "false"
-                };
-                next = entry.with_text(next, dir.name(), value)?;
+                let value = PropertyValue::Bool(bits & (1 << i) != 0);
+                next = entry.with(next, dir.name(), &value)?;
             }
             out.push(next);
         }
@@ -659,22 +657,19 @@ fn bake_wall(
     for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
         let side = side_height_of(entry.value_of(state, dir.name())?)?;
         code = set_wall_side(code, i, side);
-        base = entry.with_text(base, dir.name(), "none")?;
+        base = entry.with(base, dir.name(), &PropertyValue::Str("none".into()))?;
     }
     code = set_wall_up(code, bool_prop(entry, state, "up")?);
-    base = entry.with_text(base, "up", "false")?;
+    base = entry.with(base, "up", &PropertyValue::Bool(false))?;
     let offset = intern_table(base, states, offsets, |out| {
         for bits in 0..WALL_STATES {
             let mut next = base;
             for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                next = entry.with_text(next, dir.name(), wall_side(bits, i).name())?;
+                let height = PropertyValue::Str(wall_side(bits, i).name().into());
+                next = entry.with(next, dir.name(), &height)?;
             }
-            let up = if bits >= WALL_SIDES_TOTAL {
-                "true"
-            } else {
-                "false"
-            };
-            out.push(entry.with_text(next, "up", up)?);
+            let up = PropertyValue::Bool(bits >= WALL_SIDES_TOTAL);
+            out.push(entry.with(next, "up", &up)?);
         }
         Some(())
     })?;

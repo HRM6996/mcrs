@@ -5,28 +5,20 @@ use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::GameTick;
-use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
+use mcrs_minecraft_registry_fixtures::{corpus, test_registries};
 use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
+use mcrs_minecraft_simulation_queue::ChainOrder;
 use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
-use super::P;
+use super::{P, Props, block_and_props};
 
 const FIXTURE: &str = include_str!("../fixtures/vanilla/connections.txt");
-
-const SHAPE_ORDER: [Direction; 6] = [
-    Direction::West,
-    Direction::East,
-    Direction::North,
-    Direction::South,
-    Direction::Down,
-    Direction::Up,
-];
 
 const CASCADE_DEPTH: u8 = 64;
 
 static RULES: LazyLock<(&'static BlockDefinitions, SupportAndConnections)> = LazyLock::new(|| {
-    let defs: &'static BlockDefinitions = &test_corpus().0;
+    let defs: &'static BlockDefinitions = corpus();
     let registries = test_registries();
     (
         defs,
@@ -45,11 +37,8 @@ impl Kinds for TestKinds {
     type Fluid = u16;
 }
 
-type Props<'a> = Vec<(&'a str, &'a str)>;
-
 #[derive(Debug)]
 enum Op<'a> {
-    Init(BlockPos, &'a str),
     Set(BlockPos, &'a str, Props<'a>),
     Strict(BlockPos, &'a str),
     Remove(BlockPos),
@@ -120,7 +109,7 @@ impl World {
         let Some(depth) = depth.checked_sub(1) else {
             return;
         };
-        for from in SHAPE_ORDER {
+        for from in ChainOrder::VANILLA.shapes {
             let target = pos + from.normal();
             let current = self.get(target);
             let next = self.shape_update(target, current, from.opposite());
@@ -137,7 +126,7 @@ impl World {
     }
 
     fn adapt(&mut self, pos: BlockPos, state: BlockStateId) -> BlockStateId {
-        let adapted = SHAPE_ORDER
+        let adapted = ChainOrder::VANILLA.shapes
             .into_iter()
             .fold(state, |current, from| self.shape_update(pos, current, from));
         if adapted == BlockStateId::AIR {
@@ -181,7 +170,6 @@ impl World {
 
     fn run(&mut self, op: &Op) {
         match op {
-            Op::Init(pos, block) => self.set(*pos, block_state(block), &[]),
             Op::Set(pos, block, props) => self.set(*pos, block_state(block), props),
             Op::Strict(pos, text) => self.put(*pos, super::state(RULES.0, text)),
             Op::Remove(pos) => self.set(*pos, BlockStateId::AIR, &[]),
@@ -195,24 +183,20 @@ impl World {
             Check::Is(pos, block, props) => {
                 let state = self.get(*pos);
                 RULES.0.owner(state).is_some_and(|entry| {
-                    is_block(entry.identifier.to_string(), block)
+                    entry.identifier.path() == *block
                         && props.iter().all(|(name, value)| {
                             entry
                                 .value_of(state, name)
-                                .is_some_and(|actual| actual.to_text() == *value)
+                                .is_some_and(|actual| actual.renders_to(value))
                         })
                 })
             }
             Check::IsNot(pos, block) => RULES
                 .0
                 .owner(self.get(*pos))
-                .is_none_or(|entry| !is_block(entry.identifier.to_string(), block)),
+                .is_none_or(|entry| entry.identifier.path() != *block),
         }
     }
-}
-
-fn is_block(identifier: String, name: &str) -> bool {
-    identifier.strip_prefix("minecraft:").unwrap_or(&identifier) == name
 }
 
 fn block_state(name: &str) -> BlockStateId {
@@ -243,23 +227,8 @@ fn offset(text: &str) -> BlockPos {
                 .parse()
                 .unwrap_or_else(|_| panic!("bad count in offset {text}"))
         };
-        (0..count).fold(pos, |at, _| at + direction.normal())
+        pos + direction.normal() * count
     })
-}
-
-fn block_and_props(text: &str) -> (&str, Props<'_>) {
-    let Some((block, props)) = text.split_once('[') else {
-        return (text, Vec::new());
-    };
-    let props = props
-        .trim_end_matches(']')
-        .split(',')
-        .map(|pair| {
-            pair.split_once('=')
-                .unwrap_or_else(|| panic!("bad property {pair} in {text}"))
-        })
-        .collect();
-    (block, props)
 }
 
 fn parse_op(text: &str) -> Op<'_> {
@@ -268,7 +237,7 @@ fn parse_op(text: &str) -> Op<'_> {
     let at = words.next().unwrap_or_default();
     let rest = words.next().unwrap_or_default();
     match verb {
-        "init" => Op::Init(offset(at), rest),
+        "init" => Op::Set(offset(at), rest, Vec::new()),
         "set" => {
             let (block, props) = block_and_props(rest);
             Op::Set(offset(at), block, props)
