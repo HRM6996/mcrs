@@ -28,7 +28,10 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugChordSystems};
+use mcrs_minecraft_gui_scene::{
+    DEBUG_MODIFIER, DebugChord, DebugChordKeys, DebugChordPlugin, DebugChordPressed,
+    DebugChordSystems,
+};
 use mcrs_minecraft_gui_screen::Backdrop;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -37,6 +40,7 @@ use mcrs_minecraft_gui_screen::close_top_screen;
 use mcrs_minecraft_gui_screen::despawn_without_entry;
 
 const SWITCH: KeyCode = KeyCode::F4;
+const SPECTATE: KeyCode = KeyCode::KeyN;
 const SWITCH_KEY_NAME: &str = "key.keyboard.f4";
 
 const ICONS: [GameMode; 4] = [
@@ -88,6 +92,14 @@ pub fn mode_to_send(
     (selected != mode.0 && *permission? >= PermissionLevel::GAMEMASTERS).then_some(selected)
 }
 
+pub fn spectate_target(current: GameMode, previous: Option<GameMode>) -> GameMode {
+    if current == GameMode::Spectator {
+        previous.unwrap_or(GameMode::Creative)
+    } else {
+        GameMode::Spectator
+    }
+}
+
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[require(
     ScreenEntry,
@@ -103,15 +115,22 @@ impl Plugin for GameModeSwitcherPlugin {
         if !app.is_plugin_added::<DebugChordPlugin>() {
             app.add_plugins(DebugChordPlugin);
         }
+        {
+            let mut keys = app.world_mut().resource_mut::<DebugChordKeys>();
+            keys.register(SWITCH);
+            keys.register(SPECTATE);
+        }
         app.add_message::<DebugFeedback>()
             .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
             .add_systems(
                 Update,
-                switch_game_mode
+                (
+                    switch_game_mode.before(close_top_screen),
+                    cycle_spectator.run_if(on_message::<DebugChordPressed>),
+                )
                     .after(ClientNetworkSystems::Receive)
                     .before(ClientNetworkSystems::Flush)
-                    .before(close_top_screen)
                     .in_set(DebugChordSystems::Handle),
             )
             .add_systems(
@@ -185,6 +204,43 @@ fn switch_game_mode(
         }
         None => {
             feedback.write(DebugFeedback("debug.gamemodes.error"));
+        }
+    }
+}
+
+fn cycle_spectator(
+    mut chord: DebugChord,
+    player: Query<
+        (
+            Option<(&PlayerGameMode, &PreviousGameMode)>,
+            Option<&PermissionLevel>,
+        ),
+        With<Player>,
+    >,
+    mut connection: Option<Single<&mut ClientConnection>>,
+    mut feedback: MessageWriter<DebugFeedback>,
+) {
+    let presses = chord.presses(SPECTATE);
+    if presses == 0 {
+        return;
+    }
+    let allowed = player.single().ok().and_then(|(mode, permission)| {
+        let (current, previous) = mode?;
+        (*permission? >= PermissionLevel::GAMEMASTERS)
+            .then(|| spectate_target(current.0, previous.0))
+    });
+    match allowed {
+        Some(target) => {
+            if let Some(connection) = connection.as_deref_mut() {
+                for _ in 0..presses {
+                    connection.write_packet(&ServerboundChangeGameMode { mode: target });
+                }
+            }
+        }
+        None => {
+            for _ in 0..presses {
+                feedback.write(DebugFeedback("debug.creative_spectator.error"));
+            }
         }
     }
 }
@@ -369,6 +425,77 @@ mod tests {
             drained::<DebugFeedback>(&mut app),
             vec![DebugFeedback("debug.gamemodes.error")]
         );
+    }
+
+    #[test]
+    fn spectate_target_switches_to_spectator_and_back() {
+        assert_eq!(
+            spectate_target(GameMode::Survival, None),
+            GameMode::Spectator
+        );
+        assert_eq!(
+            spectate_target(GameMode::Creative, Some(GameMode::Survival)),
+            GameMode::Spectator
+        );
+        assert_eq!(
+            spectate_target(GameMode::Spectator, Some(GameMode::Survival)),
+            GameMode::Survival
+        );
+        assert_eq!(
+            spectate_target(GameMode::Spectator, Some(GameMode::Adventure)),
+            GameMode::Adventure
+        );
+        assert_eq!(
+            spectate_target(GameMode::Spectator, None),
+            GameMode::Creative
+        );
+    }
+
+    #[test]
+    fn f3_n_checks_permission_and_player_and_suppresses_overlay() {
+        let n = Key::Character("n".into());
+        let mut app = key_app(1);
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
+        hold(&mut app, SPECTATE, n.clone());
+        assert_eq!(
+            drained::<DebugFeedback>(&mut app),
+            vec![DebugFeedback("debug.creative_spectator.error")]
+        );
+        release(&mut app, SPECTATE, n.clone());
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
+        assert!(!overlay(&app));
+
+        let mut app = key_app(1);
+        app.world_mut().spawn(ScreenEntry::default());
+        app.update();
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
+        hold(&mut app, SPECTATE, n.clone());
+        assert_eq!(
+            drained::<DebugFeedback>(&mut app),
+            vec![DebugFeedback("debug.creative_spectator.error")]
+        );
+        release(&mut app, SPECTATE, n.clone());
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
+        assert!(!overlay(&app));
+
+        let mut app = App::new();
+        app.add_plugins((
+            InputPlugin,
+            GuiScreenPlugin,
+            GameModeSwitcherPlugin,
+            DebugOverlayPlugin,
+        ))
+        .init_resource::<GuiSize>()
+        .init_resource::<Time<Real>>();
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
+        hold(&mut app, SPECTATE, n.clone());
+        assert_eq!(
+            drained::<DebugFeedback>(&mut app),
+            vec![DebugFeedback("debug.creative_spectator.error")]
+        );
+        release(&mut app, SPECTATE, n);
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
+        assert!(!overlay(&app));
     }
 
     mod jar {

@@ -2,9 +2,10 @@ use crate::pause_overlay::PauseOverlay;
 use crate::pause_screen::{self, PauseScreen};
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
-use bevy::window::{CursorOptions, PrimaryWindow};
+use bevy::window::{CursorOptions, PrimaryWindow, WindowFocused};
 use mcrs_minecraft_client_connection::{ClientConnection, LeaveRequest};
 use mcrs_minecraft_client_local_world::LocalServer;
+use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -37,6 +38,7 @@ impl Plugin for PausePlugin {
             app.add_plugins(DebugChordPlugin);
         }
         app.add_message::<LeaveRequest>()
+            .add_message::<WindowFocused>()
             .add_observer(despawn_without_entry::<PauseScreen>)
             .add_observer(despawn_without_entry::<PauseOverlay>)
             .add_systems(
@@ -66,13 +68,19 @@ impl Plugin for PausePlugin {
             )
             .add_systems(
                 Update,
-                open_pause_screen
-                    .run_if(
-                        input_just_pressed(KeyCode::Escape).and_then(any_with_component::<Player>),
-                    )
-                    .after_ignore_deferred(close_top_screen)
-                    .before_ignore_deferred(InventoryClickSystems)
-                    .in_set(DebugChordSystems::Handle),
+                (
+                    open_pause_screen
+                        .run_if(
+                            input_just_pressed(KeyCode::Escape)
+                                .and_then(any_with_component::<Player>),
+                        )
+                        .after_ignore_deferred(close_top_screen)
+                        .before_ignore_deferred(InventoryClickSystems)
+                        .in_set(DebugChordSystems::Handle),
+                    pause_on_lost_focus
+                        .run_if(on_message::<WindowFocused>.and_then(any_with_component::<Player>))
+                        .after_ignore_deferred(open_pause_screen),
+                ),
             );
     }
 }
@@ -133,18 +141,18 @@ pub(crate) fn follow_pause_overlay(
     }
 }
 
-pub(crate) fn open_pause_screen(
-    stack: Res<ScreenStack>,
-    mut chord: DebugChord,
-    local_server: Option<Res<LocalServer>>,
-    player: Query<&SyncedData, With<Player>>,
+enum PauseKind {
+    Screen,
+    Overlay,
+}
+
+fn pause_game(
+    kind: PauseKind,
+    player: &Query<&SyncedData, With<Player>>,
     connection: Option<Single<&mut ClientConnection>>,
-    mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
+    cursor: &mut CursorOptions,
     mut commands: Commands,
 ) {
-    if !stack.is_empty() {
-        return;
-    }
     if player.iter().any(SyncedData::is_using_item)
         && let Some(mut connection) = connection
     {
@@ -155,12 +163,64 @@ pub(crate) fn open_pause_screen(
             sequence: VarInt(0),
         });
     }
-    if chord.claim() && local_server.is_some() {
-        commands.spawn(PauseOverlay);
-    } else {
-        commands.spawn(PauseScreen);
+    match kind {
+        PauseKind::Overlay => commands.spawn(PauseOverlay),
+        PauseKind::Screen => commands.spawn(PauseScreen),
+    };
+    grab(cursor, CursorGrab::Free);
+}
+
+pub(crate) fn open_pause_screen(
+    stack: Res<ScreenStack>,
+    mut chord: DebugChord,
+    local_server: Option<Res<LocalServer>>,
+    player: Query<&SyncedData, With<Player>>,
+    connection: Option<Single<&mut ClientConnection>>,
+    mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
+    commands: Commands,
+) {
+    if !stack.is_empty() {
+        return;
     }
-    grab(&mut cursor, CursorGrab::Free);
+    let kind = if chord.claim() && local_server.is_some() {
+        PauseKind::Overlay
+    } else {
+        PauseKind::Screen
+    };
+    pause_game(kind, &player, connection, &mut cursor, commands);
+}
+
+fn pause_on_lost_focus(
+    mut focused: MessageReader<WindowFocused>,
+    options: Option<Res<ClientOptions>>,
+    stack: Res<ScreenStack>,
+    player: Query<&SyncedData, With<Player>>,
+    connection: Option<Single<&mut ClientConnection>>,
+    cursor: Single<(Entity, &mut CursorOptions), With<PrimaryWindow>>,
+    commands: Commands,
+) {
+    let (window, mut cursor) = cursor.into_inner();
+    let lost = focused
+        .read()
+        .filter(|event| event.window == window)
+        .last()
+        .is_some_and(|event| !event.focused);
+    if !lost || !stack.is_empty() {
+        return;
+    }
+    if options
+        .as_deref()
+        .is_some_and(|options| !options.pause_on_lost_focus)
+    {
+        return;
+    }
+    pause_game(
+        PauseKind::Screen,
+        &player,
+        connection,
+        &mut cursor,
+        commands,
+    );
 }
 
 #[cfg(test)]
@@ -269,6 +329,68 @@ mod tests {
             ]
             .map(|(caption, rect)| (caption.to_owned(), rect));
             assert_eq!(placed, expected);
+        }
+
+        #[test]
+        fn pause_on_lost_focus_respects_option_and_open_screens() {
+            let mut app = in_world_app();
+            app.init_resource::<ClientOptions>();
+            let window = app
+                .world_mut()
+                .query_filtered::<Entity, With<PrimaryWindow>>()
+                .single(app.world())
+                .unwrap();
+            app.world_mut()
+                .get_mut::<CursorOptions>(window)
+                .unwrap()
+                .grab_mode = CursorGrabMode::Locked;
+
+            app.world_mut().write_message(WindowFocused {
+                window,
+                focused: false,
+            });
+            app.world_mut().write_message(WindowFocused {
+                window,
+                focused: true,
+            });
+            app.update();
+            assert!(stacked(&app).is_empty());
+
+            app.world_mut().write_message(WindowFocused {
+                window,
+                focused: false,
+            });
+            app.update();
+            assert_eq!(stacked(&app), [Stacked::Pause]);
+            assert_eq!(grab_mode(&mut app), CursorGrabMode::None);
+
+            app.world_mut().write_message(WindowFocused {
+                window,
+                focused: false,
+            });
+            app.update();
+            assert_eq!(stacked(&app), [Stacked::Pause]);
+
+            let mut app = in_world_app();
+            let mut options = ClientOptions::default();
+            options.pause_on_lost_focus = false;
+            app.insert_resource(options);
+            let window = app
+                .world_mut()
+                .query_filtered::<Entity, With<PrimaryWindow>>()
+                .single(app.world())
+                .unwrap();
+            app.world_mut()
+                .get_mut::<CursorOptions>(window)
+                .unwrap()
+                .grab_mode = CursorGrabMode::Locked;
+            app.world_mut().write_message(WindowFocused {
+                window,
+                focused: false,
+            });
+            app.update();
+            assert!(stacked(&app).is_empty());
+            assert_eq!(grab_mode(&mut app), CursorGrabMode::Locked);
         }
     }
 }

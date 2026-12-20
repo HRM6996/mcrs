@@ -8256,6 +8256,7 @@ dependencies = [
  "bevy",
  "mcrs_minecraft_client_connection",
  "mcrs_minecraft_client_local_world",
+ "mcrs_minecraft_client_options",
  "mcrs_minecraft_client_player",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_client_widget",

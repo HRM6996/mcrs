@@ -34,6 +34,9 @@ pub struct ChatMessage {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugFeedback(pub &'static str);
 
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClearChat;
+
 impl DebugFeedback {
     #[must_use]
     pub fn text(self) -> Text<Named> {
@@ -252,15 +255,18 @@ pub(crate) fn clear_session_chat(
 pub(crate) fn chat_arrived(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
+    mut clears: MessageReader<ClearChat>,
 ) -> bool {
     let messages = messages.read().count() > 0;
     let feedback = feedback.read().count() > 0;
-    messages || feedback
+    let clears = clears.read().count() > 0;
+    messages || feedback || clears
 }
 
 pub fn log_messages(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
+    mut clears: MessageReader<ClearChat>,
     mut chat: ResMut<Chat>,
     tick: Res<GuiTick>,
 ) {
@@ -277,6 +283,9 @@ pub fn log_messages(
     for &feedback in feedback.read() {
         chat.log
             .push(feedback.text(), tick.0, Some(Tag::SystemSinglePlayer));
+    }
+    if clears.read().count() > 0 {
+        chat.log.clear();
     }
 }
 
@@ -296,5 +305,40 @@ pub(crate) fn request_suggestions(
             id: VarInt(request.id),
             text: Bounded(screen.input().get(..request.end).unwrap_or_default()),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mcrs_minecraft_chat_client::ChatLines;
+
+    #[test]
+    fn clear_chat_empties_log_and_keeps_history() {
+        let mut chat = Chat::default();
+        chat.log.push("hello".into_text(), 0, None);
+        chat.history.add("/say hi");
+        chat.history.add("plain line");
+        let mut app = App::new();
+        app.insert_resource(chat)
+            .insert_resource(GuiTick(1))
+            .add_message::<ChatMessage>()
+            .add_message::<DebugFeedback>()
+            .add_message::<ClearChat>()
+            .add_systems(Update, log_messages.run_if(chat_arrived));
+        app.world_mut().write_message(ChatMessage {
+            text: "queued".into_text(),
+            tag: None,
+            origin: MessageOrigin::System,
+        });
+        app.world_mut().write_message(ClearChat);
+        app.update();
+
+        let chat = app.world().resource::<Chat>();
+        let mut lines = ChatLines::<Vec<()>>::default();
+        lines.sync(&chat.log, None, |_, _, _| {});
+        assert_eq!(lines.lines().len(), 0);
+        assert_eq!(chat.history.get(0), Some("/say hi"));
+        assert_eq!(chat.history.get(1), Some("plain line"));
     }
 }

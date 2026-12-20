@@ -23,6 +23,7 @@ use mcrs_minecraft_core::CardinalLight;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_column_lifecycle::ColumnTracing;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_gui_debug::ReloadChunks;
 use mcrs_minecraft_mesh_block::smooth_light::SmoothLight;
 use mcrs_minecraft_render_frame::TerrainShade;
 use mcrs_minecraft_render_terrain::{Budget, Uploads};
@@ -70,6 +71,7 @@ impl<S: States> Plugin for StreamPlugin<S> {
             .init_resource::<StreamFocus>()
             .init_resource::<ColumnTracing>()
             .add_message::<SectionDrawn>()
+            .add_message::<ReloadChunks>()
             .insert_resource(BlockCatalog::new())
             .insert_resource(ColumnTints::new(self.budget.sprites.tint_size))
             .insert_resource(self.uploads.clone())
@@ -91,6 +93,7 @@ impl<S: States> Plugin for StreamPlugin<S> {
                 (
                     follow_camera,
                     remesh_on_light_options,
+                    reload_chunks.run_if(on_message::<ReloadChunks>),
                     bake_catalog.run_if(in_state(self.ready.clone())),
                     tint_columns,
                     place_meshes,
@@ -352,6 +355,12 @@ fn remesh_on_light_options(
         return;
     }
     loader.mark_all_stale();
+}
+
+fn reload_chunks(mut requests: MessageReader<ReloadChunks>, mut loader: ResMut<Loader>) {
+    if requests.read().count() > 0 {
+        loader.mark_all_stale();
+    }
 }
 
 #[cfg_attr(
@@ -813,6 +822,35 @@ mod tests {
         assert!(
             meshed(&app),
             "work on far columns does not take back the terrain around the focus"
+        );
+    }
+
+    #[test]
+    fn reload_chunks_marks_loaded_sections_stale() {
+        let mut app = stream_app(budget(), ONE_AT_A_TIME);
+        insert_columns(&mut app, around_origin(), 1);
+        catch_up_catalog(&mut app);
+        for _ in 0..200 {
+            finish_meshes(&app);
+            app.update();
+            let now = status(&mut app);
+            if now.queued + now.meshing == 0 {
+                break;
+            }
+        }
+        let before = status(&mut app);
+        assert_eq!(before.queued + before.meshing, 0);
+        assert!(app.world().resource::<Loader>().meshed_around(
+            app.world().resource::<ColumnStore>(),
+            ColumnPos::new(0, 0),
+            0,
+        ));
+        app.world_mut().write_message(ReloadChunks);
+        app.update();
+        let after = status(&mut app);
+        assert!(
+            after.queued + after.meshing > 0,
+            "ReloadChunks queues a remesh of loaded sections"
         );
     }
 }
