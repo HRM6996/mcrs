@@ -850,7 +850,7 @@ mod sky_regression {
         resolved
     }
 
-    fn packed(ticks: i64, camera: Vec3) -> SkyUniform {
+    fn packed(ticks: i64, camera: Vec3, medium: Medium) -> SkyUniform {
         let environment = overworld();
         let resolved = ticks_at(&environment.attributes, ticks);
         let mut frame = SkyFrame::default();
@@ -865,7 +865,7 @@ mod sky_regression {
             WeatherLevel::default(),
             &mut frame,
         );
-        environment.uniform(&frame, Medium::Air, cloud_drift(ticks as f64))
+        environment.uniform(&frame, medium, cloud_drift(ticks as f64))
     }
 
     #[test]
@@ -913,30 +913,14 @@ mod sky_regression {
             (-64.0, Medium::Water, [40.0, 20.0, 1.0]),
             (-64.5, Medium::Water, [15.0, 10.0, 1.0]),
         ] {
-            let environment = overworld();
-            let resolved = ticks_at(&environment.attributes, 6000);
-            let mut frame = SkyFrame::default();
-            environment.layout.evaluate(
-                &environment.attributes,
-                &SkyTime {
-                    previous: EnvironmentContext { ticks: &resolved },
-                    current: EnvironmentContext { ticks: &resolved },
-                    partial: 0.0,
-                },
-                Vec3::new(0.0, eye_y, 0.0),
-                WeatherLevel::default(),
-                &mut frame,
-            );
-            let packed = environment
-                .uniform(&frame, medium, cloud_drift(6000.0))
-                .occluder;
+            let packed = packed(6000, Vec3::new(0.0, eye_y, 0.0), medium).occluder;
             assert_eq!(packed[..3], occluder, "eye at {eye_y}, {medium:?}");
         }
     }
 
     #[test]
     fn the_moon_walks_its_phases_and_returns_to_the_first() {
-        let layer = |day: i64| packed(day * 24000 + 18000, Vec3::ZERO).moon[0];
+        let layer = |day: i64| packed(day * 24000 + 18000, Vec3::ZERO, Medium::Air).moon[0];
         assert_eq!(
             layer(0),
             1.0,

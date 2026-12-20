@@ -221,10 +221,11 @@ fn add_count(
         .count()
 }
 
-fn give_options(
+fn give_effects(
     context: &VanillaContext,
     call: &Call<Branch, EffectCommand>,
-) -> Result<(Length, u8, bool), CommandFailure> {
+    kinds: &[MobEffect],
+) -> Result<Vec<Effect>, CommandFailure> {
     let command = call.command;
     let invocation = &call.invocation;
     let (length, amplifier, hide) = match call.branch {
@@ -245,7 +246,34 @@ fn give_options(
         _ => (Length::Default, None, None),
     };
     let amplifier = u8::try_from(amplifier.unwrap_or(0)).unwrap_or(u8::MAX);
-    Ok((length, amplifier, hide.unwrap_or(false)))
+    let hide = hide.unwrap_or(false);
+    Ok(kinds
+        .iter()
+        .map(|&kind| new_effect(kind, length, amplifier, hide))
+        .collect())
+}
+
+fn effect_kinds(
+    context: &VanillaContext,
+    call: &Call<Branch, EffectCommand>,
+    handle: ArgumentHandle<ResourceOrTagArgument>,
+    registries: Option<&CurrentRegistries>,
+) -> Result<Vec<MobEffect>, CommandFailure> {
+    let argument = context.arg(&call.invocation, handle)?;
+    let kinds = kinds(registries, argument);
+    if kinds.is_empty() {
+        return Err(CommandFailure::translate(
+            "commands.effect.no_effects",
+            vec![],
+        ));
+    }
+    Ok(kinds)
+}
+
+enum Op {
+    ClearAll,
+    ClearSome(Vec<MobEffect>),
+    Give(Vec<Effect>),
 }
 
 fn remove(
@@ -301,27 +329,18 @@ pub(crate) fn run(
         .dimensions
         .index_of(call.invocation.source.dimension)
         .unwrap_or_default();
-    let (targets_handle, effect_handle, needs_effect) = match call.branch {
-        Branch::Clear => (command.clear_targets, command.clear_effect, false),
-        Branch::ClearSpecific => (command.clear_targets, command.clear_effect, true),
+    let (targets_handle, op) = match call.branch {
+        Branch::Clear => (command.clear_targets, Op::ClearAll),
+        Branch::ClearSpecific => {
+            let kinds = effect_kinds(&context, &call, command.clear_effect, registries)?;
+            (command.clear_targets, Op::ClearSome(kinds))
+        }
         Branch::Give | Branch::GiveSeconds | Branch::GiveInfinite => {
-            (command.give_targets, command.give_effect, true)
+            let kinds = effect_kinds(&context, &call, command.give_effect, registries)?;
+            let effects = give_effects(&context, &call, &kinds)?;
+            (command.give_targets, Op::Give(effects))
         }
     };
-    let kinds = if needs_effect {
-        let argument = context.arg(&call.invocation, effect_handle)?;
-        let kinds = kinds(registries, argument);
-        if kinds.is_empty() {
-            return Err(CommandFailure::translate(
-                "commands.effect.no_effects",
-                vec![],
-            ));
-        }
-        kinds
-    } else {
-        Vec::new()
-    };
-    let (length, amplifier, hide) = give_options(&context, &call)?;
     found.with(|targets| {
         targets_or_self(
             &context,
@@ -333,31 +352,19 @@ pub(crate) fn run(
             targets,
         )?;
         let mut tally = Tally::default();
-        let give = matches!(
-            call.branch,
-            Branch::Give | Branch::GiveSeconds | Branch::GiveInfinite
-        );
-        let effects: Vec<Effect> = if give {
-            kinds
-                .iter()
-                .map(|&kind| new_effect(kind, length, amplifier, hide))
-                .collect()
-        } else {
-            Vec::new()
-        };
         for view in targets.iter() {
             tally.visit(view);
             let Some(living) = living(view, here) else {
                 continue;
             };
             let active = held.get(living.entity).ok();
-            let count = match call.branch {
-                Branch::Clear => remove(&mut output, &mut edits, living.entity, active, None),
-                Branch::ClearSpecific => {
-                    remove(&mut output, &mut edits, living.entity, active, Some(&kinds))
+            let count = match &op {
+                Op::ClearAll => remove(&mut output, &mut edits, living.entity, active, None),
+                Op::ClearSome(kinds) => {
+                    remove(&mut output, &mut edits, living.entity, active, Some(kinds))
                 }
-                Branch::Give | Branch::GiveSeconds | Branch::GiveInfinite => {
-                    for effect in &effects {
+                Op::Give(effects) => {
+                    for effect in effects {
                         output.effect(
                             &mut edits,
                             EffectEdit {
@@ -366,7 +373,7 @@ pub(crate) fn run(
                             },
                         );
                     }
-                    add_count(active, &effects, registries, living.entity_type)
+                    add_count(active, effects, registries, living.entity_type)
                 }
             };
             if count > 0 {
@@ -375,10 +382,10 @@ pub(crate) fn run(
                 tally.last = Some(view.display_name());
             }
         }
-        let outcome = match call.branch {
-            Branch::Clear => tally.clear_all(),
-            Branch::ClearSpecific => tally.clear_specific(),
-            Branch::Give | Branch::GiveSeconds | Branch::GiveInfinite => tally.give(kinds.len()),
+        let outcome = match &op {
+            Op::ClearAll => tally.clear_all(),
+            Op::ClearSome(_) => tally.counted(&CLEAR_SPECIFIC, None),
+            Op::Give(effects) => tally.counted(&GIVE, Some(effects.len())),
         };
         let (message, result) = outcome?;
         output.success(&call.invocation, message, Feedback::SourceAndOperators);
@@ -394,6 +401,27 @@ struct Tally {
     first: Option<Text>,
     last: Option<Text>,
 }
+
+struct Keys {
+    failed_single: &'static str,
+    failed_multiple: &'static str,
+    success_single: &'static str,
+    success_multiple: &'static str,
+}
+
+const GIVE: Keys = Keys {
+    failed_single: "commands.effect.give.failed.single",
+    failed_multiple: "commands.effect.give.failed.multiple",
+    success_single: "commands.effect.give.success.single",
+    success_multiple: "commands.effect.give.success.multiple",
+};
+
+const CLEAR_SPECIFIC: Keys = Keys {
+    failed_single: "commands.effect.clear.specific.failed.single",
+    failed_multiple: "commands.effect.clear.specific.failed.multiple",
+    success_single: "commands.effect.clear.specific.success.single",
+    success_multiple: "commands.effect.clear.specific.success.multiple",
+};
 
 type Reply = Result<(Text, i32), CommandFailure>;
 
@@ -421,29 +449,26 @@ impl Tally {
         i32::try_from(self.changed).unwrap_or(i32::MAX)
     }
 
-    fn give(&self, kinds: usize) -> Reply {
+    fn counted(&self, keys: &Keys, leading: Option<usize>) -> Reply {
         if self.total == 0 {
+            let mut args: Vec<TranslateArg> = leading.map(int).into_iter().collect();
             let failure = if self.targets == 1 {
-                CommandFailure::translate(
-                    "commands.effect.give.failed.single",
-                    vec![int(kinds), self.only_target()],
-                )
+                args.push(self.only_target());
+                CommandFailure::translate(keys.failed_single, args)
             } else {
-                CommandFailure::translate(
-                    "commands.effect.give.failed.multiple",
-                    vec![int(kinds), int(self.targets)],
-                )
+                args.push(int(self.targets));
+                CommandFailure::translate(keys.failed_multiple, args)
             };
             return Err(failure);
         }
         let message = if self.changed == 1 {
             Text::translate_args(
-                "commands.effect.give.success.single",
+                keys.success_single,
                 vec![int(self.total), self.changed_target()],
             )
         } else {
             Text::translate_args(
-                "commands.effect.give.success.multiple",
+                keys.success_multiple,
                 vec![int(self.total), int(self.changed)],
             )
         };
@@ -469,35 +494,6 @@ impl Tally {
             )
         };
         Ok((message, self.changed()))
-    }
-
-    fn clear_specific(&self) -> Reply {
-        if self.total == 0 {
-            let failure = if self.targets == 1 {
-                CommandFailure::translate(
-                    "commands.effect.clear.specific.failed.single",
-                    vec![self.only_target()],
-                )
-            } else {
-                CommandFailure::translate(
-                    "commands.effect.clear.specific.failed.multiple",
-                    vec![int(self.targets)],
-                )
-            };
-            return Err(failure);
-        }
-        let message = if self.changed == 1 {
-            Text::translate_args(
-                "commands.effect.clear.specific.success.single",
-                vec![int(self.total), self.changed_target()],
-            )
-        } else {
-            Text::translate_args(
-                "commands.effect.clear.specific.success.multiple",
-                vec![int(self.total), int(self.changed)],
-            )
-        };
-        Ok((message, self.total()))
     }
 }
 

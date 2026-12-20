@@ -8,7 +8,7 @@ use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
-use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, ClientboundRespawn};
+use mcrs_minecraft_protocol::table::Row;
 
 const MAX_TICKS: u16 = 600;
 const QUICK_TICKS: u16 = 100;
@@ -52,11 +52,8 @@ pub fn underwater_vision(ticks: u16, in_water: EyeInWater) -> f32 {
     }
     let elapsed = f32::from(ticks);
     let quick = (elapsed / f32::from(QUICK_TICKS)).clamp(0.0, 1.0);
-    let slow = if ticks < QUICK_TICKS {
-        0.0
-    } else {
-        ((elapsed - f32::from(QUICK_TICKS)) / f32::from(MAX_TICKS - QUICK_TICKS)).clamp(0.0, 1.0)
-    };
+    let slow =
+        ((elapsed - f32::from(QUICK_TICKS)) / f32::from(MAX_TICKS - QUICK_TICKS)).clamp(0.0, 1.0);
     quick * QUICK_FRACTION + slow * (1.0 - QUICK_FRACTION)
 }
 
@@ -99,15 +96,8 @@ fn reset_ticks(mut players: Query<&mut UnderwaterVisionTicks, With<Player>>) {
     }
 }
 
-pub(crate) fn reset_on_login(
-    _: On<Received<ClientboundLogin>>,
-    players: Query<&mut UnderwaterVisionTicks, With<Player>>,
-) {
-    reset_ticks(players);
-}
-
-pub(crate) fn reset_on_respawn(
-    _: On<Received<ClientboundRespawn>>,
+pub(crate) fn reset_ticks_on<P: Row>(
+    _: On<Received<P>>,
     players: Query<&mut UnderwaterVisionTicks, With<Player>>,
 ) {
     reset_ticks(players);

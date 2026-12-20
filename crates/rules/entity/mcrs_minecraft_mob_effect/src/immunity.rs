@@ -2,7 +2,7 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_type_key::entity_type_tag_keys;
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_registries::Registries;
-use mcrs_minecraft_resource::{Registered, TagKey};
+use mcrs_minecraft_resource::TagKey;
 
 #[must_use]
 pub fn immune(registries: &Registries, entity_type: EntityType, kind: MobEffect) -> bool {
@@ -15,10 +15,12 @@ pub fn immune(registries: &Registries, entity_type: EntityType, kind: MobEffect)
     let Some(tag) = tags.id(tag) else {
         return false;
     };
-    let Some(id) = registries.id_of(EntityType::REGISTRY.location(), entity_type.location()) else {
+    let Some(entries) = registries.entries::<EntityType>() else {
         return false;
     };
-    tags.members(tag).any(|member| member.number() == id)
+    entries
+        .by_name(entity_type.location())
+        .is_some_and(|id| tags.contains(tag, id))
 }
 
 fn immunity_tag(kind: MobEffect) -> Option<TagKey<'static, EntityType>> {

@@ -85,28 +85,35 @@ impl SavedHiddenEffect {
 
 impl SavedEffect {
     fn of(effect: &Effect) -> Self {
+        let SavedHiddenEffect {
+            amplifier,
+            duration,
+            ambient,
+            show_particles,
+            show_icon,
+            hidden_effect,
+        } = SavedHiddenEffect::of(effect);
         Self {
             id: effect.kind,
-            amplifier: effect.amplifier,
-            duration: effect.duration.to_raw(),
-            ambient: effect.flags.ambient,
-            show_particles: effect.flags.visible,
-            show_icon: saved_icon(effect.flags),
-            hidden_effect: effect
-                .hidden()
-                .map(|hidden| Box::new(SavedHiddenEffect::of(hidden))),
+            amplifier,
+            duration,
+            ambient,
+            show_particles,
+            show_icon,
+            hidden_effect,
         }
     }
 
     fn into_effect(self) -> Effect {
-        let hidden = self.hidden_effect.map(|hidden| hidden.into_effect(self.id));
-        Effect::new(
-            self.id,
-            self.amplifier,
-            EffectDuration::from_raw(self.duration),
-            flags(self.ambient, self.show_particles, self.show_icon),
-        )
-        .with_hidden(hidden)
+        SavedHiddenEffect {
+            amplifier: self.amplifier,
+            duration: self.duration,
+            ambient: self.ambient,
+            show_particles: self.show_particles,
+            show_icon: self.show_icon,
+            hidden_effect: self.hidden_effect,
+        }
+        .into_effect(self.id)
     }
 }
 

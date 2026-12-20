@@ -109,15 +109,10 @@ impl Effect {
             changes.push(EffectChange::Removed(self.kind));
             return Fate::Ends;
         }
-        if let EffectDuration::Ticks(ticks) = &mut self.duration {
-            *ticks = ticks.saturating_sub(1);
-        }
-        let mut below = self.hidden.as_deref_mut();
-        while let Some(hidden) = below {
-            if let EffectDuration::Ticks(ticks) = &mut hidden.duration {
-                *ticks = ticks.saturating_sub(1);
-            }
-            below = hidden.hidden.as_deref_mut();
+        let mut current = Some(&mut *self);
+        while let Some(effect) = current {
+            effect.duration.count_down();
+            current = effect.hidden.as_deref_mut();
         }
         if self.duration == EffectDuration::Ticks(0)
             && let Some(hidden) = self.hidden.take()

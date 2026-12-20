@@ -22,6 +22,12 @@ impl EffectDuration {
         }
     }
 
+    pub(crate) fn count_down(&mut self) {
+        if let Self::Ticks(ticks) = self {
+            *ticks = ticks.saturating_sub(1);
+        }
+    }
+
     pub(crate) const fn is_shorter_than(self, other: Self) -> bool {
         match (self, other) {
             (Self::Ticks(left), Self::Ticks(right)) => left < right,

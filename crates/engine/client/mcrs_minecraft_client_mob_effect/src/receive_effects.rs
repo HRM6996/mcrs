@@ -11,8 +11,9 @@ use mcrs_minecraft_mob_effect::{
     ActiveEffects, Effect, EffectChange, EffectDuration, EffectFlags, EffectOutcome, immune,
 };
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
+use mcrs_minecraft_protocol::table::Row;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRemoveMobEffect, ClientboundRespawn, ClientboundUpdateMobEffect,
+    ClientboundRemoveMobEffect, ClientboundUpdateMobEffect,
 };
 use mcrs_minecraft_registries::CurrentRegistries;
 
@@ -129,16 +130,8 @@ pub(crate) fn on_remove_mob_effect(
     }
 }
 
-pub(crate) fn on_login(
-    _: On<Received<ClientboundLogin>>,
-    players: Query<Entity, With<Player>>,
-    commands: Commands,
-) {
-    drop_player_effects(players, commands);
-}
-
-pub(crate) fn on_respawn(
-    _: On<Received<ClientboundRespawn>>,
+pub(crate) fn drop_player_effects_on<P: Row>(
+    _: On<Received<P>>,
     players: Query<Entity, With<Player>>,
     commands: Commands,
 ) {

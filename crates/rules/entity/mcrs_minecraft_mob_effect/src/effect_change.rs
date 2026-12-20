@@ -19,16 +19,6 @@ pub enum EffectChange {
     Removed(MobEffect),
 }
 
-impl EffectChange {
-    #[must_use]
-    pub const fn kind(self) -> MobEffect {
-        match self {
-            Self::Added(effect) | Self::Updated(effect) | Self::Refreshed(effect) => effect.kind,
-            Self::Removed(kind) => kind,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[must_use]
 pub enum EffectOutcome {

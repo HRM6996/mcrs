@@ -3,7 +3,6 @@ use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 
 use crate::effect::{Effect, Fate};
 use crate::effect_change::{EffectChange, EffectOutcome};
-use crate::effect_duration::EffectDuration;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
@@ -20,11 +19,6 @@ impl ActiveEffects {
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Effect> {
         self.effects.iter()
-    }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.effects.len()
     }
 
     #[must_use]
@@ -88,9 +82,7 @@ impl ActiveEffects {
 
     pub fn count_down(&mut self) {
         for effect in &mut self.effects {
-            if let EffectDuration::Ticks(ticks) = &mut effect.duration {
-                *ticks = ticks.saturating_sub(1);
-            }
+            effect.duration.count_down();
         }
     }
 

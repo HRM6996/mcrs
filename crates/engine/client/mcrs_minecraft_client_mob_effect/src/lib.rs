@@ -5,5 +5,5 @@ mod receive_effects;
 mod tick_effects;
 
 pub use client_mob_effect_plugin::ClientMobEffectPlugin;
-pub use darkness_blend::{BlendStart, DarknessBlend};
+pub use darkness_blend::DarknessBlend;
 pub use night_vision::night_vision_strength;

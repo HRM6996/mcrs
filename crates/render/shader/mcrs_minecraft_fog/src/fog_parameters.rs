@@ -152,11 +152,13 @@ impl FogParameters {
             sky_end,
             cloud_end,
         } = distances(inputs, render_end);
-        let sky = match (inputs.medium, inputs.blindness, inputs.darkness) {
-            (CameraMedium::Lava | CameraMedium::PowderSnow, _, _)
-            | (_, Some(_), _)
-            | (_, _, Some(_)) => SkyDraw::Hidden,
-            _ => SkyDraw::Drawn,
+        let sky = if matches!(inputs.medium, CameraMedium::Lava | CameraMedium::PowderSnow)
+            || inputs.blindness.is_some()
+            || inputs.darkness.is_some()
+        {
+            SkyDraw::Hidden
+        } else {
+            SkyDraw::Drawn
         };
         Self {
             color,
@@ -182,20 +184,18 @@ fn base_color(inputs: &FogInputs) -> [f32; 3] {
 fn brighten(color: [f32; 3], inputs: &FogInputs) -> [f32; 3] {
     let max = color[0].max(color[1]).max(color[2]);
     let scale = 1.0 / max;
-    match inputs.medium {
-        CameraMedium::Water if max > 0.0 => {
-            lerp(inputs.underwater_vision, color, color.map(|c| c * scale))
-        }
-        CameraMedium::Water => color,
+    let strength = match inputs.medium {
+        CameraMedium::Water => (max > 0.0).then_some(inputs.underwater_vision),
         CameraMedium::Air | CameraMedium::Lava | CameraMedium::PowderSnow => {
             match (inputs.night_vision, inputs.darkness) {
-                (Some(strength), None) if color.iter().all(|&c| c != 0.0) => {
-                    lerp(strength, color, color.map(|c| c * scale))
-                }
-                _ => color,
+                (Some(strength), None) if color.iter().all(|&c| c != 0.0) => Some(strength),
+                _ => None,
             }
         }
-    }
+    };
+    strength.map_or(color, |strength| {
+        lerp(strength, color, color.map(|c| c * scale))
+    })
 }
 
 struct Distances {
@@ -262,16 +262,13 @@ fn air_distances(inputs: &FogInputs, render_end: f32) -> Distances {
     } else {
         0.0
     };
-    let (env, env_scale) = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END && q == 0.0 {
+    let unbounded = inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END;
+    let (env, env_scale) = if unbounded && q == 0.0 {
         (FogRamp::NONE, 0.0)
     } else {
         let start = inputs.fog_start_distance - 160.0 * q;
         let end = (inputs.fog_end_distance - 256.0 * q).max(inputs.fog_end_distance.min(96.0));
-        let scale = if inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END {
-            q
-        } else {
-            1.0
-        };
+        let scale = if unbounded { q } else { 1.0 };
         (FogRamp { start, end }, scale)
     };
     let cloud_end = BLOCKS_PER_CHUNK * f32::from(inputs.cloud_distance);

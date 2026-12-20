@@ -3,9 +3,8 @@ use bevy_ecs::entity::Entity;
 use mcrs_minecraft_client_mob_effect::{
     ClientMobEffectPlugin, DarknessBlend, night_vision_strength,
 };
-use mcrs_minecraft_client_session::{GAME_CLIENTBOUND, JoinedGame, Player};
-use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
-use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive, spawn_info};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
@@ -14,10 +13,7 @@ use mcrs_minecraft_protocol_clientbound::MobEffectFlags;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundRemoveMobEffect, ClientboundRespawn, ClientboundUpdateMobEffect,
 };
-use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
-use mcrs_minecraft_resource_id::Id;
 
-const PLAYER_ID: i32 = 7;
 const TOLERANCE: f32 = 1e-4;
 
 struct Client {
@@ -41,7 +37,7 @@ impl Client {
             .spawn((
                 ConnectionState::Game,
                 JoinedGame {
-                    player_id: PLAYER_ID,
+                    player_id: OWN_PLAYER,
                     dimensions: Vec::new(),
                 },
             ))
@@ -54,24 +50,12 @@ impl Client {
         }
     }
 
-    fn deliver<P: Packet + Encode>(&mut self, packet: &P) {
-        let mut data = Vec::new();
-        packet.encode(&mut data).unwrap();
-        let trigger = PacketDispatcher::clientbound()
-            .with_play(GAME_CLIENTBOUND)
-            .dispatch(P::STATE, P::ID, &data)
-            .unwrap()
-            .unwrap();
-        trigger.raise(
-            self.app.world_mut().commands(),
-            self.connection,
-            data.into(),
-        );
-        self.app.world_mut().flush();
+    fn deliver<P: Packet + Encode>(&mut self, packet: P) {
+        receive(&mut self.app, self.connection, packet).unwrap();
     }
 
     fn update(&mut self, entity_id: i32, effect: MobEffect, duration: i32, blend: Blend) {
-        self.deliver(&ClientboundUpdateMobEffect {
+        self.deliver(ClientboundUpdateMobEffect {
             entity_id: VarInt(entity_id),
             effect,
             amplifier: VarInt(0),
@@ -84,19 +68,15 @@ impl Client {
     }
 
     fn remove(&mut self, effect: MobEffect) {
-        self.deliver(&ClientboundRemoveMobEffect {
-            entity_id: VarInt(PLAYER_ID),
+        self.deliver(ClientboundRemoveMobEffect {
+            entity_id: VarInt(OWN_PLAYER),
             effect,
         });
     }
 
     fn respawn(&mut self) {
-        self.deliver(&ClientboundRespawn {
-            player_spawn_info: PlayerSpawnInfo::new(
-                Id::checked(0, 1).unwrap(),
-                OVERWORLD.into(),
-                GameMode::Survival,
-            ),
+        self.deliver(ClientboundRespawn {
+            player_spawn_info: spawn_info(GameMode::Survival).unwrap(),
             data_to_keep: ClientboundRespawn::KEEP_ATTRIBUTE_MODIFIERS,
         });
     }
@@ -142,12 +122,12 @@ fn assert_darkness(
 #[test]
 fn packets_and_ticks_give_the_held_darkness() {
     let mut client = Client::new();
-    client.update(PLAYER_ID, MobEffect::Darkness, 200, Blend::FadeIn);
+    client.update(OWN_PLAYER, MobEffect::Darkness, 200, Blend::FadeIn);
     assert_darkness("CEFX-TEST-001 step 1", client.darkness(), Some((200, 0.0)));
     assert_eq!(client.blend().map(|blend| blend.previous), Some(0.0));
     client.tick(11);
     assert_darkness("CEFX-TEST-001 step 2", client.darkness(), Some((189, 0.5)));
-    client.update(PLAYER_ID, MobEffect::Darkness, 260, Blend::Settled);
+    client.update(OWN_PLAYER, MobEffect::Darkness, 260, Blend::Settled);
     assert_darkness("CEFX-TEST-001 step 3", client.darkness(), Some((260, 0.5)));
     client.tick(11);
     assert_darkness("CEFX-TEST-001 step 4", client.darkness(), Some((249, 1.0)));
@@ -157,7 +137,7 @@ fn packets_and_ticks_give_the_held_darkness() {
         client.blend().is_none(),
         "CEFX-STO-002 drops the blend state"
     );
-    client.update(PLAYER_ID, MobEffect::Darkness, 100, Blend::Settled);
+    client.update(OWN_PLAYER, MobEffect::Darkness, 100, Blend::Settled);
     assert_darkness("CEFX-TEST-001 step 6", client.darkness(), Some((100, 1.0)));
     assert_eq!(client.blend().map(|blend| blend.previous), Some(1.0));
     client.respawn();
@@ -170,7 +150,7 @@ fn packets_and_ticks_give_the_held_darkness() {
             .is_none()
     );
 
-    client.update(PLAYER_ID + 1, MobEffect::Darkness, 100, Blend::FadeIn);
+    client.update(OWN_PLAYER + 1, MobEffect::Darkness, 100, Blend::FadeIn);
     assert!(
         client
             .app
@@ -184,8 +164,8 @@ fn packets_and_ticks_give_the_held_darkness() {
 #[test]
 fn the_client_duration_stops_at_zero_and_keeps_the_effect() {
     let mut client = Client::new();
-    client.update(PLAYER_ID, MobEffect::Speed, 5, Blend::FadeIn);
-    client.update(PLAYER_ID, MobEffect::Haste, -1, Blend::FadeIn);
+    client.update(OWN_PLAYER, MobEffect::Speed, 5, Blend::FadeIn);
+    client.update(OWN_PLAYER, MobEffect::Haste, -1, Blend::FadeIn);
     for (case, ticks) in [("CEFX-TEST-002 after 5", 5), ("CEFX-TEST-002 after 15", 10)] {
         client.tick(ticks);
         assert_eq!(
@@ -205,7 +185,7 @@ fn the_client_duration_stops_at_zero_and_keeps_the_effect() {
 #[test]
 fn the_darkness_blend_fades_in_and_out() {
     let mut client = Client::new();
-    client.update(PLAYER_ID, MobEffect::Darkness, 100, Blend::FadeIn);
+    client.update(OWN_PLAYER, MobEffect::Darkness, 100, Blend::FadeIn);
     client.tick(1);
     let blend = client.blend().unwrap();
     assert!(
@@ -234,7 +214,7 @@ fn the_darkness_blend_fades_in_and_out() {
     );
 
     let mut late = Client::new();
-    late.update(PLAYER_ID, MobEffect::Darkness, 22, Blend::Settled);
+    late.update(OWN_PLAYER, MobEffect::Darkness, 22, Blend::Settled);
     assert_eq!(
         late.blend(),
         Some(DarknessBlend {

@@ -6,7 +6,7 @@ const BLEND_TICKS: f32 = 22.0;
 const TARGET_LIMIT: u32 = 22;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlendStart {
+pub(crate) enum BlendStart {
     FadeIn,
     Settled,
 }
@@ -19,7 +19,7 @@ pub struct DarknessBlend {
 
 impl DarknessBlend {
     #[must_use]
-    pub fn start(duration: EffectDuration, start: BlendStart) -> Self {
+    pub(crate) fn start(duration: EffectDuration, start: BlendStart) -> Self {
         let value = match start {
             BlendStart::FadeIn => 0.0,
             BlendStart::Settled => target(duration),
@@ -31,7 +31,7 @@ impl DarknessBlend {
     }
 
     #[must_use]
-    pub fn stepped(self, duration: EffectDuration) -> Self {
+    pub(crate) fn stepped(self, duration: EffectDuration) -> Self {
         let step = 1.0 / BLEND_TICKS;
         Self {
             current: self.current + (target(duration) - self.current).clamp(-step, step),

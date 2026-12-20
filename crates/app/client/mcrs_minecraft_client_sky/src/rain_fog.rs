@@ -86,8 +86,10 @@ pub(crate) fn smooth_rain_fog(
         }
         _ => 0.0,
     };
-    let at = origin.eye().floor().as_ivec3();
-    let at = BlockPos::new(at.x, at.y, at.z);
+    if weather.rain == 0.0 && factor.0 == 0.0 {
+        return;
+    }
+    let at = BlockPos::from(origin.eye());
     let target = rain_fog_target(weather.rain, cell.sky_light(at), cell.precipitation(at));
     factor.set_if_neq(RainFogFactor(step_rain_fog(factor.0, target, delta_ticks)));
 }
