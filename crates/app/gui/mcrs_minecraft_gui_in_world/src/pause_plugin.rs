@@ -16,9 +16,7 @@ use mcrs_minecraft_gui_menu::lay_out_widget_screen;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_menu::{lays_out, spawned_without_menu};
 use mcrs_minecraft_gui_options::OptionsScreen;
-use mcrs_minecraft_gui_scene::{
-    DEBUG_MODIFIER, DebugModifier, DebugOverlayToggle, GuiPhase, GuiPointerSystems,
-};
+use mcrs_minecraft_gui_scene::{DebugChord, DebugOverlayToggle, GuiPhase, GuiPointerSystems};
 use mcrs_minecraft_gui_screen::InventoryClickSystems;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::close_top_screen;
@@ -33,8 +31,7 @@ pub struct PausePlugin;
 
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DebugModifier>()
-            .add_message::<LeaveRequest>()
+        app.add_message::<LeaveRequest>()
             .add_observer(despawn_without_entry::<PauseScreen>)
             .add_observer(despawn_without_entry::<PauseOverlay>)
             .add_systems(
@@ -116,8 +113,7 @@ pub(crate) fn follow_pause_screen(
 pub(crate) fn follow_pause_overlay(
     mut events: MessageReader<MenuEvent>,
     screens: Query<(), With<PauseOverlay>>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut modifier: ResMut<DebugModifier>,
+    mut chord: DebugChord,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
@@ -125,9 +121,7 @@ pub(crate) fn follow_pause_overlay(
         if event.kind != MenuEventKind::CloseRequested || !screens.contains(event.screen) {
             continue;
         }
-        if keys.pressed(DEBUG_MODIFIER) {
-            modifier.set_if_neq(DebugModifier { used: true });
-        }
+        chord.claim();
         grab(&mut cursor, CursorGrab::Grabbed);
         buttons.reset_all();
     }
@@ -135,11 +129,10 @@ pub(crate) fn follow_pause_overlay(
 
 pub(crate) fn open_pause_screen(
     stack: Res<ScreenStack>,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut chord: DebugChord,
     local_server: Option<Res<LocalServer>>,
     player: Query<&SyncedData, With<Player>>,
     connection: Option<Single<&mut ClientConnection>>,
-    mut modifier: ResMut<DebugModifier>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut commands: Commands,
 ) {
@@ -156,11 +149,7 @@ pub(crate) fn open_pause_screen(
             sequence: VarInt(0),
         });
     }
-    let chord = keys.pressed(DEBUG_MODIFIER);
-    if chord {
-        modifier.set_if_neq(DebugModifier { used: true });
-    }
-    if chord && local_server.is_some() {
+    if chord.claim() && local_server.is_some() {
         commands.spawn(PauseOverlay);
     } else {
         commands.spawn(PauseScreen);
@@ -175,7 +164,7 @@ mod tests {
         use bevy::window::CursorGrabMode;
         use mcrs_minecraft_client_local_world::{LocalServer, LocalServerPhase, LocalWorldOrigin};
         use mcrs_minecraft_gui_geometry::GuiRect;
-        use mcrs_minecraft_gui_scene::GuiLayer;
+        use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugModifier, GuiLayer};
         use mcrs_minecraft_gui_screen::ScreenStack;
 
         use super::super::*;
@@ -189,13 +178,14 @@ mod tests {
         use mcrs_minecraft_gui_primitives::gui_test_assets::{GUI, corpus_font, corpus_language};
 
         fn modifier_used(app: &mut App) -> bool {
-            std::mem::take(&mut app.world_mut().resource_mut::<DebugModifier>().used)
+            app.world_mut().resource_mut::<DebugModifier>().take_used()
         }
 
         #[test]
         fn the_chord_pauses_a_local_world_with_no_menu_and_opens_the_menu_elsewhere() {
             for (local, kind) in [(true, Stacked::PauseOverlay), (false, Stacked::Pause)] {
                 let mut app = in_world_app();
+                app.init_resource::<DebugModifier>();
                 add_backdrop(&mut app);
                 if local {
                     app.insert_resource(LocalServer {

@@ -690,9 +690,7 @@ fn add_input(app: &mut App) {
         .add_plugins(GuiScreenPlugin)
         .insert_resource(GuiConfig {
             scale: GUI_SCALE,
-            cursor: None,
-            frozen_ticks: None,
-            advanced_tooltips: false,
+            ..GuiConfig::default()
         })
         .init_resource::<SentInputs>()
         .add_systems(Last, collect_inputs);

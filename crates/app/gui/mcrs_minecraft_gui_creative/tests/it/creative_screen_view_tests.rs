@@ -168,9 +168,7 @@ pub(crate) fn creative_app() -> App {
         .insert_resource(CurrentRegistries::new(test_registries().clone()))
         .insert_resource(GuiConfig {
             scale: 1,
-            cursor: None,
-            frozen_ticks: None,
-            advanced_tooltips: false,
+            ..GuiConfig::default()
         })
         .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
         .add_plugins((InputPlugin, CreativeScreenPlugin))

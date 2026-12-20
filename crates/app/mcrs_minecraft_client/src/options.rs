@@ -170,12 +170,7 @@ mod tests {
             .init_resource::<Brightness>()
             .init_resource::<ImprovedTransparency>()
             .init_resource::<ImprovedFog>()
-            .insert_resource(GuiConfig {
-                scale: 0,
-                cursor: None,
-                frozen_ticks: None,
-                advanced_tooltips: false,
-            })
+            .init_resource::<GuiConfig>()
             .init_resource::<WinitSettings>()
             .init_resource::<Time<Real>>()
             .add_message::<WindowResized>()

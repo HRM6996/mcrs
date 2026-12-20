@@ -28,7 +28,7 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugModifier, DebugOverlayToggle, debug_chord};
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord, DebugOverlayToggle};
 use mcrs_minecraft_gui_screen::Backdrop;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -101,7 +101,6 @@ pub struct GameModeSwitcherPlugin;
 impl Plugin for GameModeSwitcherPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<DebugFeedback>()
-            .init_resource::<DebugModifier>()
             .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
             .add_systems(
@@ -137,7 +136,7 @@ impl Plugin for GameModeSwitcherPlugin {
 fn switch_game_mode(
     keys: Res<ButtonInput<KeyCode>>,
     stack: Res<ScreenStack>,
-    mut modifier: ResMut<DebugModifier>,
+    mut chord: DebugChord,
     player: Query<
         (
             Option<(&PlayerGameMode, &PreviousGameMode)>,
@@ -171,10 +170,9 @@ fn switch_game_mode(
         }
         return;
     }
-    if !stack.is_empty() || !debug_chord(&keys, SWITCH) || mode.is_none() {
+    if !stack.is_empty() || mode.is_none() || !keys.just_pressed(SWITCH) || !chord.claim() {
         return;
     }
-    modifier.set_if_neq(DebugModifier { used: true });
     match open_on(mode, permission) {
         Some(selected) => {
             commands.spawn(GameModeSwitcher(selected));

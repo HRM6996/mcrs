@@ -221,9 +221,7 @@ mod tests {
         app.add_plugins((GuiScreenPlugin, MenuPlugin))
             .insert_resource(GuiConfig {
                 scale: 1,
-                cursor: None,
-                frozen_ticks: None,
-                advanced_tooltips: false,
+                ..GuiConfig::default()
             })
             .insert_resource(GuiPointer::new(IVec2::new(20, 45).as_dvec2()))
             .init_resource::<GuiSize>()

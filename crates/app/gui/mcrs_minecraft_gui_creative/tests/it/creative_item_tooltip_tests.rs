@@ -57,9 +57,7 @@ fn tooltip_app() -> App {
     app.insert_resource(CurrentRegistries::new(test_registries().clone()))
         .insert_resource(GuiConfig {
             scale: 1,
-            cursor: None,
-            frozen_ticks: None,
-            advanced_tooltips: false,
+            ..GuiConfig::default()
         });
     open_creative(app.world_mut());
     frame(&mut app);

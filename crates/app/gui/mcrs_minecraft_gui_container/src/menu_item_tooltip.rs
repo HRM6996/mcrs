@@ -421,9 +421,7 @@ mod tests {
             .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
             .insert_resource(GuiConfig {
                 scale: 1,
-                cursor: None,
-                frozen_ticks: None,
-                advanced_tooltips: false,
+                ..GuiConfig::default()
             })
             .insert_resource(GuiSize {
                 width: GUI.width,

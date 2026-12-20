@@ -456,10 +456,9 @@ impl Knobs {
     pub fn gui(&self) -> GuiScenePlugin {
         GuiScenePlugin {
             config: GuiConfig {
-                scale: 0,
                 cursor: self.gui_cursor(),
                 frozen_ticks: self.frozen_time(),
-                advanced_tooltips: false,
+                ..GuiConfig::default()
             },
         }
     }

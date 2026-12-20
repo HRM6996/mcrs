@@ -119,8 +119,7 @@ mod tests {
             app.insert_resource(GuiConfig {
                 scale: 2,
                 cursor: row.cursor,
-                frozen_ticks: None,
-                advanced_tooltips: false,
+                ..GuiConfig::default()
             })
             .add_plugins(GuiPointerPlugin);
             let window = app

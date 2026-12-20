@@ -241,12 +241,13 @@ fn click_in_menu(
 
 #[cfg(test)]
 mod tests {
-    use bevy::input::keyboard::KeyboardInput;
-    use bevy::input::mouse::{MouseButtonInput, MouseWheel};
+    use bevy::input::InputPlugin;
+    use bevy::input::keyboard::Key;
     use bevy::time::Real;
     use bevy::window::CursorGrabMode;
     use mcrs_minecraft_engine_inventory_menu::MenuOf;
     use mcrs_minecraft_game_mode::GameMode;
+    use mcrs_minecraft_gui_primitives::gui_test_app;
     use mcrs_minecraft_gui_scene::GuiPointer;
     use mcrs_minecraft_gui_screen::{EscapeRule, GuiScreenPlugin, ScreenEntry, ScreenReplace};
     use mcrs_minecraft_inventory_input::MenuInput;
@@ -256,8 +257,7 @@ mod tests {
 
     fn key_app() -> App {
         let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
-            .add_plugins(GuiScreenPlugin)
+        app.add_plugins((InputPlugin, GuiScreenPlugin))
             .add_systems(Update, (open_inventory, follow_game_mode).chain());
         app.world_mut().spawn(JoinedGame {
             player_id: 1,
@@ -284,9 +284,6 @@ mod tests {
             .init_resource::<GuiSize>()
             .init_resource::<GuiPointer>()
             .init_resource::<Time<Real>>()
-            .add_message::<MouseButtonInput>()
-            .add_message::<KeyboardInput>()
-            .add_message::<MouseWheel>()
             .add_message::<MenuInput>()
             .add_observer(restart_on_open)
             .add_observer(restart_on_close)
@@ -321,14 +318,8 @@ mod tests {
             .unwrap()
     }
 
-    fn press(app: &mut App, key: KeyCode) -> (Option<MenuScreenKind>, CursorGrabMode) {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        app.update();
-        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        input.release(key);
-        input.clear();
+    fn press_e(app: &mut App) -> (Option<MenuScreenKind>, CursorGrabMode) {
+        gui_test_app::press(app, KeyCode::KeyE, Key::Character("e".into()), None);
         let grab_mode = app
             .world_mut()
             .query::<&CursorOptions>()
@@ -342,7 +333,7 @@ mod tests {
     fn e_opens_the_inventory() {
         let mut app = key_app();
         assert_eq!(
-            press(&mut app, KeyCode::KeyE),
+            press_e(&mut app),
             (Some(MenuScreenKind::Container), CursorGrabMode::None)
         );
     }
@@ -356,16 +347,13 @@ mod tests {
             .single(app.world())
             .unwrap();
         app.world_mut().despawn(joined);
-        assert_eq!(
-            press(&mut app, KeyCode::KeyE),
-            (None, CursorGrabMode::Locked)
-        );
+        assert_eq!(press_e(&mut app), (None, CursorGrabMode::Locked));
     }
 
     #[test]
     fn the_open_inventory_follows_a_game_mode_change() {
         let mut app = key_app();
-        press(&mut app, KeyCode::KeyE);
+        press_e(&mut app);
         let (player, menu) = app
             .world_mut()
             .query_filtered::<(Entity, &Menus), With<Player>>()
@@ -399,7 +387,7 @@ mod tests {
             let mut app = key_app();
             app.add_observer(menu_screen_kind::leave_stack_with_kind)
                 .add_observer(menu_screen_kind::lose_kind_with_entry);
-            press(&mut app, KeyCode::KeyE);
+            press_e(&mut app);
             let menu = app.world().resource::<ScreenStack>().top().unwrap();
             match close {
                 Close::Replace => {
@@ -424,7 +412,7 @@ mod tests {
     #[test]
     fn a_covered_inventory_takes_no_clicks_and_restarts_its_input_when_it_returns() {
         let mut app = click_app();
-        press(&mut app, KeyCode::KeyE);
+        press_e(&mut app);
         let pending = |app: &App| *app.world().resource::<PendingInput>();
         assert_eq!(clicked(&mut app), Some(MenuScreenKind::Container));
         assert_eq!(pending(&app), PendingInput::Live, "the open inventory");

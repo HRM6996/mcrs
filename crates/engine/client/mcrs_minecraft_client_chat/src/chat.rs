@@ -19,7 +19,6 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundCommandSuggesti
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation};
-use mcrs_minecraft_text::{Color, IntoText};
 
 use mcrs_minecraft_client_player::PermissionLevel;
 use mcrs_minecraft_client_world::GuiTick;
@@ -34,8 +33,11 @@ pub struct ChatMessage {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugFeedback(pub &'static str);
 
-#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ChatLogSystems;
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChatEntry {
+    Text(Text<Named>),
+    Debug(DebugFeedback),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageOrigin {
@@ -84,7 +86,7 @@ impl Default for ChatOptions {
 
 #[derive(Resource, Default)]
 pub struct Chat {
-    pub log: ChatLog<Text<Named>>,
+    pub log: ChatLog<ChatEntry>,
     pub overlay: Overlay<Text<Named>>,
     pub history: History,
     pub draft: Option<String>,
@@ -247,8 +249,9 @@ pub(crate) fn clear_session_chat(
     }
 }
 
-pub(crate) fn log_messages(
+pub fn log_messages(
     mut messages: MessageReader<ChatMessage>,
+    mut feedback: MessageReader<DebugFeedback>,
     mut chat: ResMut<Chat>,
     tick: Res<GuiTick>,
 ) {
@@ -259,33 +262,15 @@ pub(crate) fn log_messages(
             MessageOrigin::System => chat.abilities.receive_system_messages,
         };
         if allowed {
-            chat.log.push(message.text.clone(), tick.0, message.tag);
+            chat.log
+                .push(ChatEntry::Text(message.text.clone()), tick.0, message.tag);
         }
     }
-}
-
-pub(crate) fn log_debug_feedback(
-    mut feedback: MessageReader<DebugFeedback>,
-    mut chat: ResMut<Chat>,
-    tick: Res<GuiTick>,
-) {
-    let chat = &mut *chat;
-    for &DebugFeedback(key) in feedback.read() {
+    for &feedback in feedback.read() {
         if chat.abilities.receive_system_messages {
-            chat.log.push(debug_line(key), tick.0, None);
+            chat.log.push(ChatEntry::Debug(feedback), tick.0, None);
         }
     }
-}
-
-fn debug_line(key: &'static str) -> Text<Named> {
-    Text::text("")
-        .add_child(
-            Text::translate("debug.prefix", vec![])
-                .color(Color::YELLOW)
-                .bold(),
-        )
-        .add_child(" ".into_text())
-        .add_child(Text::translate(key, vec![]))
 }
 
 pub(crate) fn request_suggestions(

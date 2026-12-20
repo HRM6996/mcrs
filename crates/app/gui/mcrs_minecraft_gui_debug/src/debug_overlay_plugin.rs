@@ -1,8 +1,8 @@
-use bevy::input::common_conditions::input_just_released;
+use bevy::input::common_conditions::{input_just_pressed, input_just_released};
 use bevy::prelude::*;
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_gui_scene::{
-    DEBUG_MODIFIER, DebugModifier, DebugOverlay, DebugOverlayToggle, GuiConfig, debug_chord,
+    DEBUG_MODIFIER, DebugChord, DebugModifier, DebugOverlay, DebugOverlayToggle, GuiConfig,
 };
 
 const ADVANCED_TOOLTIPS: KeyCode = KeyCode::KeyH;
@@ -18,7 +18,7 @@ impl Plugin for DebugOverlayPlugin {
                 Update,
                 (
                     toggle_advanced_tooltips
-                        .run_if(resource_exists::<GuiConfig>.and_then(advanced_tooltips_chord))
+                        .run_if(input_just_pressed(ADVANCED_TOOLTIPS))
                         .before(DebugOverlayToggle),
                     toggle_overlay
                         .run_if(input_just_released(DEBUG_MODIFIER))
@@ -28,23 +28,21 @@ impl Plugin for DebugOverlayPlugin {
     }
 }
 
-fn advanced_tooltips_chord(keys: Res<ButtonInput<KeyCode>>) -> bool {
-    debug_chord(&keys, ADVANCED_TOOLTIPS)
-}
-
 fn toggle_overlay(mut modifier: ResMut<DebugModifier>, mut overlay: ResMut<DebugOverlay>) {
-    if !std::mem::take(&mut modifier.used) {
+    if !modifier.take_used() {
         **overlay = !**overlay;
     }
 }
 
 fn toggle_advanced_tooltips(
+    mut chord: DebugChord,
     mut config: ResMut<GuiConfig>,
-    mut modifier: ResMut<DebugModifier>,
     mut feedback: MessageWriter<DebugFeedback>,
 ) {
+    if !chord.claim() {
+        return;
+    }
     config.advanced_tooltips = !config.advanced_tooltips;
-    modifier.set_if_neq(DebugModifier { used: true });
     feedback.write(DebugFeedback(if config.advanced_tooltips {
         "debug.advanced_tooltips.on"
     } else {
@@ -62,17 +60,8 @@ mod tests {
     fn key_app() -> App {
         let mut app = App::new();
         app.add_plugins((InputPlugin, DebugOverlayPlugin))
-            .insert_resource(GuiConfig {
-                scale: 1,
-                cursor: None,
-                frozen_ticks: None,
-                advanced_tooltips: false,
-            });
+            .init_resource::<GuiConfig>();
         app
-    }
-
-    fn h() -> Key {
-        Key::Character("h".into())
     }
 
     fn advanced_tooltips(app: &App) -> bool {
@@ -87,10 +76,10 @@ mod tests {
             (false, "debug.advanced_tooltips.off"),
         ] {
             hold(&mut app, DEBUG_MODIFIER, Key::F3);
-            hold(&mut app, ADVANCED_TOOLTIPS, h());
+            hold(&mut app, ADVANCED_TOOLTIPS, Key::Character("h".into()));
             assert_eq!(advanced_tooltips(&app), on);
             assert_eq!(drained::<DebugFeedback>(&mut app), vec![DebugFeedback(key)]);
-            release(&mut app, ADVANCED_TOOLTIPS, h());
+            release(&mut app, ADVANCED_TOOLTIPS, Key::Character("h".into()));
             release(&mut app, DEBUG_MODIFIER, Key::F3);
             assert!(!**app.world().resource::<DebugOverlay>());
         }
@@ -99,9 +88,9 @@ mod tests {
     #[test]
     fn bare_h_leaves_advanced_tooltips_unchanged() {
         let mut app = key_app();
-        hold(&mut app, ADVANCED_TOOLTIPS, h());
+        hold(&mut app, ADVANCED_TOOLTIPS, Key::Character("h".into()));
         assert!(!advanced_tooltips(&app));
-        assert!(!app.world().resource::<DebugModifier>().used);
+        assert!(!app.world_mut().resource_mut::<DebugModifier>().take_used());
         assert!(drained::<DebugFeedback>(&mut app).is_empty());
     }
 }

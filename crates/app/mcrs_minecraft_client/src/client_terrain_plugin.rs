@@ -114,27 +114,10 @@ fn toggle_culls(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::InputPlugin;
+    use bevy::input::keyboard::Key;
+    use mcrs_minecraft_gui_primitives::gui_test_app::{hold, release};
     use mcrs_minecraft_render::{DebugViews, SelectedView};
-
-    fn press(app: &mut App, key: KeyCode) {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-    }
-
-    fn release(app: &mut App, key: KeyCode) {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(key);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-    }
 
     #[test]
     fn f10_steps_forward_and_shift_f10_steps_back() {
@@ -142,7 +125,7 @@ mod tests {
         let first = views.register("first");
         let second = views.register("second");
         let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
+        app.add_plugins(InputPlugin)
             .init_resource::<SelectedView>()
             .insert_resource(views)
             .add_systems(
@@ -151,18 +134,18 @@ mod tests {
             );
         let selected = |app: &App| app.world().resource::<SelectedView>().0;
 
-        press(&mut app, KeyCode::F10);
+        hold(&mut app, KeyCode::F10, Key::F10);
         assert_eq!(selected(&app), Some(first));
-        release(&mut app, KeyCode::F10);
-        press(&mut app, KeyCode::F10);
+        release(&mut app, KeyCode::F10, Key::F10);
+        hold(&mut app, KeyCode::F10, Key::F10);
         assert_eq!(selected(&app), Some(second));
-        release(&mut app, KeyCode::F10);
-        press(&mut app, KeyCode::F10);
+        release(&mut app, KeyCode::F10, Key::F10);
+        hold(&mut app, KeyCode::F10, Key::F10);
         assert_eq!(selected(&app), None);
-        release(&mut app, KeyCode::F10);
+        release(&mut app, KeyCode::F10, Key::F10);
 
-        press(&mut app, KeyCode::ShiftLeft);
-        press(&mut app, KeyCode::F10);
+        hold(&mut app, KeyCode::ShiftLeft, Key::Shift);
+        hold(&mut app, KeyCode::F10, Key::F10);
         assert_eq!(selected(&app), Some(second));
     }
 }

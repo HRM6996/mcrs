@@ -488,9 +488,7 @@ fn the_plugin_shows_the_operator_tab_only_with_the_permission_and_the_option() {
         .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
         .insert_resource(GuiConfig {
             scale: 1,
-            cursor: None,
-            frozen_ticks: None,
-            advanced_tooltips: false,
+            ..GuiConfig::default()
         })
         .init_resource::<GuiSize>()
         .init_resource::<GuiPointer>()
