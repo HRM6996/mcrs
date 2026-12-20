@@ -40,69 +40,65 @@ const GRID_WIDGETS: u32 = 1 << 16;
 const CURSE_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:curse"));
 const TOOLTIP_ORDER_TAG: TagKey<'static, Enchantment> = TagKey::new(rl!("minecraft:tooltip_order"));
 
-struct OwnedEnchantment {
-    description: Text,
-    max_level: u8,
-    class: EnchantmentClass,
-}
-
-#[derive(Default)]
-struct CachedEnchantments {
-    entries: Vec<OwnedEnchantment>,
+#[derive(Resource, Default)]
+pub struct EnchantmentTooltips {
+    entries: Vec<EnchantmentEntry>,
     tooltip_order: Vec<Id<Enchantment>>,
 }
 
-fn load_enchantments(registries: &CurrentRegistries) -> CachedEnchantments {
-    let tags = registries.tags::<Enchantment>();
-    let curse = tags.as_ref().and_then(|tags| tags.id(CURSE_TAG));
-    let tooltip_order = tags
-        .as_ref()
-        .and_then(|tags| {
-            let tag = tags.id(TOOLTIP_ORDER_TAG)?;
-            Some(tags.members(tag).collect())
-        })
-        .unwrap_or_default();
-    let entries = registries
-        .registry::<EnchantmentFile>()
-        .map(|registry| {
-            registry
-                .iter()
-                .map(|(id, name, file)| {
-                    let description = match file
-                        .description
-                        .clone()
-                        .name(&**registries)
-                        .and_then(|text| text.map(&ItemHoverMap))
-                    {
-                        Ok(text) => text,
-                        Err(error) => {
-                            bevy::log::warn!(
-                                %error,
-                                enchantment = %name,
-                                "enchantment description failed to resolve; using its id"
-                            );
-                            Text::text(name.to_string())
-                        }
-                    };
-                    let class = match (tags.as_ref(), curse) {
-                        (Some(tags), Some(tag)) if tags.contains(tag, id) => {
-                            EnchantmentClass::Curse
-                        }
-                        _ => EnchantmentClass::Other,
-                    };
-                    OwnedEnchantment {
-                        description,
-                        max_level: u8::try_from(file.max_level).unwrap_or(u8::MAX),
-                        class,
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    CachedEnchantments {
-        entries,
-        tooltip_order,
+impl EnchantmentTooltips {
+    fn load(registries: &CurrentRegistries) -> Self {
+        let tags = registries.tags::<Enchantment>();
+        let tags = tags.as_ref();
+        let curse = tags.and_then(|tags| Some((tags, tags.id(CURSE_TAG)?)));
+        let tooltip_order = tags
+            .and_then(|tags| Some(tags.members(tags.id(TOOLTIP_ORDER_TAG)?).collect()))
+            .unwrap_or_default();
+        let Some(registry) = registries.registry::<EnchantmentFile>() else {
+            return Self {
+                entries: Vec::new(),
+                tooltip_order,
+            };
+        };
+        let entries = registry
+            .iter()
+            .map(|(id, name, file)| {
+                let description = file
+                    .description
+                    .clone()
+                    .name(&**registries)
+                    .and_then(|text| text.map(&ItemHoverMap))
+                    .unwrap_or_else(|error| {
+                        bevy::log::warn!(
+                            %error,
+                            enchantment = %name,
+                            "enchantment description failed to resolve; using its id"
+                        );
+                        Text::text(name.to_string())
+                    });
+                let class = match curse {
+                    Some((tags, curse)) if tags.contains(curse, id) => EnchantmentClass::Curse,
+                    _ => EnchantmentClass::Other,
+                };
+                EnchantmentEntry {
+                    description,
+                    max_level: u8::try_from(file.max_level).unwrap_or(u8::MAX),
+                    class,
+                }
+            })
+            .collect();
+        Self {
+            entries,
+            tooltip_order,
+        }
     }
+}
+
+pub(crate) fn rebuild_enchantment_tooltips(
+    registries: Res<CurrentRegistries>,
+    mut tooltips: ResMut<EnchantmentTooltips>,
+) {
+    *tooltips = EnchantmentTooltips::load(&registries);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,7 +149,6 @@ struct ShownStack {
 #[derive(Default)]
 pub struct MenuItemTooltip {
     shown: Option<ShownStack>,
-    enchantments: Option<CachedEnchantments>,
     gap_rows: usize,
     parts: Vec<Text>,
     added: Vec<Text>,
@@ -164,6 +159,7 @@ pub struct MenuItemTooltip {
 pub struct LineSources<'a> {
     pub items: &'a ItemTable,
     pub registries: &'a CurrentRegistries,
+    pub enchantments: &'a EnchantmentTooltips,
     pub language: &'a ClientLanguage,
     pub font: &'a Font,
 }
@@ -171,10 +167,6 @@ pub struct LineSources<'a> {
 impl MenuItemTooltip {
     pub fn forget(&mut self) {
         self.shown = None;
-    }
-
-    pub fn forget_enchantments(&mut self) {
-        self.enchantments = None;
     }
 
     pub fn follow(
@@ -225,23 +217,11 @@ impl MenuItemTooltip {
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
         let items = sources.items;
-        let cached = self
-            .enchantments
-            .get_or_insert_with(|| load_enchantments(sources.registries));
-        let enchantments: Vec<EnchantmentEntry<'_>> = cached
-            .entries
-            .iter()
-            .map(|entry| EnchantmentEntry {
-                description: &entry.description,
-                max_level: entry.max_level,
-                class: entry.class,
-            })
-            .collect();
         let mut inputs = TooltipInputs::new(style.attack);
         inputs.view = style.view;
         inputs.detail = style.detail;
-        inputs.enchantments = &enchantments;
-        inputs.tooltip_order = &cached.tooltip_order;
+        inputs.enchantments = &sources.enchantments.entries;
+        inputs.tooltip_order = &sources.enchantments.tooltip_order;
         self.parts.clear();
         let names = RegistryNames::new(sources.registries, items);
         append_tooltip_parts(stack, items, &names, &inputs, &mut self.parts);
@@ -376,6 +356,7 @@ pub(crate) fn request_menu_item_tooltip(
     mut stacks: Stacks,
     items: Res<ItemTable>,
     registries: Option<Res<CurrentRegistries>>,
+    enchantments: Res<EnchantmentTooltips>,
     language: Option<Res<ClientLanguage>>,
     atlas: Option<Res<GuiAtlasLayout>>,
     font: Option<Res<Font>>,
@@ -386,9 +367,6 @@ pub(crate) fn request_menu_item_tooltip(
     mut request: Single<&mut Tooltip, With<ContainerLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
-    if registries.as_ref().is_some_and(DetectChanges::is_changed) {
-        tooltip.forget_enchantments();
-    }
     if language.as_ref().is_some_and(DetectChanges::is_changed)
         || items.is_changed()
         || registries.as_ref().is_some_and(DetectChanges::is_changed)
@@ -433,6 +411,7 @@ pub(crate) fn request_menu_item_tooltip(
     let sources = LineSources {
         items: &items,
         registries: &registries,
+        enchantments: &enchantments,
         language: &language,
         font: &font,
     };
@@ -706,25 +685,6 @@ mod tests {
             .unwrap()
     }
 
-    fn enchantment_label(
-        registries: &CurrentRegistries,
-        language: &ClientLanguage,
-        id: Id<Enchantment>,
-    ) -> String {
-        let desc = registries
-            .registry::<EnchantmentFile>()
-            .unwrap()
-            .get(id)
-            .unwrap()
-            .description
-            .clone()
-            .name(&**registries)
-            .unwrap()
-            .map(&ItemHoverMap)
-            .unwrap();
-        language.plain_text(&desc)
-    }
-
     fn chest_holder(world: &World, player: Entity) -> Entity {
         let chest = world.get::<Menus>(player).unwrap().open().unwrap();
         let first = MenuLayout::of(MenuType::Generic9x3)
@@ -764,8 +724,11 @@ mod tests {
             .expect("tooltip_order should contain a pair opposing registry id order");
         let first_name = registry.name(first_id).unwrap().to_string();
         let second_name = registry.name(second_id).unwrap().to_string();
-        let first_label = enchantment_label(&registries, &language, first_id);
-        let second_label = enchantment_label(&registries, &language, second_id);
+        let tooltips = EnchantmentTooltips::load(&registries);
+        let label =
+            |id: Id<Enchantment>| language.plain_text(&tooltips.entries[id.index()].description);
+        let first_label = label(first_id);
+        let second_label = label(second_id);
         let ordered_sword = enchanted_sword(
             &items,
             &registries,
@@ -855,17 +818,7 @@ mod tests {
         let registries = app.world().resource::<CurrentRegistries>().clone();
         let sharp_sword = enchanted_sword(&items, &registries, &[("minecraft:sharpness", 5)]);
         let world = app.world_mut();
-        let menu = world.get::<Menus>(player).unwrap().open().unwrap();
-        let first = MenuLayout::of(MenuType::Generic9x3)
-            .unwrap()
-            .entry(0)
-            .unwrap();
-        let chest = world
-            .get::<MenuParts>(menu)
-            .unwrap()
-            .slot(first)
-            .unwrap()
-            .holder;
+        let chest = chest_holder(world, player);
         world.commands().spawn_stack(sharp_sword).put_at(chest, 3);
         world.flush();
         assert_eq!(hover(&mut app, 0).as_deref(), Some("Rock"));

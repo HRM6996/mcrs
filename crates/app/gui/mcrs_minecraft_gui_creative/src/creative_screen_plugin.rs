@@ -26,6 +26,7 @@ use mcrs_minecraft_gui_atlas::StitchRequest;
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::container_screen::placed_at;
 use mcrs_minecraft_gui_container::menu_background::background_request;
+use mcrs_minecraft_gui_container::menu_item_tooltip::EnchantmentTooltips;
 use mcrs_minecraft_gui_menu::capture_key;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -56,6 +57,7 @@ impl Plugin for CreativeScreenPlugin {
             .init_resource::<CreativeTabContent>()
             .init_resource::<CreativeScreenState>()
             .init_resource::<CreativeTextTooltip>()
+            .init_resource::<EnchantmentTooltips>()
             .add_observer(open_creative_screen)
             .add_systems(
                 PreUpdate,

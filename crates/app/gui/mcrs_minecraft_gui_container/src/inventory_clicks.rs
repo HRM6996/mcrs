@@ -22,6 +22,7 @@ use crate::container_screen::{close_menu_screen, follow_open_menu, place_contain
 use crate::gesture_input::{GestureInput, MenuStacksView};
 use crate::hover::NoGrid;
 use crate::menu_background::container_backgrounds;
+use crate::menu_item_tooltip::{EnchantmentTooltips, rebuild_enchantment_tooltips};
 use crate::menu_screen_kind::ContainerScreen;
 use crate::menu_screen_kind::{self, MenuScreenKind, MenuScreenMarkers, MenuScreens};
 use mcrs_minecraft_gui_atlas::StitchRequests;
@@ -49,6 +50,7 @@ impl Plugin for InventoryClicksPlugin {
             .extend(container_backgrounds());
         app.init_resource::<ShownDragPreview>()
             .init_resource::<PendingInput>()
+            .init_resource::<EnchantmentTooltips>()
             .add_systems(
                 Update,
                 (
@@ -71,6 +73,9 @@ impl Plugin for InventoryClicksPlugin {
             .add_systems(
                 PostUpdate,
                 (
+                    rebuild_enchantment_tooltips
+                        .before(GuiPhase::Draw)
+                        .run_if(resource_exists_and_changed::<CurrentRegistries>),
                     place_container_figure
                         .in_set(FigurePlacementSystems)
                         .before(GuiPhase::Draw)

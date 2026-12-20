@@ -446,22 +446,19 @@ fn with_value(stack: ItemStack, kind: DataComponentType, bytes: Vec<u8>) -> Item
 
 #[test]
 fn the_parts_of_a_tooltip_follow_the_groups_of_the_stack() {
-    let sharpness = key("enchantment.minecraft.sharpness");
-    let mending = key("enchantment.minecraft.mending");
-    let vanishing = key("enchantment.minecraft.vanishing_curse");
     let enchantments = [
         EnchantmentEntry {
-            description: &sharpness,
+            description: key("enchantment.minecraft.sharpness"),
             max_level: 5,
             class: EnchantmentClass::Other,
         },
         EnchantmentEntry {
-            description: &mending,
+            description: key("enchantment.minecraft.mending"),
             max_level: 1,
             class: EnchantmentClass::Other,
         },
         EnchantmentEntry {
-            description: &vanishing,
+            description: key("enchantment.minecraft.vanishing_curse"),
             max_level: 1,
             class: EnchantmentClass::Curse,
         },

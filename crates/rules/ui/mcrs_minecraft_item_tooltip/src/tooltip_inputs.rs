@@ -9,7 +9,7 @@ pub struct TooltipInputs<'a> {
     pub view: TooltipView,
     pub detail: TooltipDetail,
     pub availability: ItemAvailability,
-    pub enchantments: &'a [EnchantmentEntry<'a>],
+    pub enchantments: &'a [EnchantmentEntry],
     pub tooltip_order: &'a [Id<Enchantment>],
     pub maps: &'a [MapSummary],
     pub attack: AttackBases,
@@ -30,9 +30,9 @@ impl TooltipInputs<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EnchantmentEntry<'a> {
-    pub description: &'a Text,
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnchantmentEntry {
+    pub description: Text,
     pub max_level: u8,
     pub class: EnchantmentClass,
 }

@@ -24,7 +24,8 @@ use crate::creative_tab_content::CreativeTabContent;
 use mcrs_minecraft_font::{ClientLanguage, Font};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_container::menu_item_tooltip::{
-    self, HoveredItem, HoveredStack, LineSources, MenuItemTooltip, TooltipSlot, TooltipStyle,
+    self, EnchantmentTooltips, HoveredItem, HoveredStack, LineSources, MenuItemTooltip,
+    TooltipSlot, TooltipStyle,
 };
 use mcrs_minecraft_gui_container::menu_screen_kind::{MenuScreenKind, MenuScreens};
 use mcrs_minecraft_gui_primitives::Tooltip;
@@ -47,6 +48,7 @@ pub(crate) fn request_creative_item_tooltip(
     mut stacks: Stacks,
     items: Res<ItemTable>,
     registries: Option<Res<CurrentRegistries>>,
+    enchantments: Res<EnchantmentTooltips>,
     language: Option<Res<ClientLanguage>>,
     atlas: Option<Res<GuiAtlasLayout>>,
     font: Option<Res<Font>>,
@@ -57,9 +59,6 @@ pub(crate) fn request_creative_item_tooltip(
     mut request: Single<&mut Tooltip, With<CreativeLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
-    if registries.as_ref().is_some_and(DetectChanges::is_changed) {
-        tooltip.forget_enchantments();
-    }
     if language.as_ref().is_some_and(DetectChanges::is_changed)
         || items.is_changed()
         || registries.as_ref().is_some_and(DetectChanges::is_changed)
@@ -142,6 +141,7 @@ pub(crate) fn request_creative_item_tooltip(
     let sources = LineSources {
         items: &items,
         registries: &registries,
+        enchantments: &enchantments,
         language: &language,
         font: &font,
     };
