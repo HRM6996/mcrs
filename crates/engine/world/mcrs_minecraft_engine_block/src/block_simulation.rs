@@ -763,5 +763,12 @@ mod tests {
             Some(true)
         );
         assert_eq!(simulation.footprints.reach(stone), 5);
+
+        app.world_mut()
+            .resource_mut::<BlockSimulation>()
+            .random_table = None;
+        app.update();
+        let simulation = app.world().resource::<BlockSimulation>();
+        assert!(simulation.random_table.is_none());
     }
 }
