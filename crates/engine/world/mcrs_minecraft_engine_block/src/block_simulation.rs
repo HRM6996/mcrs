@@ -51,7 +51,7 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 
 use crate::block_update::{BroadcastMarks, remove_replaced_block_entities};
 use crate::cell_volume::CellVolume;
-use crate::pending_writes::{PendingWrites, clear_pending_writes, pending_writes_empty};
+use crate::pending_writes::PendingWritesPlugin;
 use crate::random_tick_speed::RandomTickSpeed;
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
@@ -132,7 +132,9 @@ where
 {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.bake);
-        app.init_resource::<PendingWrites>();
+        if !app.is_plugin_added::<PendingWritesPlugin>() {
+            app.add_plugins(PendingWritesPlugin);
+        }
         app.init_resource::<BlockSimulationConfig>();
         app.init_resource::<BlockSimulation>();
         app.init_resource::<BlockTickTables>();
@@ -153,7 +155,13 @@ where
         app.add_systems(
             FixedUpdate,
             (
-                index_random_ticks::<B>.run_if(resource_exists_and_changed::<BlockRules<B>>),
+                index_random_ticks::<B>.run_if(
+                    resource_exists_and_changed::<BlockRules<B>>
+                        .or_eager(resource_exists_and_changed::<Blocks>),
+                ),
+                drop_unrouted_requests::<B>.run_if(on_message::<BlockSetRequest>.and_then(not(
+                    resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>),
+                ))),
                 drop_broken_blocks::<D>.run_if(on_message::<BlockBroken>),
                 run_block_simulation::<B, D>
                     .run_if(resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>)),
@@ -167,13 +175,6 @@ where
                 .in_set(TickSet::WorldWrite)
                 .after(StoredColumnLandSet)
                 .before(ColumnSaveSet),
-        );
-        app.add_systems(
-            FixedUpdate,
-            clear_pending_writes
-                .run_if(not(pending_writes_empty))
-                .in_set(TickSet::WorldWrite)
-                .after(BlockSimulationSet),
         );
         app.add_systems(
             FixedPostUpdate,
@@ -519,6 +520,21 @@ fn run_block_simulation<B, D>(
     scratch.out = out;
     inbound.clear();
     scratch.inbound = inbound;
+}
+
+fn drop_unrouted_requests<B: Send + Sync + 'static>(
+    mut requests: MessageReader<BlockSetRequest>,
+    mut reported: Local<bool>,
+) {
+    let dropped = requests.read().count();
+    if dropped > 0 && !*reported {
+        *reported = true;
+        tracing::warn!(
+            target: "voxel_update",
+            dropped,
+            "block writes arrive before the block definitions and rules are installed; dropping",
+        );
+    }
 }
 
 fn registries_changed() -> impl SystemCondition<()> {

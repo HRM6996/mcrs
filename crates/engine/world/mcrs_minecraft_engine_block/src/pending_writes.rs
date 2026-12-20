@@ -1,14 +1,34 @@
+use crate::block_simulation::BlockSimulationSet;
+use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::schedule::common_conditions::not;
 use bevy_ecs::system::{Res, ResMut, SystemParam};
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_section::DimensionView;
+use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_volume::{BlockVolume, Unavailable};
 use mcrs_voxel::{BlockPos, BlockStateId};
 use rustc_hash::FxHashMap;
 
 #[derive(Resource, Default)]
 pub(crate) struct PendingWrites(FxHashMap<BlockPos, BlockStateId>);
+
+pub(crate) struct PendingWritesPlugin;
+
+impl Plugin for PendingWritesPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PendingWrites>();
+        app.add_systems(
+            FixedUpdate,
+            clear_pending_writes
+                .run_if(not(pending_writes_empty))
+                .in_set(TickSet::WorldWrite)
+                .after(BlockSimulationSet),
+        );
+    }
+}
 
 #[derive(SystemParam)]
 pub struct BlockWrites<'w> {

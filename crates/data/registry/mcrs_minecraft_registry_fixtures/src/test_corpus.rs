@@ -78,8 +78,11 @@ pub fn block_and_props(text: &str) -> Option<(&str, Vec<(&str, &str)>)> {
 
 pub fn block_state_in(blocks: &BlockDefinitions, text: &str) -> Option<BlockStateId> {
     let (name, props) = block_and_props(text)?;
-    let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    let entry = blocks.block(&format!("minecraft:{name}"))?;
+    let entry = if name.contains(':') {
+        blocks.block(name)?
+    } else {
+        blocks.block(&format!("minecraft:{name}"))?
+    };
     props
         .into_iter()
         .try_fold(entry.default_state_id, |state, (key, value)| {

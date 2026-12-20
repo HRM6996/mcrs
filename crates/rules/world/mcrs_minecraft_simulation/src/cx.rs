@@ -441,7 +441,7 @@ where
             flags,
             limit,
         };
-        if self.task.is_some() {
+        if self.task.is_some() && !matches!(kind, WriteKind::Set) {
             let stamp = self.shard.clock.stamp(self.now);
             self.defer(stamp, body);
             return;
