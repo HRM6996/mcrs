@@ -2,6 +2,7 @@ use crate::probe::*;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_simulation::{MessageBody, Phase, StepOutput};
+use mcrs_minecraft_volume::Access;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 fn run_set(host: Host, rules: Vec<Rule>, pos: BlockPos, state: BlockStateId, flags: u32) -> Runner {
@@ -523,4 +524,20 @@ fn sim_plc_002_a_place_whose_support_an_earlier_write_removed_is_destroyed_with_
             drops: true,
         }]
     );
+}
+
+#[test]
+fn sim_plc_003_a_place_beside_a_section_it_cannot_read_resolves_the_readable_sides() {
+    let p = at(15, 8, 8);
+    let west = offset(p, Direction::West);
+    for access in [Access::Foreign, Access::Unloaded] {
+        let mut host = filled(&[(0, 0, 0)]);
+        host.put(west, A);
+        host.set_access(section(1, 0, 0), access);
+        let mut runner = Runner::new(host, Vec::new());
+        runner
+            .step(100, Phase::Ingress, &[place_message(0, p, A_OTHER)])
+            .expect("owned messages");
+        assert_eq!(runner.host.state(p), C, "{access:?}");
+    }
 }

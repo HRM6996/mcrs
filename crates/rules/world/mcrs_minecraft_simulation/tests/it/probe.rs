@@ -546,8 +546,13 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         at: BlockPos,
         mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
     ) -> Option<BlockStateId> {
-        let beside_a = read(offset(at, Direction::East))? == A;
-        Some(if state == B && beside_a { C } else { state })
+        let east = read(offset(at, Direction::East))?;
+        let west = read(offset(at, Direction::West))?;
+        Some(match state {
+            B if east == A => C,
+            A_OTHER if west == A => C,
+            other => other,
+        })
     }
 
     fn can_place(

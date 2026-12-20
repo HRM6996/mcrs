@@ -428,8 +428,9 @@ where
         match self.volume.access(SectionPos::from(pos)) {
             Access::Write => {
                 let behaviour = self.behaviour;
+                let void_air = self.facts.void_air();
                 let state = behaviour
-                    .placement_state(state, pos, |at| self.state(at).ok())
+                    .placement_state(state, pos, |at| Some(self.state(at).unwrap_or(void_air)))
                     .unwrap_or(state);
                 self.set(pos, state, BlockUpdateFlags::ALL, limit);
                 if !behaviour.can_place(state, pos, |at| self.state(at).ok()) {
