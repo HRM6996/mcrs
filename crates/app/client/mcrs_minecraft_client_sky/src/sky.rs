@@ -439,15 +439,10 @@ impl Viewer<'_, '_> {
 
     fn view(&self, partial_tick: f32) -> FogView {
         let (camera, medium) = *self.camera;
-        let partial_tick = if self
+        let partial_tick = self
             .ticking
             .as_deref()
-            .is_some_and(|ticking| ticking.frozen)
-        {
-            1.0
-        } else {
-            partial_tick
-        };
+            .map_or(partial_tick, |ticking| ticking.partial_tick(partial_tick));
         let (underwater, spectator, effects) = self.player.as_deref().map_or(
             (0.0, false, FogEffects::default()),
             |(ticks, in_water, game_mode, effects, blend)| {
