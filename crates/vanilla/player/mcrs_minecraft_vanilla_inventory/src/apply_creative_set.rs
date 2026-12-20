@@ -27,7 +27,7 @@ pub(crate) fn apply_creative_set(
     players: Query<Option<&PlayerGameMode>, With<PlayerHolders>>,
     table: Res<ItemTable>,
     requests: Option<Res<InventoryRequests>>,
-    mut commands: Commands,
+    commands: Commands,
 ) {
     let Ok(game_mode) = players.get(player) else {
         return;
@@ -42,7 +42,7 @@ pub(crate) fn apply_creative_set(
         RequestPurpose::Creative,
         &table,
         requests.as_deref(),
-        &mut commands,
+        commands,
     );
 }
 
@@ -51,7 +51,7 @@ pub(crate) fn apply_set_slot(
     players: Query<(), With<PlayerHolders>>,
     table: Res<ItemTable>,
     requests: Option<Res<InventoryRequests>>,
-    mut commands: Commands,
+    commands: Commands,
 ) {
     if players.get(player).is_err() {
         return;
@@ -63,7 +63,7 @@ pub(crate) fn apply_set_slot(
         RequestPurpose::SetSlot,
         &table,
         requests.as_deref(),
-        &mut commands,
+        commands,
     );
 }
 
@@ -74,7 +74,7 @@ fn submit_set(
     purpose: RequestPurpose,
     table: &ItemTable,
     requests: Option<&InventoryRequests>,
-    commands: &mut Commands,
+    mut commands: Commands,
 ) {
     let Some(requests) = requests else {
         return;
