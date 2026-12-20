@@ -14,7 +14,7 @@ use mcrs_minecraft_client_player::{
     LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition, Sprint, eye_height,
 };
 use mcrs_minecraft_client_session::{
-    ChunkCacheRadius, LocalPlayer, RequestedViewDistance, look_direction,
+    ChunkCacheRadius, Player, RequestedViewDistance, SessionSet, look_direction, session_boundary,
 };
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
@@ -62,6 +62,9 @@ impl Plugin for CameraPlugin {
             .add_systems(
                 Update,
                 (
+                    reset_camera_fog
+                        .in_set(SessionSet::Clear)
+                        .run_if(session_boundary),
                     count_perspective_press
                         .run_if(input_just_pressed(KeyCode::F5))
                         .run_if(resource_equals(CursorFocus::World)),
@@ -330,6 +333,11 @@ fn apply_perspective_presses(
         next = next.next();
     }
     mode.set_if_neq(next);
+}
+
+fn reset_camera_fog(mut vision: ResMut<PlayerUnderwaterVision>, mut fog: ResMut<PlayerCameraFog>) {
+    vision.set_if_neq(PlayerUnderwaterVision::default());
+    fog.set_if_neq(PlayerCameraFog::default());
 }
 
 #[derive(bevy::ecs::system::SystemParam)]

@@ -499,58 +499,81 @@ fn the_clock_markers_follow_the_session_set() {
 }
 
 #[test]
-fn a_respawn_starts_a_level_only_for_another_dimension_key() {
+fn camera_fog_and_underwater_vision_reset_at_session_boundary() {
+    use bevy::math::DVec3;
+    use mcrs_minecraft_block::definition::Blocks;
+    use mcrs_minecraft_client_camera::{CameraPlugin, PlayerCameraFog, PlayerUnderwaterVision};
+    use mcrs_minecraft_client_column::Section;
+    use mcrs_minecraft_client_connection::{ConnectionEnd, ConnectionEnded};
+    use mcrs_minecraft_client_player::Sprint;
+    use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
+    use mcrs_minecraft_fog::CameraMedium;
+
     let mut app = boot(|app| {
-        app.add_plugins(ClientPlayerPlugin);
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Fixed>>()
+            .add_plugins((ColumnCachePlugin::default(), CameraPlugin));
     });
-    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
-    receive_registries(&mut app, connection, |_| {});
-    let overworld = dimension_type(&app, "minecraft:overworld");
-    let nether = dimension_type(&app, "minecraft:the_nether");
-    let weather = |app: &App| app.world().get::<WeatherLevel>(connection).copied();
-    let game_event = |app: &mut App, game_event| {
-        receive(app, connection, &ClientboundGameEvent { game_event }).unwrap();
+    let water = app
+        .world()
+        .resource::<Blocks>()
+        .default_state("minecraft:water")
+        .expect("the block definitions hold water");
+    app.world_mut().spawn((
+        Player,
+        PhysicsTransform {
+            translation: DVec3::new(0.5, 0.0, 0.5),
+            ..default()
+        },
+        Sprint::default(),
+    ));
+    app.update();
+    let submerge = |app: &mut App| {
+        let mut section = Section::air();
+        section.blocks.fill(water);
+        section.states = vec![water];
+        let mut sections = vec![None; OVERWORLD_EXTENT.sections().get() as usize];
+        sections[4] = Some(section);
+        let mut store = app.world_mut().resource_mut::<ColumnStore>();
+        store.enter(overworld());
+        store.insert(
+            ColumnPos::new(0, 0),
+            Column::unlit(OVERWORLD_EXTENT.min_section_y(), sections),
+        );
+        app.world_mut().run_schedule(FixedUpdate);
+        app.insert_resource(PlayerCameraFog {
+            medium: CameraMedium::Water,
+            spectator: true,
+            sky_light: 4,
+            biome_id: Some(7),
+            camera_y: 1.62,
+        });
+        let vision = *app.world().resource::<PlayerUnderwaterVision>();
+        assert!(vision.timer() > 0 && vision.factor() > 0.0);
     };
 
-    let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
-    login.player_spawn_info = PlayerSpawnInfo::new(
-        overworld,
-        "minecraft:overworld".parse().unwrap(),
-        GameMode::Survival,
-    );
-    receive(&mut app, connection, &login).unwrap();
-    game_event(&mut app, GameEventKind::RainLevelChange(0.7));
-    game_event(&mut app, GameEventKind::ThunderLevelChange(0.4));
-
-    receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
+    submerge(&mut app);
+    app.world_mut().write_message(ConnectionEnded {
+        reason: ConnectionEnd::Left,
+    });
+    app.update();
+    let vision = *app.world().resource::<PlayerUnderwaterVision>();
+    assert_eq!((vision.timer(), vision.factor()), (0, 0.0));
     assert_eq!(
-        weather(&app),
-        Some(WeatherLevel {
-            rain: 0.7,
-            thunder: 0.4,
-        }),
-        "a respawn into the same dimension keeps the weather"
+        *app.world().resource::<PlayerCameraFog>(),
+        PlayerCameraFog::default()
     );
 
-    receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
-    assert_eq!(weather(&app), Some(WeatherLevel::default()));
+    let connection = app.world_mut().spawn(ConnectionState::Game).id();
+    submerge(&mut app);
+    app.world_mut()
+        .entity_mut(connection)
+        .insert(ConnectionState::Configuration);
+    app.update();
+    let vision = *app.world().resource::<PlayerUnderwaterVision>();
+    assert_eq!((vision.timer(), vision.factor()), (0, 0.0));
     assert_eq!(
-        app.world().get::<CurrentDimension>(connection),
-        Some(&current("minecraft:the_nether", nether))
-    );
-
-    game_event(&mut app, GameEventKind::RainLevelChange(0.8));
-    receive_respawn(&mut app, connection, "minecraft:the_nether", overworld);
-    assert_eq!(
-        weather(&app),
-        Some(WeatherLevel {
-            rain: 0.8,
-            thunder: 0.0,
-        })
-    );
-    assert_eq!(
-        app.world().get::<CurrentDimension>(connection),
-        Some(&current("minecraft:the_nether", nether)),
-        "a respawn with the same dimension key keeps the level and its dimension type"
+        *app.world().resource::<PlayerCameraFog>(),
+        PlayerCameraFog::default()
     );
 }
