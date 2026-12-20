@@ -74,7 +74,7 @@ pub fn press(app: &mut App, key_code: KeyCode, logical_key: Key, text: Option<&s
         text,
         ButtonState::Pressed,
     );
-    key_input(app, key_code, logical_key, None, ButtonState::Released);
+    release(app, key_code, logical_key);
 }
 
 pub fn hold(app: &mut App, key_code: KeyCode, logical_key: Key) {

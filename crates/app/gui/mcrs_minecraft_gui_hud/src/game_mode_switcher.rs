@@ -327,37 +327,37 @@ mod tests {
     #[test]
     fn f3_alone_toggles_the_overlay_on_release() {
         let mut app = key_app(0);
-        hold(&mut app, KeyCode::F3, Key::F3);
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
         assert!(!overlay(&app));
-        release(&mut app, KeyCode::F3, Key::F3);
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
         assert!(overlay(&app));
     }
 
     #[test]
     fn f3_f4_cycles_the_switcher_and_leaves_the_overlay_alone() {
         let mut app = key_app(2);
-        hold(&mut app, KeyCode::F3, Key::F3);
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
         hold(&mut app, KeyCode::F4, Key::F4);
         assert_eq!(selected(&mut app), Some(GameMode::Creative));
         release(&mut app, KeyCode::F4, Key::F4);
         hold(&mut app, KeyCode::F4, Key::F4);
         assert_eq!(selected(&mut app), Some(GameMode::Survival));
-        release(&mut app, KeyCode::F3, Key::F3);
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
         assert_eq!(selected(&mut app), None);
         assert!(app.world().resource::<ScreenStack>().is_empty());
         assert!(!overlay(&app));
 
-        hold(&mut app, KeyCode::F3, Key::F3);
-        release(&mut app, KeyCode::F3, Key::F3);
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
         assert!(overlay(&app));
     }
 
     #[test]
     fn without_permission_f3_f4_reports_instead_of_opening() {
         let mut app = key_app(1);
-        hold(&mut app, KeyCode::F3, Key::F3);
+        hold(&mut app, DEBUG_MODIFIER, Key::F3);
         hold(&mut app, KeyCode::F4, Key::F4);
-        release(&mut app, KeyCode::F3, Key::F3);
+        release(&mut app, DEBUG_MODIFIER, Key::F3);
         assert_eq!(selected(&mut app), None);
         assert!(!overlay(&app));
         assert_eq!(
