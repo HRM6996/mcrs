@@ -125,15 +125,7 @@ impl World {
     }
 
     pub(super) fn block_at(&mut self, pos: BlockPos) -> BlockStateId {
-        let index = self
-            .server
-            .world()
-            .get::<SectionIndex>(self.dimension)
-            .unwrap();
-        index
-            .blocks(SectionPos::from(pos))
-            .unwrap()
-            .get(LocalPos::from(pos))
+        block_at(&mut self.server, self.dimension, pos)
     }
 
     fn item_entities(&mut self) -> Vec<(Kind, u8)> {
@@ -145,6 +137,16 @@ impl World {
             .map(|(&kind, count)| (kind, count.get()))
             .collect()
     }
+}
+
+pub(super) fn block_at(server: &mut PlayServer, dimension: Entity, pos: BlockPos) -> BlockStateId {
+    server
+        .world()
+        .get::<SectionIndex>(dimension)
+        .unwrap()
+        .blocks(SectionPos::from(pos))
+        .unwrap()
+        .get(LocalPos::from(pos))
 }
 
 fn one(item: Item) -> Vec<(Kind, u8)> {

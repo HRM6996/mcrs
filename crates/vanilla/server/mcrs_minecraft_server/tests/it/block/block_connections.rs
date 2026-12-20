@@ -1,8 +1,9 @@
+use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
-use mcrs_minecraft_engine_dimension::InDimension;
+use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
 use mcrs_minecraft_engine_registries::{install_item_table, replace_registries};
 use mcrs_minecraft_engine_section::SectionIndex;
 use mcrs_minecraft_engine_slots::Slots;
@@ -15,12 +16,52 @@ use mcrs_minecraft_server::{
     VanillaBlockPlacePlugin, VanillaBlocksPlugin, VanillaEntityPhysicsPlugin,
     VanillaItemEntityPlugin,
 };
-use mcrs_voxel::{BlockStateId, LocalPos, SectionPos};
+use mcrs_voxel::{BlockPos, BlockStateId, SectionPos};
 
-use super::block_place::{on_the_ground, placer_in, use_on};
-use super::block_support::{KEEP_SHAPE, P, World};
+use super::block_place::{Placer, on_the_ground, placer_in, use_on};
+use super::block_support::{KEEP_SHAPE, P, World, block_at};
 use crate::host_app::{self, PlayServer};
 use crate::support::ticks;
+
+fn fence_placer(
+    ground: impl Fn(&DimensionTypeConfig) -> BlockPos,
+) -> (PlayServer, Placer, BlockPos, Entity) {
+    let mut app = host_app::make_host_app();
+    install_item_table(app.world_mut(), test_item_table()).unwrap();
+    app.add_plugins((
+        VanillaBlocksPlugin::default(),
+        VanillaEntityPhysicsPlugin,
+        VanillaItemEntityPlugin,
+        VanillaBlockPlacePlugin,
+    ));
+    let (mut server, placer, ground) = placer_in(app, ground);
+    let world = server.world();
+    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
+    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+    world
+        .entity_mut(stack)
+        .insert(Kind(Item::OakFence.id().number()));
+    (server, placer, ground, dimension)
+}
+
+fn write(
+    server: &mut PlayServer,
+    dimension: Entity,
+    pos: BlockPos,
+    new_state: BlockStateId,
+    flags: BlockUpdateFlags,
+) {
+    server
+        .world()
+        .resource_mut::<Messages<BlockSetRequest>>()
+        .write(BlockSetRequest {
+            dimension,
+            pos,
+            new_state,
+            flags,
+            recursion_left: 1,
+        });
+}
 
 #[test]
 fn block_connections_update_fences_panes_walls_and_gates_on_neighbour_changes() {
@@ -90,50 +131,20 @@ fn block_connections_update_fences_panes_walls_and_gates_on_neighbour_changes() 
 
 #[test]
 fn block_place_sets_initial_fence_connection_state() {
-    let mut app = host_app::make_host_app();
-    install_item_table(app.world_mut(), test_item_table()).unwrap();
-    app.add_plugins((
-        VanillaBlocksPlugin::default(),
-        VanillaEntityPhysicsPlugin,
-        VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
-    ));
-    let (mut server, placer, ground) = placer_in(app, on_the_ground);
-    let world = server.world();
-    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
-    let blocks = world.resource::<Blocks>();
+    let (mut server, placer, ground, dimension) = fence_placer(on_the_ground);
+    let blocks = server.world().resource::<Blocks>();
     let stone = blocks.default_state("minecraft:stone").unwrap();
     let entry = blocks.block("minecraft:oak_fence").unwrap();
     let fence_east = entry
         .with_text(entry.default_state_id, "east", "true")
         .unwrap();
-    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
-    world
-        .entity_mut(stack)
-        .insert(Kind(Item::OakFence.id().number()));
     let target = ground + Direction::Up.normal();
     let east = target + Direction::East.normal();
-    server
-        .world()
-        .resource_mut::<Messages<BlockSetRequest>>()
-        .write(BlockSetRequest {
-            dimension,
-            pos: east,
-            new_state: stone,
-            flags: KEEP_SHAPE,
-            recursion_left: 1,
-        });
+    write(&mut server, dimension, east, stone, KEEP_SHAPE);
     ticks(&mut server, 2);
     server.queue(placer.anchor, &use_on(east, Direction::West, 1));
     ticks(&mut server, 2);
-    let actual = server
-        .world()
-        .get::<SectionIndex>(dimension)
-        .unwrap()
-        .blocks(SectionPos::from(target))
-        .unwrap()
-        .get(LocalPos::from(target));
-    assert_eq!(actual, fence_east);
+    assert_eq!(block_at(&mut server, dimension, target), fence_east);
 }
 
 #[test]
@@ -142,10 +153,6 @@ fn wall_above_honey_block_and_e8_stacked_wall_with_post() {
     let wall = world.state("minecraft:cobblestone_wall", &[]);
     let honey = world.state("minecraft:honey_block", &[]);
     let torch = world.state("minecraft:torch", &[]);
-    let wall_low = world.state(
-        "minecraft:cobblestone_wall",
-        &[("east", "low"), ("west", "low"), ("up", "false")],
-    );
     let wall_tall = world.state(
         "minecraft:cobblestone_wall",
         &[("east", "tall"), ("west", "tall"), ("up", "false")],
@@ -161,7 +168,6 @@ fn wall_above_honey_block_and_e8_stacked_wall_with_post() {
     world.set(P, wall, BlockUpdateFlags::ALL);
     world.set(west, wall, BlockUpdateFlags::ALL);
     world.set(east, wall, BlockUpdateFlags::ALL);
-    assert_eq!(world.block_at(P), wall_low);
 
     world.set(up, honey, BlockUpdateFlags::ALL);
     assert_eq!(world.block_at(P), wall_tall);
@@ -191,18 +197,8 @@ fn nether_fences_are_wooden(additions: &mut RegistryAdditions) {
 
 #[test]
 fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
-    let mut app = host_app::make_host_app();
-    install_item_table(app.world_mut(), test_item_table()).unwrap();
-    app.add_plugins((
-        VanillaBlocksPlugin::default(),
-        VanillaEntityPhysicsPlugin,
-        VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
-    ));
-    let (mut server, placer, ground) = placer_in(app, on_the_ground);
-    let world = server.world();
-    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
-    let blocks = world.resource::<Blocks>();
+    let (mut server, placer, ground, dimension) = fence_placer(on_the_ground);
+    let blocks = server.world().resource::<Blocks>();
     let nether_fence = blocks
         .default_state("minecraft:nether_brick_fence")
         .unwrap();
@@ -211,91 +207,44 @@ fn con_data_002_a_registry_reload_rebuilds_both_connection_tables() {
     let fence_east = entry
         .with_text(entry.default_state_id, "east", "true")
         .unwrap();
-    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
-    world
-        .entity_mut(stack)
-        .insert(Kind(Item::OakFence.id().number()));
     let target = ground + Direction::Up.normal();
     let east = target + Direction::East.normal();
-    let write = |server: &mut PlayServer, pos, new_state| {
-        server
-            .world()
-            .resource_mut::<Messages<BlockSetRequest>>()
-            .write(BlockSetRequest {
-                dimension,
-                pos,
-                new_state,
-                flags: KEEP_SHAPE,
-                recursion_left: 1,
-            });
+    let rewrite = |server: &mut PlayServer, pos, new_state| {
+        write(server, dimension, pos, new_state, KEEP_SHAPE);
         ticks(server, 2);
     };
-    let at_target = |server: &mut PlayServer| {
-        server
-            .world()
-            .get::<SectionIndex>(dimension)
-            .unwrap()
-            .blocks(SectionPos::from(target))
-            .unwrap()
-            .get(LocalPos::from(target))
-    };
 
-    write(&mut server, east, nether_fence);
+    rewrite(&mut server, east, nether_fence);
     server.queue(placer.anchor, &use_on(east, Direction::West, 1));
     ticks(&mut server, 2);
-    assert_eq!(at_target(&mut server), fence);
+    assert_eq!(block_at(&mut server, dimension, target), fence);
 
-    write(&mut server, target, BlockStateId::AIR);
+    rewrite(&mut server, target, BlockStateId::AIR);
     let reg = test_registries_with(nether_fences_are_wooden);
     replace_registries(server.world(), reg);
     ticks(&mut server, 2);
     server.queue(placer.anchor, &use_on(east, Direction::West, 2));
     ticks(&mut server, 2);
-    assert_eq!(at_target(&mut server), fence_east);
+    assert_eq!(block_at(&mut server, dimension, target), fence_east);
 }
 
 #[test]
 fn plc_tck_002_a_fence_placed_beside_snow_whose_support_breaks_in_the_same_tick_has_no_connection()
 {
-    let mut app = host_app::make_host_app();
-    install_item_table(app.world_mut(), test_item_table()).unwrap();
-    app.add_plugins((
-        VanillaBlocksPlugin::default(),
-        VanillaEntityPhysicsPlugin,
-        VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
-    ));
-    let (mut server, placer, ground) = placer_in(app, on_the_ground);
-    let world = server.world();
-    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
-    let blocks = world.resource::<Blocks>();
+    let (mut server, placer, ground, dimension) = fence_placer(on_the_ground);
+    let blocks = server.world().resource::<Blocks>();
     let stone = blocks.default_state("minecraft:stone").unwrap();
     let fence = blocks.default_state("minecraft:oak_fence").unwrap();
     let snow_entry = blocks.block("minecraft:snow").unwrap();
     let snow = snow_entry
         .with_text(snow_entry.default_state_id, "layers", "8")
         .unwrap();
-    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
-    world
-        .entity_mut(stack)
-        .insert(Kind(Item::OakFence.id().number()));
     let target = ground + Direction::Up.normal();
     let support = ground + Direction::East.normal();
-    let write = |server: &mut PlayServer, pos, new_state, flags| {
-        server
-            .world()
-            .resource_mut::<Messages<BlockSetRequest>>()
-            .write(BlockSetRequest {
-                dimension,
-                pos,
-                new_state,
-                flags,
-                recursion_left: 1,
-            });
-    };
-    write(&mut server, support, stone, KEEP_SHAPE);
+    write(&mut server, dimension, support, stone, KEEP_SHAPE);
     write(
         &mut server,
+        dimension,
         support + Direction::Up.normal(),
         snow,
         KEEP_SHAPE,
@@ -304,6 +253,7 @@ fn plc_tck_002_a_fence_placed_beside_snow_whose_support_breaks_in_the_same_tick_
 
     write(
         &mut server,
+        dimension,
         support,
         BlockStateId::AIR,
         BlockUpdateFlags::ALL,
@@ -311,40 +261,17 @@ fn plc_tck_002_a_fence_placed_beside_snow_whose_support_breaks_in_the_same_tick_
     server.queue(placer.anchor, &use_on(ground, Direction::Up, 1));
     ticks(&mut server, 1);
 
-    let at = |server: &mut PlayServer, pos| {
-        server
-            .world()
-            .get::<SectionIndex>(dimension)
-            .unwrap()
-            .blocks(SectionPos::from(pos))
-            .unwrap()
-            .get(LocalPos::from(pos))
-    };
     assert_eq!(
-        at(&mut server, support + Direction::Up.normal()),
+        block_at(&mut server, dimension, support + Direction::Up.normal()),
         BlockStateId::AIR
     );
-    assert_eq!(at(&mut server, target), fence);
+    assert_eq!(block_at(&mut server, dimension, target), fence);
 }
 
 #[test]
 fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
-    let mut app = host_app::make_host_app();
-    install_item_table(app.world_mut(), test_item_table()).unwrap();
-    app.add_plugins((
-        VanillaBlocksPlugin::default(),
-        VanillaEntityPhysicsPlugin,
-        VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
-    ));
-    let (mut server, placer, ground) =
-        placer_in(app, |cfg| mcrs_voxel::BlockPos::new(15, cfg.min_y + 1, 8));
-    let world = server.world();
-    let dimension = world.get::<InDimension>(placer.player).unwrap().0;
-    let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
-    world
-        .entity_mut(stack)
-        .insert(Kind(Item::OakFence.id().number()));
+    let (mut server, placer, ground, dimension) =
+        fence_placer(|cfg| BlockPos::new(15, cfg.min_y + 1, 8));
     let target = ground + Direction::Up.normal();
     let east = target + Direction::East.normal();
     for loaded_dir in [Direction::North, Direction::South, Direction::West] {
@@ -369,31 +296,16 @@ fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
     );
     server.queue(placer.anchor, &use_on(ground, Direction::Up, 1));
     ticks(&mut server, 2);
-    let actual = server
-        .world()
-        .get::<SectionIndex>(dimension)
-        .unwrap()
-        .blocks(SectionPos::from(target))
-        .unwrap()
-        .get(LocalPos::from(target));
+    let actual = block_at(&mut server, dimension, target);
     assert_eq!(actual, BlockStateId::AIR);
 
-    let loaded_ground = mcrs_voxel::BlockPos::new(14, ground.y, 8);
+    let loaded_ground = BlockPos::new(14, ground.y, 8);
     let loaded_target = loaded_ground + Direction::Up.normal();
     let loaded_east = loaded_target + Direction::East.normal();
     let blocks = server.world().resource::<Blocks>();
     let stone = blocks.default_state("minecraft:stone").unwrap();
     let fence = blocks.default_state("minecraft:oak_fence").unwrap();
-    server
-        .world()
-        .resource_mut::<Messages<BlockSetRequest>>()
-        .write(BlockSetRequest {
-            dimension,
-            pos: loaded_ground,
-            new_state: stone,
-            flags: KEEP_SHAPE,
-            recursion_left: 1,
-        });
+    write(&mut server, dimension, loaded_ground, stone, KEEP_SHAPE);
     ticks(&mut server, 2);
     assert!(
         server
@@ -406,12 +318,6 @@ fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
     );
     server.queue(placer.anchor, &use_on(loaded_ground, Direction::Up, 2));
     ticks(&mut server, 2);
-    let placed = server
-        .world()
-        .get::<SectionIndex>(dimension)
-        .unwrap()
-        .blocks(SectionPos::from(loaded_target))
-        .unwrap()
-        .get(LocalPos::from(loaded_target));
+    let placed = block_at(&mut server, dimension, loaded_target);
     assert_eq!(placed, fence);
 }

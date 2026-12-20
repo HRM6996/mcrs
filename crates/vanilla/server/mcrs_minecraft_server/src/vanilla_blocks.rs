@@ -36,7 +36,7 @@ impl Plugin for VanillaBlocksPlugin {
             chain_limit: self.chain_limit,
             ..KernelConfig::default()
         }));
-        app.insert_resource(DimensionBlockRules(add_loot_rules));
+        app.insert_resource(DimensionBlockRules(add_block_rules));
         add_loot_tables(&mut app.world_mut().get_resource_or_init::<RegistryAdditions>());
     }
 }
@@ -72,7 +72,7 @@ fn bake_rules(blocks: &Blocks, registries: &Registries) -> SupportAndConnections
     }
 }
 
-fn rebuild_drop_rules(
+fn rebuild_block_rules(
     blocks: Option<Res<Blocks>>,
     registries: Option<Res<CurrentRegistries>>,
     items: Option<Res<ItemTable>>,
@@ -97,10 +97,10 @@ fn rebuild_drop_rules(
     }
 }
 
-fn add_loot_rules(sub_app: &mut SubApp) {
+fn add_block_rules(sub_app: &mut SubApp) {
     sub_app.add_systems(
         FixedFirst,
-        rebuild_drop_rules.run_if(resource_changed::<Versioned<RegistrySnapshot>>),
+        rebuild_block_rules.run_if(resource_changed::<Versioned<RegistrySnapshot>>),
     );
     sub_app.add_plugins(BlockSimulationPlugin::<
         SupportAndConnections,

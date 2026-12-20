@@ -131,9 +131,18 @@ pub trait BlockBehaviour<K: Kinds>: Sync + Sized {
         &self,
         state: BlockStateId,
         _at: BlockPos,
-        _read: impl FnMut(BlockPos) -> BlockStateId,
+        _read: impl FnMut(BlockPos) -> Option<BlockStateId>,
     ) -> Option<BlockStateId> {
         Some(state)
+    }
+
+    fn can_place(
+        &self,
+        _state: BlockStateId,
+        _at: BlockPos,
+        _read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+    ) -> bool {
+        true
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<K>>(

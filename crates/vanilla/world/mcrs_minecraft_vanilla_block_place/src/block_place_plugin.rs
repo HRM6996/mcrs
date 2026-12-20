@@ -58,11 +58,9 @@ pub struct BlockPlacePlugin<B>(PhantomData<fn() -> B>);
 
 impl<B> Clone for BlockPlacePlugin<B> {
     fn clone(&self) -> Self {
-        *self
+        Self(PhantomData)
     }
 }
-
-impl<B> Copy for BlockPlacePlugin<B> {}
 
 impl<B> Default for BlockPlacePlugin<B> {
     fn default() -> Self {
@@ -257,20 +255,12 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                     .map(|(transform, _, body)| body_of(transform, body.dimensions()));
                 let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
                 let resolve = |pos, state| {
-                    let mut unavailable = false;
-                    let mut read = |at| {
-                        if let Some(neighbour) = block_at(&placed, at) {
-                            neighbour
-                        } else {
-                            unavailable = true;
-                            void_air
-                        }
+                    let mut read = |at| block_at(&placed, at);
+                    let Some(rules) = rules.as_deref() else {
+                        return Some(state);
                     };
-                    let resolved = rules.as_deref().map_or(Some(state), |rules| {
-                        rules.0.placement_state(state, pos, &mut read)
-                    });
-                    drop(read);
-                    resolved.filter(|_| !unavailable)
+                    let state = rules.0.placement_state(state, pos, &mut read)?;
+                    rules.0.can_place(state, pos, &mut read).then_some(state)
                 };
                 place(
                     &definitions,

@@ -17,20 +17,28 @@ pub fn passes(shape: &[Aabb], direction: Direction, test: FaceTest) -> bool {
             [14.0, 2.0, 16.0, 14.0],
         ],
     };
-    let expected = (1u32 << regions.len()) - 1;
-    covered_mask(shape, direction, regions) == expected
+    let mut area = Vec::new();
+    fill_area(shape, direction, &mut area);
+    regions.iter().all(|region| covers(&area, region))
 }
 
-pub(crate) fn covered_mask(shape: &[Aabb], direction: Direction, regions: &[Rect]) -> u32 {
-    let area: Vec<Rect> = shape
-        .iter()
-        .filter_map(|aabb| face_rect(aabb, direction))
-        .collect();
+fn fill_area(shape: &[Aabb], direction: Direction, area: &mut Vec<Rect>) {
+    area.clear();
+    area.extend(shape.iter().filter_map(|aabb| face_rect(aabb, direction)));
+}
+
+pub(crate) fn covered_mask(
+    shape: &[Aabb],
+    direction: Direction,
+    regions: &[Rect],
+    area: &mut Vec<Rect>,
+) -> u32 {
+    fill_area(shape, direction, area);
     regions
         .iter()
         .enumerate()
         .fold(0u32, |mask, (index, region)| {
-            if covers(&area, region) {
+            if covers(area, region) {
                 mask | (1u32 << index)
             } else {
                 mask

@@ -196,9 +196,8 @@ where
             } => {
                 let (state, flags) = if flags.contains(BlockUpdateFlags::PLACEMENT) {
                     let behaviour = self.behaviour;
-                    let void_air = self.facts.void_air();
                     let state = behaviour
-                        .placement_state(state, pos, |at| self.state(at).unwrap_or(void_air))
+                        .placement_state(state, pos, |at| self.state(at).ok())
                         .unwrap_or(state);
                     (state, flags.difference(BlockUpdateFlags::PLACEMENT))
                 } else {

@@ -1,6 +1,5 @@
 use std::sync::LazyLock;
 
-use mcrs_minecraft_block::block_schema::PropertyValue;
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_support::BlockConnections;
@@ -11,7 +10,8 @@ use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
 use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
-const P: BlockPos = BlockPos::new(0, 64, 0);
+use super::{P, around};
+
 const FIXTURE: &str = include_str!("../fixtures/vanilla/connections.txt");
 
 static WORLD: LazyLock<(&'static BlockDefinitions, BlockConnections)> = LazyLock::new(|| {
@@ -20,22 +20,7 @@ static WORLD: LazyLock<(&'static BlockDefinitions, BlockConnections)> = LazyLock
 });
 
 fn state(text: &str) -> BlockStateId {
-    let (name, props) = text.trim().split_once('[').unwrap_or((text.trim(), ""));
-    let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    let entry = WORLD
-        .0
-        .block(&format!("minecraft:{name}"))
-        .unwrap_or_else(|| panic!("unknown block {name} in {text:?}"));
-    props
-        .trim_end_matches(']')
-        .split(',')
-        .filter(|pair| !pair.is_empty())
-        .fold(entry.default_state_id, |cur, pair| {
-            let (k, v) = pair.split_once('=').expect("k=v");
-            entry
-                .with_text(cur, k.trim(), v.trim())
-                .unwrap_or_else(|| panic!("bad {pair:?} in {text:?}"))
-        })
+    super::state(WORLD.0, text)
 }
 
 fn describe(id: BlockStateId) -> String {
@@ -47,12 +32,8 @@ fn describe(id: BlockStateId) -> String {
         .0
         .iter()
         .filter_map(|prop| {
-            let text = match entry.value_of(id, &prop.name)? {
-                PropertyValue::Str(s) => s.to_string(),
-                PropertyValue::Int(n) => n.to_string(),
-                PropertyValue::Bool(b) => b.to_string(),
-            };
-            Some(format!("{}={text}", prop.name))
+            let value = entry.value_of(id, &prop.name)?;
+            Some(format!("{}={}", prop.name, value.to_text()))
         })
         .collect();
     props.sort();
@@ -77,7 +58,7 @@ struct Host(Vec<(BlockPos, BlockStateId)>);
 
 impl Host {
     fn around(blocks: &[(Direction, BlockStateId)]) -> Self {
-        Host(blocks.iter().map(|(d, id)| (P + d.normal(), *id)).collect())
+        Host(around(blocks))
     }
 
     fn at(blocks: Vec<(BlockPos, BlockStateId)>) -> Self {
@@ -150,9 +131,10 @@ fn update(
 
 fn init(subject: BlockStateId, around: &[(Direction, BlockStateId)]) -> BlockStateId {
     let mut host = Host::around(around);
-    WORLD.1.initial_state(subject, P, |pos| {
-        host.state(pos).unwrap_or(BlockStateId::AIR)
-    })
+    WORLD
+        .1
+        .initial_state(subject, P, |pos| host.state(pos).ok())
+        .unwrap_or(subject)
 }
 
 fn set_with(

@@ -1,5 +1,5 @@
 use mcrs_minecraft_block::block_schema::PropertyValue;
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry};
+use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, ShapeId};
 use mcrs_minecraft_block::placement_filter::FaceTest;
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_key::{block_keys::Block, block_tag_keys as tags};
@@ -45,7 +45,6 @@ const EXCEPTED: [Block; 5] = [
     Block::Melon,
     Block::Pumpkin,
 ];
-const FACE_SHIFT: u32 = 0;
 const LID_SHIFT: u32 = 4;
 const LID_POST: u32 = 1 << LID_SHIFT;
 const POST_OVR: u32 = 1 << 9;
@@ -80,13 +79,6 @@ const LINE_NS: u8 = 0b0101;
 const LINE_EW: u8 = 0b1010;
 const LINE_ALL: u8 = 0b1111;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct GivenProps {
-    pub sides: DirectionSet,
-    pub up: bool,
-    pub in_wall: bool,
-}
-
 #[derive(Clone, Copy, Debug, Default)]
 struct Neighbour(u32);
 
@@ -96,7 +88,10 @@ impl Neighbour {
     }
 
     fn face_full(self, side: Direction) -> bool {
-        side_index(side.opposite()).is_some_and(|i| self.has(1u32 << (FACE_SHIFT + i as u32)))
+        Direction::HORIZONTAL
+            .iter()
+            .position(|direction| *direction == side.opposite())
+            .is_some_and(|i| self.has(1u32 << i))
     }
 
     fn lid_arm(self, side_idx: usize) -> bool {
@@ -112,10 +107,8 @@ impl Neighbour {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 enum SubjectKind {
-    #[default]
-    None,
     WoodenFence,
     OtherFence,
     PaneOrBars,
@@ -124,7 +117,7 @@ enum SubjectKind {
     GateZ,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct Subject {
     kind: SubjectKind,
     value: u8,
@@ -142,10 +135,18 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> BlockStateId,
+        read: impl FnMut(BlockPos) -> Option<BlockStateId>,
     ) -> Option<BlockStateId> {
-        let state = self.connections.initial_state(state, at, &mut read);
-        self.support.can_stay(state, at, read).then_some(state)
+        self.connections.initial_state(state, at, read)
+    }
+
+    fn can_place(
+        &self,
+        state: BlockStateId,
+        at: BlockPos,
+        read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+    ) -> bool {
+        self.support.can_stay(state, at, read)
     }
 
     fn update_shape<W: StepBlocks + StepSchedule<K>>(
@@ -172,7 +173,7 @@ impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
 #[derive(Clone, Debug)]
 pub struct BlockConnections {
     neighbours: Box<[Neighbour]>,
-    subjects: Box<[Subject]>,
+    subjects: Box<[Option<Subject>]>,
     states: Vec<BlockStateId>,
 }
 
@@ -198,7 +199,8 @@ impl BlockConnections {
         let block_bits = bake_block_bits(definitions, registries);
         let count = definitions.state_count();
         let mut neighbours = vec![Neighbour::default(); count].into_boxed_slice();
-        let mut subjects = vec![Subject::default(); count].into_boxed_slice();
+        let mut subjects = vec![None; count].into_boxed_slice();
+        let mut shapes = ShapeMasks::default();
         let mut states = Vec::new();
         let mut offsets = vec![None; count];
 
@@ -216,15 +218,15 @@ impl BlockConnections {
                 let Some(state) = entry.state_at(off) else {
                     continue;
                 };
-                let (neighbour, gate_axis) = bake_neighbour(definitions, entry, state, flags);
+                let neighbour = bake_neighbour(definitions, entry, state, flags, &mut shapes);
                 if let Some(slot) = neighbours.get_mut(state.index()) {
                     *slot = neighbour;
                 }
                 if let (Some(subject), Some(slot)) = (
-                    bake_subject(entry, state, flags, gate_axis, &mut states, &mut offsets),
+                    bake_subject(entry, state, flags, neighbour, &mut states, &mut offsets),
                     subjects.get_mut(state.index()),
                 ) {
-                    *slot = subject;
+                    *slot = Some(subject);
                 }
             }
         }
@@ -239,13 +241,12 @@ impl BlockConnections {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> BlockStateId,
-    ) -> BlockStateId {
+        read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+    ) -> Option<BlockStateId> {
         let Some(subject) = self.subject(state) else {
-            return state;
+            return Some(state);
         };
-        self.eval_state(subject, at, GivenProps::default(), |pos| Some(read(pos)))
-            .unwrap_or(state)
+        self.eval_state(subject, at, DirectionSet::default(), read)
     }
 
     fn apply_update(
@@ -258,36 +259,19 @@ impl BlockConnections {
         mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
     ) -> Option<BlockStateId> {
         let subject = self.subject(state)?;
-        if matches!(subject.kind, SubjectKind::Wall) && from == Direction::Up {
-            let above = self.neighbour(neighbour_state);
-            let mut code = subject.value;
-            for i in 0..4 {
-                if wall_side(code, i) != SideHeight::None {
-                    code = set_wall_side(code, i, wall_height(above, i));
-                }
-            }
-            return self.lookup(subject, set_wall_up(code, wall_up(code, above)));
-        }
-        let mut given = GivenProps {
-            sides: DirectionSet::all(),
-            up: true,
-            in_wall: true,
-        };
+        let mut kept = DirectionSet::all();
         match subject.kind {
-            SubjectKind::Wall if !from.is_vertical() => {
-                given.sides.remove(from);
-                given.up = false;
-            }
-            SubjectKind::GateX if from.axis() == Axis::Z => given.in_wall = false,
-            SubjectKind::GateZ if from.axis() == Axis::X => given.in_wall = false,
+            SubjectKind::Wall if from != Direction::Down => kept.remove(from),
+            SubjectKind::GateX if from.axis() == Axis::Z => {}
+            SubjectKind::GateZ if from.axis() == Axis::X => {}
             SubjectKind::WoodenFence | SubjectKind::OtherFence | SubjectKind::PaneOrBars
                 if !from.is_vertical() =>
             {
-                given.sides.remove(from);
+                kept.remove(from);
             }
             _ => return Some(state),
         }
-        self.eval_state(subject, at, given, |pos| {
+        self.eval_state(subject, at, kept, |pos| {
             (pos == neighbour_pos)
                 .then_some(neighbour_state)
                 .or_else(|| read(pos))
@@ -298,15 +282,14 @@ impl BlockConnections {
         &self,
         subject: Subject,
         at: BlockPos,
-        given: GivenProps,
+        kept: DirectionSet,
         mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
     ) -> Option<BlockStateId> {
         match subject.kind {
-            SubjectKind::None => None,
             SubjectKind::WoodenFence | SubjectKind::OtherFence | SubjectKind::PaneOrBars => {
                 let mut mask = subject.value;
                 for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                    if !given.sides.contains(dir) {
+                    if !kept.contains(dir) {
                         let bit = 1u8 << i;
                         let n = self.neighbour(read(at + dir.normal())?);
                         mask = if connects(subject.kind, n, dir) {
@@ -319,18 +302,10 @@ impl BlockConnections {
                 self.lookup(subject, mask)
             }
             SubjectKind::Wall => {
-                let need_up = !given.up
-                    || Direction::HORIZONTAL
-                        .into_iter()
-                        .any(|d| !given.sides.contains(d));
-                let above = if need_up {
-                    self.neighbour(read(at + Direction::Up.normal())?)
-                } else {
-                    Neighbour::default()
-                };
+                let above = self.neighbour(read(at + Direction::Up.normal())?);
                 let mut code = subject.value;
                 for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-                    if !given.sides.contains(dir) {
+                    if !kept.contains(dir) {
                         let n = self.neighbour(read(at + dir.normal())?);
                         let height = if connects(subject.kind, n, dir) {
                             SideHeight::Low
@@ -340,22 +315,15 @@ impl BlockConnections {
                         code = set_wall_side(code, i, height);
                     }
                 }
-                if need_up {
-                    for i in 0..4 {
-                        if wall_side(code, i) != SideHeight::None {
-                            code = set_wall_side(code, i, wall_height(above, i));
-                        }
+                for i in 0..4 {
+                    if wall_side(code, i) != SideHeight::None {
+                        code = set_wall_side(code, i, wall_height(above, i));
                     }
                 }
-                if !given.up {
-                    code = set_wall_up(code, wall_up(code, above));
-                }
+                code = set_wall_up(code, wall_up(code, above));
                 self.lookup(subject, code)
             }
             SubjectKind::GateX | SubjectKind::GateZ => {
-                if given.in_wall {
-                    return None;
-                }
                 let sides = if matches!(subject.kind, SubjectKind::GateZ) {
                     [Direction::West, Direction::East]
                 } else {
@@ -378,8 +346,7 @@ impl BlockConnections {
     }
 
     fn subject(&self, state: BlockStateId) -> Option<Subject> {
-        let s = self.subjects.get(state.index()).copied()?;
-        (!matches!(s.kind, SubjectKind::None)).then_some(s)
+        self.subjects.get(state.index()).copied().flatten()
     }
 
     fn neighbour(&self, state: BlockStateId) -> Neighbour {
@@ -428,50 +395,93 @@ fn normalize_block_flags(mut flags: u32) -> u32 {
     flags
 }
 
+#[derive(Default)]
+struct ShapeMasks {
+    faces: Vec<Option<u32>>,
+    lids: Vec<Option<u32>>,
+    area: Vec<Rect>,
+}
+
+impl ShapeMasks {
+    fn faces(&mut self, definitions: &BlockDefinitions, shape: ShapeId) -> u32 {
+        let index = shape.0 as usize;
+        if let Some(Some(mask)) = self.faces.get(index) {
+            return *mask;
+        }
+        let aabbs = definitions.shape(shape);
+        let mask = Direction::HORIZONTAL
+            .into_iter()
+            .enumerate()
+            .filter(|(_, dir)| face_test::passes(aabbs, *dir, FaceTest::Full))
+            .fold(0u32, |mask, (i, _)| mask | (1u32 << i));
+        remember(&mut self.faces, index, mask);
+        mask
+    }
+
+    fn lid(&mut self, definitions: &BlockDefinitions, shape: ShapeId) -> u32 {
+        let index = shape.0 as usize;
+        if let Some(Some(mask)) = self.lids.get(index) {
+            return *mask;
+        }
+        let mask = face_test::covered_mask(
+            definitions.shape(shape),
+            Direction::Down,
+            &LID_REGIONS,
+            &mut self.area,
+        ) << LID_SHIFT;
+        remember(&mut self.lids, index, mask);
+        mask
+    }
+}
+
+fn remember(slots: &mut Vec<Option<u32>>, index: usize, mask: u32) {
+    if slots.len() <= index {
+        slots.resize(index + 1, None);
+    }
+    if let Some(slot) = slots.get_mut(index) {
+        *slot = Some(mask);
+    }
+}
+
 fn bake_neighbour(
     definitions: &BlockDefinitions,
     entry: &BlockEntry,
     state: BlockStateId,
     flags: u32,
-) -> (Neighbour, Option<Axis>) {
+    shapes: &mut ShapeMasks,
+) -> Neighbour {
     let mut bits = flags & (POST_OVR | WOOD_FENCE | OTHER_FENCE | PANE | BARS | WALL);
     if flags & (EXCEPT | FENCE | GATE) == 0 {
-        let support = definitions.shape(definitions.support_shape(state));
-        for (i, dir) in Direction::HORIZONTAL.into_iter().enumerate() {
-            if face_test::passes(support, dir, FaceTest::Full) {
-                bits |= 1u32 << (FACE_SHIFT + i as u32);
-            }
-        }
+        bits |= shapes.faces(definitions, definitions.support_shape(state));
     }
     let data = definitions.state(state);
-    let lid = definitions.shape(if flags & SIDE_OVR != 0 {
+    let lid = if flags & SIDE_OVR != 0 {
         data.selection_shape
     } else {
         data.collision_shape
-    });
-    bits |= face_test::covered_mask(lid, Direction::Down, &LID_REGIONS) << LID_SHIFT;
+    };
+    bits |= shapes.lid(definitions, lid);
     if flags & WALL != 0 && bool_prop(entry, state, "up").unwrap_or(false) {
         bits |= WALL_UP;
     }
-    let gate_axis = (flags & GATE != 0)
-        .then(|| match entry.value_of(state, "facing")? {
-            PropertyValue::Str(name) => Some(Direction::from_name(name)?.axis()),
-            _ => None,
-        })
-        .flatten();
-    match gate_axis {
-        Some(Axis::X) => bits |= GATE_X,
-        Some(Axis::Z) => bits |= GATE_Z,
-        _ => {}
+    if flags & GATE != 0
+        && let Some(PropertyValue::Str(name)) = entry.value_of(state, "facing")
+        && let Some(direction) = Direction::from_name(name)
+    {
+        match direction.axis() {
+            Axis::X => bits |= GATE_X,
+            Axis::Z => bits |= GATE_Z,
+            Axis::Y => {}
+        }
     }
-    (Neighbour(bits), gate_axis)
+    Neighbour(bits)
 }
 
 fn bake_subject(
     entry: &BlockEntry,
     state: BlockStateId,
     flags: u32,
-    gate_axis: Option<Axis>,
+    neighbour: Neighbour,
     states: &mut Vec<BlockStateId>,
     offsets: &mut [Option<u32>],
 ) -> Option<Subject> {
@@ -483,7 +493,7 @@ fn bake_subject(
         bake_side(entry, state, SubjectKind::PaneOrBars, states, offsets)
     } else if flags & WALL != 0 {
         bake_wall(entry, state, states, offsets)
-    } else if let Some(axis) = gate_axis {
+    } else if neighbour.has(GATE_X | GATE_Z) {
         let in_wall = bool_prop(entry, state, "in_wall")?;
         let base = entry.with_text(state, "in_wall", "false")?;
         let offset = intern_table(base, states, offsets, |out| {
@@ -491,10 +501,10 @@ fn bake_subject(
             out.push(entry.with_text(base, "in_wall", "true")?);
             Some(())
         })?;
-        let kind = match axis {
-            Axis::X => SubjectKind::GateX,
-            Axis::Z => SubjectKind::GateZ,
-            Axis::Y => return None,
+        let kind = if neighbour.has(GATE_X) {
+            SubjectKind::GateX
+        } else {
+            SubjectKind::GateZ
         };
         Some(Subject {
             kind,
@@ -565,16 +575,6 @@ fn set_wall_side(code: u8, i: usize, v: SideHeight) -> u8 {
 
 fn set_wall_up(code: u8, up: bool) -> u8 {
     (code % WALL_SIDES_TOTAL).wrapping_add(if up { WALL_SIDES_TOTAL } else { 0 })
-}
-
-fn side_index(dir: Direction) -> Option<usize> {
-    match dir {
-        Direction::North => Some(0),
-        Direction::East => Some(1),
-        Direction::South => Some(2),
-        Direction::West => Some(3),
-        Direction::Down | Direction::Up => None,
-    }
 }
 
 fn side_height_of(value: &PropertyValue) -> Option<SideHeight> {

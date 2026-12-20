@@ -71,6 +71,7 @@ enum Part {
 struct Program {
     node: Node,
     tested: DirectionSet,
+    reads: DirectionSet,
 }
 
 #[derive(Clone, Debug)]
@@ -158,7 +159,11 @@ impl BlockSupport {
                     programs.push((
                         &filter.rule,
                         filter.tested_directions,
-                        Program { node, tested },
+                        Program {
+                            reads: directions_of(&node),
+                            node,
+                            tested,
+                        },
                     ));
                     programs.len() - 1
                 };
@@ -190,14 +195,24 @@ impl BlockSupport {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> BlockStateId,
+        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
     ) -> bool {
         let Some(subject) = self.subject(state) else {
             return true;
         };
         match subject.part {
-            Part::Upper => self.holds(subject, read(at + Direction::Down.normal()), Part::Lower),
-            Part::Whole | Part::Lower => self.eval(subject, at, &mut read),
+            Part::Upper => read(at + Direction::Down.normal())
+                .is_some_and(|below| self.holds(subject, below, Part::Lower)),
+            Part::Whole | Part::Lower => {
+                let Some(program) = self.programs.get(usize::from(subject.program)) else {
+                    return false;
+                };
+                let readable = program.reads.into_iter().fold(true, |all, direction| {
+                    read(at + direction.normal()).is_some() & all
+                });
+                let void_air = self.void_air;
+                readable && self.eval(subject, at, &mut |pos| read(pos).unwrap_or(void_air))
+            }
         }
     }
 
@@ -271,12 +286,8 @@ impl BlockSupport {
                     .is_some_and(|set| set.contains(state.index()))
             }
             Node::Not(node) => !self.node(node, at, read),
-            Node::AnyOf(nodes) => nodes
-                .iter()
-                .fold(false, |any, node| self.node(node, at, read) | any),
-            Node::AllOf(nodes) => nodes
-                .iter()
-                .fold(true, |all, node| self.node(node, at, read) & all),
+            Node::AnyOf(nodes) => nodes.iter().any(|node| self.node(node, at, read)),
+            Node::AllOf(nodes) => nodes.iter().all(|node| self.node(node, at, read)),
         }
     }
 }
