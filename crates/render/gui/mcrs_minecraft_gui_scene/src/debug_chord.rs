@@ -1,4 +1,5 @@
 use bevy::ecs::system::SystemParam;
+use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 
 pub const DEBUG_MODIFIER: KeyCode = KeyCode::F3;
@@ -41,5 +42,13 @@ impl DebugChord<'_> {
                 .set_if_neq(true);
         }
         held
+    }
+}
+
+pub fn chord_key_pressed(key: KeyCode) -> impl FnMut(MessageReader<KeyboardInput>) -> bool + Clone {
+    move |mut events: MessageReader<KeyboardInput>| {
+        events
+            .read()
+            .any(|event| event.key_code == key && event.state.is_pressed() && !event.repeat)
     }
 }

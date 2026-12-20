@@ -1213,7 +1213,15 @@ overlay wrote into nothing. Each new handler had to copy the order edge.
   capture of a screen runs before it, in `PreUpdate` or `Update`. So no handler orders itself
   against the toggle, and the set `DebugOverlayToggle` ends.
 - A plugin that writes `DebugFeedback` registers the message. `ClientChatPlugin` also registers
-  it and logs it as a system line.
+  it and logs it with the tag "system, single player", with each chat visibility
+  (`client-debug-keys.md`, CDBG-MSG-002).
+- A chord handler runs on `chord_key_pressed`, which reads the key events, not
+  `ButtonInput`. A key repeat is no chord. The chat screen takes the presses of
+  `ButtonInput` but keeps the debug modifier, so a chord acts while the player types
+  (CDBG-KEY-002).
+- Advanced Tooltips is a field of `ClientOptions`, so the options file keeps it. F3 + H writes
+  the option. `project_options` of the client projects it into `GuiConfig`, which the tooltip
+  draws read. `GuiConfig` has one writer.
 
 ## Migration
 

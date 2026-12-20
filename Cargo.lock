@@ -8074,6 +8074,7 @@ dependencies = [
  "mcrs_minecraft_client_chat",
  "mcrs_minecraft_client_column_cache",
  "mcrs_minecraft_client_connection",
+ "mcrs_minecraft_client_options",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_core",
  "mcrs_minecraft_dimension_key",

@@ -275,9 +275,8 @@ pub fn log_messages(
         }
     }
     for &feedback in feedback.read() {
-        if chat.abilities.receive_system_messages {
-            chat.log.push(feedback.text(), tick.0, None);
-        }
+        chat.log
+            .push(feedback.text(), tick.0, Some(Tag::SystemSinglePlayer));
     }
 }
 

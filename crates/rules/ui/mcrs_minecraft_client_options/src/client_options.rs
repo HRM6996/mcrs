@@ -35,6 +35,7 @@ pub struct ClientOptions {
     pub simulation_distance: u8,
     pub menu_background_blur: u8,
     pub operator_items_tab: bool,
+    pub advanced_tooltips: bool,
 }
 
 impl Default for ClientOptions {
@@ -56,6 +57,7 @@ impl Default for ClientOptions {
             simulation_distance: SIMULATION_DISTANCE_DEFAULT,
             menu_background_blur: MENU_BACKGROUND_BLUR_DEFAULT,
             operator_items_tab: false,
+            advanced_tooltips: false,
         }
     }
 }
@@ -111,6 +113,7 @@ impl ClientOptions {
             simulation_distance,
             menu_background_blur,
             operator_items_tab,
+            advanced_tooltips,
         } = *after;
         let kept = *self;
         take_change(&mut self.fov, before.fov, fov);
@@ -148,6 +151,11 @@ impl ClientOptions {
             &mut self.operator_items_tab,
             before.operator_items_tab,
             operator_items_tab,
+        );
+        take_change(
+            &mut self.advanced_tooltips,
+            before.advanced_tooltips,
+            advanced_tooltips,
         );
         *self != kept
     }

@@ -38,6 +38,7 @@ use mcrs_minecraft_font::{
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_menu::{clipboard_text, copy_text, pastes, screen_key};
+use mcrs_minecraft_gui_scene::DEBUG_MODIFIER;
 use mcrs_minecraft_gui_scene::GuiPointer;
 use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::WHITE;
@@ -144,13 +145,21 @@ const MODIFIER_KEYS: [KeyCode; 8] = [
 
 fn capture_keys(keys: &mut ButtonInput<KeyCode>) {
     let held = MODIFIER_KEYS.map(|key| keys.pressed(key));
+    let debug_held = keys.pressed(DEBUG_MODIFIER);
+    let debug_released = keys.just_released(DEBUG_MODIFIER);
     keys.reset_all();
     for (key, held) in MODIFIER_KEYS.into_iter().zip(held) {
         if held {
             keys.press(key);
         }
     }
+    if debug_held || debug_released {
+        keys.press(DEBUG_MODIFIER);
+    }
     keys.clear();
+    if debug_released {
+        keys.release(DEBUG_MODIFIER);
+    }
 }
 
 #[derive(SystemParam)]
