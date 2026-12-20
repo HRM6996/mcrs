@@ -3,6 +3,7 @@ use crate::advancement::{AdvancementProgress, PositionedAdvancement};
 use crate::chat::{ChatTypeId, CompletionAction, FilterMask, PackedSignature};
 use crate::chunk::ChunkBlockUpdateEntry;
 use crate::game_event::GameEventKind;
+use crate::kept_player_data::KeptPlayerData;
 use crate::mob_effect_flags::MobEffectFlags;
 use crate::player_list::{PlayerListActions, PlayerListEntry};
 use crate::recipe::{RecipeBookEntry, RecipeBookSettings, RecipePropertySet, SelectableRecipe};
@@ -606,12 +607,7 @@ pub struct ClientboundRemoveMobEffect {
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct ClientboundRespawn {
     pub player_spawn_info: PlayerSpawnInfo,
-    pub data_to_keep: u8,
-}
-
-impl ClientboundRespawn {
-    pub const KEEP_ATTRIBUTE_MODIFIERS: u8 = 0x01;
-    pub const KEEP_ENTITY_DATA: u8 = 0x02;
+    pub data_to_keep: KeptPlayerData,
 }
 
 #[derive(Clone, Debug, Encode, Decode)]

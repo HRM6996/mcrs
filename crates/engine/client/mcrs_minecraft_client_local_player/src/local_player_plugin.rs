@@ -11,7 +11,6 @@ use mcrs_minecraft_motion_state::OrientationState;
 use mcrs_minecraft_player_motion_state::{PlayerState, Relative, Teleport, apply_teleport};
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::{VarInt, WritePacket};
-use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, ClientboundRespawn};
 use mcrs_minecraft_protocol_serverbound::MoveFlags;
 use mcrs_minecraft_protocol_serverbound::serverbound::{
     PlayerInputFlags, ServerboundAcceptTeleportation, ServerboundClientTickEnd,
@@ -47,11 +46,10 @@ impl Plugin for LocalPlayerPlugin {
         app.configure_sets(FixedUpdate, AttributeEdits.after(LocalPlayerTick));
         app.init_resource::<MovementInput>()
             .init_resource::<ScriptedInput>()
-            .add_observer(attribute_packets::on_login)
-            .add_observer(attribute_packets::on_respawn)
+            .add_observer(attribute_packets::clear_modifiers)
+            .add_observer(attribute_packets::reset_sprint)
             .add_observer(attribute_packets::on_update_attributes)
-            .add_observer(player_loading::start_load::<ClientboundLogin>)
-            .add_observer(player_loading::start_load::<ClientboundRespawn>)
+            .add_observer(player_loading::start_load)
             .add_observer(player_loading::on_game_event)
             .add_systems(
                 FixedUpdate,

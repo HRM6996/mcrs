@@ -2,13 +2,12 @@ use bevy::prelude::*;
 use mcrs_minecraft_engine_damage::HealthRequest;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundDamageEvent, ClientboundLogin, ClientboundRespawn, ClientboundSetEntityData,
-    ClientboundSetHealth,
+    ClientboundDamageEvent, ClientboundSetEntityData, ClientboundSetHealth,
 };
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index::{HEALTH, PLAYER_ABSORPTION};
 
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct FoodLevel {
@@ -129,35 +128,19 @@ fn new_local_player(
     requests.write(HealthRequest::reset(entity, NEW_PLAYER_HEALTH));
 }
 
-pub(crate) fn on_login(
-    event: On<Received<ClientboundLogin>>,
-    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<LocalPlayer>>,
+pub(crate) fn on_local_player_spawned(
+    event: On<LocalPlayerSpawned>,
+    mut player: Query<(&mut FoodLevel, &mut HealthPackets)>,
     mut requests: MessageWriter<HealthRequest>,
 ) {
-    let Some(_packet) = event.packet() else {
+    let Ok((mut food_level, mut packets)) = player.get_mut(event.entity) else {
         return;
     };
-    if let Ok((entity, food_level, packets)) = player.single_mut() {
-        new_local_player(entity, food_level, packets, &mut requests);
-    }
-}
-
-pub(crate) fn on_respawn(
-    event: On<Received<ClientboundRespawn>>,
-    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<LocalPlayer>>,
-    mut requests: MessageWriter<HealthRequest>,
-) {
-    let Some(packet) = event.packet() else {
-        return;
-    };
-    let Ok((entity, mut food_level, mut packets)) = player.single_mut() else {
-        return;
-    };
-    if packet.data_to_keep & ClientboundRespawn::KEEP_ENTITY_DATA == 0 {
-        new_local_player(entity, food_level, packets, &mut requests);
-    } else {
+    if event.kept.keeps_entity_data() {
         packets.set_if_neq(HealthPackets::Awaited);
         food_level.set_if_neq(NEW_PLAYER_FOOD);
-        requests.write(HealthRequest::set_damage_cooldown(entity, 0));
+        requests.write(HealthRequest::set_damage_cooldown(event.entity, 0));
+    } else {
+        new_local_player(event.entity, food_level, packets, &mut requests);
     }
 }

@@ -6,7 +6,7 @@ use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_attribute_key::{AttributeId, AttributeModifier, ModifierOperation};
 use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_engine_mob_attributes::{Attributes, spawn_attributes};
 use mcrs_minecraft_entity::attribute_bases;
@@ -14,8 +14,9 @@ use mcrs_minecraft_entity_attribute::{AttributeInstances, AttributeSnapshot};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_protocol::{Encode, Packet, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRespawn, ClientboundUpdateAttributes,
+    ClientboundLogin, ClientboundUpdateAttributes,
 };
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_resource::ResourceLocation;
@@ -174,7 +175,12 @@ fn player(client: &mut Client) -> Entity {
 
 #[test]
 fn a_respawn_keeps_the_bases_and_keeps_the_modifiers_only_by_its_bit() {
-    for (data_to_keep, luck) in [(0x00, 0.0), (0x01, 1.0), (0x02, 0.0), (0x03, 1.0)] {
+    for (data_to_keep, luck) in [
+        (KeptPlayerData::Nothing, 0.0),
+        (KeptPlayerData::AttributeModifiers, 1.0),
+        (KeptPlayerData::EntityData, 0.0),
+        (KeptPlayerData::AttributesAndEntityData, 1.0),
+    ] {
         let mut client = logged_in();
         let player = player(&mut client);
         assert_eq!(
@@ -196,23 +202,22 @@ fn a_respawn_keeps_the_bases_and_keeps_the_modifiers_only_by_its_bit() {
                 ],
             ),
         );
-        deliver(
-            &mut client,
-            ClientboundRespawn {
-                player_spawn_info: spawn_info(),
-                data_to_keep,
-            },
-        );
+        client.app.world_mut().trigger(LocalPlayerSpawned {
+            entity: player,
+            kept: data_to_keep,
+        });
+        client.app.world_mut().flush();
+        client.app.world_mut().run_schedule(Update);
         let respawned = instances(&client, player);
         assert_eq!(
             respawned.value(Attribute::MaxHealth),
             Some(30.0),
-            "bits {data_to_keep:#x}"
+            "kept {data_to_keep:?}"
         );
         assert_eq!(
             respawned.value(Attribute::Luck),
             Some(luck),
-            "bits {data_to_keep:#x}"
+            "kept {data_to_keep:?}"
         );
     }
 }

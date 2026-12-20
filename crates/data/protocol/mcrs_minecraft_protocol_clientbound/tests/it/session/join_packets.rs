@@ -7,6 +7,7 @@ use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_mode::OptGameMode;
 use mcrs_minecraft_protocol::{Decode, Encode, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::*;
 use mcrs_minecraft_protocol_field::GlobalPos;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
@@ -115,7 +116,7 @@ fn respawn_equals_the_reference_bytes() {
             portal_cooldown: VarInt(0),
             sea_level: VarInt(32),
         },
-        data_to_keep: 3,
+        data_to_keep: KeptPlayerData::AttributesAndEntityData,
     };
     check(&fixture, "respawn", expected);
 }

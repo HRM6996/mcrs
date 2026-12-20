@@ -16,6 +16,7 @@ use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_protocol::client_information::ChatMode;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntity, ClientboundChunkCacheRadius,
 };
@@ -144,7 +145,7 @@ fn request_in_a_dimension_moves_player_with_change_packets() {
         sent.player_spawn_info.dimension.as_str(),
         "minecraft:the_end"
     );
-    assert_eq!(sent.data_to_keep, 3);
+    assert_eq!(sent.data_to_keep, KeptPlayerData::AttributesAndEntityData);
     let events: Vec<usize> = packets
         .iter()
         .enumerate()

@@ -5,7 +5,6 @@ use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::WritePacket;
-use mcrs_minecraft_protocol::table::Row;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
@@ -14,18 +13,12 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 use mcrs_minecraft_client_column::Columns;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LoadProgress, PlayerLoad};
-use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_client_session::{LocalPlayerSpawned, Player};
 
 const TICK_ENDS_BEFORE_TIMEOUT: u8 = 60;
 
-pub(crate) fn start_load<P: Row>(
-    event: On<Received<P>>,
-    mut player: Query<&mut PlayerLoad, With<LocalPlayer>>,
-) {
-    if event.packet().is_none() {
-        return;
-    }
-    if let Ok(mut load) = player.single_mut() {
+pub(crate) fn start_load(event: On<LocalPlayerSpawned>, mut player: Query<&mut PlayerLoad>) {
+    if let Ok(mut load) = player.get_mut(event.entity) {
         load.set_if_neq(PlayerLoad::Loading(LoadProgress::default()));
     }
 }

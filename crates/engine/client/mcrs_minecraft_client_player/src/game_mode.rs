@@ -1,13 +1,12 @@
 use crate::abilities;
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundEntityEvent, ClientboundGameEvent, ClientboundLogin, ClientboundRespawn,
+    ClientboundEntityEvent, ClientboundGameEvent,
 };
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
-use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PermissionLevel(pub u8);
@@ -28,8 +27,7 @@ pub struct GameModePlugin;
 
 impl Plugin for GameModePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_login);
-        app.add_observer(on_respawn);
+        app.add_observer(on_local_player_spawned);
         app.add_observer(on_game_event);
         app.add_observer(on_entity_event);
         app.add_observer(abilities::on_game_event);
@@ -37,38 +35,15 @@ impl Plugin for GameModePlugin {
     }
 }
 
-fn on_login(
-    event: On<Received<ClientboundLogin>>,
-    player: Query<Entity, With<LocalPlayer>>,
-    commands: Commands,
-) {
-    if let Some(login) = event.packet() {
-        spawned(&login.player_spawn_info, player, commands);
-    }
-}
-
-fn on_respawn(
-    event: On<Received<ClientboundRespawn>>,
-    player: Query<Entity, With<LocalPlayer>>,
-    commands: Commands,
-) {
-    if let Some(respawn) = event.packet() {
-        spawned(&respawn.player_spawn_info, player, commands);
-    }
-}
-
-fn spawned(
-    info: &PlayerSpawnInfo,
-    player: Query<Entity, With<LocalPlayer>>,
+fn on_local_player_spawned(
+    event: On<LocalPlayerSpawned>,
+    player: Query<&PlayerGameMode>,
     mut commands: Commands,
 ) {
-    if let Ok(player) = player.single() {
-        commands.entity(player).insert((
-            PlayerGameMode(info.game_mode),
-            PreviousGameMode(info.prev_game_mode.0),
-            PermissionLevel::default(),
-            Abilities::new(info.game_mode),
-        ));
+    if let Ok(mode) = player.get(event.entity) {
+        commands
+            .entity(event.entity)
+            .insert((PermissionLevel::default(), Abilities::new(mode.0)));
     }
 }
 
@@ -105,11 +80,11 @@ fn on_entity_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_client_session_fixtures::receive;
-    use mcrs_minecraft_game_mode::{GameMode, OptGameMode};
+    use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+    use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::ConnectionState;
-    use mcrs_minecraft_protocol::VarInt;
-    use mcrs_minecraft_resource_id::Id;
+    use mcrs_minecraft_protocol::{Encode, Packet};
+    use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 
     const PLAYER_ID: i32 = 7;
 
@@ -136,33 +111,20 @@ mod tests {
         Option<PermissionLevel>,
     );
 
-    fn spawn_info(mode: GameMode, previous: Option<GameMode>) -> PlayerSpawnInfo {
-        let overworld = Id::checked(0, 1).unwrap();
-        PlayerSpawnInfo {
-            prev_game_mode: OptGameMode(previous),
-            ..PlayerSpawnInfo::new(
-                overworld,
-                mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD.into(),
-                mode,
-            )
-        }
-    }
-
-    fn login(mode: GameMode, previous: Option<GameMode>) -> ClientboundLogin {
-        ClientboundLogin {
-            player_id: PLAYER_ID,
-            hardcore: false,
-            dimensions: Vec::new(),
-            max_players: VarInt(20),
-            chunk_radius: VarInt(8),
-            simulation_distance: VarInt(8),
-            reduced_debug_info: false,
-            show_death_screen: true,
-            do_limited_crafting: false,
-            player_spawn_info: spawn_info(mode, previous),
-            online_mode: false,
-            enforces_secure_chat: false,
-        }
+    fn enter(app: &mut App, mode: GameMode, previous: Option<GameMode>) {
+        let world = app.world_mut();
+        let player = world
+            .query_filtered::<Entity, With<Player>>()
+            .single(world)
+            .unwrap();
+        world
+            .entity_mut(player)
+            .insert((PlayerGameMode(mode), PreviousGameMode(previous)));
+        world.trigger(LocalPlayerSpawned {
+            entity: player,
+            kept: KeptPlayerData::Nothing,
+        });
+        world.flush();
     }
 
     fn change(mode: GameMode) -> ClientboundGameEvent {
@@ -188,7 +150,7 @@ mod tests {
         receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
         assert_eq!(state(&mut app), (None, None, None));
 
-        receive(&mut app, connection, &login(GameMode::Survival, None)).unwrap();
+        enter(&mut app, GameMode::Survival, None);
         assert_eq!(
             state(&mut app),
             (
@@ -211,15 +173,7 @@ mod tests {
             );
         }
 
-        receive(
-            &mut app,
-            connection,
-            &ClientboundRespawn {
-                player_spawn_info: spawn_info(GameMode::Adventure, Some(GameMode::Spectator)),
-                data_to_keep: 0,
-            },
-        )
-        .unwrap();
+        enter(&mut app, GameMode::Adventure, Some(GameMode::Spectator));
         assert_eq!(
             state(&mut app),
             (
@@ -233,7 +187,7 @@ mod tests {
     #[test]
     fn only_the_local_players_entity_event_sets_the_permission() {
         let (mut app, connection) = app();
-        receive(&mut app, connection, &login(GameMode::Creative, None)).unwrap();
+        enter(&mut app, GameMode::Creative, None);
         receive(
             &mut app,
             connection,
@@ -270,15 +224,7 @@ mod tests {
             );
         }
 
-        receive(
-            &mut app,
-            connection,
-            &ClientboundRespawn {
-                player_spawn_info: spawn_info(GameMode::Creative, None),
-                data_to_keep: 0,
-            },
-        )
-        .unwrap();
+        enter(&mut app, GameMode::Creative, None);
         assert_eq!(state(&mut app).2, Some(PermissionLevel(0)));
     }
 }

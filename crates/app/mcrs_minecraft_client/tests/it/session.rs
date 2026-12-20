@@ -24,12 +24,9 @@ use mcrs_minecraft_item_shape::{EntryRef, NameLookup, NameTable, ValueView, Valu
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::ConnectionState;
-use mcrs_minecraft_protocol::VarInt;
-use mcrs_minecraft_protocol_clientbound::chunk::LightData;
-use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundGameEvent, ClientboundLightUpdate, ClientboundRespawn,
-};
-use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
+use mcrs_minecraft_protocol::Encode;
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundRespawn;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_receive::Received;
@@ -133,7 +130,7 @@ fn receive_respawn(
             dimension.parse().unwrap(),
             GameMode::Survival,
         ),
-        data_to_keep: 0,
+        data_to_keep: KeptPlayerData::Nothing,
     };
     receive(app, connection, &packet).unwrap();
     app.update();

@@ -1,8 +1,15 @@
 use bevy::prelude::*;
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 
 #[derive(Component)]
 #[require(mcrs_minecraft_engine_entity::Player)]
 pub struct LocalPlayer;
+
+#[derive(EntityEvent, Clone, Copy, Debug)]
+pub struct LocalPlayerSpawned {
+    pub entity: Entity,
+    pub kept: KeptPlayerData,
+}
 
 pub fn look_direction(yaw: f32, pitch: f32) -> Vec3 {
     let (pitch, yaw) = (pitch.to_radians(), -yaw.to_radians());

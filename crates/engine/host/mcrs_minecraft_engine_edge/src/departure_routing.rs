@@ -7,11 +7,12 @@ use mcrs_minecraft_engine_bus::{GameTime, PacketPayload, set_time_payload};
 use mcrs_minecraft_engine_channel::{Destination, RoutedDeparture, ToDim};
 use mcrs_minecraft_engine_player_flow::enter_level_packets;
 use mcrs_minecraft_engine_player_flow::{Departure, PlayerTransfer};
-use mcrs_minecraft_engine_player_state::{KeptPlayerData, LevelInfo, respawn_packet};
+use mcrs_minecraft_engine_player_state::respawn_packet;
 use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionAnchors, SessionPlacement};
 use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
 
 fn placed_anchor(host: &World, session: PlayerSession, source: Entity) -> Option<Entity> {

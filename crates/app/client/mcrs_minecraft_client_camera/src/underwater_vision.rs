@@ -5,11 +5,9 @@ use bevy::prelude::*;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::{LocalPlayerSpawned, Player};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
-use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
-use mcrs_minecraft_protocol::table::Row;
 
 const MAX_TICKS: u16 = 600;
 const QUICK_TICKS: u16 = 100;
@@ -89,17 +87,13 @@ pub(crate) fn tick_underwater_vision(
     ticks.set_if_neq(UnderwaterVisionTicks(next));
 }
 
-fn reset_ticks(mut players: Query<&mut UnderwaterVisionTicks, With<Player>>) {
-    for mut ticks in &mut players {
+pub(crate) fn reset_ticks_on(
+    event: On<LocalPlayerSpawned>,
+    mut players: Query<&mut UnderwaterVisionTicks>,
+) {
+    if let Ok(mut ticks) = players.get_mut(event.entity) {
         ticks.set_if_neq(UnderwaterVisionTicks(0));
     }
-}
-
-pub(crate) fn reset_ticks_on<P: Row>(
-    _: On<Received<P>>,
-    players: Query<&mut UnderwaterVisionTicks, With<Player>>,
-) {
-    reset_ticks(players);
 }
 
 #[cfg(test)]

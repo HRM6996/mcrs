@@ -1,15 +1,15 @@
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_client_mob_effect::{ClientMobEffectPlugin, DarknessBlend};
-use mcrs_minecraft_client_session::{JoinedGame, Player};
-use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive, spawn_info};
-use mcrs_minecraft_game_mode::GameMode;
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive};
 use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_protocol::{ConnectionState, Encode, Packet, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::MobEffectFlags;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundRemoveMobEffect, ClientboundRespawn, ClientboundUpdateMobEffect,
+    ClientboundRemoveMobEffect, ClientboundUpdateMobEffect,
 };
 
 const TOLERANCE: f32 = 1e-4;
@@ -73,10 +73,12 @@ impl Client {
     }
 
     fn respawn(&mut self) {
-        self.deliver(ClientboundRespawn {
-            player_spawn_info: spawn_info(GameMode::Survival).unwrap(),
-            data_to_keep: ClientboundRespawn::KEEP_ATTRIBUTE_MODIFIERS,
+        let entity = self.player;
+        self.app.world_mut().trigger(LocalPlayerSpawned {
+            entity,
+            kept: KeptPlayerData::AttributeModifiers,
         });
+        self.app.world_mut().flush();
     }
 
     fn tick(&mut self, ticks: u32) {

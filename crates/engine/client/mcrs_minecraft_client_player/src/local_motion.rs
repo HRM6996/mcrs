@@ -9,20 +9,18 @@ use mcrs_minecraft_entity::SPRINT_MODIFIER;
 use mcrs_minecraft_entity_attribute::{AttributeInstances, Instance, InstanceModifier};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::SyncedData;
-use mcrs_minecraft_game_mode::{Abilities, GameMode};
+use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_motion_state::MotionAttributes;
 use mcrs_minecraft_player_motion_state::{PlayerState, SneakingSpeed, SprintSpeed, WalkingSpeed};
 use mcrs_minecraft_pose::Pose;
-use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRespawn, ClientboundSetEntityData,
-};
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetEntityData;
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index::POSE;
 use mcrs_minecraft_resource::ResourceLocation;
 
 use crate::apply_entity_data::apply_entity_data;
 use crate::local_player::{LastSentInput, Sprint};
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct LocalMotion(pub PlayerState);
@@ -71,34 +69,14 @@ struct Speeds {
     sprint: f64,
 }
 
-pub(crate) fn on_login(
-    event: On<Received<ClientboundLogin>>,
-    player: Query<(Entity, &PhysicsTransform), With<LocalPlayer>>,
-    commands: Commands,
-) {
-    if let Some(login) = event.packet() {
-        spawned(login.player_spawn_info.game_mode, player, commands);
-    }
-}
-
-pub(crate) fn on_respawn(
-    event: On<Received<ClientboundRespawn>>,
-    player: Query<(Entity, &PhysicsTransform), With<LocalPlayer>>,
-    commands: Commands,
-) {
-    if let Some(respawn) = event.packet() {
-        spawned(respawn.player_spawn_info.game_mode, player, commands);
-    }
-}
-
-fn spawned(
-    mode: GameMode,
-    player: Query<(Entity, &PhysicsTransform), With<LocalPlayer>>,
+pub(crate) fn on_local_player_spawned(
+    event: On<LocalPlayerSpawned>,
+    player: Query<(&PlayerGameMode, &PhysicsTransform)>,
     mut commands: Commands,
 ) {
-    if let Ok((player, transform)) = player.single() {
-        commands.entity(player).insert((
-            LocalMotion::spawned(mode, transform.translation),
+    if let Ok((mode, transform)) = player.get(event.entity) {
+        commands.entity(event.entity).insert((
+            LocalMotion::spawned(mode.0, transform.translation),
             SyncedData::default(),
             LastSentInput::default(),
         ));

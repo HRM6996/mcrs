@@ -35,11 +35,9 @@ impl Plugin for ClientPlayerPlugin {
             .add_observer(health_packets::on_set_health)
             .add_observer(health_packets::on_set_entity_data)
             .add_observer(health_packets::on_damage_event)
-            .add_observer(health_packets::on_login)
-            .add_observer(health_packets::on_respawn)
+            .add_observer(health_packets::on_local_player_spawned)
             .add_observer(respawn_screen::on_game_event)
-            .add_observer(local_motion::on_login)
-            .add_observer(local_motion::on_respawn)
+            .add_observer(local_motion::on_local_player_spawned)
             .add_observer(local_motion::on_set_entity_data);
     }
 }

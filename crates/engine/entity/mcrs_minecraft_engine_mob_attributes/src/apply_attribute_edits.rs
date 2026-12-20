@@ -1,12 +1,11 @@
 use core::fmt::Display;
-use core::mem;
 
 use bevy_ecs::change_detection::{DetectChangesMut, Mut};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageWriter, Messages};
 use bevy_ecs::system::{Query, ResMut};
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-use mcrs_minecraft_entity_attribute::{AttributeInstances, InstanceChange};
+use mcrs_minecraft_entity_attribute::InstanceChange;
 
 use crate::attribute_changed::AttributeChanged;
 use crate::attribute_edit::{AttributeEdit, AttributeEditKind};
@@ -55,13 +54,6 @@ fn apply(
                 if instances.clear_modifiers(attribute) == Ok(InstanceChange::Changed) {
                     report(attribute);
                 }
-            }
-        }
-        AttributeEditKind::Reset => {
-            let bases = instances.bases();
-            let old = mem::replace(instances, AttributeInstances::new(bases));
-            for instance in old.set().instances() {
-                report(instance.attribute());
             }
         }
     }

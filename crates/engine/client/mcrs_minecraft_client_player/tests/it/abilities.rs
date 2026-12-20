@@ -3,6 +3,7 @@ use bevy::math::DVec3;
 use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session_fixtures::{login, spawn_info};
 use mcrs_minecraft_game_mode::{Abilities, GameMode};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundPlayerAbilities, ClientboundRespawn,
 };
@@ -148,7 +149,7 @@ fn login_and_mode_changes_set_abilities_and_flight_state() {
             Step::Respawn(mode) => session
                 .receive(ClientboundRespawn {
                     player_spawn_info: spawn_info(mode).unwrap(),
-                    data_to_keep: 0,
+                    data_to_keep: KeptPlayerData::Nothing,
                 })
                 .unwrap(),
             Step::Change(mode) => session.receive(change(mode)).unwrap(),

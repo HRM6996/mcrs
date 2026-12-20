@@ -1,49 +1,28 @@
 use bevy::prelude::*;
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, AttributeEditKind};
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRespawn, ClientboundUpdateAttributes,
-};
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateAttributes;
 
 use mcrs_minecraft_client_player::Sprint;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 
-pub(crate) fn on_login(
-    _event: On<Received<ClientboundLogin>>,
-    mut player: Query<(Entity, Option<&mut Sprint>), With<LocalPlayer>>,
+pub(crate) fn clear_modifiers(
+    event: On<LocalPlayerSpawned>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
-    let Ok((player, sprint)) = player.single_mut() else {
-        return;
-    };
-    if let Some(mut sprint) = sprint {
-        sprint.set_if_neq(Sprint::default());
-    }
-    edits.write(AttributeEdit {
-        target: player,
-        kind: AttributeEditKind::Reset,
-    });
-}
-
-pub(crate) fn on_respawn(
-    event: On<Received<ClientboundRespawn>>,
-    mut player: Query<(Entity, Option<&mut Sprint>), With<LocalPlayer>>,
-    mut edits: MessageWriter<AttributeEdit>,
-) {
-    let Some(packet) = event.packet() else {
-        return;
-    };
-    let Ok((player, sprint)) = player.single_mut() else {
-        return;
-    };
-    if let Some(mut sprint) = sprint {
-        sprint.set_if_neq(Sprint::default());
-    }
-    if packet.data_to_keep & ClientboundRespawn::KEEP_ATTRIBUTE_MODIFIERS == 0 {
+    if !event.kept.keeps_attribute_modifiers() {
         edits.write(AttributeEdit {
-            target: player,
+            target: event.entity,
             kind: AttributeEditKind::ClearModifiers,
         });
+    }
+}
+
+pub(crate) fn reset_sprint(event: On<LocalPlayerSpawned>, mut sprint: Query<&mut Sprint>) {
+    if !event.kept.keeps_entity_data()
+        && let Ok(mut sprint) = sprint.get_mut(event.entity)
+    {
+        sprint.set_if_neq(Sprint::default());
     }
 }
 

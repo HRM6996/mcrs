@@ -26,7 +26,6 @@ use mcrs_minecraft_entity_visual::{Living, SyncedData};
 use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_numeric::lerp;
-use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, ClientboundRespawn};
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_terrain::RenderDistance;
 
@@ -63,8 +62,7 @@ impl Plugin for CameraPlugin {
             .register_required_components::<Player, Transform>()
             .register_required_components::<Player, UnderwaterVisionTicks>()
             .register_required_components::<Player, EyeInWater>()
-            .add_observer(reset_ticks_on::<ClientboundLogin>)
-            .add_observer(reset_ticks_on::<ClientboundRespawn>)
+            .add_observer(reset_ticks_on)
             .add_systems(Startup, spawn_camera)
             .add_systems(
                 Update,

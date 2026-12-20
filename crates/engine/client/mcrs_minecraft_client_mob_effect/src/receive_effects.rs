@@ -3,7 +3,7 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::system::{Commands, Local, Query, Res, SystemParam};
 use mcrs_minecraft_client_entity::NetworkEntities;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{ClientEntity, Living};
@@ -11,7 +11,6 @@ use mcrs_minecraft_mob_effect::{
     ActiveEffects, Effect, EffectChange, EffectDuration, EffectFlags, EffectOutcome, immune,
 };
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
-use mcrs_minecraft_protocol::table::Row;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundRemoveMobEffect, ClientboundUpdateMobEffect,
 };
@@ -130,14 +129,8 @@ pub(crate) fn on_remove_mob_effect(
     }
 }
 
-pub(crate) fn drop_player_effects_on<P: Row>(
-    _: On<Received<P>>,
-    players: Query<Entity, With<Player>>,
-    mut commands: Commands,
-) {
-    for player in &players {
-        commands
-            .entity(player)
-            .remove::<(ActiveEffects, DarknessBlend)>();
-    }
+pub(crate) fn drop_player_effects(event: On<LocalPlayerSpawned>, mut commands: Commands) {
+    commands
+        .entity(event.entity)
+        .remove::<(ActiveEffects, DarknessBlend)>();
 }
