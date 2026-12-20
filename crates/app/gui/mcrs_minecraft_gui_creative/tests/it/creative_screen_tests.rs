@@ -574,3 +574,67 @@ fn select(app: &mut App, tab: CreativeTab) {
             screen.select(tab, world.resource::<CreativeTabContent>());
         });
 }
+
+fn single_item_report(item_id: &str) -> CreativeReport {
+    let tabs: Vec<String> = CreativeTab::all()
+        .filter(|tab| tab.kind() == CreativeTabKind::Items)
+        .map(|tab| {
+            let list = if tab.id() == "minecraft:building_blocks" {
+                format!(r#"{{ "id": "{item_id}" }}"#)
+            } else {
+                String::new()
+            };
+            format!(
+                r#""{}": {{ "needs_operator": false, "tab_list": [{list}], "search_list": [] }}"#,
+                tab.id()
+            )
+        })
+        .collect();
+    let json = format!(
+        r#"{{ "item_features": {{}}, "tabs": {{ {} }} }}"#,
+        tabs.join(", ")
+    );
+    CreativeReport::read(json.as_bytes()).expect("single item report builds")
+}
+
+#[test]
+fn the_plugin_preserves_a_preinserted_report_and_rebuilds_when_changed() {
+    let mut app = App::new();
+    app.insert_resource(LoadedCreativeReport(Some(single_item_report(
+        "minecraft:stone",
+    ))))
+    .add_plugins(CreativeScreenPlugin)
+    .insert_resource(CurrentRegistries::new(test_registries().clone()))
+    .insert_resource::<ItemTable>(*TABLE)
+    .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
+    .insert_resource(GuiConfig {
+        scale: 1,
+        ..GuiConfig::default()
+    })
+    .init_resource::<GuiSize>()
+    .init_resource::<GuiPointer>()
+    .init_resource::<Time<Real>>()
+    .init_resource::<ClientOptions>();
+
+    app.update();
+    let initial: Vec<String> = app
+        .world()
+        .resource::<CreativeTabContent>()
+        .tab_list(BUILDING_BLOCKS)
+        .iter()
+        .map(item_of)
+        .collect();
+    assert_eq!(initial, vec!["minecraft:stone"]);
+
+    *app.world_mut().resource_mut::<LoadedCreativeReport>() =
+        LoadedCreativeReport(Some(single_item_report("minecraft:dirt")));
+    app.update();
+    let updated: Vec<String> = app
+        .world()
+        .resource::<CreativeTabContent>()
+        .tab_list(BUILDING_BLOCKS)
+        .iter()
+        .map(item_of)
+        .collect();
+    assert_eq!(updated, vec!["minecraft:dirt"]);
+}

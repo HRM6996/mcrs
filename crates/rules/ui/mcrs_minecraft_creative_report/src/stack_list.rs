@@ -54,6 +54,10 @@ impl StackList {
     pub fn spans(&self) -> &[GroupSpan] {
         &self.spans
     }
+
+    pub(crate) fn into_stacks(self) -> Vec<NbtCompound> {
+        self.stacks
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

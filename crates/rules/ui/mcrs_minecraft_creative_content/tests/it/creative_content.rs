@@ -8,9 +8,10 @@ use mcrs_minecraft_creative_content::SessionInputs;
 use mcrs_minecraft_creative_report::CreativeReport;
 use mcrs_minecraft_creative_report::Group;
 use mcrs_minecraft_creative_report::ListKind;
+use mcrs_minecraft_creative_report::ReportError;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
-use mcrs_minecraft_item_stack_saved::read_saved;
+use mcrs_minecraft_item_stack_saved::{read_saved, write_saved};
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
@@ -459,4 +460,185 @@ fn the_tab_lists_and_the_search_list_come_from_the_report_and_the_session() {
             );
         }
     }
+}
+
+fn stack_with_custom_data(id: &str) -> NbtCompound {
+    let custom_data = NbtCompound {
+        child_tags: vec![
+            ("flag".to_owned(), NbtTag::Int(1)),
+            ("ints".to_owned(), NbtTag::IntArray(vec![1, 2, 3])),
+            ("bytes".to_owned(), NbtTag::ByteArray(Box::from([4, 5]))),
+        ],
+    };
+    let components = NbtCompound {
+        child_tags: vec![(
+            "minecraft:custom_data".to_owned(),
+            NbtTag::Compound(custom_data),
+        )],
+    };
+    NbtCompound {
+        child_tags: vec![
+            ("id".to_owned(), NbtTag::String(id.to_owned())),
+            ("components".to_owned(), NbtTag::Compound(components)),
+        ],
+    }
+}
+
+fn plain_stack(id: &str) -> NbtCompound {
+    NbtCompound {
+        child_tags: vec![("id".to_owned(), NbtTag::String(id.to_owned()))],
+    }
+}
+
+fn tipped_arrow() -> NbtCompound {
+    let potion = NbtCompound {
+        child_tags: vec![(
+            "potion".to_owned(),
+            NbtTag::String("minecraft:water".to_owned()),
+        )],
+    };
+    let components = NbtCompound {
+        child_tags: vec![(
+            "minecraft:potion_contents".to_owned(),
+            NbtTag::Compound(potion),
+        )],
+    };
+    NbtCompound {
+        child_tags: vec![
+            (
+                "id".to_owned(),
+                NbtTag::String("minecraft:tipped_arrow".to_owned()),
+            ),
+            ("components".to_owned(), NbtTag::Compound(components)),
+        ],
+    }
+}
+
+fn assert_custom_data_widths(stack: &ItemStack, names: &RegistryNames<'_>) {
+    let saved = write_saved(&stack.clone().into_template(), names).expect("stack writes to NBT");
+    let Some(NbtTag::Compound(components)) = saved.get("components") else {
+        panic!("stack should contain components: {saved:?}");
+    };
+    let Some(NbtTag::Compound(custom_data)) = components.get("minecraft:custom_data") else {
+        panic!("components should contain custom_data: {components:?}");
+    };
+    assert_eq!(custom_data.get("flag"), Some(&NbtTag::Int(1)));
+    assert_eq!(
+        custom_data.get("ints"),
+        Some(&NbtTag::IntArray(vec![1, 2, 3]))
+    );
+    assert_eq!(
+        custom_data.get("bytes"),
+        Some(&NbtTag::ByteArray(Box::from([4, 5])))
+    );
+}
+
+#[test]
+fn the_builder_and_into_builder_preserve_custom_data_widths_tabs_and_features() {
+    let registries = test_registries();
+    let names = RegistryNames::new(registries, &ITEMS);
+    let enabled_features = vec![location("minecraft:vanilla").to_buf()];
+    let gear_tab = location("example:gear");
+    let combat_tab = location("minecraft:combat");
+    let tagged_sword = stack_with_custom_data("minecraft:diamond_sword");
+    let gear_item = plain_stack("minecraft:diamond");
+    let gated_item = plain_stack("minecraft:cyan_wool");
+
+    let mut fresh = CreativeReport::builder();
+    fresh
+        .item_features(
+            location("minecraft:cyan_wool").to_buf(),
+            [
+                location("minecraft:vanilla").to_buf(),
+                location("minecraft:trade_rebalance").to_buf(),
+            ],
+        )
+        .tab(gear_tab.to_buf())
+        .push_stack(gear_item.clone())
+        .push_stack(gated_item.clone());
+    fresh
+        .tab(combat_tab.to_buf())
+        .prepend_stack(tagged_sword.clone());
+    let fresh_report = fresh.build().expect("fresh builder report builds");
+
+    let mut extended = HAND_MADE.clone().into_builder();
+    extended
+        .tab(gear_tab.to_buf())
+        .push_stack(gear_item.clone())
+        .push_stack(gated_item);
+    extended
+        .tab(combat_tab.to_buf())
+        .prepend_stack(tagged_sword.clone());
+    let extended_report = extended.build().expect("into_builder report builds");
+
+    let expected_gear = ItemStack::normalize(
+        read_saved(&gear_item, &names).expect("gear decodes"),
+        &names,
+    );
+    let expected_sword = ItemStack::normalize(
+        read_saved(&tagged_sword, &names).expect("tagged sword decodes"),
+        &names,
+    );
+
+    for report in [&fresh_report, &extended_report] {
+        let built = BuiltCreativeContent::build(
+            report,
+            SessionInputs {
+                names: &names,
+                items: &ITEMS,
+                registries,
+                enabled_features: &enabled_features,
+                operator: OperatorCondition::Met,
+            },
+        );
+        let gear_list = built.content.tab_list(gear_tab);
+        assert_eq!(gear_list, std::slice::from_ref(&expected_gear));
+        let combat_list = built.content.tab_list(combat_tab);
+        let first_combat = combat_list.first().expect("combat tab has prepended stack");
+        assert_eq!(first_combat, &expected_sword);
+        assert_custom_data_widths(first_combat, &names);
+        assert!(
+            built
+                .search_stacks
+                .iter()
+                .any(|stack| stack == &expected_gear)
+        );
+        assert!(
+            built
+                .search_stacks
+                .iter()
+                .any(|stack| stack == &expected_sword)
+        );
+        let gated_expected = ItemStack::normalize(
+            read_saved(&plain_stack("minecraft:cyan_wool"), &names).expect("cyan wool decodes"),
+            &names,
+        );
+        assert!(
+            !built
+                .search_stacks
+                .iter()
+                .any(|stack| stack == &gated_expected)
+        );
+    }
+}
+
+#[test]
+fn the_builder_rejects_a_split_vanilla_group() {
+    let mut builder = CreativeReport::builder();
+    builder
+        .tab(location("minecraft:combat").to_buf())
+        .push_tab_stack(tipped_arrow())
+        .push_tab_stack(plain_stack("minecraft:stone"))
+        .push_tab_stack(tipped_arrow());
+    let error = builder
+        .build()
+        .expect_err("splitting tipped arrows must fail");
+    assert!(matches!(
+        error,
+        ReportError::SplitGroup {
+            ref tab,
+            list: ListKind::TabList,
+            group: Group::TippedArrows,
+        } if tab.as_location() == location("minecraft:combat")
+    ));
 }
