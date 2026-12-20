@@ -22,10 +22,10 @@ DMG-FALL-005, DMG-HOT-001). This document does not repeat them.
 - **Damage tag**: as `entity-damage.md`, section 0.1, defines it.
 - **Contact test**: the test of PHY-GRV-014. The box of the entity touches the cell of a block on the path of the entity in this tick. The
   test shrinks the box by `1.0E-5F` on each side.
-- **Fluid contact**: the box of the entity touches a fluid. The fluid model of the physics decides
-  the test. Section 12 records it as U1.
-- **Eye in water**: the eye position of the entity is inside water. The fluid model decides the
-  test (U1).
+- **Fluid contact**: the box of the entity touches a fluid. `entity-fluids.md`, FLD-DET-001 and
+  FLD-DET-002, state this test (formerly U1).
+- **Eye in water**: the eye position of the entity is inside water. `entity-fluids.md`,
+  FLD-EYE-001, states this test (formerly U1).
 - **Fire ticks**: an integer of an entity. A value more than 0 means that the entity burns. A
   value of 0 or less is the grace value of ENV-FIR-005.
 - **Burning**: the state of an entity whose fire ticks are more than 0 and that is not fire-immune.
@@ -138,7 +138,7 @@ tags that this document reads. A type outside the tag has no immunity that the t
 | `freeze_hurts_extra_types` | `strider`, `blaze`, `magma_cube` | ENV-FRZ-003 |
 | `can_breathe_under_water` | the tag `undead`, `axolotl`, `frog`, `guardian`, `elder_guardian`, `turtle`, `glow_squid`, `cod`, `pufferfish`, `salmon`, `squid`, `tropical_fish`, `tadpole`, `armor_stand`, `copper_golem`, `nautilus` | ENV-AIR-005 |
 | `dismounts_underwater` | `camel`, `chicken`, `donkey`, `happy_ghast`, `horse`, `llama`, `mule`, `pig`, `ravager`, `spider`, `strider`, `trader_llama`, `zombie_horse` | ENV-AIR-007 |
-| `powder_snow_walkable_mobs` | `rabbit`, `endermite`, `silverfish`, `fox`, `frostbite` | section 12 |
+| `powder_snow_walkable_mobs` | `rabbit`, `endermite`, `silverfish`, `fox`, `frostbite` | section 13 |
 
 The tag `undead` contains the tags `skeletons` and `zombies`, `wither` and `phantom`. The tag
 `skeletons` contains `skeleton`, `stray`, `wither_skeleton`, `skeleton_horse`, `bogged` and
@@ -238,7 +238,7 @@ sequence. mcrs applies these hits after the tick, so a hit never stops the seque
 
 The order is visible. An entity that stands in fire and in water in one tick takes the `in_fire`
 hit and is extinguished in that tick. Contact blocks of other kinds (section 5) hit at the point
-where their block comes in the walk of the box. Section 12 records the walk as U2.
+where their block comes in the walk of the box. Section 13 records the walk as U2.
 
 Provenance: `source_suggested`. Kind: deviation (`entity-damage.md`, DMG-DEV-003). Confidence:
 medium.
@@ -287,7 +287,7 @@ immunity act at the hit. They do not act at the ignition.
 
 ## 3. The air supply and drowning
 
-**ENV-AIR-001** (`source_suggested`, wire, confidence: high). A living entity has an air supply
+**ENV-AIR-001** (`source_suggested_black_box_confirmed` for player entry 1 range `300` down to `-19` and reset to `0`, live 26.4 proxy run 2026-12-20; `source_suggested` for non-player max overrides, wire, confidence: medium). A living entity has an air supply
 with a maximum. The air supply is the entity data entry 1 (serializer 1, VarInt). The maximum is
 300 for each type except these:
 
@@ -302,9 +302,9 @@ mechanism). A change of the value in a tick is therefore visible to the client i
 value that a client sees is the value after the base entity tick. A value below 0 is valid. It is
 in the range from -19 to 0 while an entity drowns.
 
-**ENV-AIR-002** (`source_suggested`, semantic, confidence: high). ENV-AIR-005 states whether a living entity that is alive drowns. The decision applies in the base
-entity tick. It applies when the eye is in water and the block at the eye position is not
-`bubble_column`.
+**ENV-AIR-002** (`source_suggested_black_box_confirmed` for `-1/tick` drain and `+4/tick` refill, live 26.4 proxy run 2026-12-20, semantic, confidence: high). ENV-AIR-005 states whether a living entity that is alive drowns. The decision applies in the base
+entity tick. It applies when the eye is in water (FLD-EYE-001) and the block at the eye position
+`(floor(x), floor(eye_y), floor(z))` is not `bubble_column` (FLD-BBL-001).
 
 - When it can drown: the air supply decreases by 1 (ENV-AIR-003 gives the damage).
 - When it cannot drown, the air supply is less than the maximum and effects allow the refill:
@@ -313,7 +313,7 @@ entity tick. It applies when the eye is in water and the block at the eye positi
 In each other case, the air supply increases by 4 up to the maximum when it is less than the
 maximum.
 
-**ENV-AIR-003** (`source_suggested`, semantic, confidence: high). After the decrease of
+**ENV-AIR-003** (`source_suggested_black_box_confirmed` for `air=-19 -> 0`, `entity_event 67`, and `damage_event` type `6` every `20` ticks / `1.0 s`, live 26.4 proxy run 2026-12-20, semantic, confidence: high). After the decrease of
 ENV-AIR-002, when the air supply is -20 or less, the server does these steps:
 
 1. Set the air supply to 0.
@@ -323,14 +323,15 @@ ENV-AIR-002, when the air supply is -20 or less, the server does these steps:
 
 Thus an entity with the maximum 300 that goes under water takes its first hit in the 320th tick
 under water. It takes one hit in each 20 ticks after that, while it stays. The cooldown does not
-change this rate. The air supply that a client sees counts down from 300 to -20 in that time
-and then shows 0.
+change this rate. The air supply that a client sees counts down from 300 to -19 on the wire (the
+reset from -20 to 0 happens on the tick that emits event 67 and the hit, so -20 is never sent) and
+then shows 0 on the next tick.
 
-**ENV-AIR-004** (`source_suggested`, semantic, confidence: high). The increase is the smaller of
+**ENV-AIR-004** (`source_suggested_black_box_confirmed` for player `+4/tick` refill standing still `-10 -> -6 -> -2 -> 2 -> ... -> 298 -> 300`, live 26.4 proxy run 2026-12-20, semantic, confidence: high). The increase is the smaller of
 the air supply plus 4 and the maximum. Thus an entity that surfaces from 0 refills in 75 ticks
 for the maximum 300. The type `dolphin` is an exception: it refills to its maximum in one tick.
 
-**ENV-AIR-005** (`source_suggested`, semantic, confidence: high). A living entity cannot drown in
+**ENV-AIR-005** (`source_suggested_black_box_confirmed` for `water_breathing` keeping `Air=300` and `drowning_damage=false` draining `Air=290`, live 26.4 proxy run 2026-12-20; `source_suggested` for `conduit_power`, `breath_of_the_nautilus`, `oxygen_bonus`, and creative/spectator immunity, semantic, confidence: medium). A living entity cannot drown in
 water in these cases:
 
 - its type is in the tag `can_breathe_under_water`;
@@ -364,11 +365,13 @@ The hit is the same, so a dry fish dies in 320 ticks and takes one hit in each 2
 that. The axolotl takes its first hit in the 6020th tick out of water. The dolphin uses ENV-AIR-002 and
 ENV-AIR-003 with its maximum of 4800, and its refill is ENV-AIR-004.
 
-**ENV-AIR-007** (`source_suggested`, semantic, confidence: medium). In the same tick as
+**ENV-AIR-007** (`source_suggested_black_box_confirmed` for player riding a horse underwater triggering dismount, live 26.4 run 2026-12-20, semantic, confidence: medium). In the same tick as
 ENV-AIR-002, an entity dismounts when two conditions are true. Its eye is in water and the block
 at the eye is not `bubble_column`. It rides a vehicle with a type in the tag
 `dismounts_underwater`. This happens
 whether the entity drowns or not.
+
+The client HUD display of the air supply is in `client-air-hud.md`.
 
 ## 4. Freezing in powder snow
 
@@ -447,7 +450,7 @@ other documents or do not apply:
 - `magma_block`: DMG-HOT-001;
 - a fall onto a pointed tip: DMG-FALL-001 with the type `stalagmite`;
 - `fire`, `soul_fire`, lava and `lava_cauldron`: ENV-FIR-004 and ENV-FIR-006;
-- `wither_rose` gives an effect and no damage, and section 12 lists it.
+- `wither_rose` gives an effect and no damage, and section 13 lists it.
 
 ## 6. Suffocation inside a block
 
@@ -574,12 +577,36 @@ to 0.
 See DMG-DEV-003 of `entity-damage.md`. It records the one deviation of this document, in
 ENV-FIR-010.
 
-## 12. Unresolved
+## 12. Experiments
 
-- **U1.** The fluid model of the physics does not exist as a specification. The tests "fluid
-  contact" and "eye in water" need the height of the fluid in a cell and the box of the entity. A
-  later document must state them. Until then an implementation can use the box of the entity for
-  the first test and the eye position for the second.
+ENV-EXP-AIR-01 (natural drowning cycle, wire `-19 -> 0` with event `67` and `damage_event` type `6`
+every `1.0 s`), ENV-EXP-AIR-02 (dry `+4/tick` refill only; bubble-column refill not separately
+logged), ENV-EXP-AIR-03 (`water_breathing` and `drowning_damage = false` air drain only), and
+ENV-EXP-AIR-04 (horse underwater dismount toast/message) ran against vanilla 26.4 on 2026-12-20.
+`conduit_power`, `breath_of_the_nautilus`, `oxygen_bonus`, creative/spectator immunity,
+`drowning_damage = false` hit rejection, and bubble-column refill/no-dismount remain to be verified:
+
+- **ENV-EXP-AIR-01 (full drowning cycle):** Submerge a survival player with `air = 300` and no
+  water breathing effects. Confirm `set_entity_data` entry 1 counts down `300` to `−19` on the wire
+  (resetting to `0` on the following tick), emits entity event `67`, and deals `2.0` `drown` damage
+  every 20 ticks (ENV-AIR-001 to ENV-AIR-003).
+- **ENV-EXP-AIR-02 (air refill and bubble column):** Surface from `air = 0` and confirm `+4` per
+  tick up to `300` (75 ticks). Repeat submerged with eyes inside `bubble_column` and confirm `+4`
+  refill per tick with no drowning and no dismount (ENV-AIR-002, ENV-AIR-004, ENV-AIR-007,
+  FLD-BBL-001).
+- **ENV-EXP-AIR-03 (effects, oxygen bonus, game rule, creative/spectator):** Verify no air loss
+  with `water_breathing`, `conduit_power`, `breath_of_the_nautilus` (and confirm
+  `breath_of_the_nautilus` alone blocks refill underwater), creative/spectator immunity,
+  `oxygen_bonus` slowing air loss, and `drowning_damage = false` suppressing damage while air
+  still changes (ENV-AIR-005).
+- **ENV-EXP-AIR-04 (dismounts underwater):** Ride a horse (`dismounts_underwater`) into deep water
+  with and without `water_breathing`. Confirm dismount when eyes enter water outside a bubble
+  column (ENV-AIR-007).
+
+## 13. Unresolved
+
+- **U1.** Resolved by `entity-fluids.md` (FLD-SURF-001, FLD-SURF-002, FLD-DET-001, FLD-DET-002,
+  FLD-EYE-001).
 - **U2.** The block effects of one tick can come in several steps along the path of a long move,
   for example a fast fall. ENV-FIR-010 states the order inside one step. The order between two steps,
   and the number of steps in one tick, are not specified. PHY-GRV-014 has the same open point as

@@ -39,6 +39,7 @@ sources:
   - docs/spec/block-simulation.md
   - docs/spec/block-smooth-light.md
   - docs/spec/block-support.md
+  - docs/spec/client-air-hud.md
   - docs/spec/client-block-breaking.md
   - docs/spec/client-camera.md
   - docs/spec/client-chat.md
@@ -86,6 +87,7 @@ sources:
   - docs/spec/entity-ai-timing.md
   - docs/spec/entity-animation.md
   - docs/spec/entity-damage.md
+  - docs/spec/entity-fluids.md
   - docs/spec/entity-geometry.md
   - docs/spec/entity-physics.md
   - docs/spec/entity-tracking.md
@@ -190,7 +192,7 @@ A rule id such as `CMD-TP-013` has a domain prefix, a topic and a number. Tests 
 | Player movement and pose | `movement-checks.md`, `teleport-confirmation.md`, `dimension-change.md`, `player-pose.md` | `MVC-*`, `TP-CONFIRM-*`, `DIM`, `POSE-*` |
 | Client knowledge and reach | `client-knowledge.md`, `reach.md` | `CK-*`, `RCH-*` |
 | Players: hunger, experience, death, melee attack | `hunger.md`, `experience.md`, `player-death.md`, `player-attack.md` | `HNG-*`, `XP-*`, `PLD-*`, `ATK-*` |
-| Entities: physics, damage, effects, tracking, geometry | `entity-physics.md`, `entity-damage.md`, `environment-damage.md`, `attributes.md`, `status-effects.md`, `projectiles.md`, `entity-tracking.md`, `entity-geometry.md`, `entity-animation.md`, `entity-ai-timing.md`, `arm-swing.md` | `PHY`, `DMG`, `ENV-*`, `ATR-*`, `EFX-*`, `PRJ-*`, `TRK`, `EGEO`, `EANIM`, `AIT`, `SWG` |
+| Entities: physics, fluids, damage, effects, tracking, geometry | `entity-physics.md`, `entity-fluids.md`, `entity-damage.md`, `environment-damage.md`, `attributes.md`, `status-effects.md`, `projectiles.md`, `entity-tracking.md`, `entity-geometry.md`, `entity-animation.md`, `entity-ai-timing.md`, `arm-swing.md` | `PHY`, `FLD-*`, `DMG`, `ENV-*`, `ATR-*`, `EFX-*`, `PRJ-*`, `TRK`, `EGEO`, `EANIM`, `AIT`, `SWG` |
 | Mobs: brain, goals, pathfinding, species | `mob-brain.md`, `mob-brain-sensors.md`, `mob-goals.md`, `mob-combat-goals.md`, `pathfinding.md`, `mob-animals.md`, `mob-pig.md`, `mob-wolf.md`, `mob-llama.md`, `mob-frog.md` | `BRAIN-*`, `GOAL`, `CGOAL`, `PATH`, `ANIM`, `MPIG`, `WOLF`, `LLAMA`, `MFROG` |
 | Molang | `molang.md`, `molang-queries.md` | `MOL`, `MOLQ` |
 | Client: world and entities | `client-camera.md`, `client-fog.md`, `client-entities.md`, `client-entity-definition.md`, `client-entity-render.md`, `client-player-render.md` | `CCAM`, `CFOG-*`, `CENTS`, `CENT`, `CEREN`, `CPR` |
@@ -198,7 +200,7 @@ A rule id such as `CMD-TP-013` has a domain prefix, a topic and a number. Tests 
 | Client: screens, hotbar, chat, commands | `client-title-screen.md`, `client-world-screens.md`, `client-menu.md`, `client-controls.md`, `client-hotbar.md`, `client-chat.md`, `client-commands.md`, `client-game-mode-switcher.md` | `TITLE-*`, `WORLD-*`, `MENU-*`, `CTRL-*`, `CHB-*`, `CHAT`, `CCMD`, `CGMS-*` |
 | Client: crosshair | `client-crosshair.md` | `CHR-*` |
 | Server dialogs | `dialog.md` | `DLG-*` |
-| Client: health and food HUD | `client-health-hud.md` | `CHH-*` |
+| Client: health, food and air HUD | `client-health-hud.md`, `client-air-hud.md` | `CHH-*`, `CAH-*` |
 | Client: inventory, container screens, creative inventory | `client-inventory.md`, `client-container-screen.md`, `client-creative-inventory.md` | `CINV-*`, `CCS-*`, `CCI-*` |
 | Block models and light | `block-model-resolution.md`, `block-face-bake.md`, `block-entity-models.md`, `block-smooth-light.md`, `client-sign-text.md` | `BMR`, `BFB`, `BEM`, `BSL`, `SIGN` |
 

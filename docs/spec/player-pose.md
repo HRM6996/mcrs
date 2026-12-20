@@ -406,7 +406,10 @@ uses its own pose for these results:
 - the box of its moves (PHY-BOX-001);
 - the eye height of the target ray (CBK-TGT-002) and of the camera (CCAM-EYE-001);
 - the sneak speed while it crouches or crawls (PHY-INP-001, step 5);
-- the crouch of its model in a third-person view, which follows the crouch state of PHY-INP-010.
+- the crouch of its model in a third-person view, which follows the crouch state of PHY-INP-010;
+- the swimming rotation, swim amount, in-water flag and limb animation of its model in a
+  third-person view, which follow POSE-REN-003, POSE-REN-006 and POSE-REN-008 using its own pose,
+  its own `in_water` flag (FLD-DET-002) and its own swim amount.
 
 **POSE-CLI-004** (`source_suggested`, semantic, confidence: medium). A client never selects the pose
 of a remote player. The pose of a remote player is the last value of index 6 (CENTS-DATA-001). The
@@ -418,10 +421,12 @@ for the values of section 5: the swim amount, the fall-fly ticks and the in-wate
 sleeping position for an entity, and a block with the tag `beds` is at that position, it moves the
 entity to the point of POSE-SRV-006, step 2.
 
-## 5. Drawing of a remote player
+## 5. Drawing of a player model
 
-These rules extend CEREN-PLACE-002 for a player. `C` is the age of the entity plus `pt`. `pitch`
-is the frame value of the pitch. `s` is the scale of CEREN-PLACE-002.
+POSE-REN-001 to POSE-REN-008 apply to each player model that the client draws, including the local
+player in a third-person view (POSE-CLI-003). POSE-REN-009 applies to a remote player only. These
+rules extend CEREN-PLACE-002 for a player. `C` is the age of the entity plus `pt`. `pitch` is the
+frame value of the pitch. `s` is the scale of CEREN-PLACE-002.
 
 **POSE-REN-001** (`source_suggested`, client agreement, confidence: medium). Step 4 of
 CEREN-PLACE-002 uses the pose rotation `M = M_base · M_player`. `M_base` is the first case of this
@@ -451,14 +456,14 @@ With a bed, the client also moves the model by `(−dx · k, 0, −dz · k)` blo
 CEREN-PLACE-002, with `k = 1.62 · s − 0.1`. With no bed, `a` is the body yaw `b`, and the model
 does not move.
 
-**POSE-REN-003** (`source_suggested`, client agreement, confidence: medium). `M_player` is the
+**POSE-REN-003** (`source_suggested_black_box_confirmed` visually for horizontal third-person swimming pose underwater in live 26.4 run 2026-12-20; `source_suggested` for exact matrix terms, client agreement, confidence: medium). `M_player` is the
 first case that applies:
 
 1. Fall flying is on. `M_player = X · Ry(φ)`, where `φ` is in radians (POSE-REN-005). `X` is
    `Rx(g · (−90 − pitch))`, with `g` from POSE-REN-004. When the spin attack is on, `X` is the
    identity.
 2. The frame swim amount `w` (POSE-REN-006) is more than 0. Let `t = −90 − pitch` when the
-   in-water flag is on (CENTS-FLAG-002), else `t = −90`. `M_player = Rx(w · t) · T`, where `T`
+   in-water flag is on (FLD-DET-002, CENTS-FLAG-002), else `t = −90`. `M_player = Rx(w · t) · T`, where `T`
    moves by `(0, −1, 0.3)` blocks when the pose is `swimming`, and else is the identity.
 3. Else, the identity.
 
