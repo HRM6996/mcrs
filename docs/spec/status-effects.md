@@ -443,7 +443,7 @@ gives a `movement_speed` of 0, because `1 - 0.15 × 7` is below 0.
 ## 8. Packets that a client sees
 
 **EFX-NET-001** (`source_suggested`, wire, confidence: high). The packet `update_mob_effect` (play
-clientbound 135) has these fields in this order:
+clientbound 136) has these fields in this order:
 
 | Field | Type | Value |
 |-------|------|-------|
@@ -472,7 +472,7 @@ The packet holds the fields of the effect after the change. A merge that returns
 sends no packet. A change of a hidden effect that stays hidden sends no packet.
 
 **EFX-NET-004** (`source_suggested`, wire, confidence: high). The packet `remove_mob_effect` (play
-clientbound 79) has two fields. The field entity is a VarInt, the network id of the entity. The
+clientbound 80) has two fields. The field entity is a VarInt, the network id of the entity. The
 field effect is a VarInt, the network id of the effect kind. The server sends one to the affected player for each effect that
 EFX-REM-001 or EFX-REM-002 removes. EFX-REM-003 sends none.
 

@@ -92,14 +92,16 @@ It is not a mix in linear light.
 
 ### 0.5 Scope
 
-In scope: a world with the camera medium air, and a camera entity with no effect. The
+In scope: a world with the camera medium air, and a camera entity that holds none of the effects
+blindness, darkness and night vision (`client-effects.md`). The
 render-distance fog is in MENU-DIST-001, steps 5 and 6. This document refers to it and does not
 state it again.
 
 Out of scope, one line for each:
 
 - The fog when the camera medium is water, lava or powder snow.
-- The fog of the effects blindness and darkness, and the brighter fog of night vision.
+- The fog of the effects blindness and darkness, and the brighter fog of night vision
+  (`client-effects.md`, section 6).
 - The fog of the panorama and of the menus. The GUI takes no fog (CFOG-TIME-001).
 - The fog and the darker world of a boss bar.
 - The fade of a new chunk section, the option `options.chunkFade`.
@@ -190,6 +192,12 @@ near plane is under it. The field of view changes in the next frame.
   9. The GUI, the HUD and the screens take no fog.
 - **Postconditions:** a change of an attribute value changes the fog in the frame that reads
   it. The fog is the same for each draw of one frame.
+- **Edge cases:**
+  - When the camera entity holds blindness or darkness, `client-effects.md`, CEFX-FOG-001 or
+    CEFX-FOG-002, gives `es`, `ee`, `se` and `ce` in place of steps 4, 6 and 7. CEFX-FOG-003
+    changes `C` of step 3.
+  - When the camera entity holds night vision, CEFX-FOG-004 changes `C` of step 3.
+  - `client-medium-fog.md`, CMFG-PRIO-001, states the order of these rules.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
@@ -384,6 +392,10 @@ semantic. Confidence: high for steps 1 and 5 to 7, medium for steps 2 to 4.
   to go dark below `y = −32`, and it is black at `y = −64` and below. At `y = −50`,
   `a = 0.5625` and the factor is `0.19140625`. In a flat world, the dark part is the last block
   above `min_y`.
+- **Edge cases:**
+  - When the camera entity holds blindness or darkness, step 3 uses `a'` of `client-effects.md`,
+    CEFX-FOG-003, in place of `a`.
+  - When the camera entity holds night vision, CEFX-FOG-004 changes the colour after step 3.
 
 Provenance: `source_suggested_black_box_confirmed` for pitch-black void darkness below `min_y` in
 a flat world and the non-flat `o = 32` transition curve (`r = 2`, `improvedFog = false`, white wall

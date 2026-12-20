@@ -66,8 +66,10 @@ Out of scope, one line for each:
 - The fog when the camera medium is air (`client-fog.md`).
 - The selection geometry of the camera medium (`client-fog.md`, CFOG-TYPE-001).
 - The fog mix and the draws of terrain, entities, sky and clouds (`client-fog.md`, sections 5–8).
-- The fog formulas of blindness, darkness and night vision (CMFG-PRIO-001 states only priority).
-- The world darkness of a boss bar (`client-fog.md`, section 0.5).
+- The effects that the client holds, and the fog formulas of blindness, darkness and night vision
+  (`client-effects.md`). CMFG-PRIO-001 states their order.
+- The world darkness of a boss bar (`client-effects.md`, section 0.5, states its place in the
+  order).
 - The underwater screen overlay texture (`client-camera.md`).
 
 ### 0.6 Artefacts cited
@@ -88,7 +90,8 @@ Out of scope, one line for each:
 ### CMFG-PRIO-001: Priority order of mediums and fog effects
 
 - **Observer:** a player: which fog colour and which fog distances apply in a frame.
-- **Inputs:** the camera medium from CFOG-TYPE-001; the camera entity and its status effects.
+- **Inputs:** the camera medium from CFOG-TYPE-001; the camera entity and the effects that the
+  client holds for it (`client-effects.md`, CEFX-CAM-001).
 - **Behavior:**
   1. CFOG-TYPE-001 selects one camera medium for the frame: air, water, lava or powder snow. That
      selection runs once per frame and does not change here.
@@ -101,31 +104,34 @@ Out of scope, one line for each:
      matches in this order:
      1. lava (CMFG-LAVA-002);
      2. powder snow (CMFG-SNOW-002);
-     3. blindness, when the camera entity has the blindness effect (out of scope);
-     4. darkness, when the camera entity has the darkness effect (out of scope);
+     3. blindness, when the camera entity holds the blindness effect (`client-effects.md`,
+        CEFX-FOG-001);
+     4. darkness, when the camera entity holds the darkness effect (CEFX-FOG-002);
      5. water (CMFG-WATR-004);
      6. air (`client-fog.md`, CFOG-ENV-001 and CFOG-TIME-001).
   4. After step 3, the client sets the render-distance fog `rs` and `re` from `MENU-DIST-001`,
      step 6, for every camera medium.
   5. Void darkness (CFOG-COL-002) applies to water and air. It does not apply to lava or powder
-     snow. When the camera entity has blindness or darkness, the effect replaces the factor `a`
-     of CFOG-COL-002 step 2 with a value that is not less than `a`. When the camera entity has
-     both effects, blindness gives this value. The formula of the value is out of scope.
-  6. Night vision does not brighten water fog. The underwater vision factor `w` controls water
-     brightness instead (CMFG-WATR-003). Night vision does not change the lava fog colour
-     (CMFG-LAVA-001). For air and powder snow, night vision brightness is out of scope.
+     snow. When the camera entity holds blindness or darkness, CEFX-FOG-003 replaces the factor
+     `a` of CFOG-COL-002 step 2 with a value `a'` that is not less than `a`. When the camera
+     entity holds both effects, blindness gives `a'`.
+  6. After step 5, the client brightens the colour. For water, the underwater vision factor `w`
+     does this (CMFG-WATR-003), and night vision does not brighten water fog. For air, lava and
+     powder snow, night vision does this (CEFX-FOG-004). Night vision does not change the lava
+     fog colour (CMFG-LAVA-001).
   7. The client draws no sky element of CFOG-SKY-001 to CFOG-SKY-003 when one of these
      conditions is true:
      - the camera medium is lava or powder snow;
-     - the camera entity has blindness or darkness.
+     - the camera entity holds blindness or darkness.
 
      In such a frame, the sky image keeps the colour `C` (CFOG-TIME-002, step 2.2). With Improved
      Fog off, the clear colour `C` shows where no draw covers the main image.
 - **Postconditions:**
   - Lava and powder snow override blindness and darkness for both colour and distance.
   - Blindness and darkness override water for distance. Water still supplies the base fog
-    colour, but step 5 makes it darker. While blindness has more than 19 ticks left, or while
-    darkness is at its full strength, `a = 1`, and the fog colour of water and of air is black.
+    colour, but step 5 makes it darker. While blindness has an infinite duration or more than 19
+    ticks left, or while darkness is at its full strength, `a' = 1`. The fog colour of water and
+    of air is then black.
   - Because `CFOG-MIX-001` computes `v = max(ramp(ds, es, ee), ramp(dc, rs, re))`, render-distance
     fog can still bound water fog when `ee > rs` (for example, at small `r`).
   - In lava, in powder snow, and with blindness or darkness, the sun, the moon, the stars and the
@@ -133,10 +139,12 @@ Out of scope, one line for each:
 - **Edge cases:**
   - A camera entity that is not a living entity cannot have blindness, darkness, night vision or
     Fire Resistance, so those conditions are false.
-  - The client uses the status effects that it holds for the camera entity. A vanilla server
-    sends the effects of an entity only to the player of that entity and to the players who
-    ride the entity. Thus, when the camera follows another entity in Spectator mode, the client
-    normally holds no effect for it.
+  - The client uses the effects that it holds for the camera entity (`client-effects.md`,
+    CEFX-STO-001 and CEFX-CAM-001). A vanilla server sends the effects of an entity only to the
+    player of that entity and to the players who ride the entity. Thus, when the camera follows
+    another entity in Spectator mode, the client normally holds no effect for it.
+  - An effect that the client holds with the duration `0` still counts until the server removes
+    it (CEFX-TCK-001).
 
 Provenance: `source_suggested_black_box_confirmed` for medium selection among air, water, lava and
 powder snow, lava and powder snow overriding blindness and darkness, the shorter water distances
@@ -216,11 +224,11 @@ Kind: semantic. Confidence: high.
 
 - **Observer:** a player: the colour of water fog and of the clear image under water.
 - **Inputs:** `A(water_fog_color)` = `W0`; the camera entity; `w`; the void darkness inputs of
-  CFOG-COL-002.
+  CFOG-COL-002; the effects that the client holds for the camera entity (CEFX-FOG-003).
 - **Behavior:** in `f32`:
   1. Start with `(r, g, b) = W0`.
-  2. Apply void darkness as CFOG-COL-002 steps 1 to 3 state: multiply each channel by `(1 − a)²`
-     when `a > 0`.
+  2. Apply void darkness as CFOG-COL-002 steps 1 to 3 state, with `a'` of `client-effects.md`,
+     CEFX-FOG-003, in place of `a`: multiply each channel by `(1 − a')²` when `a' > 0`.
   3. Let `brighten = w` when the camera entity is the local player. Else let `brighten = 1`.
   4. Let `m = max(r, g, b)`. When `m > 0`, let `s = 1 / m`, and replace each channel `c` with
      `lerp(brighten, c, c · s)`. (CMFG-DEV-001 records the difference from the reference guard.)
@@ -294,7 +302,8 @@ angles `(40°, 20°)` (pitch sweep drops steadily from `−40°` `(50.5, 80.3, 1
   3. The alpha of `C` is `1`.
 - **Postconditions:**
   - Time of day, biome and weather do not change the lava fog colour.
-  - Night vision does not change the lava fog colour. CMFG-DEV-001 does not apply here.
+  - Night vision does not change the lava fog colour, because its blue channel is `0`
+    (`client-effects.md`, CEFX-FOG-004, step 3). CMFG-DEV-001 does not apply here.
 
 Provenance: `source_suggested_black_box_confirmed` (`#991900`, bytes `(153, 25, 0)`, exact match in
 normal play, with blindness/darkness, and at `y = −64` confirming void darkness independence);
@@ -324,8 +333,9 @@ in lava. The fog colour is `(153, 25, 0)`.
     When the local player in Spectator mode follows a mob, the mob is not in Spectator mode, so
     step 2 or step 3 applies. When it follows another player, the game mode of that player
     counts.
-  - Step 2 uses the effects that the client holds for the camera entity (CMFG-PRIO-001, edge
-    cases).
+  - Step 2 uses the effects that the client holds for the camera entity (`client-effects.md`,
+    CEFX-CAM-001). A Fire Resistance that the client holds with the duration `0` still counts
+    until the server removes it (CEFX-TCK-001).
 
 Provenance: `source_suggested_black_box_confirmed` for the visibility ordering (normal dense,
 Fire Resistance brighter and farther, Spectator clear through lava), exact end distances
@@ -354,6 +364,7 @@ ramps; medium for normal lava start distance `0.25`.
   3. The alpha of `C` is `1`.
 - **Postconditions:**
   - Time of day, biome and weather do not change the powder snow fog colour.
+  - Night vision brightens the powder snow fog colour (`client-effects.md`, CEFX-FOG-004).
 
 Provenance: `source_suggested_black_box_confirmed` for exact colour `#9fbbcc` = `(159, 187, 204)`
 in normal play, with Fire Resistance, with blindness/darkness, and in a non-flat world at `y = −63`
@@ -508,7 +519,3 @@ dimension is the overworld (`min_y = −64`, normal world with `o = 32`), `y = 8
 
 1. CMFG-WATR-001: the exact eye-in-water fluid test belongs to a player fluid-state
    specification (`CFOG-TYPE-001` tests the camera position, not the player eye position).
-2. CMFG-PRIO-001: the fog formulas of blindness, darkness and night vision belong to a future
-   status-effect fog specification. This includes the value that replaces `a` in step 5.
-3. CMFG-PRIO-001: the world darkness factor of a boss bar belongs to a future boss-bar
-   specification (`client-fog.md`, section 0.5).
