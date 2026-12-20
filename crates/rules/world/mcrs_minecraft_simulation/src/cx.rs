@@ -2,13 +2,16 @@ use crate::SimulationVolume;
 use crate::access::SectionProperties;
 use crate::chain::{Frame, has_direction_after, neighbour, next_direction};
 use crate::message::{Message, MessageBody, UpdateRequest};
+use crate::output::WriteOutcome;
 use crate::output::{BlockWrite, Destroyed, StepOutput};
 use crate::region::Region;
 use crate::shard::{BlockShard, Env, KernelConfig, StepState};
 use mcrs_minecraft_block_behaviour::{
-    BlockBehaviour, BlockFacts, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
-    StepWrites, WriteKind,
+    BlockBehaviour, BlockFacts, Movement, StepBlocks, StepSchedule, StepUpdates, StepWrites,
+    WriteId, WriteKind, WriteRefusal, WriteResult,
 };
+use mcrs_minecraft_collision_query::BodyView;
+use mcrs_minecraft_collision_shape::Aabb as BodyBox;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, Footprints, GameTick, SubTick, TickKey};
 use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
@@ -16,6 +19,7 @@ use mcrs_minecraft_simulation_queue::{BlockEvent, QueuedEvent};
 use mcrs_minecraft_simulation_queue::{ChainOrder, OrderingPolicy};
 use mcrs_minecraft_simulation_queue::{PositionedTick, TickQueue};
 use mcrs_minecraft_volume::{Access, SectionBlocks, Unavailable};
+use mcrs_minecraft_voxel_shape::Aabb as ShapeBox;
 use mcrs_voxel::{BlockPos, BlockStateId, SectionPos};
 
 use Direction::{Down, East, North, South, Up, West};
@@ -51,7 +55,7 @@ fn due_after(now: GameTick, delay: i32) -> GameTick {
     GameTick(now.0.saturating_add(i64::from(delay)))
 }
 
-pub(crate) struct Cx<'a, K: Kinds, V, F, B> {
+pub(crate) struct Cx<'a, K: Kinds, V, F, B, O> {
     pub(crate) shard: &'a mut BlockShard<K>,
     pub(crate) block_ticks: &'a mut TickQueue<K::Block>,
     pub(crate) fluid_ticks: &'a mut TickQueue<K::Fluid>,
@@ -59,6 +63,7 @@ pub(crate) struct Cx<'a, K: Kinds, V, F, B> {
     pub(crate) out: &'a mut StepOutput<K>,
     pub(crate) facts: &'a F,
     pub(crate) behaviour: &'a B,
+    pub(crate) bodies: &'a O,
     pub(crate) config: &'a KernelConfig,
     pub(crate) now: GameTick,
     pub(crate) chain_order: ChainOrder,
@@ -73,7 +78,7 @@ pub(crate) struct TileCx<'a, K: Kinds> {
     pub(crate) overflowed: bool,
 }
 
-impl<'a, K, V, F, B> Cx<'a, K, V, F, B>
+impl<'a, K, V, F, B, O> Cx<'a, K, V, F, B, O>
 where
     K: Kinds,
     V: SimulationVolume,
@@ -83,7 +88,7 @@ where
         state: StepState<'a, K>,
         volume: &'a mut V,
         out: &'a mut StepOutput<K>,
-        env: &Env<'a, F, B, P>,
+        env: &Env<'a, F, B, P, O>,
         now: GameTick,
     ) -> Self {
         let StepState {
@@ -99,6 +104,7 @@ where
             out,
             facts: env.facts,
             behaviour: env.behaviour,
+            bodies: env.bodies,
             config: env.config,
             now,
             chain_order: env.policy.chain_order(),
@@ -274,24 +280,26 @@ where
     }
 }
 
-impl<K, V, F, B> StepBlocks for Cx<'_, K, V, F, B>
+impl<K, V, F, B, O> StepBlocks for Cx<'_, K, V, F, B, O>
 where
     K: Kinds,
     V: SimulationVolume,
     F: BlockFacts<K>,
     B: BlockBehaviour<K>,
+    O: BodyView,
 {
     fn state(&mut self, pos: BlockPos) -> Result<BlockStateId, Unavailable> {
         self.state(pos)
     }
 }
 
-impl<K, V, F, B> StepWrites for Cx<'_, K, V, F, B>
+impl<K, V, F, B, O> StepWrites for Cx<'_, K, V, F, B, O>
 where
     K: Kinds,
     V: SimulationVolume,
     F: BlockFacts<K>,
     B: BlockBehaviour<K>,
+    O: BodyView,
 {
     fn set(
         &mut self,
@@ -304,12 +312,13 @@ where
     }
 }
 
-impl<K, V, F, B> StepSchedule<K> for Cx<'_, K, V, F, B>
+impl<K, V, F, B, O> StepSchedule<K> for Cx<'_, K, V, F, B, O>
 where
     K: Kinds,
     V: SimulationVolume,
     F: BlockFacts<K>,
     B: BlockBehaviour<K>,
+    O: BodyView,
 {
     fn now(&self) -> GameTick {
         self.now
@@ -348,12 +357,13 @@ where
     }
 }
 
-impl<K, V, F, B> StepUpdates<K> for Cx<'_, K, V, F, B>
+impl<K, V, F, B, O> StepUpdates<K> for Cx<'_, K, V, F, B, O>
 where
     K: Kinds,
     V: SimulationVolume,
     F: BlockFacts<K>,
     B: BlockBehaviour<K>,
+    O: BodyView,
 {
     fn update_neighbours(&mut self, pos: BlockPos, source: K::Block, skip: Option<Direction>) {
         self.offer(UpdateRequest::Around {
@@ -386,12 +396,13 @@ where
     }
 }
 
-impl<K, V, F, B> Cx<'_, K, V, F, B>
+impl<K, V, F, B, O> Cx<'_, K, V, F, B, O>
 where
     K: Kinds,
     V: SimulationVolume,
     F: BlockFacts<K>,
     B: BlockBehaviour<K>,
+    O: BodyView,
 {
     pub(crate) fn set(
         &mut self,
@@ -410,6 +421,7 @@ where
                 self.send(
                     stamp,
                     MessageBody::Set {
+                        id: None,
                         kind: WriteKind::Set,
                         pos,
                         state,
@@ -428,6 +440,7 @@ where
 
     pub(crate) fn write(
         &mut self,
+        id: Option<WriteId>,
         kind: WriteKind,
         pos: BlockPos,
         state: BlockStateId,
@@ -435,6 +448,7 @@ where
         limit: u16,
     ) {
         let body = MessageBody::Set {
+            id,
             kind,
             pos,
             state,
@@ -446,13 +460,20 @@ where
             self.defer(stamp, body);
             return;
         }
-        match self.volume.access(SectionPos::from(pos)) {
+        let result = match self.volume.access(SectionPos::from(pos)) {
             Access::Write => self.resolve_and_write(kind, pos, state, flags, limit),
             Access::Read | Access::Foreign => {
                 let stamp = self.shard.clock.stamp(self.now);
                 self.send(stamp, body);
+                return;
             }
-            Access::Unloaded | Access::Outside => self.refuse(kind),
+            Access::Unloaded | Access::Outside => WriteResult::Refused(WriteRefusal::Unloaded),
+        };
+        if matches!(result, WriteResult::Refused(_)) {
+            self.refuse(kind);
+        }
+        if let Some(id) = id {
+            self.out.outcomes.push(WriteOutcome { id, pos, result });
         }
     }
 
@@ -463,29 +484,71 @@ where
         state: BlockStateId,
         flags: BlockUpdateFlags,
         limit: u16,
-    ) {
+    ) -> WriteResult {
         let behaviour = self.behaviour;
         let resolved = match kind {
-            WriteKind::Set => Ok(Placement { state, stays: true }),
-            WriteKind::Place => behaviour.resolve_placement(state, pos, |at| self.state(at)),
+            WriteKind::Set => Ok(state),
+            WriteKind::Place { expected } => match self.state(pos) {
+                Ok(now) if now != expected => Err(WriteRefusal::TargetChanged),
+                Ok(_) => self.resolve_place(state, pos),
+                Err(_) => Err(WriteRefusal::Unloaded),
+            },
             WriteKind::Adapt { listed } => behaviour
                 .adapt_state(state, pos, listed, |at| self.state(at))
-                .map(|state| Placement { state, stays: true }),
+                .map_err(|_| WriteRefusal::Unloaded),
         };
-        let Ok(placement) = resolved else {
-            self.refuse(kind);
-            return;
-        };
-        let placed = placement.state;
-        if self.set(pos, placed, flags, limit) && !placement.stays && self.state(pos) == Ok(placed)
-        {
-            self.destroy(pos, true, limit);
+        match resolved {
+            Ok(state) => WriteResult::Written {
+                state,
+                changed: self.set(pos, state, flags, limit),
+            },
+            Err(refusal) => WriteResult::Refused(refusal),
         }
+    }
+
+    fn resolve_place(
+        &mut self,
+        state: BlockStateId,
+        pos: BlockPos,
+    ) -> Result<BlockStateId, WriteRefusal> {
+        let behaviour = self.behaviour;
+        match behaviour.resolve_placement(state, pos, |at| self.state(at)) {
+            Ok(placement) if !placement.stays => Err(WriteRefusal::Unsupported),
+            Ok(placement) if self.obstructed(pos, placement.state) => Err(WriteRefusal::Obstructed),
+            Ok(placement) => Ok(placement.state),
+            Err(_) => Err(WriteRefusal::Unloaded),
+        }
+    }
+
+    fn obstructed(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
+        let shape = self.facts.collision_boxes(state);
+        let origin = pos.as_dvec3();
+        let placed = |bounds: &ShapeBox| {
+            BodyBox::new(bounds.min.as_dvec3(), bounds.max.as_dvec3()).translate(origin)
+        };
+        let Some(reach) = shape
+            .iter()
+            .map(placed)
+            .reduce(|all, bounds| BodyBox::new(all.min.min(bounds.min), all.max.max(bounds.max)))
+        else {
+            return false;
+        };
+        let occupants = &mut self.shard.occupants;
+        occupants.clear();
+        self.bodies.occupants(reach, occupants);
+        let obstructed = occupants.iter().any(|body| {
+            shape
+                .iter()
+                .map(placed)
+                .any(|bounds| bounds.intersects(body))
+        });
+        occupants.clear();
+        obstructed
     }
 
     fn refuse(&mut self, kind: WriteKind) {
         let counter = match kind {
-            WriteKind::Place => &mut self.out.report.refused_placements,
+            WriteKind::Place { .. } => &mut self.out.report.refused_placements,
             WriteKind::Set | WriteKind::Adapt { .. } => &mut self.out.report.refused_sets,
         };
         bump(counter);

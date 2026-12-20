@@ -1,5 +1,6 @@
 use crate::Message;
 use crate::chain::{Chain, ChainLimit};
+use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_random_tick::{GameTick, PrecipitationHit, SequenceClock, ShardId};
 use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_simulation_queue::CollectScratch;
@@ -19,6 +20,7 @@ pub struct BlockShard<K: Kinds> {
     pub(crate) palette: PaletteBuffer,
     pub(crate) chain: Chain<K>,
     pub(crate) rain_hits: Vec<PrecipitationHit>,
+    pub(crate) occupants: Vec<Aabb>,
 }
 
 impl<K: Kinds> BlockShard<K> {
@@ -39,6 +41,7 @@ impl<K: Kinds> Default for BlockShard<K> {
             palette: PaletteBuffer::default(),
             chain: Chain::default(),
             rain_hits: Vec::new(),
+            occupants: Vec::new(),
         }
     }
 }
@@ -90,12 +93,13 @@ pub struct StepAt {
     pub phase: Phase,
 }
 
-pub struct Env<'a, F, B, P> {
+pub struct Env<'a, F, B, P, O> {
     pub partition: ShardId,
     pub facts: &'a F,
     pub behaviour: &'a B,
     pub policy: &'a P,
     pub config: &'a KernelConfig,
+    pub bodies: &'a O,
 }
 
 pub struct PhaseInput<'a, K: Kinds> {

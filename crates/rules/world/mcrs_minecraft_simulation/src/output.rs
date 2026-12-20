@@ -1,4 +1,5 @@
 use crate::Message;
+use mcrs_minecraft_block_behaviour::{WriteId, WriteResult};
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_simulation_queue::BlockEvent;
@@ -17,6 +18,13 @@ pub struct Destroyed {
     pub pos: BlockPos,
     pub state: BlockStateId,
     pub drops: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteOutcome {
+    pub id: WriteId,
+    pub pos: BlockPos,
+    pub result: WriteResult,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +75,7 @@ pub(crate) struct OutputMark {
     outbound: usize,
     delivered: usize,
     destroyed: usize,
+    outcomes: usize,
     report: StepReport,
 }
 
@@ -76,6 +85,7 @@ pub struct StepOutput<K: Kinds> {
     pub outbound: Vec<Message<K>>,
     pub delivered: Vec<BlockEvent<K::Block>>,
     pub destroyed: Vec<Destroyed>,
+    pub outcomes: Vec<WriteOutcome>,
     pub report: StepReport,
 }
 
@@ -86,6 +96,7 @@ impl<K: Kinds> Default for StepOutput<K> {
             outbound: Vec::new(),
             delivered: Vec::new(),
             destroyed: Vec::new(),
+            outcomes: Vec::new(),
             report: StepReport::default(),
         }
     }
@@ -97,6 +108,7 @@ impl<K: Kinds> StepOutput<K> {
         self.outbound.clear();
         self.delivered.clear();
         self.destroyed.clear();
+        self.outcomes.clear();
         self.report = StepReport::default();
     }
 
@@ -106,6 +118,7 @@ impl<K: Kinds> StepOutput<K> {
             outbound: self.outbound.len(),
             delivered: self.delivered.len(),
             destroyed: self.destroyed.len(),
+            outcomes: self.outcomes.len(),
             report: self.report,
         }
     }
@@ -115,6 +128,7 @@ impl<K: Kinds> StepOutput<K> {
         self.outbound.truncate(mark.outbound);
         self.delivered.truncate(mark.delivered);
         self.destroyed.truncate(mark.destroyed);
+        self.outcomes.truncate(mark.outcomes);
         self.report = mark.report;
     }
 }

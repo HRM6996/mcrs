@@ -654,8 +654,7 @@
             }
           }
         ]
-      },
-      "deviation": "PLC-TCK-001"
+      }
     },
     {
       "id": "e13f_read",
@@ -668,8 +667,7 @@
           "execute if block 3 -58 2 minecraft:torch",
           "execute if entity @e[type=minecraft:item,x=3.5,y=-58,z=2.5,distance=..1.5,nbt={Item:{id:\"minecraft:torch\"}}]"
         ]
-      },
-      "deviation": "PLC-TCK-001"
+      }
     },
     {
       "id": "e13f_leave_placer",

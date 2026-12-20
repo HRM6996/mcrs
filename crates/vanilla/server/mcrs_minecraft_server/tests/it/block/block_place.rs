@@ -2,7 +2,9 @@ use bevy_app::{App, Last};
 use bevy_ecs::entity::Entity;
 use bevy_math::{DVec3, IVec3, Vec3};
 use mcrs_minecraft_block::definition::Blocks;
+use mcrs_minecraft_block_support::SupportAndConnections;
 use mcrs_minecraft_core::{Direction, Look};
+use mcrs_minecraft_engine_block::BlockRules;
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
@@ -357,6 +359,19 @@ fn plc_tel_001_an_open_teleport_refuses_with_a_refresh() {
     let answer = send(&mut server, &placer, &use_on(ground, Direction::Up, 11));
 
     assert_refused_with_a_refresh(&answer, stone, 11);
+}
+
+#[test]
+fn plc_tck_005_a_place_that_no_block_rules_write_is_answered_as_refused() {
+    let (mut server, placer, ground) = placer_beside(on_the_ground);
+    let stone = stone(&mut server).number();
+    host_app::sub_app(&mut server.app, server.dim)
+        .world_mut()
+        .remove_resource::<BlockRules<SupportAndConnections>>();
+
+    let answer = send(&mut server, &placer, &use_on(ground, Direction::Up, 5));
+
+    assert_refused_with_a_refresh(&answer, stone, 5);
 }
 
 #[test]

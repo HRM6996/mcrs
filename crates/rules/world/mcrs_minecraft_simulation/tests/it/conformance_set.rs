@@ -1,9 +1,10 @@
 use crate::probe::*;
 use mcrs_minecraft_block::block_schema::PropertySet;
-use mcrs_minecraft_block_behaviour::WriteKind;
+use mcrs_minecraft_block_behaviour::{WriteId, WriteKind, WriteRefusal, WriteResult};
+use mcrs_minecraft_collision_shape::Aabb as BodyBox;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
-use mcrs_minecraft_simulation::{MessageBody, Phase, StepOutput};
+use mcrs_minecraft_simulation::{Message, MessageBody, Phase, StepOutput, WriteOutcome};
 use mcrs_minecraft_volume::Access;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
@@ -67,6 +68,7 @@ fn observe_set(flags: u32) -> Observed {
     let message = inbound(
         stamp(1, 0),
         MessageBody::Set {
+            id: None,
             kind: WriteKind::Set,
             pos: p,
             state: B,
@@ -496,7 +498,7 @@ fn run_removal_then_place(
         messages.push(set_message(0, neighbour, AIR, 3));
         messages.push(set_message(1, below, AIR, 3));
     }
-    messages.push(place_message(2, p, placed));
+    messages.push(place_message(2, p, placed, A));
     let mut runner = Runner::new(host, Vec::new());
     let out = runner
         .step(100, Phase::Ingress, &messages)
@@ -514,19 +516,89 @@ fn sim_plc_001_a_place_reads_the_world_after_the_earlier_writes_of_its_batch() {
 }
 
 #[test]
-fn sim_plc_002_a_place_whose_support_an_earlier_write_removed_is_destroyed_with_drops() {
+fn sim_plc_002_a_place_whose_support_an_earlier_write_removed_is_refused_without_a_drop() {
     let (kept, none) = run_removal_then_place(A, NEEDS_SUPPORT, false);
     assert_eq!((kept, none.len()), (NEEDS_SUPPORT, 0));
     let (state, destroyed) = run_removal_then_place(A, NEEDS_SUPPORT, true);
-    assert_eq!(state, AIR);
-    assert_eq!(
-        destroyed,
-        [mcrs_minecraft_simulation::Destroyed {
-            pos: at(8, 8, 8),
-            state: NEEDS_SUPPORT,
-            drops: true,
-        }]
-    );
+    assert_eq!(state, A);
+    assert!(destroyed.is_empty());
+}
+
+fn place_outcome(runner: &mut Runner, message: Message<ProbeKinds>) -> StepOutput<ProbeKinds> {
+    runner
+        .step(100, Phase::Ingress, &[message])
+        .expect("owned message")
+}
+
+#[test]
+fn sim_plc_out_a_place_reports_the_state_that_it_wrote_or_the_reason_of_its_refusal() {
+    let p = at(8, 8, 8);
+    let east = offset(p, Direction::East);
+    let below = offset(p, Direction::Down);
+    let body = BodyBox::new(p.as_dvec3() + 0.25, p.as_dvec3() + 0.75);
+    let rows = [
+        (
+            B,
+            A,
+            A,
+            AIR,
+            Vec::new(),
+            WriteResult::Written {
+                state: C,
+                changed: true,
+            },
+            C,
+        ),
+        (
+            NEEDS_SUPPORT,
+            A,
+            A,
+            AIR,
+            Vec::new(),
+            WriteResult::Refused(WriteRefusal::Unsupported),
+            A,
+        ),
+        (
+            A,
+            AIR,
+            AIR,
+            A,
+            vec![body],
+            WriteResult::Refused(WriteRefusal::Obstructed),
+            AIR,
+        ),
+        (
+            B,
+            B,
+            A,
+            A,
+            Vec::new(),
+            WriteResult::Refused(WriteRefusal::TargetChanged),
+            B,
+        ),
+    ];
+    for (placed, target, expected, under, bodies, result, after) in rows {
+        let mut host = filled(&[(0, 0, 0)]);
+        host.put(p, target);
+        host.put(east, A);
+        host.put(below, under);
+        let mut runner = Runner::new(host, Vec::new());
+        runner.bodies = ProbeBodies(bodies);
+        let out = place_outcome(&mut runner, place_message(7, p, placed, expected));
+        assert_eq!(
+            out.outcomes,
+            [WriteOutcome {
+                id: WriteId(7),
+                pos: p,
+                result
+            }],
+            "{placed:?}"
+        );
+        assert_eq!(runner.host.state(p), after, "{placed:?}");
+        assert!(out.destroyed.is_empty(), "{placed:?}");
+        let refused = u32::from(matches!(result, WriteResult::Refused(_)));
+        assert_eq!(out.report.refused_placements, refused, "{placed:?}");
+    }
 }
 
 #[test]
@@ -540,7 +612,7 @@ fn sim_plc_003_a_place_beside_a_section_it_cannot_read_is_refused() {
         let before = host.state(p);
         let mut runner = Runner::new(host, Vec::new());
         let out = runner
-            .step(100, Phase::Ingress, &[place_message(0, p, A_OTHER)])
+            .step(100, Phase::Ingress, &[place_message(0, p, A_OTHER, before)])
             .expect("owned messages");
         assert_eq!(runner.host.state(p), before, "{access:?}");
         assert_ne!(before, A_OTHER, "{access:?}");
@@ -557,7 +629,11 @@ fn sim_plc_lod_a_place_whose_support_is_unreadable_is_refused_without_effect() {
         let before = host.state(p);
         let mut runner = Runner::new(host, Vec::new());
         let out = runner
-            .step(100, Phase::Ingress, &[place_message(0, p, NEEDS_SUPPORT)])
+            .step(
+                100,
+                Phase::Ingress,
+                &[place_message(0, p, NEEDS_SUPPORT, before)],
+            )
             .expect("owned messages");
         assert_eq!(runner.host.state(p), before, "{access:?}");
         assert!(out.writes.is_empty(), "{access:?}");
@@ -584,7 +660,11 @@ fn sim_plc_tck_a_placed_callback_that_replaces_the_block_keeps_the_replacement()
     ];
     let mut runner = Runner::new(filled(&[(0, 0, 0)]), rules);
     let out = runner
-        .step(100, Phase::Ingress, &[place_message(0, p, NEEDS_SUPPORT)])
+        .step(
+            100,
+            Phase::Ingress,
+            &[place_message(0, p, NEEDS_SUPPORT, A)],
+        )
         .expect("owned messages");
     assert_eq!(runner.host.state(p), B);
     assert!(out.destroyed.is_empty());

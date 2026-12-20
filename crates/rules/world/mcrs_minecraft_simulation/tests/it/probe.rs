@@ -1,9 +1,13 @@
+use glam::Vec3;
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block_behaviour::{
     BlockBehaviour, BlockFacts, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
-    StepWrites, WriteKind,
+    StepWrites, WriteId, WriteKind,
 };
+use mcrs_minecraft_collision_query::{BodyView, EntityCollider, GridRow};
+use mcrs_minecraft_collision_shape::Aabb as BodyBox;
 use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_random_tick::{
     BlockUpdateFlags, GameTick, RandomHit, RandomTickTable, SectionStreams, ShardId, StreamSeed,
     SubTick, TickingPositions, TickingSectionMut, draw_random_picks,
@@ -18,6 +22,7 @@ use mcrs_minecraft_volume::{
     Access, BlockVolume, BlockVolumeMut, Denied, PaletteBuffer, Unavailable, Volume,
 };
 use mcrs_minecraft_volume_paletted::{PalettedSection, PalettedSectionMut, SparseVolume};
+use mcrs_minecraft_voxel_shape::Aabb as ShapeBox;
 use mcrs_voxel::{BlockPos, BlockStateId, BoundingBox, SectionPos};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -134,6 +139,28 @@ impl BlockFacts<ProbeKinds> for ProbeFacts {
 
     fn legacy_block_of_fluid(&self, state: BlockStateId) -> BlockStateId {
         self.fluid_of(state).map_or(AIR, |_| SOURCE)
+    }
+
+    fn collision_boxes(&self, state: BlockStateId) -> &[ShapeBox] {
+        if state == A { &FULL_CUBE } else { &[] }
+    }
+}
+
+const FULL_CUBE: [ShapeBox; 1] = [ShapeBox {
+    min: Vec3::ZERO,
+    max: Vec3::ONE,
+}];
+
+#[derive(Default)]
+pub struct ProbeBodies(pub Vec<BodyBox>);
+
+impl BodyView for ProbeBodies {
+    fn colliders(&self, _query: BodyBox, _mover: EntityUuid, _out: &mut Vec<EntityCollider>) {}
+
+    fn neighbours(&self, _of: &GridRow, _out: &mut Vec<GridRow>) {}
+
+    fn occupants(&self, query: BodyBox, out: &mut Vec<BodyBox>) {
+        out.extend(self.0.iter().filter(|body| body.intersects(&query)));
     }
 }
 
@@ -747,6 +774,7 @@ pub struct Runner {
     pub behaviour: ProbeBehaviour,
     pub config: KernelConfig,
     pub partition: ShardId,
+    pub bodies: ProbeBodies,
 }
 
 impl Runner {
@@ -760,6 +788,7 @@ impl Runner {
             behaviour: ProbeBehaviour::new(rules),
             config: KernelConfig::default(),
             partition: ShardId(0),
+            bodies: ProbeBodies::default(),
         }
     }
 
@@ -787,6 +816,7 @@ impl Runner {
             behaviour: &self.behaviour,
             policy,
             config: &self.config,
+            bodies: &self.bodies,
         };
         let at = StepAt {
             now: GameTick(now),
@@ -922,6 +952,7 @@ pub fn limited_set_message(
     message(
         counter,
         MessageBody::Set {
+            id: None,
             kind: WriteKind::Set,
             pos,
             state,
@@ -996,11 +1027,17 @@ pub fn neighbour_rule(at: BlockPos, actions: Vec<Action>) -> Rule {
     Rule::on(Hook::Neighbour, at, actions)
 }
 
-pub fn place_message(counter: u32, pos: BlockPos, state: BlockStateId) -> Message<ProbeKinds> {
+pub fn place_message(
+    counter: u32,
+    pos: BlockPos,
+    state: BlockStateId,
+    expected: BlockStateId,
+) -> Message<ProbeKinds> {
     message(
         counter,
         MessageBody::Set {
-            kind: WriteKind::Place,
+            id: Some(WriteId(counter)),
+            kind: WriteKind::Place { expected },
             pos,
             state,
             flags: BlockUpdateFlags::ALL,
@@ -1018,6 +1055,7 @@ pub fn adapt_message(
     message(
         counter,
         MessageBody::Set {
+            id: None,
             kind: WriteKind::Adapt { listed },
             pos,
             state,

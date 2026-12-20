@@ -1,25 +1,23 @@
-use std::marker::PhantomData;
-
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
-use bevy_ecs::query::With;
-use bevy_ecs::schedule::common_conditions::{on_message, resource_exists};
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
-use bevy_ecs::system::{Commands, Local, Query, Res};
+use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::schedule::common_conditions::on_message;
+use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
-use mcrs_minecraft_block_behaviour::{BlockBehaviour, WorldKinds};
+use mcrs_minecraft_block_behaviour::{WriteId, WriteResult};
 use mcrs_minecraft_block_key::block_keys::Block;
-use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, BlockRules, BlockSimulationPlugin, BlockWrites, UseItemOnRequest, block_state,
-    eye_position, in_reach, reach,
+    BlockBreakSet, BlockSimulationSet, BlockWrites, UseItemOnRequest, block_state, eye_position,
+    in_reach, reach,
 };
-use mcrs_minecraft_engine_block_update::{BlockDrops, BlockSetRequest};
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, BlockWriteOutcome};
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
+use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_dimension::InDimension;
-use mcrs_minecraft_engine_entity::{Player, Transform};
+use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_item::{StackCommandsExt, Stacks};
 use mcrs_minecraft_engine_player_state::PlayerBody;
 use mcrs_minecraft_engine_player_state::TeleportState;
@@ -35,7 +33,6 @@ use mcrs_minecraft_item::Items;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
-use mcrs_minecraft_pose::Dimensions;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSystemChatPacket;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
@@ -43,7 +40,7 @@ use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_swing::{SwingAnimation, SwingKind};
 use mcrs_minecraft_text::{Color, IntoText, RawText, Text, TranslateArg};
 use mcrs_minecraft_vanilla_swing::InteractAnimation;
-use mcrs_minecraft_volume::{Unavailable, Volume};
+use mcrs_minecraft_volume::{BlockVolume, Unavailable, Volume};
 use mcrs_voxel::{BlockPos, BlockStateId};
 use rustc_hash::FxHashMap;
 
@@ -52,47 +49,28 @@ use crate::pick_block::pick_blocks;
 use crate::{Click, Spot, placed_state, replaceable};
 use mcrs_minecraft_player_holders::{PickBlockRequest, PlayerInventoryAction};
 
-pub struct BlockPlacePlugin<B, D>(PhantomData<fn() -> (B, D)>);
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BlockPlacePlugin;
 
-impl<B, D> Clone for BlockPlacePlugin<B, D> {
-    fn clone(&self) -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<B, D: BlockDrops> BlockPlacePlugin<B, D> {
-    #[must_use]
-    pub fn for_simulation(_: &BlockSimulationPlugin<B, D>) -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<B, D> Plugin for BlockPlacePlugin<B, D>
-where
-    B: BlockBehaviour<WorldKinds> + PartialEq + Send + Sync + 'static,
-    D: BlockDrops + Send + Sync + 'static,
-{
+impl Plugin for BlockPlacePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<BlockSimulationPlugin<B, D>>() {
-            tracing::error!(
-                "block placement for rules {} needs the block simulation plugin of the same rules and drops, added first; no placement system is installed",
-                core::any::type_name::<B>()
-            );
-            return;
-        }
         app.add_message::<SwingPlayer>()
             .add_message::<PickBlockRequest>()
             .add_message::<PlayerInventoryAction>()
+            .add_message::<BlockWriteOutcome>()
+            .init_resource::<PlaceAnswers>()
             .add_systems(
                 FixedUpdate,
                 (
-                    place_blocks::<B>
-                        .run_if(
-                            on_message::<UseItemOnRequest>
-                                .and_then(resource_exists::<BlockRules<B>>),
-                        )
+                    request_placements
+                        .run_if(on_message::<UseItemOnRequest>)
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
+                    answer_placements
+                        .run_if(answers_pending)
+                        .in_set(TickSet::WorldWrite)
+                        .after(BlockSimulationSet)
+                        .before(DamageSet::Collect),
                     pick_blocks
                         .run_if(on_message::<PickBlockRequest>)
                         .in_set(TickSet::ClientInput)
@@ -127,25 +105,52 @@ type PlacerItem<'a> = (
     Option<&'a Selected>,
 );
 
+#[derive(Clone, Copy)]
+struct PlaceWrite {
+    id: WriteId,
+    target: BlockPos,
+    stack: Entity,
+    consumes: bool,
+    swing: SwingPlayer,
+}
+
+#[derive(Clone, Copy)]
+struct Answer {
+    session: PlayerSession,
+    dimension: Entity,
+    face: Direction,
+    clicked: BlockPos,
+    adjacent: BlockPos,
+    heights: (i32, i32),
+    void_air: BlockStateId,
+    limit_message: bool,
+    write: Option<PlaceWrite>,
+}
+
+#[derive(Resource, Default)]
+struct PlaceAnswers(Vec<Answer>);
+
+#[cfg_attr(mcrs_lint, mcrs::event_condition)]
+fn answers_pending(answers: Res<PlaceAnswers>) -> bool {
+    !answers.0.is_empty()
+}
+
 #[expect(
     clippy::too_many_lines,
-    reason = "the checks of PLC-ORD-001 run in their order over one request"
+    reason = "the checks of PLC-ORD-001 that read no placed state run in their order over one request"
 )]
-fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
+fn request_placements(
     mut requests: MessageReader<UseItemOnRequest>,
     placers: Query<PlacerItem>,
-    bodies: Query<(&Transform, &PlayerGameMode, PlayerBody), With<Player>>,
     stacks: Stacks,
     world: WorldView,
     definitions: Option<Res<Blocks>>,
-    rules: Res<BlockRules<B>>,
     items: Option<Res<Items>>,
     adventure: AdventureRules,
     mut packets: MessageWriter<OutboundPlayerPacket>,
     mut writes: BlockWrites,
-    mut swings: MessageWriter<SwingPlayer>,
+    mut answers: ResMut<PlaceAnswers>,
     mut spent: Local<FxHashMap<Entity, u8>>,
-    mut commands: Commands,
 ) {
     let (Some(definitions), Some(items)) = (definitions, items) else {
         requests.clear();
@@ -220,7 +225,6 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 mode: mode.0,
                 op_level: op_level.map_or(0, |level| level.clamped()),
                 held: held_item.block,
-                body: body_of(transform, dimensions),
                 can_place_on: mode.0 != GameMode::Adventure
                     || adventure.allows(
                         &stacks,
@@ -240,50 +244,97 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 yaw: transform.rotation.yaw(),
                 pitch: transform.rotation.pitch(),
             };
-            let others = bodies
-                .iter()
-                .filter(|(_, mode, ..)| mode.0 != GameMode::Spectator)
-                .map(|(transform, _, body)| body_of(transform, body.dimensions()));
             let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
-            let resolve = |pos, state| {
-                rules
-                    .0
-                    .resolve_placement(state, pos, |at| block_at(&writes, at))
-                    .ok()
-                    .filter(|placement| placement.stays)
-                    .map(|placement| placement.state)
-            };
-            place(
-                &definitions,
-                &placer,
-                &click,
-                spots,
-                resolve,
-                others,
-                heights,
-            )
+            place(&definitions, &placer, &click, spots, heights)
         });
-        if placement.is_none()
-            && (held.is_some() || ignites)
-            && at_limit(request.face, clicked.y, heights)
-        {
-            packets.write_batch(height_message(session, request.face, heights));
-        }
-        if let (Some((pos, new_state)), Some(held_item)) = (placement, held) {
-            if mode.0 != GameMode::Creative {
-                commands.entity(held_item.stack).consume(1);
-                *spent.entry(held_item.stack).or_default() += 1;
+        let write = match (placement, held) {
+            (Some(placement), Some(held_item)) => {
+                let consumes = mode.0 != GameMode::Creative;
+                if consumes {
+                    *spent.entry(held_item.stack).or_default() += 1;
+                }
+                let id = WriteId(u32::try_from(answers.0.len()).unwrap_or(u32::MAX));
+                writes.write(BlockSetRequest::place(
+                    dimension.0,
+                    placement.target,
+                    placement.state,
+                    placement.replaced,
+                    id,
+                ));
+                Some(PlaceWrite {
+                    id,
+                    target: placement.target,
+                    stack: held_item.stack,
+                    consumes,
+                    swing: held_item.swing,
+                })
             }
-            writes.write(BlockSetRequest::place(dimension.0, pos, new_state));
-            swings.write(held_item.swing);
+            _ => None,
+        };
+        answers.0.push(Answer {
+            session,
+            dimension: dimension.0,
+            face: request.face,
+            clicked,
+            adjacent,
+            heights,
+            void_air,
+            limit_message: (held.is_some() || ignites)
+                && at_limit(request.face, clicked.y, heights),
+            write,
+        });
+    }
+}
+
+fn answer_placements(
+    mut outcomes: MessageReader<BlockWriteOutcome>,
+    mut answers: ResMut<PlaceAnswers>,
+    world: WorldView,
+    mut packets: MessageWriter<OutboundPlayerPacket>,
+    mut swings: MessageWriter<SwingPlayer>,
+    mut results: Local<Vec<Option<WriteResult>>>,
+    mut commands: Commands,
+) {
+    results.clear();
+    results.resize(answers.0.len(), None);
+    for outcome in outcomes.read() {
+        let Ok(index) = usize::try_from(outcome.id.0) else {
+            continue;
+        };
+        let matches = answers.0.get(index).is_some_and(|answer| {
+            answer.dimension == outcome.dimension
+                && answer
+                    .write
+                    .is_some_and(|write| write.id == outcome.id && write.target == outcome.pos)
+        });
+        if let (true, Some(slot)) = (matches, results.get_mut(index)) {
+            *slot = Some(outcome.result);
         }
-        for (pos, read) in [(clicked, Some(clicked_state)), (adjacent, adjacent_state)] {
-            let state = match placement {
-                Some((at, placed)) if at == pos => Some(placed),
-                _ => read,
+    }
+    for (answer, result) in answers.0.drain(..).zip(results.iter()) {
+        let placed = matches!(result, Some(WriteResult::Written { .. }));
+        match answer.write {
+            Some(write) if placed => {
+                if write.consumes {
+                    commands.entity(write.stack).consume(1);
+                }
+                swings.write(write.swing);
+            }
+            _ if answer.limit_message => {
+                packets.write_batch(height_message(answer.session, answer.face, answer.heights));
+            }
+            _ => {}
+        }
+        let Some(view) = world.get(answer.dimension) else {
+            continue;
+        };
+        for pos in [answer.clicked, answer.adjacent] {
+            let state = match view.block(pos) {
+                Err(Unavailable::Outside) => Ok(answer.void_air),
+                other => other,
             };
-            if let Some(state) = state {
-                packets.write(to(session, block_state(pos, state)));
+            if let Ok(state) = state {
+                packets.write(to(answer.session, block_state(pos, state)));
             }
         }
     }
@@ -293,12 +344,13 @@ struct Placer {
     mode: GameMode,
     op_level: u8,
     held: Id<Block>,
-    body: Aabb,
     can_place_on: bool,
 }
 
-fn body_of(transform: &Transform, dimensions: Dimensions) -> Aabb {
-    Aabb::of_body(transform.translation, dimensions.width, dimensions.height)
+struct Placement {
+    target: BlockPos,
+    state: BlockStateId,
+    replaced: BlockStateId,
 }
 
 fn place(
@@ -306,10 +358,8 @@ fn place(
     placer: &Placer,
     click: &Click,
     (clicked, adjacent): ((BlockPos, BlockStateId), (BlockPos, Option<BlockStateId>)),
-    resolve: impl FnOnce(BlockPos, BlockStateId) -> Option<BlockStateId>,
-    mut others: impl Iterator<Item = Aabb>,
     (lowest, highest): (i32, i32),
-) -> Option<(BlockPos, BlockStateId)> {
+) -> Option<Placement> {
     match placer.mode {
         GameMode::Spectator => return None,
         GameMode::Adventure if !placer.can_place_on => return None,
@@ -330,24 +380,11 @@ fn place(
         return None;
     }
     let state = placed_state(definitions, placer.held, click, replaced)?;
-    let state = resolve(target, state)?;
-    let origin = target.as_dvec3();
-    let shape = definitions.shape(definitions.state(state).collision_shape);
-    let overlaps = |body: &Aabb| {
-        shape.iter().any(|bounds| {
-            Aabb::new(
-                origin + bounds.min.as_dvec3(),
-                origin + bounds.max.as_dvec3(),
-            )
-            .intersects(body)
-        })
-    };
-    if overlaps(&placer.body) || others.any(|body| overlaps(&body)) {
-        return None;
-    }
-    (lowest..=highest)
-        .contains(&target.y)
-        .then_some((target, state))
+    (lowest..=highest).contains(&target.y).then_some(Placement {
+        target,
+        state,
+        replaced,
+    })
 }
 
 fn at_limit(face: Direction, y: i32, (lowest, highest): (i32, i32)) -> bool {
@@ -430,7 +467,6 @@ fn height_message(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::DVec3;
     use mcrs_minecraft_registry_fixtures::test_corpus;
 
     fn placed_in(mode: GameMode, can_place_on: bool) -> bool {
@@ -445,7 +481,6 @@ mod tests {
             mode,
             op_level: 0,
             held: dirt,
-            body: Aabb::of_body(DVec3::splat(100.0), 0.6, 1.8),
             can_place_on,
         };
         let click = Click {
@@ -458,16 +493,7 @@ mod tests {
             (BlockPos::new(0, 0, 0), state("stone")),
             (BlockPos::new(0, 1, 0), Some(BlockStateId::AIR)),
         );
-        place(
-            definitions,
-            &placer,
-            &click,
-            spots,
-            |_, state| Some(state),
-            std::iter::empty(),
-            (-64, 320),
-        )
-        .is_some()
+        place(definitions, &placer, &click, spots, (-64, 320)).is_some()
     }
 
     #[test]

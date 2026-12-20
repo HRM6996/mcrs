@@ -741,7 +741,6 @@
     },
     {
       "id": "e13f_same_tick",
-      "deviation": "PLC-TCK-001",
       "observed": {
         "sent": {
           "disconnects": []
@@ -763,7 +762,6 @@
     },
     {
       "id": "e13f_read",
-      "deviation": "PLC-TCK-001",
       "observed": {
         "console": {
           "output": [

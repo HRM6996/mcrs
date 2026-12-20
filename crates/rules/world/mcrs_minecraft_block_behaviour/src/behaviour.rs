@@ -10,6 +10,7 @@ use mcrs_minecraft_random::legacy::LegacyRandom;
 use mcrs_minecraft_random_tick::{Footprints, RandomTicks};
 use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_volume::Unavailable;
+use mcrs_minecraft_voxel_shape::Aabb;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 pub trait BlockFacts<K: Kinds> {
@@ -34,6 +35,10 @@ pub trait BlockFacts<K: Kinds> {
     fn has_analog_output(&self, state: BlockStateId) -> bool;
 
     fn legacy_block_of_fluid(&self, state: BlockStateId) -> BlockStateId;
+
+    fn collision_boxes(&self, _state: BlockStateId) -> &[Aabb] {
+        &[]
+    }
 }
 
 pub trait BlockBehaviour<K: Kinds>: Sync + Sized {

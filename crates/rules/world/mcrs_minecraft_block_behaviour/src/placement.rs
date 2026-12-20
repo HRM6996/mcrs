@@ -10,6 +10,23 @@ pub struct Placement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteKind {
     Set,
-    Place,
+    Place { expected: BlockStateId },
     Adapt { listed: PropertySet },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WriteId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteResult {
+    Written { state: BlockStateId, changed: bool },
+    Refused(WriteRefusal),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteRefusal {
+    Unloaded,
+    TargetChanged,
+    Unsupported,
+    Obstructed,
 }

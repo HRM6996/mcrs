@@ -14,6 +14,8 @@ holds the reasons.
 The maintainer decided these points:
 
 - A placement is its own write kind. The kernel resolves the placed state at write time.
+- The kernel runs the checks that read the placed state, and it reports the result of the write.
+- The placement plugin runs the other checks when it handles the request.
 - The kernel completes the cascade of each write before the next write.
 - One overlay of pending writes serves the break systems and the placement systems.
 - The engine block simulation plugin owns the bake of the block rules.
@@ -45,8 +47,8 @@ applies them later in the tick. These defects followed:
 `mcrs_minecraft_block_behaviour`. The kinds are `Set`, `Place` and `Adapt`. The kernel resolves the
 placed state when it applies the write: it calculates again each property that the neighbours give,
 from the world after the cascades of the earlier writes. Then it writes the state. If the support
-test of the block fails, the kernel breaks the block with its drop (PLC-TCK-001). The update flags
-keep only the bits of the game.
+test of the block fails, the kernel refuses the write: no block changes and no item drops
+(PLC-TCK-003). The update flags keep only the bits of the game.
 
 `Adapt { listed }` is a set without `strict` (CON-RUN-001). `listed` is a `PropertySet` of
 `mcrs_minecraft_block`: a bitset over the property indices of the block, so it names no wall side.
@@ -72,15 +74,15 @@ set calculates nothing and sends no shape update.
 
 `BlockBehaviour::resolve_placement` takes the state, the target and a read that returns a `Result`.
 It returns `Placement { state, stays }`, or `Unavailable` when a read fails. A caller that gets
-`Unavailable` refuses the placement with no effect. `Cx::write` and the placement plugin call this
-one hook with the same read rule.
+`Unavailable` refuses the placement with no effect. Only `Cx::write` calls this hook. The placement
+plugin does not calculate the placed state with connections and support.
 
 - The hook reads every position that it needs, in a set that does not depend on the results
   (PLC-LOD-001). The support evaluator tests each leaf once, with no short-circuit, and returns the
   first error. The shape update path of the kernel short-circuits and treats an unreadable position as
   "keeps".
 - The hook reads the target position as the resolved state, in the support test. The test describes
-  the block that stands there after the write, so both callers see the same test.
+  the block that stands there after the write.
 - The connection rules never refuse a placement (CON-RUN-006). A state that the connection table does
   not hold keeps the state of the request. This is a table miss, not an error of a read.
 - A refused `Place` counts in `refused_placements`. A refused `Set` or `Adapt` counts in
@@ -101,6 +103,56 @@ write the requests: the breaks first, then the placements, each kind in the orde
 (PLC-TCK-001). A second queue needs a rule to merge it with the first, and the order of arrival is
 that rule already.
 
+### Placement checks and the write outcome
+
+The checks of PLC-ORD-001 have two places (PLC-TCK-001, PLC-TCK-003):
+
+- The plugin `BlockPlacePlugin` of `mcrs_minecraft_vanilla_block_place` runs the checks that do not
+  read the placed state: the reach, the cursor, the clicked height, an open teleport, the held item,
+  the game mode, the replaceable target through the overlay, the operator blocks and the height of the
+  target. These are steps 1 to 11 and step 15.
+- The kernel runs steps 12, 13 and 14 at the write: the placed state with its connections, the
+  support, and the entities in the way.
+
+`WriteKind::Place { expected }` carries the state of the target that the plugin read through the
+overlay. Before step 12, the kernel compares the target with `expected`. When they differ, the kernel
+refuses the write with `TargetChanged`. Thus a write of the tick that changes the target after the
+checks of the plugin cannot make the kernel replace a block that the checks did not see.
+
+The kernel tests step 14 with the collision shape of the resolved state, through a `BodyView`. The
+method `BodyView::occupants` returns the boxes of the blockers that overlap a box. A kernel without
+entities takes `NoBodies`. The engine gives a view over the players that are not spectators and the
+living entities of `BodyGrid`.
+
+A writer that needs the result of a write puts a `WriteId` in `BlockSetRequest`. The kernel then adds
+one `WriteOutcome { id, pos, result }` to `StepOutput::outcomes`. The result is
+`Written { state, changed }` or `Refused(reason)`, and the reasons are `Unloaded`, `TargetChanged`,
+`Unsupported` and `Obstructed`. A write that a tile task defers reports at the commit. The engine
+sends each outcome as the message `BlockWriteOutcome` of `mcrs_minecraft_engine_block_update`. The
+sender chooses the id, and the id is not unique between senders. A reader matches the id, the
+dimension and the position.
+
+The plugin has two systems in one tick:
+
+1. `TickSet::ClientInput`, after `BlockBreakSet`: the checks of the request. A request that passes
+   sends a `Place` write through the overlay and records an answer.
+2. `TickSet::WorldWrite`, after `BlockSimulationSet`: the answer. For `Written`, it consumes one item
+   when the placer is not in creative mode, and it writes the swing. For a refusal, or when no outcome
+   arrives, it sends the message of PLC-HGT-004 when its conditions are true. In each case it then
+   sends the refresh, with the states of the world after the write and its cascades (PLC-TCK-005).
+
+A request with no outcome is answered as a refusal. This is true when a dimension has no block rules,
+so the kernel does not run. The engine sends the acknowledgement of each request.
+
+The reasons:
+
+- The state that steps 12 to 14 test exists only after the cascades of the earlier writes. Only the
+  kernel sees it.
+- Steps 1 to 11 and step 15 read only the request and the target. They can run before the write, and
+  a refusal there sends no write.
+- An outcome keyed by an id of the sender lets another writer, such as a command, read its results
+  later, with no new message.
+
 ### The cascade of each write completes before the next write
 
 The kernel applies one message with its shape updates and its neighbour updates. Then it applies the
@@ -114,8 +166,10 @@ is its one public handle. A break and a placement record each write that they re
 the properties of the overlay:
 
 - It holds only the direct writes, never a cascade. The kernel calculates the cascades later, and the
-  placement resolves its state again at write time. PLC-TCK-001 states that the placement does not
-  read the cascades.
+  kernel resolves the placed state at write time. The checks of the plugin do not read the cascades
+  (PLC-TCK-001).
+- It holds the requested state of a placement, so a later request of the tick reads that state at
+  the target.
 - It holds only loaded positions. A write never makes an unloaded position readable (PLC-LOD-001).
 - A command such as `/fill` does not record its writes. The order of a command and a placement in one
   tick is open (`block-placing.md`, U15).

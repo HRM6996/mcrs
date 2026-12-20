@@ -1,3 +1,4 @@
+use mcrs_minecraft_collision_query::NoBodies;
 use std::sync::LazyLock;
 
 use mcrs_minecraft_block::block_schema::PropertySet;
@@ -154,6 +155,7 @@ impl World {
             behaviour: &RULES.1,
             policy: &SemanticOrder,
             config: &self.config,
+            bodies: &NoBodies,
         };
         let mut out = StepOutput::default();
         let stepped = step(
@@ -191,6 +193,7 @@ impl World {
                 .unwrap_or_else(|| panic!("no property {name}={value} on {current:?}"))
         });
         let set = self.message(MessageBody::Set {
+            id: None,
             kind: WriteKind::Adapt { listed: names },
             pos,
             state: listed,
@@ -207,6 +210,7 @@ impl World {
 
     fn strict(&mut self, pos: BlockPos, state: BlockStateId) {
         let set = self.message(MessageBody::Set {
+            id: None,
             kind: WriteKind::Set,
             pos,
             state,
@@ -223,8 +227,10 @@ impl World {
             .owner(default)
             .and_then(|entry| entry.with_text(default, "facing", "north"))
             .unwrap_or(default);
+        let expected = self.get(pos);
         let place = self.message(MessageBody::Set {
-            kind: WriteKind::Place,
+            id: None,
+            kind: WriteKind::Place { expected },
             pos,
             state: facing_north,
             flags: BlockUpdateFlags::ALL,

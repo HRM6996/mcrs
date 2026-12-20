@@ -18,8 +18,8 @@ use mcrs_minecraft_block_behaviour::{BlockBehaviour, WorldFacts, WorldKinds};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
 use mcrs_minecraft_engine_block_update::{
-    BlockBroken, BlockDrops, BlockPlaced, BlockSetRequest, DroppingBlock, ItemDropped, NoBlockLoot,
-    VoxelUpdateSet,
+    BlockBroken, BlockDrops, BlockPlaced, BlockSetRequest, BlockWriteOutcome, DroppingBlock,
+    ItemDropped, NoBlockLoot, VoxelUpdateSet,
 };
 use mcrs_minecraft_engine_column_lifecycle::SectionSimulation;
 use mcrs_minecraft_engine_dimension::{Dimension, GameRules};
@@ -50,9 +50,11 @@ use mcrs_minecraft_volume_paletted::PalettedSection;
 use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 
 use crate::block_update::{BroadcastMarks, remove_replaced_block_entities};
+use crate::blockers::{Blockers, PlayerBodies};
 use crate::cell_volume::CellVolume;
 use crate::pending_writes::PendingWritesPlugin;
 use crate::random_tick_speed::RandomTickSpeed;
+use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_columns::{ColumnSaveSet, ScheduledTicks, StoredColumnLandSet};
@@ -143,6 +145,7 @@ where
         app.init_resource::<BroadcastMarks>();
         app.add_message::<ItemDropped>();
         app.add_message::<BlockBroken>();
+        app.add_message::<BlockWriteOutcome>();
         app.add_systems(
             FixedFirst,
             (
@@ -273,6 +276,7 @@ struct StepOutlets<'w, 's> {
     marks: ResMut<'w, BroadcastMarks>,
     streams: Query<'w, 's, &'static ColumnStreams>,
     changes: MessageWriter<'w, ColumnChange>,
+    outcomes: MessageWriter<'w, BlockWriteOutcome>,
     dropped: DropOutlet<'w>,
 }
 
@@ -311,6 +315,8 @@ fn run_block_simulation<B, D>(
     mut requests: MessageReader<BlockSetRequest>,
     mut blocks: WorldViewMut,
     mut placed: MessageWriter<BlockPlaced>,
+    players: PlayerBodies,
+    mobs: Option<Res<BodyGrid>>,
     dims: Query<
         (
             Entity,
@@ -358,6 +364,7 @@ fn run_block_simulation<B, D>(
         inbound.push(Message {
             stamp,
             body: MessageBody::Set {
+                id: request.id,
                 kind: request.kind,
                 pos: request.pos,
                 state: request.new_state,
@@ -392,12 +399,17 @@ fn run_block_simulation<B, D>(
 
     let facts = WorldFacts::new(definitions);
     let config = kernel.config.0;
+    let blockers = Blockers {
+        players: &players,
+        mobs: mobs.as_deref(),
+    };
     let env = Env {
         partition,
         facts: &facts,
         behaviour: rules,
         policy: &VanillaOrder,
         config: &config,
+        bodies: &blockers,
     };
     let phases = [
         (Phase::BlockTicks, inbound.as_slice()),
@@ -496,6 +508,14 @@ fn run_block_simulation<B, D>(
             old_state: write.old,
             new_state: write.new,
             flags: write.flags,
+        });
+    }
+    for outcome in out.outcomes.drain(..) {
+        outlets.outcomes.write(BlockWriteOutcome {
+            dimension,
+            id: outcome.id,
+            pos: outcome.pos,
+            result: outcome.result,
         });
     }
     if !out.delivered.is_empty()

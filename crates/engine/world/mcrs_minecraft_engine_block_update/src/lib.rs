@@ -9,4 +9,5 @@ pub use block_drops::NoBlockLoot;
 pub use voxel_update::BlockChange;
 pub use voxel_update::BlockPlaced;
 pub use voxel_update::BlockSetRequest;
+pub use voxel_update::BlockWriteOutcome;
 pub use voxel_update::VoxelUpdateSet;

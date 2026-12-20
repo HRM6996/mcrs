@@ -26,6 +26,7 @@ mcrs_voxel.workspace = true
 mcrs_minecraft_volume.workspace = true
 
 [dev-dependencies]
+mcrs_minecraft_collision_query.workspace = true
 glam.workspace = true
 mcrs_minecraft_random_tick.workspace = true
 mcrs_minecraft_simulation.workspace = true

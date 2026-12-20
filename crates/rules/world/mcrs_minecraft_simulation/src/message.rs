@@ -1,4 +1,4 @@
-use mcrs_minecraft_block_behaviour::{Movement, WriteKind};
+use mcrs_minecraft_block_behaviour::{Movement, WriteId, WriteKind};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, SubTick};
 use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
@@ -51,6 +51,7 @@ impl<K: Kinds> UpdateRequest<K> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageBody<K: Kinds> {
     Set {
+        id: Option<WriteId>,
         kind: WriteKind,
         pos: BlockPos,
         state: BlockStateId,

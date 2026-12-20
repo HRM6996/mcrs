@@ -1,8 +1,7 @@
 use std::num::NonZeroUsize;
 
 use crate::{
-    GeneratorOrderPlugin, VANILLA_BAKE, VanillaBlocksPlugin, VanillaFallingBlockPlugin,
-    VanillaItemEntityPlugin,
+    GeneratorOrderPlugin, VanillaBlocksPlugin, VanillaFallingBlockPlugin, VanillaItemEntityPlugin,
 };
 
 use bevy_app::{App, Plugin, PluginGroup, PluginGroupBuilder};
@@ -195,7 +194,7 @@ pub struct VanillaBlockPlacePlugin;
 
 impl Plugin for VanillaBlockPlacePlugin {
     fn build(&self, app: &mut App) {
-        app.add_dimension_plugin(BlockPlacePlugin::for_simulation(&VANILLA_BAKE));
+        app.add_dimension_plugin(BlockPlacePlugin);
     }
 }
 

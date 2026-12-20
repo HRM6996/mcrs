@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
 use bevy_ecs::schedule::SystemSet;
 use mcrs_minecraft_block::block_schema::PropertySet;
-use mcrs_minecraft_block_behaviour::WriteKind;
+use mcrs_minecraft_block_behaviour::{WriteId, WriteKind, WriteResult};
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_voxel::SectionPos;
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -14,6 +14,7 @@ pub enum VoxelUpdateSet {
 
 #[derive(Message)]
 pub struct BlockSetRequest {
+    pub id: Option<WriteId>,
     pub kind: WriteKind,
     pub dimension: Entity,
     pub pos: BlockPos,
@@ -27,6 +28,7 @@ impl BlockSetRequest {
 
     pub fn set(dimension: Entity, pos: impl Into<BlockPos>, new_state: BlockStateId) -> Self {
         Self {
+            id: None,
             kind: WriteKind::Set,
             dimension,
             pos: pos.into(),
@@ -36,9 +38,16 @@ impl BlockSetRequest {
         }
     }
 
-    pub fn place(dimension: Entity, pos: impl Into<BlockPos>, new_state: BlockStateId) -> Self {
+    pub fn place(
+        dimension: Entity,
+        pos: impl Into<BlockPos>,
+        new_state: BlockStateId,
+        expected: BlockStateId,
+        id: WriteId,
+    ) -> Self {
         Self {
-            kind: WriteKind::Place,
+            id: Some(id),
+            kind: WriteKind::Place { expected },
             ..Self::set(dimension, pos, new_state)
         }
     }
@@ -70,4 +79,12 @@ pub struct BlockPlaced {
     pub old_state: BlockStateId,
     pub new_state: BlockStateId,
     pub flags: BlockUpdateFlags,
+}
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockWriteOutcome {
+    pub dimension: Entity,
+    pub id: WriteId,
+    pub pos: BlockPos,
+    pub result: WriteResult,
 }
