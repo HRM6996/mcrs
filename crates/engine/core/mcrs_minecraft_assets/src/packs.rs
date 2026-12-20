@@ -8,8 +8,10 @@ use bevy_asset::io::{
 use bevy_ecs::resource::Resource;
 use bevy_tasks::futures_lite::StreamExt;
 use mcrs_minecraft_datapack::{PACKS_ROOT, VANILLA_ROOT, below_vanilla_root};
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 pub async fn pack_names(reader: &dyn ErasedAssetReader) -> Vec<String> {
     let Ok(mut listing) = reader.read_directory(Path::new(PACKS_ROOT)).await else {
@@ -125,6 +127,7 @@ pub struct PackLayers {
     inner: Box<dyn ErasedAssetReader>,
     packs: OnceLock<Vec<String>>,
     builtin: Option<BuiltinAsset>,
+    overlays: Vec<Box<dyn ErasedAssetReader>>,
 }
 
 impl PackLayers {
@@ -133,7 +136,17 @@ impl PackLayers {
             inner,
             packs: OnceLock::new(),
             builtin: None,
+            overlays: Vec::new(),
         }
+    }
+
+    pub fn with_overlay(mut self, overlay: Box<dyn ErasedAssetReader>) -> Self {
+        self.overlays.push(overlay);
+        self
+    }
+
+    pub fn push_overlay(&mut self, overlay: Box<dyn ErasedAssetReader>) {
+        self.overlays.push(overlay);
     }
 
     async fn packs(&self) -> &[String] {
@@ -145,17 +158,128 @@ impl PackLayers {
         }
     }
 
+    fn read_builtin(&self, path: &Path) -> Option<Vec<u8>> {
+        self.builtin
+            .zip(path.to_str())
+            .and_then(|(builtin, path)| builtin(path))
+    }
+
     async fn read_from_packs(&self, path: &Path) -> Result<Option<Vec<u8>>, AssetReaderError> {
         for pack in self.packs().await.iter().rev() {
-            let at = Path::new(PACKS_ROOT).join(pack).join(path);
-            match read_whole(&*self.inner, &at).await {
-                Ok(bytes) => return Ok(Some(bytes)),
-                Err(AssetReaderError::NotFound(_)) => {}
-                Err(error) => return Err(error),
+            if let Some(bytes) = read_optional(&*self.inner, &pack_path(pack, path)).await? {
+                return Ok(Some(bytes));
             }
         }
         Ok(None)
     }
+
+    async fn read_lang(&self, path: &Path) -> Result<Vec<u8>, AssetReaderError> {
+        let mut layers = Vec::new();
+        if let Some(bytes) = read_optional(&*self.inner, path).await? {
+            layers.push(bytes);
+        }
+        if let Some(bytes) = self.read_builtin(path) {
+            layers.push(bytes);
+        }
+        for pack in self.packs().await {
+            if let Some(bytes) = read_optional(&*self.inner, &pack_path(pack, path)).await? {
+                layers.push(bytes);
+            }
+        }
+        for overlay in &self.overlays {
+            if let Some(bytes) = read_optional(&**overlay, path).await? {
+                layers.push(bytes);
+            }
+        }
+        merge_lang_layers(path, layers)
+    }
+}
+
+fn is_lang_file(path: &Path) -> bool {
+    let mut parts = path.components();
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (
+            Some(Component::Normal(_)),
+            Some(Component::Normal(dir)),
+            Some(Component::Normal(file)),
+            None,
+        ) if dir == "lang" && Path::new(file).extension().is_some_and(|ext| ext == "json")
+    )
+}
+
+fn pack_path(pack: &str, path: &Path) -> PathBuf {
+    let root = Path::new(PACKS_ROOT).join(pack);
+    if path.as_os_str().is_empty() {
+        root
+    } else {
+        root.join(path)
+    }
+}
+
+fn invalid_data(error: serde_json::Error) -> AssetReaderError {
+    AssetReaderError::Io(Arc::new(io::Error::new(io::ErrorKind::InvalidData, error)))
+}
+
+fn merge_lang_layers(path: &Path, layers: Vec<Vec<u8>>) -> Result<Vec<u8>, AssetReaderError> {
+    let mut iter = layers.into_iter();
+    let Some(first) = iter.next() else {
+        return Err(AssetReaderError::NotFound(path.to_path_buf()));
+    };
+    let Some(second) = iter.next() else {
+        return Ok(first);
+    };
+    let mut merged: BTreeMap<String, serde_json::Value> =
+        serde_json::from_slice(&first).map_err(invalid_data)?;
+    for bytes in std::iter::once(second).chain(iter) {
+        let layer: BTreeMap<String, serde_json::Value> =
+            serde_json::from_slice(&bytes).map_err(invalid_data)?;
+        merged.extend(layer);
+    }
+    serde_json::to_vec(&merged).map_err(invalid_data)
+}
+
+async fn read_optional(
+    reader: &dyn ErasedAssetReader,
+    path: &Path,
+) -> Result<Option<Vec<u8>>, AssetReaderError> {
+    match read_whole(reader, path).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(AssetReaderError::NotFound(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+async fn is_dir_optional(
+    reader: &dyn ErasedAssetReader,
+    path: &Path,
+) -> Result<bool, AssetReaderError> {
+    match reader.is_directory(path).await {
+        Ok(directory) => Ok(directory),
+        Err(AssetReaderError::NotFound(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+async fn collect_dir(
+    reader: &dyn ErasedAssetReader,
+    path: &Path,
+    strip_prefix: Option<&Path>,
+    entries: &mut BTreeSet<PathBuf>,
+) -> Result<bool, AssetReaderError> {
+    let mut stream = match reader.read_directory(path).await {
+        Ok(stream) => stream,
+        Err(AssetReaderError::NotFound(_)) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    while let Some(entry) = stream.next().await {
+        let entry = match strip_prefix {
+            Some(prefix) => entry.strip_prefix(prefix).unwrap_or(&entry).to_path_buf(),
+            None => entry,
+        };
+        entries.insert(entry);
+    }
+    Ok(true)
 }
 
 pub type BuiltinAsset = fn(&str) -> Option<Vec<u8>>;
@@ -176,6 +300,7 @@ pub fn layered_reader(
         inner,
         packs: OnceLock::from(packs),
         builtin: Some(layering.builtin),
+        overlays: Vec::new(),
     })
 }
 
@@ -204,14 +329,18 @@ pub fn register_pack_sources(app: &mut App, roots: &PackRoots, layering: PackLay
 
 impl AssetReader for PackLayers {
     async fn read<'a>(&'a self, path: &'a Path) -> Result<Box<dyn Reader + 'a>, AssetReaderError> {
+        if is_lang_file(path) {
+            return Ok(Box::new(VecReader::new(self.read_lang(path).await?)));
+        }
+        for overlay in self.overlays.iter().rev() {
+            if let Some(bytes) = read_optional(&**overlay, path).await? {
+                return Ok(Box::new(VecReader::new(bytes)));
+            }
+        }
         if let Some(bytes) = self.read_from_packs(path).await? {
             return Ok(Box::new(VecReader::new(bytes)));
         }
-        match self
-            .builtin
-            .zip(path.to_str())
-            .and_then(|(builtin, path)| builtin(path))
-        {
+        match self.read_builtin(path) {
             Some(bytes) => Ok(Box::new(VecReader::new(bytes))),
             None => self.inner.read(path).await,
         }
@@ -228,11 +357,43 @@ impl AssetReader for PackLayers {
         &'a self,
         path: &'a Path,
     ) -> Result<Box<PathStream>, AssetReaderError> {
-        self.inner.read_directory(path).await
+        let mut entries = BTreeSet::new();
+        let mut found = collect_dir(&*self.inner, path, None, &mut entries).await?;
+        for pack in self.packs().await {
+            let prefix = Path::new(PACKS_ROOT).join(pack);
+            found |= collect_dir(
+                &*self.inner,
+                &pack_path(pack, path),
+                Some(&prefix),
+                &mut entries,
+            )
+            .await?;
+        }
+        for overlay in &self.overlays {
+            found |= collect_dir(&**overlay, path, None, &mut entries).await?;
+        }
+        if found {
+            Ok(Box::new(bevy_tasks::futures_lite::stream::iter(entries)))
+        } else {
+            Err(AssetReaderError::NotFound(path.to_path_buf()))
+        }
     }
 
     async fn is_directory<'a>(&'a self, path: &'a Path) -> Result<bool, AssetReaderError> {
-        self.inner.is_directory(path).await
+        if is_dir_optional(&*self.inner, path).await? {
+            return Ok(true);
+        }
+        for pack in self.packs().await {
+            if is_dir_optional(&*self.inner, &pack_path(pack, path)).await? {
+                return Ok(true);
+            }
+        }
+        for overlay in &self.overlays {
+            if is_dir_optional(&**overlay, path).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

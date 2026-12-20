@@ -5,11 +5,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::asset::io::memory::Dir;
+use bevy::asset::io::memory::{Dir, MemoryAssetReader};
+use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use mcrs_engine_link::{Stage, Step, TaskEnd, TaskId, TaskOutcome};
+use mcrs_minecraft_assets::packs::PackLayers;
 use mcrs_minecraft_client_jar::{self as client_jar, Files, IndexLayer, Stepped};
 
 use mcrs_minecraft_font::{Font, FontOptions, ImageSource, Span};
@@ -18,7 +20,7 @@ use mcrs_minecraft_gui_primitives::draw_centered_text;
 use mcrs_minecraft_gui_scene::GuiQuad;
 use mcrs_minecraft_resource_set::is_resource::is_resource;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-use mcrs_minecraft_resource_set::vanilla_source::{fill, register_source};
+use mcrs_minecraft_resource_set::vanilla_source::{SOURCE, fill, register_source};
 
 const BAR_WIDTH: f32 = 400.0;
 const TEXT_SCALE: f32 = 2.0;
@@ -102,11 +104,53 @@ impl Fetcher {
     }
 }
 
+#[derive(Resource, Default, Clone)]
+pub struct OverlayPacks(Vec<Dir>);
+
+impl OverlayPacks {
+    pub fn push(&mut self, root: Dir) {
+        self.0.push(root);
+    }
+
+    pub fn with(mut self, root: Dir) -> Self {
+        self.push(root);
+        self
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn dirs(&self) -> &[Dir] {
+        &self.0
+    }
+}
+
 pub fn register(app: &mut App) {
     let objects = app.world().get_resource::<AssetObjects>().cloned();
     let objects = objects.unwrap_or_default().0;
     let root = Dir::default();
-    register_source(app, root.clone());
+    let overlays = app
+        .world()
+        .get_resource::<OverlayPacks>()
+        .filter(|overlays| !overlays.is_empty())
+        .cloned();
+    if let Some(overlays) = overlays {
+        let base = root.clone();
+        app.register_asset_source(
+            AssetSourceId::from(SOURCE),
+            AssetSourceBuilder::new(move || {
+                let mut layers =
+                    PackLayers::new(Box::new(MemoryAssetReader { root: base.clone() }));
+                for dir in overlays.dirs() {
+                    layers = layers.with_overlay(Box::new(MemoryAssetReader { root: dir.clone() }));
+                }
+                Box::new(layers)
+            }),
+        );
+    } else {
+        register_source(app, root.clone());
+    }
     let abandoned = Arc::new(AtomicBool::new(false));
     let stage = AssetStage::new(root, objects, Arc::clone(&abandoned));
     app.insert_resource(Fetch(Fetcher::new(stage), abandoned))
