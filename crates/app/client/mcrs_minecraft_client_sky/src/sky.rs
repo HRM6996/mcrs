@@ -25,9 +25,13 @@ use crate::rain_fog::{RainFogFactor, smooth_rain_fog};
 use mcrs_minecraft_client_camera::{
     CameraMedium, EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
 };
+use mcrs_minecraft_client_mob_effect::{DarknessBlend, night_vision_strength};
 use mcrs_minecraft_client_session::Player;
-use mcrs_minecraft_fog::{CameraMedium as Medium, FogInputs};
+use mcrs_minecraft_entity_visual::ServerTicking;
+use mcrs_minecraft_fog::{CameraMedium as Medium, EffectRemaining, FogInputs, SkyDraw};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_layout::SkyUniform;
@@ -251,6 +255,10 @@ impl SkyEnvironment {
             camera_y: view.camera_y,
             min_y: self.min_y,
             flat: self.flat,
+            blindness: view.effects.blindness,
+            darkness: view.effects.darkness,
+            night_vision: view.effects.night_vision,
+            fire_resistance: view.effects.fire_resistance,
         }
     }
 }
@@ -368,6 +376,37 @@ struct FogView {
     view_east: f32,
     rain_fog_factor: f32,
     camera_y: f32,
+    effects: FogEffects,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct FogEffects {
+    blindness: Option<EffectRemaining>,
+    darkness: Option<f32>,
+    night_vision: Option<f32>,
+    fire_resistance: bool,
+}
+
+impl FogEffects {
+    fn of(effects: &ActiveEffects, blend: Option<&DarknessBlend>, partial_tick: f32) -> Self {
+        let remaining = |kind| {
+            effects.get(kind).map(|effect| match effect.duration {
+                EffectDuration::Ticks(ticks) => EffectRemaining::Ticks(ticks),
+                EffectDuration::Infinite => EffectRemaining::Infinite,
+            })
+        };
+        Self {
+            blindness: remaining(MobEffect::Blindness),
+            darkness: effects
+                .get(MobEffect::Darkness)
+                .and(blend)
+                .map(|blend| blend.at(partial_tick)),
+            night_vision: effects
+                .get(MobEffect::NightVision)
+                .map(|effect| night_vision_strength(effect.duration, partial_tick)),
+            fire_resistance: effects.get(MobEffect::FireResistance).is_some(),
+        }
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -381,10 +420,13 @@ struct Viewer<'w, 's> {
                 &'static UnderwaterVisionTicks,
                 &'static EyeInWater,
                 Option<&'static PlayerGameMode>,
+                Option<&'static ActiveEffects>,
+                Option<&'static DarknessBlend>,
             ),
             With<Player>,
         >,
     >,
+    ticking: Option<Res<'w, ServerTicking>>,
     rain_fog: Res<'w, RainFogFactor>,
     render_distance: Res<'w, RenderDistance>,
 }
@@ -395,17 +437,29 @@ impl Viewer<'_, '_> {
         camera.translation()
     }
 
-    fn view(&self) -> FogView {
+    fn view(&self, partial_tick: f32) -> FogView {
         let (camera, medium) = *self.camera;
-        let (underwater, spectator) =
-            self.player
-                .as_deref()
-                .map_or((0.0, false), |(ticks, in_water, game_mode)| {
-                    (
-                        underwater_vision(ticks.0, **in_water),
-                        game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator),
-                    )
-                });
+        let partial_tick = if self
+            .ticking
+            .as_deref()
+            .is_some_and(|ticking| ticking.frozen)
+        {
+            1.0
+        } else {
+            partial_tick
+        };
+        let (underwater, spectator, effects) = self.player.as_deref().map_or(
+            (0.0, false, FogEffects::default()),
+            |(ticks, in_water, game_mode, effects, blend)| {
+                (
+                    underwater_vision(ticks.0, **in_water),
+                    game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator),
+                    effects.map_or(FogEffects::default(), |effects| {
+                        FogEffects::of(effects, *blend, partial_tick)
+                    }),
+                )
+            },
+        );
         FogView {
             medium: medium.0,
             spectator,
@@ -414,6 +468,7 @@ impl Viewer<'_, '_> {
             view_east: camera.forward().x,
             rain_fog_factor: self.rain_fog.0,
             camera_y: camera.translation().y,
+            effects,
         }
     }
 }
@@ -462,7 +517,7 @@ fn evaluate_sky(
         *weather,
         &mut frame,
     );
-    let inputs = environment.fog_inputs(&frame, viewer.view());
+    let inputs = environment.fog_inputs(&frame, viewer.view(time.partial));
     let fog = frame.derive_fog(&inputs);
     let [red, green, blue] = fog.color;
     clear
@@ -522,6 +577,15 @@ fn extract_sky(
     }
     if **clouds == Clouds::Off {
         effects.remove(SkyEffects::CLOUDS);
+    }
+    if frame.fog.sky == SkyDraw::Hidden {
+        effects.remove(
+            SkyEffects::DISC
+                | SkyEffects::TWILIGHT
+                | SkyEffects::CELESTIAL
+                | SkyEffects::STARS
+                | SkyEffects::OCCLUDER,
+        );
     }
     let sky = ExtractedSky {
         uniform: environment.uniform(
@@ -828,6 +892,7 @@ mod sky_regression {
             view_east: 0.0,
             rain_fog_factor: 0.0,
             camera_y: -50.0,
+            effects: FogEffects::default(),
         };
         environment.flat = false;
         let normal = frame.derive_fog(&environment.fog_inputs(&frame, view));
