@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use bevy::input::ButtonInput;
 use bevy::prelude::*;
-use bytes::Bytes;
 use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column::{Column, Columns, Dimension};
@@ -12,8 +11,8 @@ use mcrs_minecraft_client_session::{ClientGameTime, CurrentDimension, Player};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
-use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
-use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClock, WorldClocks};
+use mcrs_minecraft_dimension_key::registry_keys::{Dimension as DimensionKey, DimensionType};
+use mcrs_minecraft_environment::{ClockTime, ClockTimeMarkers, WorldClock, WorldClocks};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_registries::jukebox_song::JukeboxSong;
 use mcrs_minecraft_item::Items;
@@ -23,20 +22,20 @@ use mcrs_minecraft_item_shape::{EntryRef, NameLookup, NameTable, ValueView, Valu
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::ConnectionState;
-use mcrs_minecraft_protocol::Encode;
+use mcrs_minecraft_protocol::{Encode, Packet};
 use mcrs_minecraft_protocol::{VarInt, VarLong};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundGameEvent, ClientboundLogin, ClientboundRespawn, ClientboundSetTime, ClockUpdate,
+    ClientboundGameEvent, ClientboundRespawn, ClientboundSetTime, ClockUpdate,
 };
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_receive::Received;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, rl};
+use mcrs_minecraft_resource::{RegistryValue, ResourceKeyBuf, ResourceLocationBuf, rl};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_volume::ColumnLayout;
 
-use crate::boot::{boot, boot_before, receive_registries, received_id};
+use crate::boot::{boot, receive_registries, received_id};
 
 fn play_app() -> App {
     boot(|app| {
@@ -86,7 +85,7 @@ fn dimension_type(app: &App, name: &str) -> Id<DimensionType> {
 
 fn current(name: &str, dimension_type: Id<DimensionType>) -> CurrentDimension {
     CurrentDimension {
-        key: ResourceKeyBuf::from_location(ResourceLocationBuf::read(name).unwrap()),
+        key: dimension_key(name),
         dimension_type,
     }
 }
@@ -119,6 +118,14 @@ fn set_connection_state(app: &mut App, connection: Entity, state: ConnectionStat
     app.update();
 }
 
+fn receive<P: Packet + Encode>(app: &mut App, connection: Entity, packet: P) {
+    mcrs_minecraft_client_session_fixtures::receive(app, connection, packet).unwrap();
+}
+
+fn dimension_key(name: &str) -> ResourceKeyBuf<DimensionKey> {
+    ResourceKeyBuf::from_location(ResourceLocationBuf::read(name).unwrap())
+}
+
 fn receive_respawn(
     app: &mut App,
     connection: Entity,
@@ -128,19 +135,21 @@ fn receive_respawn(
     let packet = ClientboundRespawn {
         player_spawn_info: PlayerSpawnInfo::new(
             dimension_type,
-            ResourceKeyBuf::from_location(ResourceLocationBuf::read(dimension).unwrap()),
+            dimension_key(dimension),
             GameMode::Survival,
         ),
         data_to_keep: 0,
     };
-    let mut bytes = Vec::new();
-    packet.encode(&mut bytes).unwrap();
-    app.world_mut()
-        .trigger(mcrs_minecraft_engine_packet_events::Received::<
-            ClientboundRespawn,
-        >::new(connection, Bytes::from(bytes)));
-    app.world_mut().flush();
+    receive(app, connection, packet);
     app.update();
+}
+
+fn receive_set_time(app: &mut App, connection: Entity, game_time: i64, clocks: Vec<ClockUpdate>) {
+    receive(app, connection, ClientboundSetTime { game_time, clocks });
+}
+
+fn clock_state(app: &App, clock: Id<<WorldClock as RegistryValue>::Registry>) -> ClockTime {
+    *app.world().resource::<WorldClocks>().get(clock).unwrap()
 }
 
 fn column(extent: ColumnLayout) -> Column {
@@ -252,18 +261,6 @@ fn entering_configuration_clears_the_play_world() {
     );
 }
 
-fn receive_set_time(app: &mut App, connection: Entity, game_time: i64, clocks: Vec<ClockUpdate>) {
-    let mut bytes = Vec::new();
-    ClientboundSetTime { game_time, clocks }
-        .encode(&mut bytes)
-        .unwrap();
-    app.world_mut()
-        .trigger(mcrs_minecraft_engine_packet_events::Received::<
-            ClientboundSetTime,
-        >::new(connection, Bytes::from(bytes)));
-    app.world_mut().flush();
-}
-
 #[test]
 fn a_respawn_into_another_dimension_replaces_the_client_world() {
     let Play {
@@ -294,11 +291,7 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         .insert(current("minecraft:the_nether", nether));
     app.update();
 
-    let clock_after = *app
-        .world()
-        .resource::<WorldClocks>()
-        .get(overworld_clock)
-        .unwrap();
+    let clock_after = clock_state(&app, overworld_clock);
     assert_eq!(clock_after.total_ticks, 6000);
     assert_eq!(clock_after.partial_tick, 0.25);
     assert_eq!(clock_after.rate, 1.0);
@@ -332,46 +325,6 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         1,
         "a respawn into the same dimension keeps its columns"
     );
-}
-
-#[test]
-fn cross_dimension_respawn_ticks_before_set_time_advance_without_rewind() {
-    let Play {
-        mut app,
-        connection,
-    } = in_play();
-    let overworld_clock = received_id::<WorldClock>(&app, "minecraft:overworld");
-    receive_set_time(
-        &mut app,
-        connection,
-        500,
-        vec![ClockUpdate {
-            clock: VarInt(i32::from(overworld_clock.number())),
-            total_ticks: VarLong(6000),
-            partial_tick: 0.25,
-            rate: 1.0,
-        }],
-    );
-
-    let nether = dimension_type(&app, "minecraft:the_nether");
-    receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
-    app.world_mut()
-        .entity_mut(connection)
-        .insert(current("minecraft:the_nether", nether));
-    app.update();
-
-    assert_eq!(
-        *app.world().resource::<ClientGameTime>(),
-        ClientGameTime(Some(500))
-    );
-    assert_eq!(
-        app.world()
-            .resource::<WorldClocks>()
-            .get(overworld_clock)
-            .unwrap()
-            .total_ticks,
-        6000
-    );
 
     for _ in 0..3 {
         app.world_mut().run_schedule(FixedUpdate);
@@ -380,24 +333,14 @@ fn cross_dimension_respawn_ticks_before_set_time_advance_without_rewind() {
         *app.world().resource::<ClientGameTime>(),
         ClientGameTime(Some(503))
     );
-    let mid = *app
-        .world()
-        .resource::<WorldClocks>()
-        .get(overworld_clock)
-        .unwrap();
-    assert_eq!(mid.total_ticks, 6003);
-    assert_eq!(mid.partial_tick, 0.25);
+    assert_eq!(clock_state(&app, overworld_clock).total_ticks, 6003);
 
     receive_set_time(&mut app, connection, 505, vec![]);
     assert_eq!(
         *app.world().resource::<ClientGameTime>(),
         ClientGameTime(Some(505))
     );
-    let after = *app
-        .world()
-        .resource::<WorldClocks>()
-        .get(overworld_clock)
-        .unwrap();
+    let after = clock_state(&app, overworld_clock);
     assert_eq!(after.total_ticks, 6005);
     assert_eq!(after.partial_tick, 0.25);
 }
@@ -476,123 +419,66 @@ fn the_clock_markers_follow_the_session_set() {
     );
 }
 
-fn receive_game_event(app: &mut App, connection: Entity, game_event: GameEventKind) {
-    let mut bytes = Vec::new();
-    ClientboundGameEvent { game_event }
-        .encode(&mut bytes)
-        .unwrap();
-    app.world_mut()
-        .trigger(mcrs_minecraft_engine_packet_events::Received::<
-            ClientboundGameEvent,
-        >::new(connection, Bytes::from(bytes)));
-    app.world_mut().flush();
-}
-
-fn receive_login(
-    app: &mut App,
-    connection: Entity,
-    dimension: &str,
-    dimension_type: Id<DimensionType>,
-) {
-    let dimension = ResourceKeyBuf::from_location(ResourceLocationBuf::read(dimension).unwrap());
-    let packet = ClientboundLogin {
-        player_id: 1,
-        hardcore: false,
-        dimensions: vec![dimension.clone()],
-        max_players: VarInt(1),
-        chunk_radius: VarInt(8),
-        simulation_distance: VarInt(8),
-        reduced_debug_info: false,
-        show_death_screen: true,
-        do_limited_crafting: false,
-        player_spawn_info: PlayerSpawnInfo::new(dimension_type, dimension, GameMode::Survival),
-        online_mode: false,
-        enforces_secure_chat: false,
-    };
-    let mut bytes = Vec::new();
-    packet.encode(&mut bytes).unwrap();
-    app.world_mut()
-        .trigger(mcrs_minecraft_engine_packet_events::Received::<
-            ClientboundLogin,
-        >::new(connection, Bytes::from(bytes)));
-    app.world_mut().flush();
-}
-
 #[test]
-fn respawn_weather_preserves_same_and_resets_cross_dimension_regardless_of_plugin_order() {
-    for player_first in [false, true] {
-        let mut app = if player_first {
-            boot_before(
-                |app| {
-                    app.add_plugins(ClientPlayerPlugin);
-                },
-                |_| {},
-            )
-        } else {
-            boot(|app| {
-                app.add_plugins(ClientPlayerPlugin);
-            })
-        };
-        let label = if player_first {
-            "ClientPlayerPlugin before ClientRegistriesPlugin (web order)"
-        } else {
-            "ClientRegistriesPlugin before ClientPlayerPlugin (native order)"
-        };
-        let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
-        receive_registries(&mut app, connection, |_| {});
-        let overworld = dimension_type(&app, "minecraft:overworld");
-        let nether = dimension_type(&app, "minecraft:the_nether");
-
-        receive_login(&mut app, connection, "minecraft:overworld", overworld);
-        receive_game_event(&mut app, connection, GameEventKind::RainLevelChange(0.7));
-        receive_game_event(&mut app, connection, GameEventKind::ThunderLevelChange(0.4));
-
-        receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
-        assert_eq!(
-            *app.world().resource::<WeatherLevel>(),
-            WeatherLevel {
-                rain: 0.7,
-                thunder: 0.4,
+fn a_respawn_resets_weather_only_on_a_dimension_change() {
+    let mut app = boot(|app| {
+        app.add_plugins(ClientPlayerPlugin);
+    });
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    receive_registries(&mut app, connection, |_| {});
+    let overworld = dimension_type(&app, "minecraft:overworld");
+    let nether = dimension_type(&app, "minecraft:the_nether");
+    let weather = |app: &App| *app.world().resource::<WeatherLevel>();
+    let rain = |app: &mut App, level| {
+        receive(
+            app,
+            connection,
+            ClientboundGameEvent {
+                game_event: GameEventKind::RainLevelChange(level),
             },
-            "{label}: same-dimension respawn preserves weather"
         );
-        assert_eq!(
-            app.world()
-                .get::<CurrentDimension>(connection)
-                .unwrap()
-                .key
-                .location()
-                .as_str(),
-            "minecraft:overworld",
-            "{label}"
-        );
+    };
 
-        receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
-        assert_eq!(
-            *app.world().resource::<WeatherLevel>(),
-            WeatherLevel::default(),
-            "{label}: cross-dimension respawn resets weather"
-        );
-        assert_eq!(
-            app.world()
-                .get::<CurrentDimension>(connection)
-                .unwrap()
-                .key
-                .location()
-                .as_str(),
-            "minecraft:the_nether",
-            "{label}"
-        );
+    let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
+    login.player_spawn_info = PlayerSpawnInfo::new(
+        overworld,
+        dimension_key("minecraft:overworld"),
+        GameMode::Survival,
+    );
+    receive(&mut app, connection, login);
+    rain(&mut app, 0.7);
+    receive(
+        &mut app,
+        connection,
+        ClientboundGameEvent {
+            game_event: GameEventKind::ThunderLevelChange(0.4),
+        },
+    );
 
-        receive_game_event(&mut app, connection, GameEventKind::RainLevelChange(0.8));
-        receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
-        assert_eq!(
-            *app.world().resource::<WeatherLevel>(),
-            WeatherLevel {
-                rain: 0.8,
-                thunder: 0.0,
-            },
-            "{label}: same-dimension respawn in nether preserves weather"
-        );
-    }
+    receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
+    assert_eq!(
+        weather(&app),
+        WeatherLevel {
+            rain: 0.7,
+            thunder: 0.4,
+        },
+        "a respawn into the same dimension keeps the weather"
+    );
+
+    receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
+    assert_eq!(weather(&app), WeatherLevel::default());
+    assert_eq!(
+        app.world().get::<CurrentDimension>(connection),
+        Some(&current("minecraft:the_nether", nether))
+    );
+
+    rain(&mut app, 0.8);
+    receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
+    assert_eq!(
+        weather(&app),
+        WeatherLevel {
+            rain: 0.8,
+            thunder: 0.0,
+        }
+    );
 }

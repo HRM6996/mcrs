@@ -26,14 +26,6 @@ pub struct WeatherLevel {
 }
 
 impl WeatherLevel {
-    pub fn begin_rain(&mut self) {
-        self.rain = 1.0;
-    }
-
-    pub fn end_rain(&mut self) {
-        self.rain = 0.0;
-    }
-
     pub fn set_rain(&mut self, value: f32) {
         if let Some(level) = sanitize_level(value) {
             self.rain = level;
@@ -395,16 +387,6 @@ mod tests {
             (0.4, 0.4),
             (f32::NAN, 0.4),
         ];
-        for (input, expected) in rain_cases {
-            weather.set_rain(input);
-            assert_eq!(weather.rain, expected, "rain {input}");
-            assert_eq!(
-                weather.rain.to_bits(),
-                expected.to_bits(),
-                "rain bits {input}"
-            );
-        }
-
         let thunder_cases = [
             (0.4, 0.4),
             (2.0, 1.0),
@@ -415,36 +397,29 @@ mod tests {
             (0.8, 0.8),
             (f32::NAN, 0.8),
         ];
-        for (input, expected) in thunder_cases {
-            weather.set_thunder(input);
-            assert_eq!(weather.thunder, expected, "thunder {input}");
-            assert_eq!(
-                weather.thunder.to_bits(),
-                expected.to_bits(),
-                "thunder bits {input}"
-            );
+        let setters: [(
+            &str,
+            fn(&mut WeatherLevel, f32),
+            fn(WeatherLevel) -> f32,
+            &[(f32, f32)],
+        ); 2] = [
+            ("rain", WeatherLevel::set_rain, |w| w.rain, &rain_cases),
+            (
+                "thunder",
+                WeatherLevel::set_thunder,
+                |w| w.thunder,
+                &thunder_cases,
+            ),
+        ];
+        for (name, set, get, cases) in setters {
+            for &(input, expected) in cases {
+                set(&mut weather, input);
+                assert_eq!(get(weather).to_bits(), expected.to_bits(), "{name} {input}");
+            }
         }
 
         weather.set_rain(0.5);
         assert_eq!(weather.effective_thunder(), 0.4);
-        weather.begin_rain();
-        assert_eq!(
-            weather,
-            WeatherLevel {
-                rain: 1.0,
-                thunder: 0.8,
-            }
-        );
-        assert_eq!(weather.effective_thunder(), 0.8);
-        weather.end_rain();
-        assert_eq!(
-            weather,
-            WeatherLevel {
-                rain: 0.0,
-                thunder: 0.8,
-            }
-        );
-        assert_eq!(weather.effective_thunder(), 0.0);
     }
 
     #[test]

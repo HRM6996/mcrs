@@ -25,10 +25,6 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 pub fn boot(extra: impl FnOnce(&mut App)) -> App {
-    boot_before(|_| {}, extra)
-}
-
-pub fn boot_before(before: impl FnOnce(&mut App), extra: impl FnOnce(&mut App)) -> App {
     let assets = std::fs::canonicalize("../../..")
         .unwrap()
         .join("assets")
@@ -52,9 +48,8 @@ pub fn boot_before(before: impl FnOnce(&mut App), extra: impl FnOnce(&mut App)) 
         file_path: assets,
         watch_for_changes_override: Some(false),
         ..default()
-    });
-    before(&mut app);
-    app.add_plugins((
+    })
+    .add_plugins((
         ClientRegistriesPlugin {
             local_corpus: Some(test_packs()),
             ..default()

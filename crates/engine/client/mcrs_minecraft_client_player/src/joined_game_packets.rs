@@ -128,6 +128,7 @@ fn on_login(
 fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
     registries: Option<Res<CurrentRegistries>>,
+    current: Query<&CurrentDimension>,
     mut commands: Commands,
 ) {
     let Some(respawn) = event.packet() else {
@@ -136,9 +137,10 @@ fn on_respawn(
     let session = registries.as_deref().map(|registries| &**registries);
     match in_session(session, &respawn.player_spawn_info) {
         Ok(()) => {
-            commands
-                .entity(event.entity)
-                .insert(CurrentDimension::of(&respawn.player_spawn_info));
+            let target = CurrentDimension::of(&respawn.player_spawn_info);
+            if current.get(event.entity).ok() != Some(&target) {
+                commands.entity(event.entity).insert(target);
+            }
         }
         Err(error) => refuse_packet(
             commands.reborrow(),

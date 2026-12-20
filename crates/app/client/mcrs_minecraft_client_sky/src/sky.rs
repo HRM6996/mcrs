@@ -628,76 +628,20 @@ mod tests {
 
 #[cfg(test)]
 mod sky_regression {
-    use mcrs_minecraft_dimension::Skybox;
-    use mcrs_minecraft_dimension_environment::environment::{
-        DimensionAttributes, DimensionEnvironment,
-    };
     use mcrs_minecraft_environment::ClockTime;
-    use mcrs_minecraft_environment::Timeline;
-    use mcrs_minecraft_environment_attribute::ModifierMap;
+    use mcrs_minecraft_registry_fixtures::test_registries;
+    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 
     use super::*;
-    use crate::sky_state::{test_clock_count, test_resolved};
-    use mcrs_minecraft_registries::Named;
-    use mcrs_minecraft_resource::ResourceKeyBuf;
-
-    #[derive(serde::Deserialize)]
-    struct Dimension {
-        has_skylight: bool,
-        has_ceiling: bool,
-        min_y: i32,
-        #[serde(default)]
-        skybox: Skybox,
-        #[serde(default)]
-        attributes: ModifierMap,
-    }
-
-    fn read<T: serde::de::DeserializeOwned>(relative: &str) -> T {
-        let path = mcrs_minecraft_client_jar::vanilla_dir()
-            .expect("the vanilla data pack is installed")
-            .join(relative);
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-    }
-
-    #[derive(serde::Deserialize)]
-    struct TimelineTag {
-        values: Vec<String>,
-    }
-
-    fn tagged_timelines(tag: &str, out: &mut Vec<Timeline>) {
-        let file: TimelineTag = read(&format!(
-            "tags/timeline/{}.json",
-            tag.trim_start_matches("minecraft:")
-        ));
-        for entry in &file.values {
-            match entry.strip_prefix('#') {
-                Some(nested) => tagged_timelines(nested, out),
-                None => out.push(test_resolved(read::<Timeline<Named>>(&format!(
-                    "timeline/{}.json",
-                    entry.trim_start_matches("minecraft:")
-                )))),
-            }
-        }
-    }
 
     fn overworld() -> SkyEnvironment {
-        let dimension_key = "minecraft:overworld";
-        let dimension: Dimension = read("dimension_type/overworld.json");
-        let mut timelines = Vec::new();
-        tagged_timelines("in_overworld", &mut timelines);
-        let attributes = DimensionAttributes::build(
-            &DimensionEnvironment {
-                attributes: &dimension.attributes,
-                skybox: dimension.skybox,
-                can_have_weather: dimension.has_skylight
-                    && !dimension.has_ceiling
-                    && dimension_key != "minecraft:the_end",
-            },
-            &timelines.iter().collect::<Vec<_>>(),
-            test_clock_count(),
-        )
-        .unwrap();
+        let registries = test_registries();
+        let types = registries.registry::<DimensionTypeFile>().unwrap();
+        let loc = ResourceLocationBuf::read("minecraft:overworld").unwrap();
+        let id = types.by_name(&loc).unwrap();
+        let min_y = types.get(id).unwrap().min_y;
+        let key = ResourceKeyBuf::from_location(loc);
+        let attributes = DimensionAttributes::of_dimension(registries, &key, id).unwrap();
         let layout = SkyLayout::derive(&attributes);
         let statics = layout.constants(&attributes, &EnvironmentContext { ticks: &[] });
         SkyEnvironment {
@@ -705,7 +649,7 @@ mod sky_regression {
             layout,
             statics,
             clock: None,
-            min_y: dimension.min_y as f32,
+            min_y: min_y as f32,
         }
     }
 

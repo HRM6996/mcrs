@@ -4788,6 +4788,7 @@ dependencies = [
  "mcrs_minecraft_client_player",
  "mcrs_minecraft_client_scene_capture",
  "mcrs_minecraft_client_session",
+ "mcrs_minecraft_client_session_fixtures",
  "mcrs_minecraft_client_sky",
  "mcrs_minecraft_client_terrain",
  "mcrs_minecraft_client_world",

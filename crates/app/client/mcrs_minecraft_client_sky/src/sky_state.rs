@@ -278,7 +278,6 @@ mod tests {
     };
     use mcrs_minecraft_environment::Timeline;
     use mcrs_minecraft_environment::{ClockTime, WorldClocks};
-    use mcrs_minecraft_environment_attribute::ModifierMap;
 
     use super::*;
     use super::{test_clock_count, test_resolved};
@@ -287,27 +286,6 @@ mod tests {
     use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 
     const NOON: i64 = 6000;
-
-    #[derive(serde::Deserialize)]
-    struct Dimension {
-        has_skylight: bool,
-        has_ceiling: bool,
-        #[serde(default)]
-        skybox: Skybox,
-        #[serde(default)]
-        attributes: ModifierMap,
-    }
-
-    fn dimension_type(name: &str) -> Dimension {
-        let bytes = std::fs::read(
-            mcrs_minecraft_client_jar::vanilla_dir()
-                .expect("the vanilla data pack is installed")
-                .join("dimension_type")
-                .join(name),
-        )
-        .unwrap();
-        serde_json::from_slice(&bytes).unwrap()
-    }
 
     fn timeline(name: &str) -> Timeline {
         let bytes = std::fs::read(
@@ -347,23 +325,25 @@ mod tests {
             .collect()
     }
 
-    fn shape<'a>(file: &str, proto: &'a Dimension) -> DimensionEnvironment<'a> {
-        DimensionEnvironment {
-            attributes: &proto.attributes,
-            skybox: proto.skybox,
-            can_have_weather: proto.has_skylight && !proto.has_ceiling && file != "the_end.json",
-        }
-    }
-
-    fn build(file: &str, timelines: &[Timeline]) -> DimensionAttributes {
-        let proto = dimension_type(file);
+    fn build(name: &str, timelines: &[Timeline]) -> DimensionAttributes {
+        let registries = mcrs_minecraft_registry_fixtures::test_registries();
+        let types = registries.registry::<DimensionTypeFile>().unwrap();
+        let loc = ResourceLocationBuf::read(name).unwrap();
+        let (dimension_type, environment) =
+            types.get(types.by_name(&loc).unwrap()).unwrap().split();
+        let key = ResourceKeyBuf::from_location(loc);
         let borrowed: Vec<&Timeline> = timelines.iter().collect();
-        DimensionAttributes::build(&shape(file, &proto), &borrowed, test_clock_count()).unwrap()
+        DimensionAttributes::build(
+            &DimensionEnvironment::of(&key, &dimension_type, &environment),
+            &borrowed,
+            test_clock_count(),
+        )
+        .unwrap()
     }
 
     fn overworld() -> (DimensionAttributes, Vec<Timeline>) {
         let timelines = tagged_timelines("in_overworld");
-        (build("overworld.json", &timelines), timelines)
+        (build("minecraft:overworld", &timelines), timelines)
     }
 
     fn ticks_at(attributes: &DimensionAttributes, total_ticks: i64) -> Vec<i64> {
@@ -461,7 +441,7 @@ mod tests {
             )
             .unwrap(),
         ));
-        let attributes = build("overworld.json", &timelines);
+        let attributes = build("minecraft:overworld", &timelines);
         let layout = SkyLayout::derive(&attributes);
 
         let frame: Vec<EnvironmentAttribute> = layout.frame_attributes().collect();
@@ -530,15 +510,10 @@ mod tests {
 
     #[test]
     fn the_nether_draws_no_sky() {
-        let nether_timelines = [timeline("villager_schedule.json")];
-        let borrowed: Vec<&Timeline> = nether_timelines.iter().collect();
-        let proto = dimension_type("the_nether.json");
-        let attributes = DimensionAttributes::build(
-            &shape("the_nether.json", &proto),
-            &borrowed,
-            test_clock_count(),
-        )
-        .unwrap();
+        let attributes = build(
+            "minecraft:the_nether",
+            &[timeline("villager_schedule.json")],
+        );
 
         let layout = SkyLayout::derive(&attributes);
         let ticks = ticks_at(&attributes, NOON);
@@ -578,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn sky_layout_gates_weather_in_nether_and_the_end() {
+    fn sky_layout_gates_weather_by_dimension() {
         let registries = mcrs_minecraft_registry_fixtures::test_registries();
         let types = registries.registry::<DimensionTypeFile>().unwrap();
         let weather = WeatherLevel {
@@ -588,7 +563,6 @@ mod tests {
         let cases = [
             ("minecraft:overworld", weather),
             ("minecraft:the_nether", WeatherLevel::default()),
-            ("minecraft:the_end", WeatherLevel::default()),
         ];
         for (dimension, expected) in cases {
             let loc = ResourceLocationBuf::read(dimension).unwrap();

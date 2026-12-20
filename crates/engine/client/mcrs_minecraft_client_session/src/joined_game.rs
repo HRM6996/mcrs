@@ -10,7 +10,7 @@ pub struct JoinedGame {
     pub dimensions: Vec<ResourceKeyBuf<Dimension>>,
 }
 
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub struct CurrentDimension {
     pub key: ResourceKeyBuf<Dimension>,
     pub dimension_type: Id<DimensionType>,

@@ -17,12 +17,11 @@ impl Plugin for WorldClockPlugin {
                 PreUpdate,
                 seed_clocks.run_if(resource_exists_and_changed::<CurrentRegistries>),
             )
-            .add_systems(
+            .configure_sets(
                 FixedUpdate,
-                advance_clocks
-                    .run_if(resource_equals(AdvanceTime(true)))
-                    .in_set(WorldClockSystems),
-            );
+                WorldClockSystems.run_if(resource_equals(AdvanceTime(true))),
+            )
+            .add_systems(FixedUpdate, advance_clocks.in_set(WorldClockSystems));
     }
 }
 
