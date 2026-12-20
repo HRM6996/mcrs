@@ -36,8 +36,8 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_server::VanillaChatPlugin;
 use mcrs_minecraft_server::{
-    VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin, VanillaItemPlugin,
-    VanillaSwingPlugin,
+    VanillaBlockPlacePlugin, VanillaBlocksPlugin, VanillaEntityPhysicsPlugin,
+    VanillaItemEntityPlugin, VanillaItemPlugin, VanillaSwingPlugin,
 };
 use mcrs_minecraft_snbt::parse_compound;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
@@ -75,6 +75,7 @@ fn start_swing_server(dimensions: &[(&str, &str)]) -> PlayServer {
         VanillaBlocksPlugin::default(),
         VanillaItemEntityPlugin,
         VanillaItemPlugin,
+        VanillaBlockPlacePlugin,
         VanillaSwingPlugin,
         VanillaCommandsPlugin,
     ));

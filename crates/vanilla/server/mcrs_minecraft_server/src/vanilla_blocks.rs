@@ -11,9 +11,8 @@ use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_registry_load::RegistryAdditions;
 use mcrs_minecraft_simulation::{ChainLimit, KernelConfig};
 use mcrs_minecraft_vanilla_block_drops::VanillaBlockDrops;
-use mcrs_minecraft_vanilla_block_place::BlockPlacePlugin;
 
-const VANILLA_BAKE: BlockSimulationPlugin<SupportAndConnections, VanillaBlockDrops> =
+pub const VANILLA_BAKE: BlockSimulationPlugin<SupportAndConnections, VanillaBlockDrops> =
     BlockSimulationPlugin {
         rules: bake_rules,
         drops: bake_drops,
@@ -21,14 +20,12 @@ const VANILLA_BAKE: BlockSimulationPlugin<SupportAndConnections, VanillaBlockDro
 
 pub struct VanillaBlocksPlugin {
     pub chain_limit: ChainLimit,
-    pub placement: bool,
 }
 
 impl Default for VanillaBlocksPlugin {
     fn default() -> Self {
         Self {
             chain_limit: KernelConfig::default().chain_limit,
-            placement: true,
         }
     }
 }
@@ -39,26 +36,13 @@ impl Plugin for VanillaBlocksPlugin {
             chain_limit: self.chain_limit,
             ..KernelConfig::default()
         }));
-        app.insert_resource(DimensionBlockRules(if self.placement {
-            install_with_placement
-        } else {
-            install_without_placement
-        }));
+        app.insert_resource(DimensionBlockRules(install_simulation));
         add_loot_tables(&mut app.world_mut().get_resource_or_init::<RegistryAdditions>());
     }
 }
 
-fn install_without_placement(sub_app: &mut SubApp) {
+fn install_simulation(sub_app: &mut SubApp) {
     sub_app.add_plugins(VANILLA_BAKE);
-}
-
-fn install_with_placement(sub_app: &mut SubApp) {
-    sub_app.add_plugins(VANILLA_BAKE);
-    sub_app.add_plugins(placement_of(bake_rules));
-}
-
-fn placement_of<B>(_: fn(&Blocks, &Registries) -> B) -> BlockPlacePlugin<B> {
-    BlockPlacePlugin::default()
 }
 
 fn bake_drops(

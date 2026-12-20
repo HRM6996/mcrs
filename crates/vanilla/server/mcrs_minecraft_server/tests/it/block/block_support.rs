@@ -51,10 +51,7 @@ impl World {
         }
         install_item_table(app.world_mut(), test_item_table()).unwrap();
         app.add_plugins((
-            VanillaBlocksPlugin {
-                chain_limit,
-                placement: false,
-            },
+            VanillaBlocksPlugin { chain_limit },
             VanillaEntityPhysicsPlugin,
             VanillaItemEntityPlugin,
         ));

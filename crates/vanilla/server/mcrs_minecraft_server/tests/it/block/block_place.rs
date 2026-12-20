@@ -28,7 +28,8 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_server::{
-    VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
+    VanillaBlockPlacePlugin, VanillaBlocksPlugin, VanillaEntityPhysicsPlugin,
+    VanillaItemEntityPlugin,
 };
 use mcrs_minecraft_text::TextContent;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
@@ -87,6 +88,7 @@ fn placing_app() -> App {
         VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
+        VanillaBlockPlacePlugin,
     ));
     app
 }
@@ -396,6 +398,7 @@ fn plc_sup_001_a_poppy_is_placed_only_where_it_can_stay() {
         VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
+        VanillaBlockPlacePlugin,
     ));
     let (mut server, placer, ground) = placer_in(app, on_the_ground);
     let stone = stone(&mut server).number();
@@ -423,4 +426,24 @@ fn plc_sup_001_a_poppy_is_placed_only_where_it_can_stay() {
     ticks(&mut server, 2);
     let placed = send(&mut server, &placer, &use_on(ground, Direction::Up, 4));
     assert_eq!(placed.watcher, [format!("block_update 65 {poppy}")]);
+}
+
+#[test]
+fn plc_rep_001_a_server_without_the_placement_plugin_places_nothing() {
+    let mut app = host_app::make_host_app();
+    app.insert_resource(stone_items());
+    app.add_plugins((
+        VanillaBlocksPlugin::default(),
+        VanillaEntityPhysicsPlugin,
+        VanillaItemEntityPlugin,
+    ));
+    let (mut server, placer, ground) = placer_in(app, on_the_ground);
+    let dimension = server.world().get::<InDimension>(placer.player).unwrap().0;
+    let above = ground.offset(0, 1, 0);
+
+    let answer = send(&mut server, &placer, &use_on(ground, Direction::Up, 1));
+
+    assert!(answer.watcher.is_empty());
+    let air = super::block_support::block_at(&mut server, dimension, above);
+    assert_eq!(air, BlockStateId::AIR);
 }

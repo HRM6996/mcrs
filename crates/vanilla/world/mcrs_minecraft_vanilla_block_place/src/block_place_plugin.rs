@@ -4,7 +4,7 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
-use bevy_ecs::schedule::common_conditions::{on_message, resource_exists};
+use bevy_ecs::schedule::common_conditions::{not, on_message, resource_exists};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
@@ -13,10 +13,10 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, BlockRules, BlockWrites, UseItemOnRequest, WorldKinds, block_state,
-    eye_position, in_reach, reach,
+    BlockBreakSet, BlockRules, BlockSimulationPlugin, BlockWrites, UseItemOnRequest, WorldKinds,
+    block_state, eye_position, in_reach, reach,
 };
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockDrops, BlockSetRequest};
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -66,6 +66,13 @@ impl<B> Default for BlockPlacePlugin<B> {
     }
 }
 
+impl<B> BlockPlacePlugin<B> {
+    #[must_use]
+    pub fn for_simulation<D: BlockDrops + 'static>(_: &BlockSimulationPlugin<B, D>) -> Self {
+        Self(PhantomData)
+    }
+}
+
 impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin<B> {
     fn build(&self, app: &mut App) {
         app.add_message::<SwingPlayer>()
@@ -81,12 +88,28 @@ impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin
                         )
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
+                    report_missing_rules::<B>
+                        .run_if(
+                            resource_exists::<Blocks>
+                                .and_then(not(resource_exists::<BlockRules<B>>)),
+                        )
+                        .in_set(TickSet::ClientInput),
                     pick_blocks
                         .run_if(on_message::<PickBlockRequest>)
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
                 ),
             );
+    }
+}
+
+fn report_missing_rules<B: 'static>(mut reported: Local<bool>) {
+    if !*reported {
+        *reported = true;
+        tracing::error!(
+            "block placement is installed for rules {} that no block simulation of this world provides; nothing is placed",
+            core::any::type_name::<B>()
+        );
     }
 }
 
