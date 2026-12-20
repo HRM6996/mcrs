@@ -145,11 +145,7 @@ where
         app.add_systems(
             FixedUpdate,
             (
-                index_random_ticks::<B>.run_if(
-                    resource_exists::<Blocks>
-                        .and_then(resource_exists::<BlockRules<B>>)
-                        .and_then(resource_changed::<BlockRules<B>>),
-                ),
+                index_random_ticks::<B>.run_if(rules_changed::<B>()),
                 drop_broken_blocks::<D>.run_if(on_message::<BlockBroken>),
                 run_block_simulation::<B, D>
                     .run_if(resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>)),
@@ -605,6 +601,12 @@ fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
     }
 }
 
+fn rules_changed<B: Send + Sync + 'static>() -> impl SystemCondition<()> {
+    resource_exists::<Blocks>
+        .and_then(resource_exists::<BlockRules<B>>)
+        .and_then(resource_changed::<BlockRules<B>>)
+}
+
 #[cfg_attr(
     mcrs_lint,
     expect(
@@ -697,5 +699,69 @@ fn publish_block_events(
             }),
             except: None,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_app::Update;
+    use mcrs_minecraft_random_tick::RandomTicks;
+    use mcrs_minecraft_registry_fixtures::block_state;
+    use mcrs_voxel::BlockStateId;
+
+    use super::*;
+
+    struct Probe {
+        ticks: bool,
+        reach: u8,
+    }
+
+    impl BlockBehaviour<WorldKinds> for Probe {
+        fn random_ticks(&self, _state: BlockStateId) -> RandomTicks {
+            if self.ticks {
+                RandomTicks::BLOCK
+            } else {
+                RandomTicks::empty()
+            }
+        }
+
+        fn reach(&self, _state: BlockStateId) -> u8 {
+            self.reach
+        }
+    }
+
+    #[test]
+    fn new_block_rules_rebuild_the_random_tick_table_and_the_footprints() {
+        let stone = block_state("minecraft:stone", &[]);
+        let mut app = App::new();
+        app.insert_resource(mcrs_minecraft_registry_fixtures::blocks().clone());
+        app.init_resource::<BlockSimulation>();
+        app.insert_resource(BlockRules(Probe {
+            ticks: false,
+            reach: Footprints::DEFAULT,
+        }));
+        app.add_systems(
+            Update,
+            index_random_ticks::<Probe>.run_if(rules_changed::<Probe>()),
+        );
+        app.update();
+        let simulation = app.world().resource::<BlockSimulation>();
+        assert_eq!(
+            simulation.random_table.as_ref().map(|t| t.ticks(stone)),
+            Some(false)
+        );
+        assert_eq!(simulation.footprints.reach(stone), Footprints::DEFAULT);
+
+        app.insert_resource(BlockRules(Probe {
+            ticks: true,
+            reach: 5,
+        }));
+        app.update();
+        let simulation = app.world().resource::<BlockSimulation>();
+        assert_eq!(
+            simulation.random_table.as_ref().map(|t| t.ticks(stone)),
+            Some(true)
+        );
+        assert_eq!(simulation.footprints.reach(stone), 5);
     }
 }
