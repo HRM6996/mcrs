@@ -82,6 +82,7 @@ struct ShownStack<K> {
     added: K,
 }
 
+#[derive(Default)]
 pub struct MenuItemTooltip<K = ()> {
     shown: Option<ShownStack<K>>,
     gap_rows: usize,
@@ -89,19 +90,6 @@ pub struct MenuItemTooltip<K = ()> {
     added: Vec<Text>,
     spans: Vec<Span>,
     lines: Vec<Vec<Span>>,
-}
-
-impl<K> Default for MenuItemTooltip<K> {
-    fn default() -> Self {
-        Self {
-            shown: None,
-            gap_rows: 0,
-            parts: Vec::new(),
-            added: Vec::new(),
-            spans: Vec::new(),
-            lines: Vec::new(),
-        }
-    }
 }
 
 #[derive(SystemParam)]

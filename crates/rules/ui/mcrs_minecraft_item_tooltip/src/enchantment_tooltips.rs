@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use mcrs_minecraft_enchantment::file::EnchantmentFile;
 use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_item::ItemHoverMap;
-use mcrs_minecraft_registries::Registries;
+use mcrs_minecraft_registries::{Registries, Registry};
 use mcrs_minecraft_resource::{ResourceLocationBuf, TagKey, rl};
 use mcrs_minecraft_resource_id::{Id, Resolve, ResolveError};
 use mcrs_minecraft_text::{Color, IntoText, Text};
@@ -39,14 +39,10 @@ impl EnchantmentTooltips {
             .as_ref()
             .and_then(|tags| Some(tags.members(tags.id(TOOLTIP_ORDER_TAG)?).collect()))
             .unwrap_or_default();
-        let Some(registry) = registries.registry::<EnchantmentFile>() else {
-            return Self {
-                entries: Vec::new(),
-                tooltip_order,
-            };
-        };
-        let entries = registry
-            .iter()
+        let entries = registries
+            .registry::<EnchantmentFile>()
+            .into_iter()
+            .flat_map(Registry::iter)
             .map(|(id, name, file)| {
                 let description = file
                     .description
