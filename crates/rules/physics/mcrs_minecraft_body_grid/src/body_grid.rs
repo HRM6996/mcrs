@@ -111,9 +111,9 @@ impl BodyView for BodyGrid {
         self.rows_in(of.bounds(), |row| out.push(*row));
     }
 
-    fn occupants(&self, query: Aabb, out: &mut Vec<Aabb>) {
+    fn occupants(&self, query: Aabb, except: EntityUuid, out: &mut Vec<Aabb>) {
         self.rows_in(query, |row| {
-            if !row.flags.contains(GridFlags::SPECTATOR) {
+            if row.key != except && !row.flags.contains(GridFlags::SPECTATOR) {
                 out.push(row.bounds());
             }
         });

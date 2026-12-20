@@ -1,7 +1,7 @@
 use crate::SimulationVolume;
 use crate::access::SimulatedSections;
 use crate::cx::{Cx, Lane, bump};
-use crate::message::{Message, MessageBody};
+use crate::message::{Message, MessageBody, PlaceWrite};
 use crate::output::{StepError, StepOutput};
 use crate::shard::{Env, Phase, PhaseInput, StepAt, StepState};
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, BlockFacts};
@@ -83,7 +83,7 @@ where
     let mut rest = input.inbound;
     while let Some((first, tail)) = rest.split_first() {
         if !is_update(first) {
-            cx.apply(*first);
+            cx.apply(*first, input.places);
             rest = tail;
             continue;
         }
@@ -191,7 +191,7 @@ where
     B: BlockBehaviour<K>,
     O: BodyView,
 {
-    pub(crate) fn apply(&mut self, message: Message<K>) {
+    pub(crate) fn apply(&mut self, message: Message<K>, places: &[PlaceWrite]) {
         self.shard.clock.observe(message.stamp);
         let sequence = message.stamp;
         match message.body {
@@ -203,6 +203,17 @@ where
                 flags,
                 limit,
             } => self.write(id, kind, pos, state, flags, limit),
+            MessageBody::Place {
+                id,
+                clicked,
+                index,
+                limit,
+            } => {
+                let write = usize::try_from(index)
+                    .ok()
+                    .and_then(|index| places.get(index));
+                self.place(id, clicked, limit, write);
+            }
             MessageBody::BlockTick {
                 pos,
                 block,

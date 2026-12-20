@@ -1,8 +1,8 @@
 use glam::Vec3;
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block_behaviour::{
-    BlockBehaviour, BlockFacts, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
-    StepWrites, WriteId, WriteKind,
+    BlockBehaviour, BlockFacts, Movement, PlaceRequest, Placement, StepBlocks, StepSchedule,
+    StepUpdates, StepWrites, WriteId, WriteKind, WriteRefusal,
 };
 use mcrs_minecraft_collision_query::{BodyView, EntityCollider, GridRow};
 use mcrs_minecraft_collision_shape::Aabb as BodyBox;
@@ -14,8 +14,8 @@ use mcrs_minecraft_random_tick::{
 };
 use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
 use mcrs_minecraft_simulation::{
-    BlockShard, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput, SectionProperties,
-    SimulatedSections, StepAt, StepError, StepOutput, StepState, step,
+    BlockShard, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput, PlaceWrite,
+    SectionProperties, SimulatedSections, StepAt, StepError, StepOutput, StepState, step,
 };
 use mcrs_minecraft_simulation_queue::{BlockEvent, OrderingPolicy, SemanticOrder, TickQueue};
 use mcrs_minecraft_volume::{
@@ -159,7 +159,7 @@ impl BodyView for ProbeBodies {
 
     fn neighbours(&self, _of: &GridRow, _out: &mut Vec<GridRow>) {}
 
-    fn occupants(&self, query: BodyBox, out: &mut Vec<BodyBox>) {
+    fn occupants(&self, query: BodyBox, _except: EntityUuid, out: &mut Vec<BodyBox>) {
         out.extend(self.0.iter().filter(|body| body.intersects(&query)));
     }
 }
@@ -569,25 +569,34 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         self.nesting.fetch_sub(1, Ordering::Relaxed);
     }
 
-    fn resolve_placement(
+    fn place(
         &self,
-        state: BlockStateId,
-        at: BlockPos,
+        request: &PlaceRequest,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<Placement, Unavailable> {
-        let east = read(offset(at, Direction::East))?;
-        let west = read(offset(at, Direction::West))?;
-        let state = match state {
+    ) -> Result<Placement, WriteRefusal> {
+        let unloaded = |_| WriteRefusal::Unloaded;
+        let target = if ProbeFacts.is_air(read(request.clicked).map_err(unloaded)?) {
+            request.clicked
+        } else {
+            offset(request.clicked, request.face)
+        };
+        if !ProbeFacts.is_air(read(target).map_err(unloaded)?) {
+            return Err(WriteRefusal::NotPlaceable);
+        }
+        let east = read(offset(target, Direction::East)).map_err(unloaded)?;
+        let west = read(offset(target, Direction::West)).map_err(unloaded)?;
+        let state = match request.held {
             B if east == A => C,
             A_OTHER if west == A => C,
             other => other,
         };
-        let stays = if state == NEEDS_SUPPORT {
-            !ProbeFacts.is_air(read(offset(at, Direction::Down))?)
+        let stays = state != NEEDS_SUPPORT
+            || !ProbeFacts.is_air(read(offset(target, Direction::Down)).map_err(unloaded)?);
+        if stays {
+            Ok(Placement { target, state })
         } else {
-            true
-        };
-        Ok(Placement { state, stays })
+            Err(WriteRefusal::Unsupported)
+        }
     }
 
     fn adapt_state(
@@ -775,6 +784,7 @@ pub struct Runner {
     pub config: KernelConfig,
     pub partition: ShardId,
     pub bodies: ProbeBodies,
+    pub places: Vec<PlaceWrite>,
 }
 
 impl Runner {
@@ -789,6 +799,7 @@ impl Runner {
             config: KernelConfig::default(),
             partition: ShardId(0),
             bodies: ProbeBodies::default(),
+            places: Vec::new(),
         }
     }
 
@@ -831,7 +842,10 @@ impl Runner {
             at,
             &mut self.host,
             &env,
-            PhaseInput { inbound },
+            PhaseInput {
+                inbound,
+                places: &self.places,
+            },
             out,
         )
     }
@@ -1027,20 +1041,32 @@ pub fn neighbour_rule(at: BlockPos, actions: Vec<Action>) -> Rule {
     Rule::on(Hook::Neighbour, at, actions)
 }
 
-pub fn place_message(
-    counter: u32,
-    pos: BlockPos,
-    state: BlockStateId,
-    expected: BlockStateId,
-) -> Message<ProbeKinds> {
+pub fn place_write(clicked: BlockPos, held: BlockStateId) -> PlaceWrite {
+    PlaceWrite {
+        request: PlaceRequest {
+            clicked,
+            face: Direction::Up,
+            cursor: [0.5, 1.0, 0.5],
+            yaw: 0.0,
+            pitch: 0.0,
+            sneaking: false,
+            held,
+        },
+        placer: EntityUuid::default(),
+        bounds: BodyBox::new(
+            Vec3::splat(-1000.0).as_dvec3(),
+            Vec3::splat(-999.0).as_dvec3(),
+        ),
+    }
+}
+
+pub fn place_message(counter: u32, clicked: BlockPos, index: u32) -> Message<ProbeKinds> {
     message(
         counter,
-        MessageBody::Set {
-            id: Some(WriteId(counter)),
-            kind: WriteKind::Place { expected },
-            pos,
-            state,
-            flags: BlockUpdateFlags::ALL,
+        MessageBody::Place {
+            id: WriteId(counter),
+            clicked,
+            index,
             limit: 512,
         },
     )

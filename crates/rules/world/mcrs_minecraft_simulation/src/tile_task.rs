@@ -138,7 +138,7 @@ impl<K: Kinds> TileTask<K> {
         let mut cx = Cx::new(state, volume, out, env, now);
         for mut message in self.out.outbound.drain(..) {
             message.stamp = cx.shard.clock.stamp(now);
-            cx.apply(message);
+            cx.apply(message, &[]);
         }
         self.out.clear();
         reruns.append(&mut self.reruns);

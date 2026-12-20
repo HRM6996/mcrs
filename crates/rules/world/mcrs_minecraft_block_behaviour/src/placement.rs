@@ -1,16 +1,27 @@
 use mcrs_minecraft_block::block_schema::PropertySet;
-use mcrs_voxel::BlockStateId;
+use mcrs_minecraft_core::Direction;
+use mcrs_voxel::{BlockPos, BlockStateId};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaceRequest {
+    pub clicked: BlockPos,
+    pub face: Direction,
+    pub cursor: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub sneaking: bool,
+    pub held: BlockStateId,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
+    pub target: BlockPos,
     pub state: BlockStateId,
-    pub stays: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteKind {
     Set,
-    Place { expected: BlockStateId },
     Adapt { listed: PropertySet },
 }
 
@@ -26,7 +37,8 @@ pub enum WriteResult {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteRefusal {
     Unloaded,
-    TargetChanged,
+    OutsideWorld,
+    NotPlaceable,
     Unsupported,
     Obstructed,
 }

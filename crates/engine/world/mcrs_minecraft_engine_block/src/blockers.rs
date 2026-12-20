@@ -8,8 +8,17 @@ use mcrs_minecraft_engine_player_state::PlayerBody;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 
-pub(crate) type PlayerBodies<'w, 's> =
-    Query<'w, 's, (&'static Transform, &'static PlayerGameMode, PlayerBody), With<Player>>;
+pub(crate) type PlayerBodies<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static EntityUuid,
+        &'static Transform,
+        &'static PlayerGameMode,
+        PlayerBody,
+    ),
+    With<Player>,
+>;
 
 pub(crate) struct Blockers<'a, 'w, 's> {
     pub(crate) players: &'a PlayerBodies<'w, 's>,
@@ -29,19 +38,19 @@ impl BodyView for Blockers<'_, '_, '_> {
         }
     }
 
-    fn occupants(&self, query: Aabb, out: &mut Vec<Aabb>) {
+    fn occupants(&self, query: Aabb, except: EntityUuid, out: &mut Vec<Aabb>) {
         let players = self
             .players
             .iter()
-            .filter(|(_, mode, _)| mode.0 != GameMode::Spectator)
-            .map(|(transform, _, body)| {
+            .filter(|(uuid, _, mode, _)| **uuid != except && mode.0 != GameMode::Spectator)
+            .map(|(_, transform, _, body)| {
                 let dimensions = body.dimensions();
                 Aabb::of_body(transform.translation, dimensions.width, dimensions.height)
             })
             .filter(|bounds| bounds.intersects(&query));
         out.extend(players);
         if let Some(mobs) = self.mobs {
-            mobs.occupants(query, out);
+            mobs.occupants(query, except, out);
         }
     }
 }

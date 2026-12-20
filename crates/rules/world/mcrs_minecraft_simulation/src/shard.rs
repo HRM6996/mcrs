@@ -1,5 +1,5 @@
-use crate::Message;
 use crate::chain::{Chain, ChainLimit};
+use crate::{Message, PlaceWrite};
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_random_tick::{GameTick, PrecipitationHit, SequenceClock, ShardId};
 use mcrs_minecraft_scheduled_tick::Kinds;
@@ -104,4 +104,5 @@ pub struct Env<'a, F, B, P, O> {
 
 pub struct PhaseInput<'a, K: Kinds> {
     pub inbound: &'a [Message<K>],
+    pub places: &'a [PlaceWrite],
 }

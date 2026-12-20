@@ -1,5 +1,7 @@
-use mcrs_minecraft_block_behaviour::{Movement, WriteId, WriteKind};
+use mcrs_minecraft_block_behaviour::{Movement, PlaceRequest, WriteId, WriteKind};
+use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, SubTick};
 use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
 use mcrs_minecraft_simulation_queue::BlockEvent;
@@ -58,6 +60,12 @@ pub enum MessageBody<K: Kinds> {
         flags: BlockUpdateFlags,
         limit: u16,
     },
+    Place {
+        id: WriteId,
+        clicked: BlockPos,
+        index: u32,
+        limit: u16,
+    },
     BlockTick {
         pos: BlockPos,
         block: K::Block,
@@ -78,6 +86,7 @@ impl<K: Kinds> Message<K> {
     pub fn section(&self) -> SectionPos {
         let pos = match &self.body {
             MessageBody::Set { pos, .. }
+            | MessageBody::Place { clicked: pos, .. }
             | MessageBody::BlockTick { pos, .. }
             | MessageBody::FluidTick { pos, .. } => *pos,
             MessageBody::Event(event) => event.pos,
@@ -85,4 +94,11 @@ impl<K: Kinds> Message<K> {
         };
         SectionPos::from(pos)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaceWrite {
+    pub request: PlaceRequest,
+    pub placer: EntityUuid,
+    pub bounds: Aabb,
 }

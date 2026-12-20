@@ -9,7 +9,7 @@ pub trait BodyView {
 
     fn neighbours(&self, of: &GridRow, out: &mut Vec<GridRow>);
 
-    fn occupants(&self, _query: Aabb, _out: &mut Vec<Aabb>) {}
+    fn occupants(&self, _query: Aabb, _except: EntityUuid, _out: &mut Vec<Aabb>) {}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

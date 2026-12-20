@@ -1,7 +1,7 @@
 use crate::SimulationVolume;
 use crate::access::SectionProperties;
 use crate::chain::{Frame, has_direction_after, neighbour, next_direction};
-use crate::message::{Message, MessageBody, UpdateRequest};
+use crate::message::{Message, MessageBody, PlaceWrite, UpdateRequest};
 use crate::output::WriteOutcome;
 use crate::output::{BlockWrite, Destroyed, StepOutput};
 use crate::region::Region;
@@ -470,7 +470,7 @@ where
             Access::Unloaded | Access::Outside => WriteResult::Refused(WriteRefusal::Unloaded),
         };
         if matches!(result, WriteResult::Refused(_)) {
-            self.refuse(kind);
+            bump(&mut self.out.report.refused_sets);
         }
         if let Some(id) = id {
             self.out.outcomes.push(WriteOutcome { id, pos, result });
@@ -488,11 +488,6 @@ where
         let behaviour = self.behaviour;
         let resolved = match kind {
             WriteKind::Set => Ok(state),
-            WriteKind::Place { expected } => match self.state(pos) {
-                Ok(now) if now != expected => Err(WriteRefusal::TargetChanged),
-                Ok(_) => self.resolve_place(state, pos),
-                Err(_) => Err(WriteRefusal::Unloaded),
-            },
             WriteKind::Adapt { listed } => behaviour
                 .adapt_state(state, pos, listed, |at| self.state(at))
                 .map_err(|_| WriteRefusal::Unloaded),
@@ -506,21 +501,54 @@ where
         }
     }
 
-    fn resolve_place(
+    pub(crate) fn place(
         &mut self,
-        state: BlockStateId,
-        pos: BlockPos,
-    ) -> Result<BlockStateId, WriteRefusal> {
-        let behaviour = self.behaviour;
-        match behaviour.resolve_placement(state, pos, |at| self.state(at)) {
-            Ok(placement) if !placement.stays => Err(WriteRefusal::Unsupported),
-            Ok(placement) if self.obstructed(pos, placement.state) => Err(WriteRefusal::Obstructed),
-            Ok(placement) => Ok(placement.state),
-            Err(_) => Err(WriteRefusal::Unloaded),
+        id: WriteId,
+        clicked: BlockPos,
+        limit: u16,
+        write: Option<&PlaceWrite>,
+    ) {
+        let (pos, result) = match write {
+            Some(write) => self.resolve_place(clicked, limit, write),
+            None => (clicked, WriteResult::Refused(WriteRefusal::NotPlaceable)),
+        };
+        if matches!(result, WriteResult::Refused(_)) {
+            bump(&mut self.out.report.refused_placements);
         }
+        self.out.outcomes.push(WriteOutcome { id, pos, result });
     }
 
-    fn obstructed(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
+    fn resolve_place(
+        &mut self,
+        clicked: BlockPos,
+        limit: u16,
+        write: &PlaceWrite,
+    ) -> (BlockPos, WriteResult) {
+        let behaviour = self.behaviour;
+        let placement = match behaviour.place(&write.request, |at| self.state(at)) {
+            Ok(placement) => placement,
+            Err(refusal) => return (clicked, WriteResult::Refused(refusal)),
+        };
+        let target = placement.target;
+        let refusal = match self.volume.access(SectionPos::from(target)) {
+            Access::Write if self.obstructed(target, placement.state, write) => {
+                Some(WriteRefusal::Obstructed)
+            }
+            Access::Write => None,
+            Access::Outside => Some(WriteRefusal::OutsideWorld),
+            Access::Read | Access::Foreign | Access::Unloaded => Some(WriteRefusal::Unloaded),
+        };
+        let result = match refusal {
+            Some(refusal) => WriteResult::Refused(refusal),
+            None => WriteResult::Written {
+                state: placement.state,
+                changed: self.set(target, placement.state, BlockUpdateFlags::ALL, limit),
+            },
+        };
+        (target, result)
+    }
+
+    fn obstructed(&mut self, pos: BlockPos, state: BlockStateId, write: &PlaceWrite) -> bool {
         let shape = self.facts.collision_boxes(state);
         let origin = pos.as_dvec3();
         let placed = |bounds: &ShapeBox| {
@@ -535,7 +563,10 @@ where
         };
         let occupants = &mut self.shard.occupants;
         occupants.clear();
-        self.bodies.occupants(reach, occupants);
+        if write.bounds.intersects(&reach) {
+            occupants.push(write.bounds);
+        }
+        self.bodies.occupants(reach, write.placer, occupants);
         let obstructed = occupants.iter().any(|body| {
             shape
                 .iter()
@@ -544,14 +575,6 @@ where
         });
         occupants.clear();
         obstructed
-    }
-
-    fn refuse(&mut self, kind: WriteKind) {
-        let counter = match kind {
-            WriteKind::Place { .. } => &mut self.out.report.refused_placements,
-            WriteKind::Set | WriteKind::Adapt { .. } => &mut self.out.report.refused_sets,
-        };
-        bump(counter);
     }
 
     fn section_is_air(&mut self, pos: BlockPos) -> bool {

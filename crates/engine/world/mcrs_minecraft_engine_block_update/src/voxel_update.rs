@@ -1,8 +1,11 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
+use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::SystemSet;
 use mcrs_minecraft_block::block_schema::PropertySet;
-use mcrs_minecraft_block_behaviour::{WriteId, WriteKind, WriteResult};
+use mcrs_minecraft_block_behaviour::{PlaceRequest, WriteId, WriteKind, WriteResult};
+use mcrs_minecraft_collision_shape::Aabb;
+use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_voxel::SectionPos;
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -38,20 +41,6 @@ impl BlockSetRequest {
         }
     }
 
-    pub fn place(
-        dimension: Entity,
-        pos: impl Into<BlockPos>,
-        new_state: BlockStateId,
-        expected: BlockStateId,
-        id: WriteId,
-    ) -> Self {
-        Self {
-            id: Some(id),
-            kind: WriteKind::Place { expected },
-            ..Self::set(dimension, pos, new_state)
-        }
-    }
-
     pub fn adapt(
         dimension: Entity,
         pos: impl Into<BlockPos>,
@@ -62,6 +51,27 @@ impl BlockSetRequest {
             kind: WriteKind::Adapt { listed },
             ..Self::set(dimension, pos, new_state)
         }
+    }
+}
+
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct BlockPlaceRequest {
+    pub id: WriteId,
+    pub dimension: Entity,
+    pub request: PlaceRequest,
+    pub placer: EntityUuid,
+    pub bounds: Aabb,
+    pub recursion_left: i16,
+}
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WriteIds(u32);
+
+impl WriteIds {
+    pub fn allocate(&mut self) -> WriteId {
+        let id = WriteId(self.0);
+        self.0 = self.0.wrapping_add(1);
+        id
     }
 }
 

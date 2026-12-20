@@ -1,6 +1,8 @@
 use bevy_app::{App, Plugin, SubApp};
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
+use mcrs_minecraft_block_support::{
+    BlockConnections, BlockPlacing, BlockSupport, SupportAndConnections,
+};
 use mcrs_minecraft_engine_block::{
     BakedDrops, BlockBake, BlockSimulationConfig, BlockSimulationPlugin, DimensionBlockRules,
 };
@@ -83,5 +85,6 @@ fn bake_rules(blocks: &Blocks, registries: Option<&Registries>) -> SupportAndCon
     SupportAndConnections {
         support,
         connections: BlockConnections::bake(blocks, registries),
+        placing: BlockPlacing::bake(blocks),
     }
 }

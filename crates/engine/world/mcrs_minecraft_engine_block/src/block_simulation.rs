@@ -18,8 +18,8 @@ use mcrs_minecraft_block_behaviour::{BlockBehaviour, WorldFacts, WorldKinds};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
 use mcrs_minecraft_engine_block_update::{
-    BlockBroken, BlockDrops, BlockPlaced, BlockSetRequest, BlockWriteOutcome, DroppingBlock,
-    ItemDropped, NoBlockLoot, VoxelUpdateSet,
+    BlockBroken, BlockDrops, BlockPlaceRequest, BlockPlaced, BlockSetRequest, BlockWriteOutcome,
+    DroppingBlock, ItemDropped, NoBlockLoot, VoxelUpdateSet, WriteIds,
 };
 use mcrs_minecraft_engine_column_lifecycle::SectionSimulation;
 use mcrs_minecraft_engine_dimension::{Dimension, GameRules};
@@ -42,7 +42,8 @@ use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_simulation::{
     BlockShard, BlockWrite, Destroyed, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput,
-    SectionProperties, SimulatedSections, StepAt, StepOutput, StepState, TileRun, TileScratch,
+    PlaceWrite, SectionProperties, SimulatedSections, StepAt, StepOutput, StepState, TileRun,
+    TileScratch,
 };
 use mcrs_minecraft_simulation_queue::{BlockEvent, VanillaOrder};
 use mcrs_minecraft_volume::BlockVolume;
@@ -146,6 +147,8 @@ where
         app.add_message::<ItemDropped>();
         app.add_message::<BlockBroken>();
         app.add_message::<BlockWriteOutcome>();
+        app.add_message::<BlockPlaceRequest>();
+        app.init_resource::<WriteIds>();
         app.add_systems(
             FixedFirst,
             (
@@ -162,9 +165,13 @@ where
                     resource_exists_and_changed::<BlockRules<B>>
                         .or_eager(resource_exists_and_changed::<Blocks>),
                 ),
-                drop_unrouted_requests::<B>.run_if(on_message::<BlockSetRequest>.and_then(not(
-                    resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>),
-                ))),
+                drop_unrouted_requests::<B>.run_if(
+                    on_message::<BlockSetRequest>
+                        .or_eager(on_message::<BlockPlaceRequest>)
+                        .and_then(not(
+                            resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>)
+                        )),
+                ),
                 drop_broken_blocks::<D>.run_if(on_message::<BlockBroken>),
                 run_block_simulation::<B, D>
                     .run_if(resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>)),
@@ -204,6 +211,7 @@ struct StepScratch {
     tiles: TileScratch<WorldKinds>,
     out: StepOutput<WorldKinds>,
     inbound: Vec<Message<WorldKinds>>,
+    places: Vec<PlaceWrite>,
     random_seed: Option<StreamSeed>,
     random_listing: RandomListing,
     drops: Vec<ItemStack>,
@@ -313,6 +321,7 @@ impl DropOutlet<'_> {
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(3))]
 fn run_block_simulation<B, D>(
     mut requests: MessageReader<BlockSetRequest>,
+    mut place_requests: MessageReader<BlockPlaceRequest>,
     mut blocks: WorldViewMut,
     mut placed: MessageWriter<BlockPlaced>,
     players: PlayerBodies,
@@ -337,6 +346,7 @@ fn run_block_simulation<B, D>(
 {
     let Ok((dimension, dimension_key, section_simulation)) = dims.single() else {
         requests.clear();
+        place_requests.clear();
         return;
     };
     let definitions = &*kernel.definitions;
@@ -346,6 +356,7 @@ fn run_block_simulation<B, D>(
     let scratch = &mut *scratch;
     let mut inbound = mem::take(&mut scratch.inbound);
     let mut out = mem::take(&mut scratch.out);
+    let mut places = mem::take(&mut scratch.places);
 
     let mut counter: u32 = 0;
     for request in requests.read() {
@@ -373,8 +384,42 @@ fn run_block_simulation<B, D>(
             },
         });
     }
+    for request in place_requests.read() {
+        if request.dimension != dimension {
+            tracing::warn!(
+                target: "voxel_update",
+                dimension = ?request.dimension,
+                pos = ?request.request.clicked,
+                "a block place names another dimension; dropping",
+            );
+            continue;
+        }
+        let Ok(index) = u32::try_from(places.len()) else {
+            continue;
+        };
+        let stamp = SubTick::runtime(now, counter);
+        counter = counter.saturating_add(1);
+        places.push(PlaceWrite {
+            request: request.request,
+            placer: request.placer,
+            bounds: request.bounds,
+        });
+        inbound.push(Message {
+            stamp,
+            body: MessageBody::Place {
+                id: request.id,
+                clicked: request.request.clicked,
+                index,
+                limit: u16::try_from(request.recursion_left).unwrap_or(0),
+            },
+        });
+    }
 
     let Some(view) = blocks.get_mut(dimension) else {
+        inbound.clear();
+        scratch.inbound = inbound;
+        places.clear();
+        scratch.places = places;
         return;
     };
     let mut volume = CellVolume {
@@ -412,14 +457,14 @@ fn run_block_simulation<B, D>(
         bodies: &blockers,
     };
     let phases = [
-        (Phase::BlockTicks, inbound.as_slice()),
-        (Phase::FluidTicks, [].as_slice()),
-        (Phase::BlockEvents, [].as_slice()),
+        (Phase::BlockTicks, inbound.as_slice(), places.as_slice()),
+        (Phase::FluidTicks, [].as_slice(), [].as_slice()),
+        (Phase::BlockEvents, [].as_slice(), [].as_slice()),
     ];
     let streams = outlets.streams.get(dimension).ok();
     let spread = PoolSpread(ComputeTaskPool::try_get().map(|pool| &**pool));
     let mut broadcast_cut = 0;
-    for (phase, messages) in phases {
+    for (phase, messages, place_writes) in phases {
         if phase == Phase::BlockEvents {
             match volume.view.random_ticks_mut().filter(|_| speed != 0) {
                 Some(index) => index.draw(
@@ -466,7 +511,10 @@ fn run_block_simulation<B, D>(
                 continue;
             }
         }
-        let input = PhaseInput { inbound: messages };
+        let input = PhaseInput {
+            inbound: messages,
+            places: place_writes,
+        };
         let at = StepAt { now, phase };
         if let Err(error) = mcrs_minecraft_simulation::step(
             StepState {
@@ -540,13 +588,16 @@ fn run_block_simulation<B, D>(
     scratch.out = out;
     inbound.clear();
     scratch.inbound = inbound;
+    places.clear();
+    scratch.places = places;
 }
 
 fn drop_unrouted_requests<B: Send + Sync + 'static>(
     mut requests: MessageReader<BlockSetRequest>,
+    mut place_requests: MessageReader<BlockPlaceRequest>,
     mut reported: Local<bool>,
 ) {
-    let dropped = requests.read().count();
+    let dropped = requests.read().count() + place_requests.read().count();
     if dropped > 0 && !*reported {
         *reported = true;
         tracing::warn!(

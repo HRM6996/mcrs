@@ -2,7 +2,9 @@ use mcrs_minecraft_block::block_schema::{PropertySet, PropertyValue};
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, ShapeId};
 use mcrs_minecraft_block::placement_filter::FaceTest;
 use mcrs_minecraft_block::side_height::SideHeight;
-use mcrs_minecraft_block_behaviour::{BlockBehaviour, Placement, StepBlocks, StepSchedule};
+use mcrs_minecraft_block_behaviour::{
+    BlockBehaviour, PlaceRequest, Placement, StepBlocks, StepSchedule, WriteRefusal,
+};
 use mcrs_minecraft_block_key::{block_keys::Block, block_tag_keys as tags};
 use mcrs_minecraft_core::{Axis, Direction, direction::DirectionSet};
 use mcrs_minecraft_registries::Registries;
@@ -13,6 +15,7 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::block_support::BlockSupport;
 use crate::face_test::{self, Rect};
+use crate::placing::{BlockPlacing, Spot};
 
 const LID_REGIONS: [Rect; 5] = [
     [7.0, 7.0, 9.0, 9.0],
@@ -140,27 +143,48 @@ struct Subject {
 pub struct SupportAndConnections {
     pub support: BlockSupport,
     pub connections: BlockConnections,
+    pub placing: BlockPlacing,
 }
 
 impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
-    fn resolve_placement(
+    fn place(
         &self,
-        state: BlockStateId,
-        at: BlockPos,
+        request: &PlaceRequest,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<Placement, Unavailable> {
+    ) -> Result<Placement, WriteRefusal> {
+        let unloaded = |_| WriteRefusal::Unloaded;
+        let placing = &self.placing;
+        let held = placing
+            .held_block(request.held)
+            .ok_or(WriteRefusal::NotPlaceable)?;
+        let clicked = read(request.clicked).map_err(unloaded)?;
+        let (target, replaced) = if placing.replaceable(clicked, held, Spot::Clicked) {
+            (request.clicked, clicked)
+        } else {
+            let adjacent = request.clicked + request.face.normal();
+            (adjacent, read(adjacent).map_err(unloaded)?)
+        };
+        if !placing.replaceable(replaced, held, Spot::Adjacent) {
+            return Err(WriteRefusal::NotPlaceable);
+        }
+        let state = placing
+            .placed_state(held, request, replaced)
+            .ok_or(WriteRefusal::NotPlaceable)?;
         let state = self
             .connections
-            .adapt(state, at, PropertySet::EMPTY, &mut read)?;
-        let stays =
-            self.support.can_stay(
-                state,
-                at,
-                |pos| {
-                    if pos == at { Ok(state) } else { read(pos) }
-                },
-            )?;
-        Ok(Placement { state, stays })
+            .adapt(state, target, PropertySet::EMPTY, &mut read)
+            .map_err(unloaded)?;
+        let stays = self
+            .support
+            .can_stay(state, target, |pos| {
+                if pos == target { Ok(state) } else { read(pos) }
+            })
+            .map_err(unloaded)?;
+        if stays {
+            Ok(Placement { target, state })
+        } else {
+            Err(WriteRefusal::Unsupported)
+        }
     }
 
     fn adapt_state(
@@ -210,6 +234,7 @@ impl SupportAndConnections {
         Self {
             support: BlockSupport::inert(definitions),
             connections: BlockConnections::inert(definitions),
+            placing: BlockPlacing::bake(definitions),
         }
     }
 }

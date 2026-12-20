@@ -7,6 +7,7 @@
 
 mod block_support;
 mod connections;
+mod placing;
 
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_core::Direction;

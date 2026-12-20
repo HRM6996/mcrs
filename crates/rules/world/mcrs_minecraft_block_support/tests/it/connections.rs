@@ -1,19 +1,26 @@
+use glam::DVec3;
 use mcrs_minecraft_collision_query::NoBodies;
+use mcrs_minecraft_collision_shape::Aabb;
+use mcrs_minecraft_entity_key::EntityUuid;
 use std::sync::LazyLock;
 
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block::definition::BlockDefinitions;
-use mcrs_minecraft_block_behaviour::{BlockFacts, WorldFacts, WorldKinds, WriteKind};
+use mcrs_minecraft_block_behaviour::{
+    BlockFacts, PlaceRequest, WorldFacts, WorldKinds, WriteId, WriteKind,
+};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
-use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
+use mcrs_minecraft_block_support::{
+    BlockConnections, BlockPlacing, BlockSupport, SupportAndConnections,
+};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, ShardId, SubTick};
 use mcrs_minecraft_registry_fixtures::{block_and_props, corpus, test_registries};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_simulation::{
-    BlockShard, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput, SectionProperties,
-    SimulatedSections, StepAt, StepOutput, StepState, UpdateRequest, step,
+    BlockShard, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput, PlaceWrite,
+    SectionProperties, SimulatedSections, StepAt, StepOutput, StepState, UpdateRequest, step,
 };
 use mcrs_minecraft_simulation_queue::{SemanticOrder, TickQueue};
 use mcrs_minecraft_volume::{Access, BlockVolume, BlockVolumeMut, Denied, Unavailable, Volume};
@@ -30,17 +37,19 @@ const NON_STRICT: BlockUpdateFlags = BlockUpdateFlags::from_bits_retain(258);
 
 const STRICT: BlockUpdateFlags = BlockUpdateFlags::from_bits_retain(818);
 
-static RULES: LazyLock<(&'static BlockDefinitions, SupportAndConnections)> = LazyLock::new(|| {
-    let defs: &'static BlockDefinitions = corpus();
-    let registries = test_registries();
-    (
-        defs,
-        SupportAndConnections {
-            support: BlockSupport::bake(defs, registries).0,
-            connections: BlockConnections::bake(defs, registries),
-        },
-    )
-});
+pub(crate) static RULES: LazyLock<(&'static BlockDefinitions, SupportAndConnections)> =
+    LazyLock::new(|| {
+        let defs: &'static BlockDefinitions = corpus();
+        let registries = test_registries();
+        (
+            defs,
+            SupportAndConnections {
+                support: BlockSupport::bake(defs, registries).0,
+                connections: BlockConnections::bake(defs, registries),
+                placing: BlockPlacing::bake(defs),
+            },
+        )
+    });
 
 struct Host(SparseVolume);
 
@@ -149,6 +158,10 @@ impl World {
     }
 
     fn step(&mut self, phase: Phase, inbound: &[Message<WorldKinds>]) {
+        self.step_with(phase, inbound, &[]);
+    }
+
+    fn step_with(&mut self, phase: Phase, inbound: &[Message<WorldKinds>], places: &[PlaceWrite]) {
         let env = Env {
             partition: ShardId(0),
             facts: &self.facts,
@@ -170,7 +183,7 @@ impl World {
             },
             &mut self.host,
             &env,
-            PhaseInput { inbound },
+            PhaseInput { inbound, places },
             &mut out,
         );
         assert!(stepped.is_ok(), "the volume owns each section: {stepped:?}");
@@ -221,22 +234,26 @@ impl World {
     }
 
     fn place(&mut self, pos: BlockPos, block: &str) {
-        let default = block_state(block);
-        let facing_north = RULES
-            .0
-            .owner(default)
-            .and_then(|entry| entry.with_text(default, "facing", "north"))
-            .unwrap_or(default);
-        let expected = self.get(pos);
-        let place = self.message(MessageBody::Set {
-            id: None,
-            kind: WriteKind::Place { expected },
-            pos,
-            state: facing_north,
-            flags: BlockUpdateFlags::ALL,
+        let write = PlaceWrite {
+            request: PlaceRequest {
+                clicked: pos,
+                face: Direction::Up,
+                cursor: [0.5, 1.0, 0.5],
+                yaw: 180.0,
+                pitch: 0.0,
+                sneaking: false,
+                held: block_state(block),
+            },
+            placer: EntityUuid::default(),
+            bounds: Aabb::new(DVec3::splat(-1000.0), DVec3::splat(-999.0)),
+        };
+        let place = self.message(MessageBody::Place {
+            id: WriteId(0),
+            clicked: pos,
+            index: 0,
             limit: CASCADE_LIMIT,
         });
-        self.step(Phase::Ingress, &[place]);
+        self.step_with(Phase::Ingress, &[place], &[write]);
     }
 
     fn wait(&mut self, ticks: u32) {
