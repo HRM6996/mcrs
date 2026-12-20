@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockStateFlags};
-use mcrs_minecraft_block_behaviour::{BlockFacts, Given, WriteKind};
+use mcrs_minecraft_block::definition::BlockDefinitions;
+use mcrs_minecraft_block_behaviour::{BlockFacts, Given, WorldFacts, WorldKinds, WriteKind};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
@@ -9,7 +9,6 @@ use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::{BlockUpdateFlags, GameTick, ShardId, SubTick};
 use mcrs_minecraft_registry_fixtures::{block_and_props, corpus, test_registries};
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_simulation::{
     BlockShard, Env, KernelConfig, Message, MessageBody, Phase, PhaseInput, SectionProperties,
     SimulatedSections, StepAt, StepOutput, StepState, UpdateRequest, step,
@@ -40,71 +39,6 @@ static RULES: LazyLock<(&'static BlockDefinitions, SupportAndConnections)> = Laz
         },
     )
 });
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TestKinds;
-
-impl Kinds for TestKinds {
-    type Block = Id<Block>;
-    type Fluid = Id<Fluid>;
-}
-
-struct Facts(&'static BlockDefinitions);
-
-impl BlockFacts<TestKinds> for Facts {
-    fn block_of(&self, state: BlockStateId) -> Id<Block> {
-        self.0.block_index(state).unwrap_or(Block::Air.id())
-    }
-
-    fn fluid_of(&self, state: BlockStateId) -> Option<Id<Fluid>> {
-        self.0
-            .state(state)
-            .fluid
-            .map(|fluid| fluid.fluid)
-            .filter(|fluid| *fluid != Fluid::Empty.id())
-    }
-
-    fn void_air(&self) -> BlockStateId {
-        self.0.default_state_of(Block::VoidAir.id())
-    }
-
-    fn is_air(&self, state: BlockStateId) -> bool {
-        self.0.state(state).flags.contains(BlockStateFlags::IS_AIR)
-    }
-
-    fn is_rail(&self, _: BlockStateId) -> bool {
-        false
-    }
-
-    fn is_redstone_wire(&self, _: BlockStateId) -> bool {
-        false
-    }
-
-    fn wire_connects(&self, _: BlockStateId, _: Direction) -> bool {
-        false
-    }
-
-    fn is_comparator(&self, _: BlockStateId) -> bool {
-        false
-    }
-
-    fn is_redstone_conductor(&self, _: BlockStateId) -> bool {
-        false
-    }
-
-    fn has_analog_output(&self, _: BlockStateId) -> bool {
-        false
-    }
-
-    fn legacy_block_of_fluid(&self, state: BlockStateId) -> BlockStateId {
-        let block = match self.fluid_of(state) {
-            Some(fluid) if fluid == Fluid::Water.id() => Block::Water,
-            Some(fluid) if fluid == Fluid::Lava.id() => Block::Lava,
-            _ => return BlockStateId::AIR,
-        };
-        self.0.default_state_of(block.id())
-    }
-}
 
 struct Host(SparseVolume);
 
@@ -175,10 +109,10 @@ enum Check<'a> {
 
 struct World {
     host: Host,
-    shard: BlockShard<TestKinds>,
+    shard: BlockShard<WorldKinds>,
     block_ticks: TickQueue<Id<Block>>,
     fluid_ticks: TickQueue<Id<Fluid>>,
-    facts: Facts,
+    facts: WorldFacts<'static>,
     config: KernelConfig,
     now: i64,
     counter: u32,
@@ -191,7 +125,7 @@ impl Default for World {
             shard: BlockShard::new(),
             block_ticks: TickQueue::new(),
             fluid_ticks: TickQueue::new(),
-            facts: Facts(RULES.0),
+            facts: WorldFacts::new(RULES.0),
             config: KernelConfig::default(),
             now: 1,
             counter: 0,
@@ -204,7 +138,7 @@ impl World {
         self.host.0.block(pos).unwrap_or(BlockStateId::AIR)
     }
 
-    fn message(&mut self, body: MessageBody<TestKinds>) -> Message<TestKinds> {
+    fn message(&mut self, body: MessageBody<WorldKinds>) -> Message<WorldKinds> {
         self.counter = self.counter.saturating_add(1);
         Message {
             stamp: SubTick::runtime(GameTick(self.now), self.counter),
@@ -212,7 +146,7 @@ impl World {
         }
     }
 
-    fn step(&mut self, phase: Phase, inbound: &[Message<TestKinds>]) {
+    fn step(&mut self, phase: Phase, inbound: &[Message<WorldKinds>]) {
         let env = Env {
             partition: ShardId(0),
             facts: &self.facts,
@@ -262,7 +196,7 @@ impl World {
         });
         let follow_up = self.message(MessageBody::Update(UpdateRequest::Around {
             source: pos,
-            block: BlockFacts::<TestKinds>::block_of(&self.facts, listed),
+            block: BlockFacts::<WorldKinds>::block_of(&self.facts, listed),
             skip: None,
         }));
         self.step(Phase::Ingress, &[set, follow_up]);

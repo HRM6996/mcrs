@@ -4543,9 +4543,13 @@ dependencies = [
 name = "mcrs_minecraft_block_behaviour"
 version = "0.5.8"
 dependencies = [
+ "mcrs_minecraft_block",
+ "mcrs_minecraft_block_key",
  "mcrs_minecraft_core",
  "mcrs_minecraft_random",
  "mcrs_minecraft_random_tick",
+ "mcrs_minecraft_registry_fixtures",
+ "mcrs_minecraft_resource_id",
  "mcrs_minecraft_scheduled_tick",
  "mcrs_minecraft_volume",
  "mcrs_voxel",
