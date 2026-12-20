@@ -156,6 +156,11 @@ materialization one owner. See the skill `bevy-ecs`.
   adds only what the server has no use for: prediction state, last-sent values,
   interface state. A system that copies a client type into a shared component is
   a defect. `mcrs_minecraft_inventory_client` follows this rule with `Slots`.
+- A component that wraps a type of a lower crate shows that the lower crate
+  lacks its `bevy` feature. Add the derive behind that feature instead.
+- Do not order a system against a set that the enclosing sets already order.
+- The local player keeps one entity across respawns. State that lasts one life
+  resets in an observer of `LocalPlayerSpawned`, never of a packet.
 - A dimension is one world. Gameplay state lives on the entities and chunks of
   that world, never in global shared mutable state, so that a later split into
   shards stays possible. What crosses between the main app
@@ -217,6 +222,9 @@ around a rule with an equivalent in disguise.
 - Never disable a check. Never add an exception or an `#[allow]` on your own.
 - When a rule and a correct design conflict, say so to the owner; do not work
   around the rule.
+- A kernel takes the derived value that it needs, such as a strength or a ramp.
+  It does not take a copy of a type of another crate. A value that modifies one
+  value travels inside the type of that value.
 
 ## Rust style and comments
 
