@@ -164,7 +164,7 @@ pub(crate) fn consume_inbound_player_spawn(
                 },
             },
         ));
-        let overridden = spawn_override.is_some();
+        let flying = spawn_override.is_some() || persistence::flying(&spawn.snapshot).0;
         enter_level_packets(
             session,
             op_level,
@@ -174,7 +174,7 @@ pub(crate) fn consume_inbound_player_spawn(
                 new_entity,
                 &spawn.snapshot,
                 &default_game_mode,
-                overridden,
+                flying,
             ),
             level.level_info(),
             |packet| {
@@ -212,11 +212,9 @@ fn join_flight(
 ) -> ClientboundPlayerAbilities {
     let mode = persistence::saved_game_mode(snapshot).unwrap_or(default_mode.0);
     let abilities = ClientboundPlayerAbilities::new(mode, flying);
-    if flying {
-        commands
-            .entity(player)
-            .insert(PlayerFlying(abilities.flying));
-    }
+    commands
+        .entity(player)
+        .insert(PlayerFlying(abilities.flying));
     abilities
 }
 
@@ -276,4 +274,189 @@ fn spawn_player_entity(
             profile,
         ))
         .id()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_app::App;
+    use bevy_ecs::message::Messages;
+    use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
+    use mcrs_minecraft_engine_dimension::WorldSave;
+    use mcrs_minecraft_engine_session::PlayerSession;
+    use mcrs_minecraft_engine_shared::{CaptureCause, PersistedRegistry};
+    use mcrs_minecraft_nbt::nbt_tag::NbtTag;
+    use mcrs_minecraft_player_file_fixtures::{temp_world_dir, test_profile};
+    use mcrs_minecraft_resource_id::Id;
+    use mcrs_minecraft_save::{player_dat_path, read_player_dat, write_player_dat};
+
+    struct Case {
+        name: &'static str,
+        default_mode: GameMode,
+        saved_mode: GameMode,
+        saved_flying: bool,
+        spawn_override: Option<DVec3>,
+        expected_flying: bool,
+    }
+
+    fn join_app(
+        dir: &std::path::Path,
+        default_mode: GameMode,
+        spawn_override: Option<DVec3>,
+    ) -> App {
+        let mut app = App::new();
+        app.add_plugins(crate::PlayerFlowPlugin)
+            .add_message::<InboundPlayerSpawn>()
+            .add_message::<OutboundPlayerPacket>()
+            .add_message::<OutboundPlayerAttached>()
+            .insert_resource(WorldSave(dir.to_owned()))
+            .insert_resource(SimulationDistance::default())
+            .insert_resource(DefaultGameMode(default_mode))
+            .insert_resource(OpList::default())
+            .insert_resource(DefaultOpLevel::default())
+            .insert_resource(GameTime::default());
+        if let Some(pos) = spawn_override {
+            app.insert_resource(SpawnOverride(pos));
+        }
+        app.world_mut().spawn((
+            Dimension,
+            OVERWORLD.to_buf(),
+            DimensionTypeId(Id::checked(0, 1).unwrap()),
+        ));
+        app
+    }
+
+    fn save_snapshot(
+        dir: &std::path::Path,
+        profile: &GameProfile,
+        registry: &PersistedRegistry,
+        saved_mode: GameMode,
+        saved_flying: bool,
+    ) -> PersistedSnapshot {
+        let mut saving = App::new();
+        saving
+            .add_plugins(persistence::PlayerPersistencePlugin)
+            .insert_resource(WorldSave(dir.to_owned()));
+        let player = saving
+            .world_mut()
+            .spawn((
+                profile.clone(),
+                Transform::default(),
+                PlayerGameMode(GameMode::Creative),
+                PlayerFlying(saved_flying),
+            ))
+            .id();
+        persistence::write_player(saving.world_mut(), player, CaptureCause::Autosave);
+        if saved_mode != GameMode::Creative {
+            let mut dat = read_player_dat(dir, profile.id).unwrap().unwrap();
+            dat.root.put("playerGameType", NbtTag::Int(saved_mode.id()));
+            write_player_dat(dir, profile.id, &dat).unwrap();
+        }
+        let dat = read_player_dat(dir, profile.id).unwrap().unwrap();
+        let path = player_dat_path(dir, profile.id);
+        let mut snapshot = PersistedSnapshot::from_dat(&dat, registry, &path).unwrap();
+        snapshot.insert_profile(profile);
+        snapshot
+    }
+
+    fn run_case(case: &Case) {
+        let dir = temp_world_dir().unwrap();
+        let profile = test_profile();
+        let mut app = join_app(&dir, case.default_mode, case.spawn_override);
+        let snapshot = save_snapshot(
+            &dir,
+            &profile,
+            app.world().resource::<PersistedRegistry>(),
+            case.saved_mode,
+            case.saved_flying,
+        );
+        app.world_mut().write_message(InboundPlayerSpawn {
+            session: PlayerSession(1),
+            snapshot,
+            dimensions: std::sync::Arc::from([OVERWORLD.to_buf()]),
+        });
+        app.update();
+
+        let packet_flying = app
+            .world()
+            .resource::<Messages<OutboundPlayerPacket>>()
+            .iter_current_update_messages()
+            .find_map(|packet| match packet.data {
+                PacketPayload::PlayerAbilities(abilities) => Some(abilities.flying),
+                _ => None,
+            });
+        assert_eq!(packet_flying, Some(case.expected_flying), "{}", case.name);
+        let entity_flying = app
+            .world_mut()
+            .query_filtered::<&PlayerFlying, With<Player>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(entity_flying.0, case.expected_flying, "{}", case.name);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cmd_gm_007_join_restores_saved_flight_clamped_by_game_mode() {
+        let cases = [
+            Case {
+                name: "creative saved flying stays flying",
+                default_mode: GameMode::Creative,
+                saved_mode: GameMode::Creative,
+                saved_flying: true,
+                spawn_override: None,
+                expected_flying: true,
+            },
+            Case {
+                name: "creative saved flying overrides survival default",
+                default_mode: GameMode::Survival,
+                saved_mode: GameMode::Creative,
+                saved_flying: true,
+                spawn_override: None,
+                expected_flying: true,
+            },
+            Case {
+                name: "creative saved grounded stays grounded",
+                default_mode: GameMode::Creative,
+                saved_mode: GameMode::Creative,
+                saved_flying: false,
+                spawn_override: None,
+                expected_flying: false,
+            },
+            Case {
+                name: "creative spawn override enables flight",
+                default_mode: GameMode::Creative,
+                saved_mode: GameMode::Creative,
+                saved_flying: false,
+                spawn_override: Some(DVec3::new(0.0, 80.0, 0.0)),
+                expected_flying: true,
+            },
+            Case {
+                name: "survival clamps saved flying to false",
+                default_mode: GameMode::Survival,
+                saved_mode: GameMode::Survival,
+                saved_flying: true,
+                spawn_override: None,
+                expected_flying: false,
+            },
+            Case {
+                name: "adventure clamps saved flying to false",
+                default_mode: GameMode::Adventure,
+                saved_mode: GameMode::Adventure,
+                saved_flying: true,
+                spawn_override: None,
+                expected_flying: false,
+            },
+            Case {
+                name: "spectator forces flying true",
+                default_mode: GameMode::Spectator,
+                saved_mode: GameMode::Spectator,
+                saved_flying: false,
+                spawn_override: None,
+                expected_flying: true,
+            },
+        ];
+        for case in &cases {
+            run_case(case);
+        }
+    }
 }
