@@ -226,7 +226,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   3. Let `dist_sq = rel_x^2 + rel_z^2` and `r_sq = r^2`.
   4. Compute `alpha = lerp(min(dist_sq / r_sq, 1.0), max_alpha, 0.5) * I`.
 - **Postconditions:** curtain opacity fades smoothly from `max_alpha * I` near the camera to
-  `0.5 * max_alpha * I` at radius `r`, and scales linearly with weather intensity.
+  `0.5 * I` at radius `r` (from `1.0 * I` to `0.5 * I` for `rain`, and from `0.8 * I` to `0.5 * I`
+  for `snow`), and scales linearly with weather intensity.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: PREC-EXP-003.
 
@@ -244,7 +245,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   2. Let `diameter = 2 * r + 1` and `area = diameter * diameter`.
   3. Let `divisor = 2` when the particle option is `decreased`, and `1` otherwise.
   4. Let `attempts = floor(0.225 * area * R * R) / divisor`.
-  5. Seed a tick generator with `t * 312987231`.
+  5. Clear `last_target` to empty and seed a tick generator with `t * 312987231`.
   6. For each attempt:
      - Draw `ox` and `oz` uniformly from `[-r, r]`.
      - Let `hpos` be the `MOTION_BLOCKING` position at `(cam_bx + ox, cam_bz + oz)`.
@@ -291,8 +292,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 ### PREC-SND-001: Ambient rain sound trigger
 
 - **Observer:** a player outdoors or beneath a roof during rain.
-- **Inputs:** `last_target` from PREC-PRT-001, camera block position `(cam_bx, cam_by, cam_bz)`,
-  the client `rain_sound_timer` counter, and the same tick generator used by PREC-PRT-001.
+- **Inputs:** `last_target` from PREC-PRT-001 (cleared at the start of each PREC-PRT-001 run),
+  camera block position `(cam_bx, cam_by, cam_bz)`, the client `rain_sound_timer` counter
+  (initialized to `0` when the client dimension loads), and the same tick generator used by
+  PREC-PRT-001.
 - **Behavior:**
   1. Run immediately after the PREC-PRT-001 loop when `last_target` exists.
   2. Draw `roll` uniformly from `{0, 1, 2}`.
@@ -303,9 +306,11 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
      - When `last_target.y > cam_by + 1` and `MOTION_BLOCKING(cam_bx, cam_bz) > cam_by`, play
        `minecraft:weather.rain.above` at volume `0.1` and pitch `0.5`.
      - Otherwise play `minecraft:weather.rain` at volume `0.2` and pitch `1.0`.
-- **Postconditions:** players under roofs hear the muffled `minecraft:weather.rain.above` sound;
-  players outdoors hear `minecraft:weather.rain`. Sound position always lies within horizontal
-  distance `r` and vertical distance `10` blocks of the camera.
+- **Postconditions:** players under roofs hear the muffled `minecraft:weather.rain.above` sound
+  only when `last_target.y > cam_by + 1` and `MOTION_BLOCKING(cam_bx, cam_bz) > cam_by`; otherwise
+  they hear `minecraft:weather.rain`. Sound position always lies within the horizontal square
+  `[-r, r] × [-r, r]` around the camera block (horizontal distance up to `r * sqrt(2)`) and at
+  vertical block Y in `[cam_by - 11, cam_by + 9]`.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: PREC-EXP-005.
 
@@ -382,8 +387,9 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Observer:** a player who listens to a lightning strike at close or long range.
 - **Inputs:** bolt `life`, bolt silent flag, and bolt position `(x, y, z)`.
 - **Behavior:**
-  1. On the client tick where `life == 2` and the bolt is not silent, play two local sounds at
-     `(x, y, z)` in category `weather` with no distance delay:
+  1. On the client tick where `life == 2` (checked before PREC-LTN-001 step 2 decrements `life` on
+     that same tick) and the bolt is not silent, play two local sounds at `(x, y, z)` in category
+     `weather` with no distance delay:
      - `minecraft:entity.lightning_bolt.thunder`: volume `10000.0`, pitch
        `0.8 + rand_float() * 0.2`.
      - `minecraft:entity.lightning_bolt.impact`: volume `2.0`, pitch
@@ -412,9 +418,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **PREC-EXP-004:** Run rain over stone, water, lava, magma block, and lit campfire across particle
   settings `all`, `decreased`, and `minimal`. Verify splash count scaling, smoke substitution, and
   `minimal` producing zero particles while keeping sound triggers.
-- **PREC-EXP-005:** Listen for weather sound events outdoors and under a roof during rain. Confirm
-  `minecraft:weather.rain` plays outdoors at volume `0.2` pitch `1.0` and
-  `minecraft:weather.rain.above` plays under cover at volume `0.1` pitch `0.5`.
+- **PREC-EXP-005:** Listen for weather sound events outdoors and under roofs of varying heights
+  during rain. Confirm `minecraft:weather.rain.above` plays at volume `0.1` pitch `0.5` only when
+  both `last_target.y > cam_by + 1` and `MOTION_BLOCKING(cam_bx, cam_bz) > cam_by`, and confirm
+  `minecraft:weather.rain` plays at volume `0.2` pitch `1.0` otherwise.
 - **PREC-EXP-006:** Summon `minecraft:lightning_bolt` at distances `10`, `40`, and `200` blocks with
   `hideLightningFlash` both off and on. Record flash count, sky brightness change, thunder and
   impact sound events, and visual culling behavior.
