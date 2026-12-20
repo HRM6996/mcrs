@@ -61,21 +61,23 @@ pub fn block_state(block: &str, properties: &[(&str, &str)]) -> BlockStateId {
         })
 }
 
-pub fn block_and_props(text: &str) -> (&str, Vec<(&str, &str)>) {
+pub fn block_and_props(text: &str) -> Option<(&str, Vec<(&str, &str)>)> {
     let Some((block, props)) = text.trim().split_once('[') else {
-        return (text.trim(), Vec::new());
+        return Some((text.trim(), Vec::new()));
     };
     let props = props
-        .trim_end_matches(']')
+        .strip_suffix(']')?
         .split(',')
-        .filter_map(|pair| pair.split_once('='))
-        .map(|(name, value)| (name.trim(), value.trim()))
-        .collect();
-    (block, props)
+        .map(|pair| {
+            let (name, value) = pair.split_once('=')?;
+            Some((name.trim(), value.trim()))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((block, props))
 }
 
 pub fn block_state_in(blocks: &BlockDefinitions, text: &str) -> Option<BlockStateId> {
-    let (name, props) = block_and_props(text);
+    let (name, props) = block_and_props(text)?;
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
     let entry = blocks.block(&format!("minecraft:{name}"))?;
     props

@@ -88,6 +88,7 @@ const WALL_RADIX: u8 = 3;
 const WALL_SIDES_TOTAL: u8 = 81;
 const WALL_STATES: u8 = WALL_SIDES_TOTAL * 2;
 const POW3: [u8; 4] = [1, 3, 9, 27];
+const HEIGHTS: [SideHeight; 3] = [SideHeight::None, SideHeight::Low, SideHeight::Tall];
 const LINE_NS: u8 = 0b0101;
 const LINE_EW: u8 = 0b1010;
 const LINE_ALL: u8 = 0b1111;
@@ -373,11 +374,9 @@ impl BlockConnections {
                 } else {
                     [Direction::North, Direction::South]
                 };
-                u8::from(
-                    sides
-                        .into_iter()
-                        .any(|dir| neighbour(at + dir.normal()).contains(Bits::WALL)),
-                )
+                let [first, second] =
+                    sides.map(|dir| neighbour(at + dir.normal()).contains(Bits::WALL));
+                u8::from(first || second)
             }
         };
         if let Some(error) = failed {
@@ -663,14 +662,25 @@ fn wall_up(code: u8, above: Bits) -> bool {
 
 fn wall_side(code: u8, i: usize) -> SideHeight {
     POW3.get(i).map_or(SideHeight::None, |pow| {
-        SideHeight::from_digit(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX)
+        HEIGHTS
+            .get(usize::from(((code % WALL_SIDES_TOTAL) / pow) % WALL_RADIX))
+            .copied()
+            .unwrap_or_default()
     })
+}
+
+fn height_digit(height: SideHeight) -> u8 {
+    HEIGHTS
+        .iter()
+        .position(|candidate| *candidate == height)
+        .and_then(|digit| u8::try_from(digit).ok())
+        .unwrap_or_default()
 }
 
 fn set_wall_side(code: u8, i: usize, v: SideHeight) -> u8 {
     POW3.get(i).map_or(code, |pow| {
-        code.wrapping_sub((wall_side(code, i) as u8).wrapping_mul(*pow))
-            .wrapping_add((v as u8).wrapping_mul(*pow))
+        code.wrapping_sub(height_digit(wall_side(code, i)).wrapping_mul(*pow))
+            .wrapping_add(height_digit(v).wrapping_mul(*pow))
     })
 }
 

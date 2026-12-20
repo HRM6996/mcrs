@@ -84,7 +84,10 @@ impl PropertySet {
 
     #[must_use]
     pub fn contains(self, index: usize) -> bool {
-        self.with(index).is_some_and(|bit| self.0 & bit.0 == bit.0)
+        u32::try_from(index)
+            .ok()
+            .and_then(|shift| self.0.checked_shr(shift))
+            .is_some_and(|rest| rest & 1 == 1)
     }
 
     #[must_use]

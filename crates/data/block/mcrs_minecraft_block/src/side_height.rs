@@ -9,21 +9,11 @@ pub enum SideHeight {
 }
 
 impl SideHeight {
-    #[must_use]
-    pub const fn name(self) -> &'static str {
+    const fn name(self) -> &'static str {
         match self {
             SideHeight::None => "none",
             SideHeight::Low => "low",
             SideHeight::Tall => "tall",
-        }
-    }
-
-    #[must_use]
-    pub const fn from_digit(digit: u8) -> SideHeight {
-        match digit {
-            1 => SideHeight::Low,
-            2 => SideHeight::Tall,
-            _ => SideHeight::None,
         }
     }
 

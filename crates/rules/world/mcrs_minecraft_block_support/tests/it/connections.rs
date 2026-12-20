@@ -314,7 +314,8 @@ fn parse_op(text: &str) -> Op<'_> {
     match verb {
         "init" => Op::Set(offset(at), rest, Vec::new()),
         "set" => {
-            let (block, props) = block_and_props(rest);
+            let (block, props) =
+                block_and_props(rest).unwrap_or_else(|| panic!("malformed block state {rest:?}"));
             Op::Set(offset(at), block, props)
         }
         "strict" => Op::Strict(offset(at), rest),
@@ -341,7 +342,8 @@ fn parse_checks(text: &str) -> Vec<Check<'_>> {
                 let (at, rest) = item
                     .split_once('=')
                     .unwrap_or_else(|| panic!("bad expectation {item}"));
-                let (block, props) = block_and_props(rest);
+                let (block, props) = block_and_props(rest)
+                    .unwrap_or_else(|| panic!("malformed block state {rest:?}"));
                 Check::Is(offset(at), block, props)
             }
         })
@@ -397,4 +399,21 @@ fn vanilla_connections_fixture_matches_specification() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+#[test]
+fn gate_reads_both_sides_when_the_first_holds_a_wall() {
+    let (defs, rules) = &*RULES;
+    let wall = super::state(defs, "cobblestone_wall");
+    for facing in ["north", "east"] {
+        let gate = super::state(defs, &format!("oak_fence_gate[facing={facing}]"));
+        let result = rules.connections.adapt(gate, P, PropertySet::EMPTY, |pos| {
+            if pos == P + Direction::West.normal() || pos == P + Direction::North.normal() {
+                Ok(wall)
+            } else {
+                Err(Unavailable::Unloaded)
+            }
+        });
+        assert_eq!(result, Err(Unavailable::Unloaded), "facing {facing}");
+    }
 }
