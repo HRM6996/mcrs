@@ -933,10 +933,6 @@ fn terrain_frame_structs_match_naga_offsets_and_sizes() {
                 ),
                 ("fog_color", mem::offset_of!(CameraUniform, fog_color)),
                 (
-                    "fog_environmental_scale",
-                    mem::offset_of!(CameraUniform, fog_environmental_scale),
-                ),
-                (
                     "fog_environmental",
                     mem::offset_of!(CameraUniform, fog_environmental),
                 ),

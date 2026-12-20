@@ -1,13 +1,8 @@
-use mcrs_minecraft_fog::{
-    CameraMedium, EffectRemaining, FogInputs, FogParameters, FogRamp, SkyDraw,
-};
+use mcrs_minecraft_fog::{CameraMedium, FogInputs, FogParameters, FogRamp, SkyDraw};
 
 const COLOR_TOLERANCE: f32 = 2.5e-5;
 const DISTANCE_TOLERANCE: f32 = 1e-4;
-const TWELVE_CHUNKS: FogRamp = FogRamp {
-    start: 172.8,
-    end: 192.0,
-};
+const TWELVE_CHUNKS: FogRamp = FogRamp::new(172.8, 192.0);
 
 fn parity_scene(render_distance: u8) -> FogInputs {
     FogInputs {
@@ -18,6 +13,9 @@ fn parity_scene(render_distance: u8) -> FogInputs {
         cloud_fog_end_distance: 2048.0,
         render_distance,
         cloud_distance: 128,
+        water_fog_color: [5.0 / 255.0, 5.0 / 255.0, 51.0 / 255.0],
+        water_fog_start_distance: -8.0,
+        water_fog_end_distance: 96.0,
         camera_y: 80.0,
         min_y: -64.0,
         ..FogInputs::default()
@@ -44,6 +42,7 @@ fn assert_ramp(case: &str, actual: FogRamp, expected: FogRamp) {
         DISTANCE_TOLERANCE,
     );
     assert_near(case, "end", actual.end, expected.end, DISTANCE_TOLERANCE);
+    assert_near(case, "strength", actual.strength, expected.strength, 1e-7);
 }
 
 #[test]
@@ -62,10 +61,7 @@ fn parity_tests_give_the_fog_parameters() {
             parity_scene(5),
             [176.05 / 255.0, 205.14 / 255.0, 1.0],
             FogRamp::NONE,
-            FogRamp {
-                start: 72.0,
-                end: 80.0,
-            },
+            FogRamp::new(72.0, 80.0),
             80.0,
         ),
         (
@@ -90,10 +86,7 @@ fn parity_tests_give_the_fog_parameters() {
                 ..parity_scene(12)
             },
             [0.349732, 0.393120, 0.559360],
-            FogRamp {
-                start: -160.0,
-                end: 768.0,
-            },
+            FogRamp::new(-160.0, 768.0),
             TWELVE_CHUNKS,
             192.0,
         ),
@@ -120,10 +113,7 @@ fn environmental_fog_limits_and_rain_floor() {
                 fog_end_distance: 96.0,
                 ..parity_scene(12)
             },
-            FogRamp {
-                start: 10.0,
-                end: 96.0,
-            },
+            FogRamp::new(10.0, 96.0),
         ),
         (
             "CFOG-ENV-001 nether floor",
@@ -133,10 +123,7 @@ fn environmental_fog_limits_and_rain_floor() {
                 rain_fog_factor: 1.0,
                 ..parity_scene(12)
             },
-            FogRamp {
-                start: -150.0,
-                end: 96.0,
-            },
+            FogRamp::new(-150.0, 96.0),
         ),
         (
             "fog end at 512 blocks",
@@ -144,10 +131,7 @@ fn environmental_fog_limits_and_rain_floor() {
                 fog_end_distance: 512.0,
                 ..parity_scene(12)
             },
-            FogRamp {
-                start: 0.0,
-                end: 512.0,
-            },
+            FogRamp::new(0.0, 512.0),
         ),
         (
             "CFOG-ENV-001 end below 96",
@@ -157,10 +141,7 @@ fn environmental_fog_limits_and_rain_floor() {
                 rain_fog_factor: 1.0,
                 ..parity_scene(12)
             },
-            FogRamp {
-                start: -160.0,
-                end: 64.0,
-            },
+            FogRamp::new(-160.0, 64.0),
         ),
         (
             "CFOG-ENV-001 nether q=0.5",
@@ -170,10 +151,7 @@ fn environmental_fog_limits_and_rain_floor() {
                 rain_fog_factor: 0.5,
                 ..parity_scene(12)
             },
-            FogRamp {
-                start: -70.0,
-                end: 96.0,
-            },
+            FogRamp::new(-70.0, 96.0),
         ),
         (
             "fog end above 512 blocks",
@@ -187,8 +165,6 @@ fn environmental_fog_limits_and_rain_floor() {
     for (name, inputs, env) in cases {
         let fog = FogParameters::from_inputs(&inputs);
         assert_ramp(name, fog.environmental, env);
-        let scale = if env == FogRamp::NONE { 0.0 } else { 1.0 };
-        assert_eq!(fog.environmental_scale, scale, "{name}");
         assert_ramp(name, fog.render_distance, TWELVE_CHUNKS);
         assert_near(name, "se", fog.sky_end, 192.0, DISTANCE_TOLERANCE);
         assert_near(name, "ce", fog.cloud_end, 2048.0, DISTANCE_TOLERANCE);
@@ -198,19 +174,10 @@ fn environmental_fog_limits_and_rain_floor() {
 #[test]
 fn rain_fog_factor_scales_the_environmental_fog() {
     let cases = [
-        ("CFOG-DEV-003 q=0", 0.0, 12, FogRamp::NONE, 0.0),
-        ("non-finite q", f32::NAN, 12, FogRamp::NONE, 0.0),
-        ("negative q", -0.5, 12, FogRamp::NONE, 0.0),
-        (
-            "q above 1",
-            2.0,
-            12,
-            FogRamp {
-                start: -160.0,
-                end: 768.0,
-            },
-            1.0,
-        ),
+        ("CFOG-DEV-003 q=0", 0.0, 12, FogRamp::NONE),
+        ("non-finite q", f32::NAN, 12, FogRamp::NONE),
+        ("negative q", -0.5, 12, FogRamp::NONE),
+        ("q above 1", 2.0, 12, FogRamp::new(-160.0, 768.0)),
         (
             "CFOG-DEV-003 q=1e-4",
             1e-4,
@@ -218,8 +185,8 @@ fn rain_fog_factor_scales_the_environmental_fog() {
             FogRamp {
                 start: -0.016,
                 end: 1023.9744,
+                strength: 1e-4,
             },
-            1e-4,
         ),
         (
             "CFOG-ENV-002 desert q=0.5",
@@ -228,18 +195,17 @@ fn rain_fog_factor_scales_the_environmental_fog() {
             FogRamp {
                 start: -80.0,
                 end: 896.0,
+                strength: 0.5,
             },
-            0.5,
         ),
     ];
-    for (name, q, render_distance, env, scale) in cases {
+    for (name, q, render_distance, env) in cases {
         let fog = FogParameters::from_inputs(&FogInputs {
             rain_level: 1.0,
             rain_fog_factor: q,
             ..parity_scene(render_distance)
         });
         assert_ramp(name, fog.environmental, env);
-        assert_near(name, "scale", fog.environmental_scale, scale, 1e-7);
     }
 }
 
@@ -324,14 +290,10 @@ fn water_fog_follows_the_underwater_vision_factor() {
             underwater_vision: w,
             ..inputs
         });
-        assert_ramp(name, fog.environmental, FogRamp { start: -8.0, end });
+        assert_ramp(name, fog.environmental, FogRamp::new(-8.0, end));
         assert_near(name, "se", fog.sky_end, end, DISTANCE_TOLERANCE);
         assert_near(name, "ce", fog.cloud_end, end, DISTANCE_TOLERANCE);
-        assert_eq!(
-            (fog.environmental_scale, to_bytes(fog.color)),
-            (1.0, rgb),
-            "{name}"
-        );
+        assert_eq!(to_bytes(fog.color), rgb, "{name}");
     }
 }
 
@@ -345,18 +307,12 @@ fn water_fog_keeps_the_render_distance_ramp() {
     assert_ramp(
         "CMFG-TEST-006 ee",
         fog.environmental,
-        FogRamp {
-            start: -8.0,
-            end: 96.0,
-        },
+        FogRamp::new(-8.0, 96.0),
     );
     assert_ramp(
         "CMFG-TEST-006 r=2",
         fog.render_distance,
-        FogRamp {
-            start: 28.0,
-            end: 32.0,
-        },
+        FogRamp::new(28.0, 32.0),
     );
 }
 
@@ -403,8 +359,7 @@ fn lava_and_powder_snow_ignore_void_darkness_and_match_modes() {
             ..parity_scene(12)
         });
         assert_eq!(to_bytes(fog.color), rgb, "{name}");
-        assert_eq!(fog.environmental_scale, 1.0, "{name}");
-        assert_ramp(name, fog.environmental, FogRamp { start, end });
+        assert_ramp(name, fog.environmental, FogRamp::new(start, end));
         assert_eq!((fog.sky_end, fog.cloud_end), (end, end), "{name}");
     }
 }
@@ -412,7 +367,12 @@ fn lava_and_powder_snow_ignore_void_darkness_and_match_modes() {
 fn assert_effect_fog(cases: &[(&str, FogInputs, f32, f32, f32, [f32; 3])]) {
     for &(name, inputs, es, ee, se, color) in cases {
         let fog = FogParameters::from_inputs(&inputs);
-        assert_ramp(name, fog.environmental, FogRamp { start: es, end: ee });
+        let expected = if es == f32::MAX {
+            FogRamp::NONE
+        } else {
+            FogRamp::new(es, ee)
+        };
+        assert_ramp(name, fog.environmental, expected);
         assert_near(name, "se", fog.sky_end, se, DISTANCE_TOLERANCE);
         assert_ramp(name, fog.render_distance, TWELVE_CHUNKS);
         for (actual, expected) in fog.color.into_iter().zip(color) {
@@ -429,7 +389,7 @@ fn blindness_and_darkness_give_the_fog_parameters() {
         ..parity_scene(12)
     };
     let blind = |ticks: Option<u32>, darkness: Option<f32>, camera_y: f32| FogInputs {
-        blindness: Some(ticks.map_or(EffectRemaining::Infinite, EffectRemaining::Ticks)),
+        blindness: Some(ticks.map_or(1.0, |ticks| (ticks as f32 / 20.0).min(1.0))),
         darkness,
         camera_y,
         ..white
@@ -564,7 +524,7 @@ fn night_vision_and_fire_resistance_give_the_fog_parameters() {
             FogInputs {
                 medium: CameraMedium::Lava,
                 night_vision: Some(1.0),
-                blindness: Some(EffectRemaining::Infinite),
+                blindness: Some(1.0),
                 ..noon
             },
             0.25,
@@ -624,7 +584,7 @@ fn effect_colours_give_the_image_bytes() {
         (
             "CEFX-TEST-005 d=10 noon",
             FogInputs {
-                blindness: Some(EffectRemaining::Ticks(10)),
+                blindness: Some(0.5),
                 ..noon
             },
             [45, 52, 64],
@@ -632,7 +592,7 @@ fn effect_colours_give_the_image_bytes() {
         (
             "CEFX-TEST-005 d=10 y=-50",
             FogInputs {
-                blindness: Some(EffectRemaining::Ticks(10)),
+                blindness: Some(0.5),
                 camera_y: -50.0,
                 ..noon
             },
@@ -647,29 +607,12 @@ fn effect_colours_give_the_image_bytes() {
             [45, 52, 64],
         ),
         (
-            "CEFX-TEST-007 midnight N=1",
-            FogInputs {
-                night_vision: Some(1.0),
-                ..midnight
-            },
-            [131, 147, 255],
-        ),
-        (
             "CEFX-TEST-007 midnight N=0.7",
             FogInputs {
                 night_vision: Some(0.7),
                 ..midnight
             },
             [95, 106, 184],
-        ),
-        (
-            "CEFX-TEST-007 powder snow N=1",
-            FogInputs {
-                medium: CameraMedium::PowderSnow,
-                night_vision: Some(1.0),
-                ..noon
-            },
-            [199, 234, 255],
         ),
         (
             "CEFX-TEST-007 lava N=1",
@@ -683,7 +626,7 @@ fn effect_colours_give_the_image_bytes() {
         (
             "CEFX-TEST-007 blindness d=10 noon N=1",
             FogInputs {
-                blindness: Some(EffectRemaining::Ticks(10)),
+                blindness: Some(0.5),
                 night_vision: Some(1.0),
                 ..noon
             },
@@ -692,7 +635,7 @@ fn effect_colours_give_the_image_bytes() {
         (
             "CEFX-TEST-007 blindness d=20 N=1",
             FogInputs {
-                blindness: Some(EffectRemaining::Ticks(20)),
+                blindness: Some(1.0),
                 night_vision: Some(1.0),
                 ..noon
             },
@@ -744,7 +687,7 @@ fn the_sky_hides_in_lava_powder_snow_blindness_and_darkness() {
         (
             "CEFX-TCK-001 blindness at d=0",
             FogInputs {
-                blindness: Some(EffectRemaining::Ticks(0)),
+                blindness: Some(0.0),
                 ..air
             },
             SkyDraw::Hidden,

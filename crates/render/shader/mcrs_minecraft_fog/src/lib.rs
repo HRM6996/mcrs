@@ -2,6 +2,4 @@
 
 mod fog_parameters;
 
-pub use fog_parameters::{
-    CameraMedium, EffectRemaining, FogInputs, FogParameters, FogRamp, SkyDraw,
-};
+pub use fog_parameters::{CameraMedium, FogInputs, FogParameters, FogRamp, SkyDraw};

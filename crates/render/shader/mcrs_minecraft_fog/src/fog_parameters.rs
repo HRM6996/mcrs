@@ -8,20 +8,16 @@ const SKY_TERM_CHUNKS: f32 = 32.0;
 const SKY_TERM_LOW_END: f32 = 0.25;
 const SKY_TERM_EXPONENT: f64 = 0.25;
 const MAX_ENVIRONMENTAL_FOG_END: f32 = 512.0;
-const DEFAULT_WATER_FOG_COLOR: [f32; 3] = [5.0 / 255.0, 5.0 / 255.0, 51.0 / 255.0];
 const LAVA_FOG_COLOR: [f32; 3] = [153.0 / 255.0, 25.0 / 255.0, 0.0];
 const POWDER_SNOW_FOG_COLOR: [f32; 3] = [159.0 / 255.0, 187.0 / 255.0, 204.0 / 255.0];
 const BLINDNESS_FOG_END: f32 = 5.0;
-const BLINDNESS_FADE_TICKS: f32 = 20.0;
 const BLINDNESS_START_FACTOR: f32 = 0.25;
 const BLINDNESS_SKY_FACTOR: f32 = 0.8;
 const DARKNESS_FOG_END: f32 = 15.0;
 const DARKNESS_START_FACTOR: f32 = 0.75;
-const FIRE_RESISTANCE_LAVA_FOG: FogRamp = FogRamp {
-    start: 0.0,
-    end: 5.0,
-};
+const FIRE_RESISTANCE_LAVA_FOG: FogRamp = FogRamp::new(0.0, 5.0);
 
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CameraMedium {
     #[default]
@@ -29,12 +25,6 @@ pub enum CameraMedium {
     Water,
     Lava,
     PowderSnow,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EffectRemaining {
-    Ticks(u32),
-    Infinite,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,7 +60,7 @@ pub struct FogInputs {
     pub camera_y: f32,
     pub min_y: f32,
     pub flat: bool,
-    pub blindness: Option<EffectRemaining>,
+    pub blindness: Option<f32>,
     pub darkness: Option<f32>,
     pub night_vision: Option<f32>,
     pub fire_resistance: bool,
@@ -90,9 +80,9 @@ impl Default for FogInputs {
             fog_end_distance: 0.0,
             sky_fog_end_distance: 0.0,
             cloud_fog_end_distance: 0.0,
-            water_fog_color: DEFAULT_WATER_FOG_COLOR,
-            water_fog_start_distance: -8.0,
-            water_fog_end_distance: 96.0,
+            water_fog_color: [0.0; 3],
+            water_fog_start_distance: 0.0,
+            water_fog_end_distance: 0.0,
             underwater_vision: 0.0,
             render_distance: 0,
             cloud_distance: 0,
@@ -115,13 +105,29 @@ impl Default for FogInputs {
 pub struct FogRamp {
     pub start: f32,
     pub end: f32,
+    pub strength: f32,
 }
 
 impl FogRamp {
     pub const NONE: Self = Self {
         start: f32::MAX,
         end: f32::MAX,
+        strength: 0.0,
     };
+
+    #[must_use]
+    pub const fn new(start: f32, end: f32) -> Self {
+        Self {
+            start,
+            end,
+            strength: 1.0,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_array(self) -> [f32; 3] {
+        [self.start, self.end, self.strength]
+    }
 }
 
 #[non_exhaustive]
@@ -129,7 +135,6 @@ impl FogRamp {
 pub struct FogParameters {
     pub color: [f32; 3],
     pub environmental: FogRamp,
-    pub environmental_scale: f32,
     pub render_distance: FogRamp,
     pub sky_end: f32,
     pub cloud_end: f32,
@@ -141,14 +146,10 @@ impl FogParameters {
     pub fn from_inputs(inputs: &FogInputs) -> Self {
         let render_end = BLOCKS_PER_CHUNK * f32::from(inputs.render_distance);
         let render_length = (render_end / 10.0).clamp(4.0, 64.0);
-        let render_distance = FogRamp {
-            start: render_end - render_length,
-            end: render_end,
-        };
+        let render_distance = FogRamp::new(render_end - render_length, render_end);
         let color = brighten(base_color(inputs), inputs);
         let Distances {
             environmental,
-            environmental_scale,
             sky_end,
             cloud_end,
         } = distances(inputs, render_end);
@@ -163,7 +164,6 @@ impl FogParameters {
         Self {
             color,
             environmental,
-            environmental_scale,
             render_distance,
             sky_end,
             cloud_end,
@@ -200,16 +200,14 @@ fn brighten(color: [f32; 3], inputs: &FogInputs) -> [f32; 3] {
 
 struct Distances {
     environmental: FogRamp,
-    environmental_scale: f32,
     sky_end: f32,
     cloud_end: f32,
 }
 
 impl Distances {
-    const fn unscaled(environmental: FogRamp, end: f32) -> Self {
+    const fn shared(environmental: FogRamp, end: f32) -> Self {
         Self {
             environmental,
-            environmental_scale: 1.0,
             sky_end: end,
             cloud_end: end,
         }
@@ -220,37 +218,25 @@ fn distances(inputs: &FogInputs, render_end: f32) -> Distances {
     match (inputs.medium, inputs.blindness, inputs.darkness) {
         (CameraMedium::Lava | CameraMedium::PowderSnow, _, _) => {
             let ramp = liquid_ramp(inputs);
-            Distances::unscaled(ramp, ramp.end)
+            Distances::shared(ramp, ramp.end)
         }
-        (_, Some(remaining), _) => {
-            let end = match remaining {
-                EffectRemaining::Infinite => BLINDNESS_FOG_END,
-                EffectRemaining::Ticks(ticks) => {
-                    let t = (ticks as f32 / BLINDNESS_FADE_TICKS).min(1.0);
-                    numeric::lerp(t, render_end, BLINDNESS_FOG_END)
-                }
-            };
-            let ramp = FogRamp {
-                start: BLINDNESS_START_FACTOR * end,
-                end,
-            };
+        (_, Some(strength), _) => {
+            let end = numeric::lerp(strength, render_end, BLINDNESS_FOG_END);
+            let ramp = FogRamp::new(BLINDNESS_START_FACTOR * end, end);
             let sky = BLINDNESS_SKY_FACTOR * end;
-            Distances::unscaled(ramp, sky)
+            Distances::shared(ramp, sky)
         }
         (_, None, Some(blend)) => {
             let end = numeric::lerp(blend, render_end, DARKNESS_FOG_END);
-            let ramp = FogRamp {
-                start: DARKNESS_START_FACTOR * end,
-                end,
-            };
-            Distances::unscaled(ramp, end)
+            let ramp = FogRamp::new(DARKNESS_START_FACTOR * end, end);
+            Distances::shared(ramp, end)
         }
         (CameraMedium::Water, None, None) => {
-            let ramp = FogRamp {
-                start: inputs.water_fog_start_distance,
-                end: inputs.water_fog_end_distance * inputs.underwater_vision.max(0.25),
-            };
-            Distances::unscaled(ramp, ramp.end)
+            let ramp = FogRamp::new(
+                inputs.water_fog_start_distance,
+                inputs.water_fog_end_distance * inputs.underwater_vision.max(0.25),
+            );
+            Distances::shared(ramp, ramp.end)
         }
         (CameraMedium::Air, None, None) => air_distances(inputs, render_end),
     }
@@ -263,18 +249,18 @@ fn air_distances(inputs: &FogInputs, render_end: f32) -> Distances {
         0.0
     };
     let unbounded = inputs.fog_end_distance > MAX_ENVIRONMENTAL_FOG_END;
-    let (env, env_scale) = if unbounded && q == 0.0 {
-        (FogRamp::NONE, 0.0)
+    let environmental = if unbounded && q == 0.0 {
+        FogRamp::NONE
     } else {
-        let start = inputs.fog_start_distance - 160.0 * q;
-        let end = (inputs.fog_end_distance - 256.0 * q).max(inputs.fog_end_distance.min(96.0));
-        let scale = if unbounded { q } else { 1.0 };
-        (FogRamp { start, end }, scale)
+        FogRamp {
+            start: inputs.fog_start_distance - 160.0 * q,
+            end: (inputs.fog_end_distance - 256.0 * q).max(inputs.fog_end_distance.min(96.0)),
+            strength: if unbounded { q } else { 1.0 },
+        }
     };
     let cloud_end = BLOCKS_PER_CHUNK * f32::from(inputs.cloud_distance);
     Distances {
-        environmental: env,
-        environmental_scale: env_scale,
+        environmental,
         sky_end: render_end.min(inputs.sky_fog_end_distance),
         cloud_end: cloud_end.min(inputs.cloud_fog_end_distance),
     }
@@ -282,21 +268,12 @@ fn air_distances(inputs: &FogInputs, render_end: f32) -> Distances {
 
 fn liquid_ramp(inputs: &FogInputs) -> FogRamp {
     if inputs.spectator {
-        return FogRamp {
-            start: -8.0,
-            end: 8.0 * f32::from(inputs.render_distance),
-        };
+        return FogRamp::new(-8.0, 8.0 * f32::from(inputs.render_distance));
     }
     match inputs.medium {
         CameraMedium::Lava if inputs.fire_resistance => FIRE_RESISTANCE_LAVA_FOG,
-        CameraMedium::Lava => FogRamp {
-            start: 0.25,
-            end: 1.0,
-        },
-        _ => FogRamp {
-            start: 0.0,
-            end: 2.0,
-        },
+        CameraMedium::Lava => FogRamp::new(0.25, 1.0),
+        _ => FogRamp::new(0.0, 2.0),
     }
 }
 
@@ -304,10 +281,7 @@ fn void_darkness(color: [f32; 3], inputs: &FogInputs) -> [f32; 3] {
     let onset = if inputs.flat { 1.0 } else { 32.0 };
     let void = ((onset + inputs.min_y - inputs.camera_y) / onset).clamp(0.0, 1.0);
     let amount = match (inputs.blindness, inputs.darkness) {
-        (Some(EffectRemaining::Infinite), _) => 1.0,
-        (Some(EffectRemaining::Ticks(ticks)), _) if ticks as f32 >= BLINDNESS_FADE_TICKS => 1.0,
-        (Some(EffectRemaining::Ticks(ticks)), _) => (ticks as f32 / BLINDNESS_FADE_TICKS).max(void),
-        (None, Some(blend)) => blend.max(void),
+        (Some(strength), _) | (None, Some(strength)) => strength.max(void),
         (None, None) => void,
     };
     if amount > 0.0 {

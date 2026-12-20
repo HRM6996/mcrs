@@ -268,9 +268,8 @@ pub(super) const CAMERA_STRUCT: StructDef = StructDef {
         field("render_distance", FieldTy::U32),
         field("raster_viewport", FieldTy::Vec2F32),
         field("fog_color", FieldTy::Vec3F32),
-        field("fog_environmental_scale", FieldTy::F32),
-        field("fog_environmental", FieldTy::Vec2F32),
-        field("fog_render_distance", FieldTy::Vec2F32),
+        field("fog_environmental", FieldTy::Vec3F32),
+        field("fog_render_distance", FieldTy::Vec3F32),
     ],
     consts: &[],
 };

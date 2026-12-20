@@ -1,5 +1,5 @@
 use crate::camera_distance::{self, NEAR_PLANE, ThirdPerson, View, VisualShapes};
-use crate::medium::{self, CameraMedium, NearPlaneFrame};
+use crate::medium::{self, NearPlaneFrame};
 use crate::underwater_vision::{
     EyeInWater, UnderwaterVisionTicks, reset_ticks_on, tick_underwater_vision,
 };
@@ -23,6 +23,7 @@ use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_entity_visual::{Living, SyncedData};
+use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_numeric::lerp;
 use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, ClientboundRespawn};
@@ -465,7 +466,7 @@ fn detect_camera_medium(
         |pos| medium::sample_cell(&blocks, &store, pos),
         |pos| medium::bottom_sturdy_at(&blocks, &store, pos),
     );
-    medium.set_if_neq(CameraMedium(detected));
+    medium.set_if_neq(detected);
 }
 
 #[cfg(test)]

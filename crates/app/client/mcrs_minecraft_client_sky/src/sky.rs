@@ -23,14 +23,14 @@ use mcrs_minecraft_environment_key::registry_keys::WorldClock as WorldClockKey;
 
 use crate::rain_fog::{RainFogFactor, smooth_rain_fog};
 use mcrs_minecraft_client_camera::{
-    CameraMedium, EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
+    EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
 };
-use mcrs_minecraft_client_mob_effect::{DarknessBlend, night_vision_strength};
+use mcrs_minecraft_client_mob_effect::DarknessBlend;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_entity_visual::ServerTicking;
-use mcrs_minecraft_fog::{CameraMedium as Medium, EffectRemaining, FogInputs, SkyDraw};
+use mcrs_minecraft_fog::{CameraMedium, FogInputs, SkyDraw};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
-use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
+use mcrs_minecraft_mob_effect::{ActiveEffects, blindness_strength, night_vision_strength};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
 use mcrs_minecraft_render_frame::CameraOrigin;
@@ -190,13 +190,13 @@ impl SkyEnvironment {
         }
     }
 
-    pub fn uniform(&self, frame: &SkyFrame, medium: Medium, drift: f32) -> SkyUniform {
+    pub fn uniform(&self, frame: &SkyFrame, medium: CameraMedium, drift: f32) -> SkyUniform {
         let color = |attribute| self.value(frame, attribute).color();
         let sunrise = color(EnvironmentAttribute::VisualSunriseSunsetColor);
         let cloud = color(EnvironmentAttribute::VisualCloudColor);
         let [occluder_low, occluder_high] = if frame.camera_below(self.min_y) {
             OCCLUDER_ANGLES_BELOW_MIN_Y
-        } else if medium == Medium::Water {
+        } else if medium == CameraMedium::Water {
             OCCLUDER_ANGLES_UNDERWATER
         } else {
             OCCLUDER_ANGLES
@@ -224,12 +224,10 @@ impl SkyEnvironment {
     }
 }
 
-    fn fog_inputs(&self, frame: &SkyFrame, view: FogView) -> FogInputs {
+    fn fog_inputs(&self, frame: &SkyFrame) -> FogInputs {
         let color = |attribute| self.value(frame, attribute).color();
         let sunrise = color(EnvironmentAttribute::VisualSunriseSunsetColor);
         FogInputs {
-            medium: view.medium,
-            spectator: view.spectator,
             fog_color: rgb(color(EnvironmentAttribute::VisualFogColor)).to_array(),
             sky_color: rgb(color(EnvironmentAttribute::VisualSkyColor)).to_array(),
             sunrise_color: rgb(sunrise).to_array(),
@@ -245,20 +243,12 @@ impl SkyEnvironment {
                 .scalar(frame, EnvironmentAttribute::VisualWaterFogStartDistance),
             water_fog_end_distance: self
                 .scalar(frame, EnvironmentAttribute::VisualWaterFogEndDistance),
-            underwater_vision: view.underwater_vision,
-            render_distance: view.render_distance,
             cloud_distance: CLOUD_DISTANCE,
-            view_east: view.view_east,
             rain_level: frame.rain,
             thunder_level: frame.thunder * frame.rain,
-            rain_fog_factor: view.rain_fog_factor,
-            camera_y: view.camera_y,
             min_y: self.min_y,
             flat: self.flat,
-            blindness: view.effects.blindness,
-            darkness: view.effects.darkness,
-            night_vision: view.effects.night_vision,
-            fire_resistance: view.effects.fire_resistance,
+            ..FogInputs::default()
         }
     }
 }
@@ -367,48 +357,6 @@ struct FrameClocks<'w> {
     fixed: Option<Res<'w, Time<Fixed>>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct FogView {
-    medium: Medium,
-    spectator: bool,
-    underwater_vision: f32,
-    render_distance: u8,
-    view_east: f32,
-    rain_fog_factor: f32,
-    camera_y: f32,
-    effects: FogEffects,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct FogEffects {
-    blindness: Option<EffectRemaining>,
-    darkness: Option<f32>,
-    night_vision: Option<f32>,
-    fire_resistance: bool,
-}
-
-impl FogEffects {
-    fn of(effects: &ActiveEffects, blend: Option<&DarknessBlend>, partial_tick: f32) -> Self {
-        let remaining = |kind| {
-            effects.get(kind).map(|effect| match effect.duration {
-                EffectDuration::Ticks(ticks) => EffectRemaining::Ticks(ticks),
-                EffectDuration::Infinite => EffectRemaining::Infinite,
-            })
-        };
-        Self {
-            blindness: remaining(MobEffect::Blindness),
-            darkness: effects
-                .get(MobEffect::Darkness)
-                .and(blend)
-                .map(|blend| blend.at(partial_tick)),
-            night_vision: effects
-                .get(MobEffect::NightVision)
-                .map(|effect| night_vision_strength(effect.duration, partial_tick)),
-            fire_resistance: effects.get(MobEffect::FireResistance).is_some(),
-        }
-    }
-}
-
 #[derive(bevy::ecs::system::SystemParam)]
 struct Viewer<'w, 's> {
     camera: Single<'w, 's, (&'static GlobalTransform, &'static CameraMedium), With<PlayerCamera>>,
@@ -437,34 +385,35 @@ impl Viewer<'_, '_> {
         camera.translation()
     }
 
-    fn view(&self, partial_tick: f32) -> FogView {
+    fn fog_inputs(&self, partial_tick: f32, environment: FogInputs) -> FogInputs {
         let (camera, medium) = *self.camera;
         let partial_tick = self
             .ticking
             .as_deref()
             .map_or(partial_tick, |ticking| ticking.partial_tick(partial_tick));
-        let (underwater, spectator, effects) = self.player.as_deref().map_or(
-            (0.0, false, FogEffects::default()),
-            |(ticks, in_water, game_mode, effects, blend)| {
-                (
-                    underwater_vision(ticks.0, **in_water),
-                    game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator),
-                    effects.map_or(FogEffects::default(), |effects| {
-                        FogEffects::of(effects, *blend, partial_tick)
-                    }),
-                )
-            },
-        );
-        FogView {
-            medium: medium.0,
-            spectator,
-            underwater_vision: underwater,
+        let mut inputs = FogInputs {
+            medium: *medium,
             render_distance: self.render_distance.0,
             view_east: camera.forward().x,
             rain_fog_factor: self.rain_fog.0,
             camera_y: camera.translation().y,
-            effects,
+            ..environment
+        };
+        if let Some((ticks, in_water, game_mode, effects, blend)) = self.player.as_deref() {
+            inputs.underwater_vision = underwater_vision(ticks.0, **in_water);
+            inputs.spectator = game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator);
+            if let Some(effects) = effects {
+                let duration = |kind| effects.get(kind).map(|effect| effect.duration);
+                inputs.blindness = duration(MobEffect::Blindness).map(blindness_strength);
+                inputs.darkness = duration(MobEffect::Darkness)
+                    .and(*blend)
+                    .map(|blend| blend.at(partial_tick));
+                inputs.night_vision = duration(MobEffect::NightVision)
+                    .map(|duration| night_vision_strength(duration, partial_tick));
+                inputs.fire_resistance = effects.get(MobEffect::FireResistance).is_some();
+            }
         }
+        inputs
     }
 }
 
@@ -512,7 +461,7 @@ fn evaluate_sky(
         *weather,
         &mut frame,
     );
-    let inputs = environment.fog_inputs(&frame, viewer.view(time.partial));
+    let inputs = viewer.fog_inputs(time.partial, environment.fog_inputs(&frame));
     let fog = frame.derive_fog(&inputs);
     let [red, green, blue] = fog.color;
     clear
@@ -521,7 +470,6 @@ fn evaluate_sky(
     world_fog.set_if_neq(WorldFog {
         color: fog.color,
         environmental: fog.environmental,
-        environmental_scale: fog.environmental_scale,
         render_distance: fog.render_distance,
     });
     let view = SkyView {
@@ -585,7 +533,7 @@ fn extract_sky(
     let sky = ExtractedSky {
         uniform: environment.uniform(
             &frame,
-            camera.single().map_or(Medium::Air, |medium| medium.0),
+            camera.single().map_or(CameraMedium::Air, |medium| *medium),
             environment.drift(&clocks),
         ),
         effects,
@@ -845,7 +793,7 @@ mod sky_regression {
         resolved
     }
 
-    fn packed(ticks: i64, camera: Vec3, medium: Medium) -> SkyUniform {
+    fn packed(ticks: i64, camera: Vec3, medium: CameraMedium) -> SkyUniform {
         let environment = overworld();
         let resolved = ticks_at(&environment.attributes, ticks);
         let mut frame = SkyFrame::default();
@@ -879,20 +827,17 @@ mod sky_regression {
             WeatherLevel::default(),
             &mut frame,
         );
-        let view = FogView {
-            medium: Medium::Air,
-            spectator: false,
-            underwater_vision: 0.0,
+        let inputs = |environment: &SkyEnvironment| FogInputs {
             render_distance: 12,
-            view_east: 0.0,
-            rain_fog_factor: 0.0,
             camera_y: -50.0,
-            effects: FogEffects::default(),
+            ..environment.fog_inputs(&frame)
         };
         environment.flat = false;
-        let normal = frame.derive_fog(&environment.fog_inputs(&frame, view));
+        let normal_inputs = inputs(&environment);
         environment.flat = true;
-        let flat = frame.derive_fog(&environment.fog_inputs(&frame, view));
+        let flat_inputs = inputs(&environment);
+        let normal = frame.derive_fog(&normal_inputs);
+        let flat = frame.derive_fog(&flat_inputs);
         let ratio = normal.color[0] / flat.color[0];
         assert!(
             (ratio - 0.19140625).abs() < 1e-4,
@@ -903,10 +848,10 @@ mod sky_regression {
     #[test]
     fn the_occluder_rises_above_the_horizon_only_from_below_the_lowest_block() {
         for (eye_y, medium, occluder) in [
-            (-64.0, Medium::Air, [-1.0, -8.0, 1.0]),
-            (-64.5, Medium::Air, [15.0, 10.0, 1.0]),
-            (-64.0, Medium::Water, [40.0, 20.0, 1.0]),
-            (-64.5, Medium::Water, [15.0, 10.0, 1.0]),
+            (-64.0, CameraMedium::Air, [-1.0, -8.0, 1.0]),
+            (-64.5, CameraMedium::Air, [15.0, 10.0, 1.0]),
+            (-64.0, CameraMedium::Water, [40.0, 20.0, 1.0]),
+            (-64.5, CameraMedium::Water, [15.0, 10.0, 1.0]),
         ] {
             let packed = packed(6000, Vec3::new(0.0, eye_y, 0.0), medium).occluder;
             assert_eq!(packed[..3], occluder, "eye at {eye_y}, {medium:?}");
@@ -915,7 +860,7 @@ mod sky_regression {
 
     #[test]
     fn the_moon_walks_its_phases_and_returns_to_the_first() {
-        let layer = |day: i64| packed(day * 24000 + 18000, Vec3::ZERO, Medium::Air).moon[0];
+        let layer = |day: i64| packed(day * 24000 + 18000, Vec3::ZERO, CameraMedium::Air).moon[0];
         assert_eq!(
             layer(0),
             1.0,

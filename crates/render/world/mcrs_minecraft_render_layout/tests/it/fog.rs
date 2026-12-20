@@ -8,7 +8,7 @@ use wgpu::{
 struct FogCase {
     offset: [f32; 3],
     environmental: [f32; 2],
-    environmental_scale: f32,
+    environmental_strength: f32,
     render_distance: [f32; 2],
     value: f32,
 }
@@ -18,14 +18,14 @@ const NO_FOG: [f32; 2] = [f32::MAX, f32::MAX];
 
 const fn fog_case(
     offset: [f32; 3],
-    environmental_scale: f32,
+    environmental_strength: f32,
     ramps: [[f32; 2]; 2],
     value: f32,
 ) -> FogCase {
     FogCase {
         offset,
         environmental: ramps[0],
-        environmental_scale,
+        environmental_strength,
         render_distance: ramps[1],
         value,
     }
@@ -61,7 +61,7 @@ const FOG_KERNEL: &str = "
 fn fog_value_kernel(@builtin(global_invocation_id) id: vec3<u32>) {
     let head = cases[id.x * 2u];
     let ramps = cases[id.x * 2u + 1u];
-    values[id.x] = fog_value(head.xyz, ramps.xy, head.w, ramps.zw);
+    values[id.x] = fog_value(head.xyz, vec3<f32>(ramps.xy, head.w), vec3<f32>(ramps.zw, 1.0));
 }
 ";
 
@@ -140,7 +140,7 @@ fn fog_values(gpu: &TestGpu) -> Vec<f32> {
                 case.offset[0],
                 case.offset[1],
                 case.offset[2],
-                case.environmental_scale,
+                case.environmental_strength,
                 case.environmental[0],
                 case.environmental[1],
                 case.render_distance[0],

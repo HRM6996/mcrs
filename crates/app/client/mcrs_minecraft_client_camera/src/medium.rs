@@ -1,16 +1,12 @@
 use crate::camera_distance::{NEAR_PLANE, block_or_air, near_plane_half_height};
 use bevy::math::{DVec3, IVec3};
-use bevy::prelude::Component;
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_fog::CameraMedium as Medium;
+use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_voxel_shape::{Aabb, FACE_MASK_EMPTY, FACE_MASK_FULL, FACE_RESOLUTION};
 use mcrs_voxel::BlockPos;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CameraMedium(pub Medium);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NearPlaneFrame {
@@ -134,9 +130,9 @@ pub(crate) fn detect_medium(
     frame: NearPlaneFrame,
     sample: impl Fn(BlockPos) -> CellSample,
     bottom_sturdy: impl Fn(BlockPos) -> bool,
-) -> Medium {
+) -> CameraMedium {
     if is_in_water(frame.position, &sample, &bottom_sturdy) {
-        return Medium::Water;
+        return CameraMedium::Water;
     }
     let h = f64::from(near_plane_half_height(f32::from(frame.option_fov_degrees)));
     let w = h * f64::from(frame.aspect_ratio);
@@ -156,14 +152,14 @@ pub(crate) fn detect_medium(
                 if point.y
                     <= f64::from(cell.y) + surface_height(cell, fluid, &sample, &bottom_sturdy)
                 {
-                    return Medium::Lava;
+                    return CameraMedium::Lava;
                 }
             }
-            _ if s.powder_snow => return Medium::PowderSnow,
+            _ if s.powder_snow => return CameraMedium::PowderSnow,
             _ => {}
         }
     }
-    Medium::Air
+    CameraMedium::Air
 }
 
 #[cfg(test)]
@@ -200,15 +196,15 @@ mod tests {
                 water_snow,
                 none
             ),
-            Medium::Water
+            CameraMedium::Water
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, surface, 0.5)), water_snow, none),
-            Medium::Air
+            CameraMedium::Air
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, surface + 0.1, 0.5)), water_snow, none),
-            Medium::PowderSnow
+            CameraMedium::PowderSnow
         );
 
         let lava_cap = |p: BlockPos| CellSample {
@@ -222,15 +218,15 @@ mod tests {
         let cap = |p: BlockPos| p == BlockPos::new(0, 11, 0);
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 11.0, 0.5)), lava_cap, cap),
-            Medium::Lava
+            CameraMedium::Lava
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 11.05, 0.5)), lava_cap, cap),
-            Medium::Air
+            CameraMedium::Air
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 10.95, 0.5)), lava_cap, none),
-            Medium::Air
+            CameraMedium::Air
         );
 
         let water_below_corner = |p: BlockPos| CellSample {
@@ -247,7 +243,7 @@ mod tests {
                 water_below_corner,
                 none
             ),
-            Medium::Air
+            CameraMedium::Air
         );
 
         let snow_before_lava = |p: BlockPos| CellSample {
@@ -260,7 +256,7 @@ mod tests {
         };
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 10.5, 0.99)), snow_before_lava, none),
-            Medium::PowderSnow
+            CameraMedium::PowderSnow
         );
 
         assert!(bottom_face_full(&[

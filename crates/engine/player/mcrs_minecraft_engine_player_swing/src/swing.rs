@@ -18,8 +18,6 @@ use mcrs_minecraft_protocol_field::SwingAnimationKind;
 use mcrs_minecraft_replication::SwingRecipients;
 use mcrs_minecraft_swing::{SwingModifiers, SwingTracker};
 
-use mcrs_minecraft_engine_player_state::LoadedClientTickSet;
-
 const DEFAULT_DURATION: i32 = 6;
 
 pub struct PlayerSwingPlugin;
@@ -34,9 +32,7 @@ impl Plugin for PlayerSwingPlugin {
             FixedUpdate,
             (
                 (TickSet::ClientInput, TickSet::Simulate, TickSet::Project).chain(),
-                SwingSimulateSet
-                    .in_set(TickSet::Simulate)
-                    .after(LoadedClientTickSet),
+                SwingSimulateSet.in_set(TickSet::Simulate),
             ),
         );
         app.add_systems(
