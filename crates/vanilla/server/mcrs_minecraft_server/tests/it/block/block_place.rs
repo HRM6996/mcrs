@@ -85,6 +85,7 @@ fn placing_app() -> App {
     let mut app = host_app::make_host_app();
     app.insert_resource(stone_items());
     app.add_plugins((
+        VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
         VanillaBlockPlacePlugin,

@@ -4,8 +4,8 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::schedule::common_conditions::on_message;
+use bevy_ecs::schedule::common_conditions::{on_message, resource_exists};
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_behaviour::BlockBehaviour;
@@ -75,7 +75,10 @@ impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin
                 FixedUpdate,
                 (
                     place_blocks::<B>
-                        .run_if(on_message::<UseItemOnRequest>)
+                        .run_if(
+                            on_message::<UseItemOnRequest>
+                                .and_then(resource_exists::<BlockRules<B>>),
+                        )
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
                     pick_blocks
@@ -123,7 +126,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
     stacks: Stacks,
     world: WorldView,
     definitions: Option<Res<Blocks>>,
-    rules: Option<Res<BlockRules<B>>>,
+    rules: Res<BlockRules<B>>,
     items: Option<Res<Items>>,
     adventure: AdventureRules,
     mut packets: MessageWriter<OutboundPlayerPacket>,
@@ -232,9 +235,6 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
                 let resolve = |pos, state| {
                     let mut read = |at| block_at(&writes, at);
-                    let Some(rules) = rules.as_deref() else {
-                        return Some(state);
-                    };
                     let state = rules.0.placement_state(state, pos, &mut read)?;
                     rules.0.can_place(state, pos, &mut read).then_some(state)
                 };

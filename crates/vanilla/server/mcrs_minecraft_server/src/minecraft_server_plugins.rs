@@ -1,11 +1,11 @@
 use std::num::NonZeroUsize;
 
+use crate::vanilla_blocks::VanillaRules;
 use crate::{
     GeneratorOrderPlugin, VanillaBlocksPlugin, VanillaFallingBlockPlugin, VanillaItemEntityPlugin,
 };
 
 use bevy_app::{App, Plugin, PluginGroup, PluginGroupBuilder};
-use mcrs_minecraft_block_support::SupportAndConnections;
 use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_datapack::REPOSITORY_PACKS;
 use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
@@ -195,7 +195,7 @@ pub struct VanillaBlockPlacePlugin;
 
 impl Plugin for VanillaBlockPlacePlugin {
     fn build(&self, app: &mut App) {
-        app.add_dimension_plugin(BlockPlacePlugin::<SupportAndConnections>::default());
+        app.add_dimension_plugin(BlockPlacePlugin::<VanillaRules>::default());
     }
 }
 

@@ -1,33 +1,34 @@
-use std::marker::PhantomData;
 use std::mem;
 use std::num::NonZeroUsize;
 
-use bevy_app::{App, FixedPostUpdate, FixedUpdate, Plugin, SubApp};
+use bevy_app::{App, FixedFirst, FixedPostUpdate, FixedUpdate, Plugin, SubApp};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::prelude::{Query, With};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::common_conditions::{not, on_message, resource_exists};
+use bevy_ecs::schedule::common_conditions::{not, on_message, resource_changed, resource_exists};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition, SystemSet};
-use bevy_ecs::system::{Local, Res, ResMut, SystemParam};
+use bevy_ecs::system::{Commands, Local, Res, ResMut, SystemParam};
 use bevy_ecs::world::World;
 use bevy_tasks::{ComputeTaskPool, ParallelSliceMut, TaskPool};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_behaviour::BlockBehaviour;
 use mcrs_minecraft_block_key::block_keys::Block;
+use mcrs_minecraft_core::Versioned;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
-use mcrs_minecraft_engine_block_update as block_update;
 use mcrs_minecraft_engine_block_update::{
     BlockBroken, BlockDrops, BlockPlaced, BlockSetRequest, DroppingBlock, ItemDropped, NoBlockLoot,
     VoxelUpdateSet, WriteKind,
 };
 use mcrs_minecraft_engine_column_lifecycle::SectionSimulation;
 use mcrs_minecraft_engine_dimension::{Dimension, GameRules};
+use mcrs_minecraft_engine_registries::RegistrySnapshot;
 use mcrs_minecraft_engine_section::{
     RandomListing, RandomTickIndex, SectionIndex, WorldView, WorldViewMut,
 };
 use mcrs_minecraft_engine_tick::{GamePause, TickSet, TickState};
 use mcrs_minecraft_item_stack::ItemStack;
+use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_numeric::Divisor;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundBlockEvent;
@@ -36,6 +37,7 @@ use mcrs_minecraft_random_tick::{
     BlockUpdateFlags, Footprints, GameTick, RandomPicks, RandomTickTable, Serial, ShardId, Spread,
     StreamSeed, SubTick,
 };
+use mcrs_minecraft_registries::{CurrentRegistries, Registries};
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_simulation::{
@@ -81,18 +83,39 @@ pub struct DimensionBlockRules(pub fn(&mut SubApp));
 impl Default for DimensionBlockRules {
     fn default() -> Self {
         Self(|sub_app| {
-            sub_app.insert_resource(BlockRules(InertBlocks));
-            sub_app.insert_resource(BlockDropRules(InertBlocks));
-            sub_app.add_plugins(BlockSimulationPlugin::<InertBlocks, InertBlocks>::default());
+            sub_app.add_plugins(BlockSimulationPlugin::new(BlockRulesBake::INERT));
         })
     }
 }
 
-pub struct BlockSimulationPlugin<B, D>(PhantomData<fn() -> (B, D)>);
+#[derive(Resource)]
+pub struct BlockRulesBake<B: 'static, D: BlockDrops + 'static> {
+    pub rules: fn(&Blocks, &Registries) -> B,
+    pub drops: fn(&Blocks, &Registries, &ItemTable) -> Option<(D, D::Loot)>,
+}
 
-impl<B, D> Default for BlockSimulationPlugin<B, D> {
-    fn default() -> Self {
-        Self(PhantomData)
+impl<B, D: BlockDrops> Clone for BlockRulesBake<B, D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<B, D: BlockDrops> Copy for BlockRulesBake<B, D> {}
+
+impl BlockRulesBake<InertBlocks, InertBlocks> {
+    pub const INERT: Self = Self {
+        rules: |_, _| InertBlocks,
+        drops: |_, _, _| Some((InertBlocks, NoBlockLoot)),
+    };
+}
+
+pub struct BlockSimulationPlugin<B: 'static, D: BlockDrops + 'static> {
+    bake: BlockRulesBake<B, D>,
+}
+
+impl<B, D: BlockDrops> BlockSimulationPlugin<B, D> {
+    pub fn new(bake: BlockRulesBake<B, D>) -> Self {
+        Self { bake }
     }
 }
 
@@ -101,10 +124,11 @@ pub struct BlockSimulationSet;
 
 impl<B, D> Plugin for BlockSimulationPlugin<B, D>
 where
-    B: BlockBehaviour<WorldKinds> + Send + 'static,
+    B: BlockBehaviour<WorldKinds> + Send + Sync + 'static,
     D: BlockDrops + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
+        app.insert_resource(self.bake);
         app.init_resource::<NoBlockLoot>();
         app.init_resource::<BlockSimulationConfig>();
         app.init_resource::<BlockSimulation>();
@@ -115,15 +139,20 @@ where
         app.add_message::<ItemDropped>();
         app.add_message::<BlockBroken>();
         app.add_systems(
+            FixedFirst,
+            rebuild_block_rules::<B, D>.run_if(resource_changed::<Versioned<RegistrySnapshot>>),
+        );
+        app.add_systems(
             FixedUpdate,
             (
                 index_random_ticks::<B>.run_if(
                     resource_exists::<Blocks>
                         .and_then(resource_exists::<BlockRules<B>>)
-                        .and_then(not(resource_exists::<RandomTickIndex>)),
+                        .and_then(resource_changed::<BlockRules<B>>),
                 ),
                 drop_broken_blocks::<D>.run_if(on_message::<BlockBroken>),
-                run_block_simulation::<B, D>,
+                run_block_simulation::<B, D>
+                    .run_if(resource_exists::<Blocks>.and_then(resource_exists::<BlockRules<B>>)),
             )
                 .chain()
                 .in_set(BlockSimulationSet),
@@ -168,8 +197,8 @@ pub struct BlockSimulation {
 struct Kernel<'w, B: BlockBehaviour<WorldKinds> + Send + 'static> {
     simulation: ResMut<'w, BlockSimulation>,
     scheduled: ResMut<'w, ScheduledTicks>,
-    rules: Option<Res<'w, BlockRules<B>>>,
-    definitions: Option<Res<'w, Blocks>>,
+    rules: Res<'w, BlockRules<B>>,
+    definitions: Res<'w, Blocks>,
     time: Res<'w, GameTime>,
     config: Res<'w, BlockSimulationConfig>,
 }
@@ -259,13 +288,6 @@ impl DropOutlet<'_> {
 #[cfg_attr(
     mcrs_lint,
     expect(
-        mcrs::ungated_system,
-        reason = "advances the scheduled and random block ticks of every loaded column each tick"
-    )
-)]
-#[cfg_attr(
-    mcrs_lint,
-    expect(
         mcrs::alloc_in_tick,
         reason = "the broadcast marks allocate only for a section whose blocks change in this tick: the block update entries, and the simulation shard steps that grow their scheduling queues in the simulation crate, and the update entries move into the outbound packet"
     )
@@ -296,24 +318,7 @@ fn run_block_simulation<B, D>(
         requests.clear();
         return;
     };
-    let (Some(definitions), Some(rules)) = (kernel.definitions.as_deref(), kernel.rules.as_deref())
-    else {
-        for request in requests.read() {
-            block_update::apply_write(&mut blocks, &mut placed, request);
-            if request.flags.contains(BlockUpdateFlags::CLIENTS) {
-                outlets.marks.mark(request.pos);
-            }
-        }
-        if !random.paused()
-            && let Some(view) = blocks.get_mut(dimension)
-        {
-            let streams = outlets.streams.get(dimension).ok();
-            outlets
-                .marks
-                .broadcast(&view, streams, &mut outlets.changes);
-        }
-        return;
-    };
+    let (definitions, rules) = (&*kernel.definitions, &*kernel.rules);
     let now = GameTick(kernel.time.0);
     let partition = ShardId(0);
     let simulation = &mut *kernel.simulation;
@@ -507,6 +512,29 @@ fn run_block_simulation<B, D>(
     simulation.inbound = inbound;
 }
 
+fn rebuild_block_rules<B, D>(
+    bake: Res<BlockRulesBake<B, D>>,
+    blocks: Option<Res<Blocks>>,
+    registries: Option<Res<CurrentRegistries>>,
+    items: Option<Res<ItemTable>>,
+    mut commands: Commands,
+) where
+    B: Send + Sync + 'static,
+    D: BlockDrops + Send + Sync + 'static,
+{
+    let (Some(blocks), Some(registries)) = (blocks, registries) else {
+        return;
+    };
+    commands.insert_resource(BlockRules((bake.rules)(&blocks, &registries)));
+    let Some(items) = items else {
+        return;
+    };
+    if let Some((drops, loot)) = (bake.drops)(&blocks, &registries, &items) {
+        commands.insert_resource(loot);
+        commands.insert_resource(BlockDropRules(drops));
+    }
+}
+
 fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
     mut harvests: MessageReader<BlockBroken>,
     world: WorldView,
@@ -581,7 +609,7 @@ fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
     mcrs_lint,
     expect(
         mcrs::missed_set_if_neq,
-        reason = "runs once, because its run condition stops it as soon as the index exists"
+        reason = "runs once for each rebuild of the block rules, because its run condition stops it until they change"
     )
 )]
 #[cfg_attr(

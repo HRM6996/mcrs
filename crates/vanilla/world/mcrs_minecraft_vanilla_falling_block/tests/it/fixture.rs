@@ -19,7 +19,9 @@ use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_collision_table::collision_table;
 use mcrs_minecraft_engine_block::InertBlocks;
-use mcrs_minecraft_engine_block::{BlockDropRules, BlockRules, BlockSimulationPlugin};
+use mcrs_minecraft_engine_block::{
+    BlockDropRules, BlockRules, BlockRulesBake, BlockSimulationPlugin,
+};
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
 use mcrs_minecraft_engine_dimension::{
     CellEntityIds, Dimension, DimensionTypeConfig, EntityIdRange,
@@ -124,7 +126,7 @@ pub fn app(settings: Settings) -> App {
         EntityMotionPlugin,
         EntityMotionReplicationPlugin,
         ItemEntityPlugin,
-        BlockSimulationPlugin::<InertBlocks, InertBlocks>::default(),
+        BlockSimulationPlugin::new(BlockRulesBake::INERT),
         FallingBlockPlugin {
             settings,
             concrete_pairs: vec![PackConcretePairs {
