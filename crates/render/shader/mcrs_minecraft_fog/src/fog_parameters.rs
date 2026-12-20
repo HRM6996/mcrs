@@ -19,94 +19,10 @@ pub enum CameraMedium {
     PowderSnow,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CameraSubject {
-    #[default]
-    LocalPlayer,
-    OtherEntity,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RainFog(f32);
-
-impl RainFog {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self(0.0)
-    }
-
-    #[must_use]
-    pub const fn factor(self) -> f32 {
-        self.0
-    }
-
-    pub fn step(&mut self, rain: f32, sky_light: u8, precipitation: bool, dt_ticks: f32) -> f32 {
-        let sky = ((f32::from(sky_light.min(15)) - 8.0) / 7.0).clamp(0.0, 1.0);
-        let biome = if precipitation { 1.0 } else { 0.5 };
-        let target = rain * sky * biome;
-        self.0 += (target - self.0) * (0.2 * dt_ticks).clamp(0.0, 1.0);
-        if target == 0.0 && self.0 < 1e-4 {
-            self.0 = 0.0;
-        }
-        self.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UnderwaterVision(u16);
-
-impl UnderwaterVision {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self(0)
-    }
-
-    #[must_use]
-    pub const fn with_timer(timer: u16) -> Self {
-        Self(if timer > 600 { 600 } else { timer })
-    }
-
-    #[must_use]
-    pub const fn timer(self) -> u16 {
-        self.0
-    }
-
-    pub fn tick(&mut self, eye_in_water: bool, spectator: bool) {
-        if eye_in_water {
-            self.0 = self
-                .0
-                .saturating_add(if spectator { 10 } else { 1 })
-                .min(600);
-        } else {
-            self.0 = self.0.saturating_sub(10);
-        }
-    }
-
-    #[must_use]
-    pub fn factor(self, eye_in_water: bool) -> f32 {
-        if !eye_in_water {
-            return 0.0;
-        }
-        if self.0 >= 600 {
-            return 1.0;
-        }
-        let ticks = f32::from(self.0);
-        let a = (ticks / 100.0).clamp(0.0, 1.0);
-        let b = if self.0 < 100 {
-            0.0
-        } else {
-            ((ticks - 100.0) / 500.0).clamp(0.0, 1.0)
-        };
-        a * 0.6 + b * (1.0 - 0.6)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FogInputs {
     pub medium: CameraMedium,
-    pub camera_subject: CameraSubject,
     pub spectator: bool,
-    pub fire_resistance: bool,
     pub fog_color: [f32; 3],
     pub sky_color: [f32; 3],
     pub sunrise_color: [f32; 3],
@@ -135,9 +51,7 @@ impl Default for FogInputs {
     fn default() -> Self {
         Self {
             medium: CameraMedium::Air,
-            camera_subject: CameraSubject::LocalPlayer,
             spectator: false,
-            fire_resistance: false,
             fog_color: [0.0; 3],
             sky_color: [0.0; 3],
             sunrise_color: [0.0; 3],
@@ -207,13 +121,9 @@ impl FogParameters {
                 (POWDER_SNOW_FOG_COLOR, ramp, 1.0, ramp.end, ramp.end)
             }
             CameraMedium::Water => {
-                let scale = match inputs.camera_subject {
-                    CameraSubject::LocalPlayer => inputs.underwater_vision.max(0.25),
-                    CameraSubject::OtherEntity => 1.0,
-                };
                 let ramp = FogRamp {
                     start: inputs.water_fog_start_distance,
-                    end: inputs.water_fog_end_distance * scale,
+                    end: inputs.water_fog_end_distance * inputs.underwater_vision.max(0.25),
                 };
                 (water_color(inputs), ramp, 1.0, ramp.end, ramp.end)
             }
@@ -259,22 +169,6 @@ impl FogParameters {
     }
 }
 
-#[must_use]
-pub fn ramp(distance: f32, start: f32, end: f32) -> f32 {
-    if distance <= start {
-        0.0
-    } else if distance >= end {
-        1.0
-    } else {
-        (distance - start) / (end - start)
-    }
-}
-
-#[must_use]
-pub fn fog_value(ds: f32, dc: f32, env: FogRamp, env_scale: f32, render: FogRamp) -> f32 {
-    (ramp(ds, env.start, env.end) * env_scale).max(ramp(dc, render.start, render.end))
-}
-
 fn liquid_ramp(inputs: &FogInputs, medium: CameraMedium) -> FogRamp {
     if inputs.spectator {
         return FogRamp {
@@ -283,10 +177,6 @@ fn liquid_ramp(inputs: &FogInputs, medium: CameraMedium) -> FogRamp {
         };
     }
     match medium {
-        CameraMedium::Lava if inputs.fire_resistance => FogRamp {
-            start: 0.0,
-            end: 5.0,
-        },
         CameraMedium::Lava => FogRamp {
             start: 0.25,
             end: 1.0,
@@ -311,10 +201,7 @@ fn void_darkness(color: [f32; 3], inputs: &FogInputs) -> [f32; 3] {
 
 fn water_color(inputs: &FogInputs) -> [f32; 3] {
     let rgb = void_darkness(inputs.water_fog_color, inputs);
-    let brighten = match inputs.camera_subject {
-        CameraSubject::LocalPlayer => inputs.underwater_vision,
-        CameraSubject::OtherEntity => 1.0,
-    };
+    let brighten = inputs.underwater_vision;
     let max = rgb[0].max(rgb[1]).max(rgb[2]);
     if max > 0.0 {
         let scale = 1.0 / max;

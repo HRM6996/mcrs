@@ -1,7 +1,4 @@
-use mcrs_minecraft_fog::{
-    CameraMedium, CameraSubject, FogInputs, FogParameters, FogRamp, RainFog, UnderwaterVision,
-    fog_value, ramp,
-};
+use mcrs_minecraft_fog::{CameraMedium, FogInputs, FogParameters, FogRamp};
 
 const COLOR_TOLERANCE: f32 = 2.5e-5;
 const DISTANCE_TOLERANCE: f32 = 1e-4;
@@ -164,6 +161,19 @@ fn environmental_fog_limits_and_rain_floor() {
             },
         ),
         (
+            "CFOG-ENV-001 nether q=0.5",
+            FogInputs {
+                fog_start_distance: 10.0,
+                fog_end_distance: 96.0,
+                rain_fog_factor: 0.5,
+                ..parity_scene(12)
+            },
+            FogRamp {
+                start: -70.0,
+                end: 96.0,
+            },
+        ),
+        (
             "fog end above 512 blocks",
             FogInputs {
                 fog_end_distance: 512.1,
@@ -175,6 +185,8 @@ fn environmental_fog_limits_and_rain_floor() {
     for (name, inputs, env) in cases {
         let fog = FogParameters::from_inputs(&inputs);
         assert_ramp(name, fog.environmental, env);
+        let scale = if env == FogRamp::NONE { 0.0 } else { 1.0 };
+        assert_eq!(fog.environmental_scale, scale, "{name}");
         assert_ramp(name, fog.render_distance, TWELVE_CHUNKS);
         assert_near(name, "se", fog.sky_end, 192.0, DISTANCE_TOLERANCE);
         assert_near(name, "ce", fog.cloud_end, 2048.0, DISTANCE_TOLERANCE);
@@ -182,169 +194,50 @@ fn environmental_fog_limits_and_rain_floor() {
 }
 
 #[test]
-fn partial_rain_fog_scaling_and_sanitization() {
-    let zero = FogParameters::from_inputs(&FogInputs {
-        rain_fog_factor: 0.0,
-        ..parity_scene(12)
-    });
-    assert_ramp("CFOG-DEV-003 zero q", zero.environmental, FogRamp::NONE);
-    assert_eq!(zero.environmental_scale, 0.0);
-    let nan = FogParameters::from_inputs(&FogInputs {
-        rain_fog_factor: f32::NAN,
-        ..parity_scene(12)
-    });
-    assert_ramp("CFOG-DEV-003 nan q", nan.environmental, FogRamp::NONE);
-    assert_eq!(nan.environmental_scale, 0.0);
-    let neg = FogParameters::from_inputs(&FogInputs {
-        rain_fog_factor: -0.5,
-        ..parity_scene(12)
-    });
-    assert_ramp("CFOG-DEV-003 neg q", neg.environmental, FogRamp::NONE);
-    assert_eq!(neg.environmental_scale, 0.0);
-    let over = FogParameters::from_inputs(&FogInputs {
-        rain_fog_factor: 2.0,
-        ..parity_scene(12)
-    });
-    assert_ramp(
-        "CFOG-DEV-003 clamped q=1",
-        over.environmental,
-        FogRamp {
-            start: -160.0,
-            end: 768.0,
-        },
-    );
-    assert_eq!(over.environmental_scale, 1.0);
-}
-
-#[test]
-fn partial_rain_fog_scales_ramp_without_overshoot() {
-    let tiny = FogParameters::from_inputs(&FogInputs {
-        rain_level: 1e-4,
-        rain_fog_factor: 1e-4,
-        ..parity_scene(12)
-    });
-    assert_near(
-        "CFOG-DEV-003 tiny q",
-        "ve",
-        fog_value(
-            512.0,
-            0.0,
-            tiny.environmental,
-            tiny.environmental_scale,
-            FogRamp::NONE,
+fn rain_fog_factor_scales_the_environmental_fog() {
+    let cases = [
+        ("CFOG-DEV-003 q=0", 0.0, 12, FogRamp::NONE, 0.0),
+        ("non-finite q", f32::NAN, 12, FogRamp::NONE, 0.0),
+        ("negative q", -0.5, 12, FogRamp::NONE, 0.0),
+        (
+            "q above 1",
+            2.0,
+            12,
+            FogRamp {
+                start: -160.0,
+                end: 768.0,
+            },
+            1.0,
         ),
-        1e-4 * ramp(512.0, -0.016, 1023.9744),
-        1e-6,
-    );
-    let desert = FogParameters::from_inputs(&FogInputs {
-        rain_level: 1.0,
-        rain_fog_factor: 0.5,
-        ..parity_scene(96)
-    });
-    assert_ramp(
-        "CFOG-ENV-002 desert q=0.5 ramp",
-        desert.environmental,
-        FogRamp {
-            start: -80.0,
-            end: 896.0,
-        },
-    );
-    assert_eq!(desert.environmental_scale, 0.5);
-    assert_near(
-        "CFOG-ENV-002 desert q=0.5 d=20",
-        "ve",
-        fog_value(
-            20.0,
-            20.0,
-            desert.environmental,
-            desert.environmental_scale,
-            desert.render_distance,
+        (
+            "CFOG-DEV-003 q=1e-4",
+            1e-4,
+            12,
+            FogRamp {
+                start: -0.016,
+                end: 1023.9744,
+            },
+            1e-4,
         ),
-        0.5 * ramp(20.0, -80.0, 896.0),
-        DISTANCE_TOLERANCE,
-    );
-    assert_near(
-        "CFOG-ENV-002 desert q=0.5 d=1200 cap",
-        "ve",
-        fog_value(
-            1200.0,
-            1200.0,
-            desert.environmental,
-            desert.environmental_scale,
-            desert.render_distance,
+        (
+            "CFOG-ENV-002 desert q=0.5",
+            0.5,
+            96,
+            FogRamp {
+                start: -80.0,
+                end: 896.0,
+            },
+            0.5,
         ),
-        0.5,
-        DISTANCE_TOLERANCE,
-    );
-    let dense_half = FogParameters::from_inputs(&FogInputs {
-        fog_start_distance: 10.0,
-        fog_end_distance: 96.0,
-        rain_fog_factor: 0.5,
-        ..parity_scene(12)
-    });
-    assert_ramp(
-        "CFOG-ENV-001 E<=512 q=0.5 unscaled",
-        dense_half.environmental,
-        FogRamp {
-            start: -70.0,
-            end: 96.0,
-        },
-    );
-    assert_eq!(dense_half.environmental_scale, 1.0);
-}
-
-#[test]
-fn equal_distance_rain_fog_scales_continuously() {
-    for q in [0.0_f32, 0.0001, 0.5, 1.0] {
+    ];
+    for (name, q, render_distance, env, scale) in cases {
         let fog = FogParameters::from_inputs(&FogInputs {
-            fog_start_distance: 1024.0,
-            fog_end_distance: 1024.0,
+            rain_level: 1.0,
             rain_fog_factor: q,
-            ..parity_scene(96)
+            ..parity_scene(render_distance)
         });
-        assert_near(
-            "equal-distance step ramp",
-            "v",
-            fog_value(
-                1100.0,
-                1100.0,
-                fog.environmental,
-                fog.environmental_scale,
-                fog.render_distance,
-            ),
-            q,
-            1e-6,
-        );
-    }
-}
-
-#[test]
-fn rain_fog_values_match_parity_test_four() {
-    let rain = FogParameters::from_inputs(&FogInputs {
-        rain_level: 1.0,
-        rain_fog_factor: 1.0,
-        ..parity_scene(12)
-    });
-    for ((dx, dy, dz), expected) in [
-        ((0.0_f32, 0.0_f32, 10.0_f32), 0.183190),
-        ((100.0, -20.0, 50.0), 0.294804),
-        ((180.0, 0.0, 0.0), 0.375),
-    ] {
-        let ds = (dx * dx + dy * dy + dz * dz).sqrt();
-        let dc = (dx * dx + dz * dz).sqrt().max(dy.abs());
-        assert_near(
-            "CFOG-TEST-004",
-            "v",
-            fog_value(
-                ds,
-                dc,
-                rain.environmental,
-                rain.environmental_scale,
-                rain.render_distance,
-            ),
-            expected,
-            DISTANCE_TOLERANCE,
-        );
+        assert_ramp(name, fog.environmental, env);
+        assert_near(name, "scale", fog.environmental_scale, scale, 1e-7);
     }
 }
 
@@ -373,48 +266,7 @@ fn sunrise_color_shows_toward_the_sun_from_four_chunks() {
 }
 
 #[test]
-fn rain_fog_factor_and_void_darkness_match_spec() {
-    let mut single = RainFog::new();
-    assert_near(
-        "CFOG-ENV-002 single tick",
-        "q",
-        single.step(1.0, 15, true, 1.0),
-        0.2,
-        DISTANCE_TOLERANCE,
-    );
-    let mut mid_light = RainFog::new();
-    assert_near(
-        "CFOG-ENV-002 light 11",
-        "q",
-        mid_light.step(1.0, 11, true, 1.0),
-        0.2 * (3.0 / 7.0),
-        DISTANCE_TOLERANCE,
-    );
-    let mut rain = RainFog::new();
-    assert_eq!(rain.step(1.0, 8, true, 1.0), 0.0);
-    assert_near(
-        "CFOG-ENV-002 dry",
-        "q",
-        rain.step(1.0, 15, false, 10.0),
-        0.5,
-        DISTANCE_TOLERANCE,
-    );
-    assert_near(
-        "CFOG-ENV-002 clamp",
-        "q",
-        rain.step(0.0, 15, true, 10.0),
-        0.0,
-        DISTANCE_TOLERANCE,
-    );
-    for _ in 0..20 {
-        rain.step(1.0, 15, true, 1.0);
-    }
-    assert!(rain.factor() > 0.98 && rain.factor() <= 1.0);
-    for _ in 0..50 {
-        rain.step(0.0, 15, true, 1.0);
-    }
-    assert_eq!(rain.factor(), 0.0);
-
+fn void_darkness_scales_the_air_fog_colour() {
     for (name, camera_y, flat, factor) in [
         ("CFOG-COL-002 -32", -32.0, false, 1.0),
         ("CFOG-COL-002 -50", -50.0, false, 0.19140625),
@@ -437,233 +289,120 @@ fn rain_fog_factor_and_void_darkness_match_spec() {
 }
 
 #[test]
-fn underwater_vision_and_water_fog_match_parity_tables() {
-    let mut vision = UnderwaterVision::new();
-    for _ in 0..100 {
-        vision.tick(true, false);
-    }
-    assert_near(
-        "CMFG-WATR-002 100",
-        "w",
-        vision.factor(true),
-        0.6,
-        DISTANCE_TOLERANCE,
-    );
-    assert_eq!(vision.factor(false), 0.0);
-    for _ in 0..3 {
-        vision.tick(false, false);
-    }
-    assert_eq!(vision.timer(), 70);
-    assert_near(
-        "CMFG-WATR-002 resume",
-        "w",
-        vision.factor(true),
-        0.42,
-        DISTANCE_TOLERANCE,
-    );
-    let mut spectator = UnderwaterVision::new();
-    for _ in 0..65 {
-        spectator.tick(true, true);
-    }
-    assert_eq!((spectator.timer(), spectator.factor(true)), (600, 1.0));
-
-    for (tv, w, end, rgb, v0) in [
-        (0, 0.0, 24.0, [5, 5, 51], 0.25),
-        (40, 0.24, 24.0, [10, 10, 100], 0.25),
-        (50, 0.30, 28.8, [11, 11, 112], 0.217391),
-        (100, 0.60, 57.6, [17, 17, 173], 0.121951),
-        (350, 0.80, 76.8, [21, 21, 214], 0.094340),
-        (600, 1.00, 96.0, [25, 25, 255], 0.076923),
+fn water_fog_follows_the_underwater_vision_factor() {
+    let water = |rgb: [u8; 3], end: f32, camera_y: f32| FogInputs {
+        medium: CameraMedium::Water,
+        water_fog_color: rgb.map(|b| f32::from(b) / 255.0),
+        water_fog_end_distance: end,
+        camera_y,
+        ..parity_scene(12)
+    };
+    let plain = water([0x05, 0x05, 0x33], 96.0, 0.0);
+    let swamp = water([0x23, 0x23, 0x17], 81.6, 0.0);
+    let deep = water([0x05, 0x05, 0x33], 96.0, -50.0);
+    let floor = water([0x05, 0x05, 0x33], 96.0, -64.0);
+    let blue = water([0x00, 0x44, 0x88], 96.0, 0.0);
+    for (name, inputs, w, end, rgb) in [
+        ("CMFG-TEST-001 tv=0", plain, 0.0, 24.0, [5, 5, 51]),
+        ("CMFG-TEST-001 tv=40", plain, 0.24, 24.0, [10, 10, 100]),
+        ("CMFG-TEST-001 tv=50", plain, 0.3, 28.8, [11, 11, 112]),
+        ("CMFG-TEST-001 tv=100", plain, 0.6, 57.6, [17, 17, 173]),
+        ("CMFG-TEST-001 tv=350", plain, 0.8, 76.8, [21, 21, 214]),
+        ("CMFG-TEST-001 tv=600", plain, 1.0, 96.0, [25, 25, 255]),
+        ("CMFG-TEST-002 tv=0", swamp, 0.0, 20.4, [35, 35, 23]),
+        ("CMFG-TEST-002 tv=100", swamp, 0.6, 48.96, [167, 167, 110]),
+        ("CMFG-TEST-002 tv=600", swamp, 1.0, 81.6, [255, 255, 168]),
+        ("CMFG-TEST-003 y=-50 tv=0", deep, 0.0, 24.0, [1, 1, 10]),
+        ("CMFG-TEST-003 y=-50 tv=600", deep, 1.0, 96.0, [25, 25, 255]),
+        ("CMFG-TEST-003 y=-64 tv=0", floor, 0.0, 24.0, [0, 0, 0]),
+        ("CMFG-TEST-003 y=-64 tv=600", floor, 1.0, 96.0, [0, 0, 0]),
+        ("CMFG-DEV-001 zero channel", blue, 1.0, 96.0, [0, 128, 255]),
     ] {
-        let got_w = UnderwaterVision::with_timer(tv).factor(true);
-        assert_near("CMFG-TEST-001", "w", got_w, w, DISTANCE_TOLERANCE);
         let fog = FogParameters::from_inputs(&FogInputs {
-            medium: CameraMedium::Water,
-            underwater_vision: got_w,
-            ..parity_scene(12)
+            underwater_vision: w,
+            ..inputs
         });
-        assert_ramp(
-            "CMFG-TEST-001",
-            fog.environmental,
-            FogRamp { start: -8.0, end },
-        );
+        assert_ramp(name, fog.environmental, FogRamp { start: -8.0, end });
+        assert_near(name, "se", fog.sky_end, end, DISTANCE_TOLERANCE);
+        assert_near(name, "ce", fog.cloud_end, end, DISTANCE_TOLERANCE);
         assert_eq!(
-            (
-                fog.sky_end,
-                fog.cloud_end,
-                fog.environmental_scale,
-                to_bytes(fog.color)
-            ),
-            (fog.environmental.end, fog.environmental.end, 1.0, rgb)
+            (fog.environmental_scale, to_bytes(fog.color)),
+            (1.0, rgb),
+            "{name}"
         );
-        assert_near(
-            "CMFG-TEST-001",
-            "v0",
-            ramp(0.0, fog.environmental.start, fog.environmental.end),
-            v0,
-            DISTANCE_TOLERANCE,
-        );
-    }
-
-    for (tv, end, rgb) in [
-        (0, 20.4, [35, 35, 23]),
-        (100, 48.96, [167, 167, 110]),
-        (600, 81.6, [255, 255, 168]),
-    ] {
-        let fog = FogParameters::from_inputs(&FogInputs {
-            medium: CameraMedium::Water,
-            water_fog_color: [0x23_u8, 0x23, 0x17].map(|b| f32::from(b) / 255.0),
-            water_fog_end_distance: 81.6,
-            underwater_vision: UnderwaterVision::with_timer(tv).factor(true),
-            ..parity_scene(12)
-        });
-        assert_near(
-            "CMFG-TEST-002",
-            "ee",
-            fog.environmental.end,
-            end,
-            DISTANCE_TOLERANCE,
-        );
-        assert_eq!(to_bytes(fog.color), rgb);
     }
 }
 
 #[test]
-fn water_fog_void_darkness_other_entities_and_render_clamp() {
-    for (camera_y, w, rgb) in [
-        (-50.0, 0.0, [1, 1, 10]),
-        (-50.0, 1.0, [25, 25, 255]),
-        (-64.0, 0.0, [0, 0, 0]),
-        (-64.0, 1.0, [0, 0, 0]),
-    ] {
-        let fog = FogParameters::from_inputs(&FogInputs {
-            medium: CameraMedium::Water,
-            camera_y,
-            underwater_vision: w,
-            ..parity_scene(12)
-        });
-        assert_eq!(to_bytes(fog.color), rgb, "CMFG-TEST-003");
-    }
-
-    let dev = FogParameters::from_inputs(&FogInputs {
-        medium: CameraMedium::Water,
-        water_fog_color: [0.0, 0x44 as f32 / 255.0, 0x88 as f32 / 255.0],
-        underwater_vision: 1.0,
-        ..parity_scene(12)
-    });
-    assert_eq!(to_bytes(dev.color), [0, 128, 255], "CMFG-DEV-001");
-
-    let other = FogParameters::from_inputs(&FogInputs {
-        medium: CameraMedium::Water,
-        camera_subject: CameraSubject::OtherEntity,
-        ..parity_scene(12)
-    });
-    assert_eq!(
-        (to_bytes(other.color), other.environmental.end),
-        ([25, 25, 255], 96.0)
-    );
-
-    let clamped = FogParameters::from_inputs(&FogInputs {
+fn water_fog_keeps_the_render_distance_ramp() {
+    let fog = FogParameters::from_inputs(&FogInputs {
         medium: CameraMedium::Water,
         underwater_vision: 1.0,
         ..parity_scene(2)
     });
-    assert_near(
-        "CMFG-TEST-006",
-        "v",
-        fog_value(
-            32.0,
-            32.0,
-            clamped.environmental,
-            clamped.environmental_scale,
-            clamped.render_distance,
-        ),
-        1.0,
-        DISTANCE_TOLERANCE,
+    assert_ramp(
+        "CMFG-TEST-006 ee",
+        fog.environmental,
+        FogRamp {
+            start: -8.0,
+            end: 96.0,
+        },
+    );
+    assert_ramp(
+        "CMFG-TEST-006 r=2",
+        fog.render_distance,
+        FogRamp {
+            start: 28.0,
+            end: 32.0,
+        },
     );
 }
 
 #[test]
 fn lava_and_powder_snow_ignore_void_darkness_and_match_modes() {
-    for (name, medium, spectator, fire_resistance, rgb, start, end, ds, v) in [
+    for (name, medium, spectator, rgb, start, end) in [
         (
-            "CMFG-TEST-004 normal",
+            "CMFG-TEST-004 survival",
             CameraMedium::Lava,
-            false,
             false,
             [153, 25, 0],
             0.25,
             1.0,
-            0.5,
-            0.333333,
-        ),
-        (
-            "CMFG-TEST-004 fire_res",
-            CameraMedium::Lava,
-            false,
-            true,
-            [153, 25, 0],
-            0.0,
-            5.0,
-            2.5,
-            0.5,
         ),
         (
             "CMFG-TEST-004 spectator",
             CameraMedium::Lava,
             true,
-            true,
             [153, 25, 0],
             -8.0,
             96.0,
-            44.0,
-            0.5,
         ),
         (
-            "CMFG-TEST-005 normal",
+            "CMFG-TEST-005 survival",
             CameraMedium::PowderSnow,
-            false,
             false,
             [159, 187, 204],
             0.0,
             2.0,
-            1.0,
-            0.5,
-        ),
-        (
-            "CMFG-TEST-005 fire_res",
-            CameraMedium::PowderSnow,
-            false,
-            true,
-            [159, 187, 204],
-            0.0,
-            2.0,
-            1.0,
-            0.5,
         ),
         (
             "CMFG-TEST-005 spectator",
             CameraMedium::PowderSnow,
             true,
-            false,
             [159, 187, 204],
             -8.0,
             96.0,
-            44.0,
-            0.5,
         ),
     ] {
         let fog = FogParameters::from_inputs(&FogInputs {
             medium,
             spectator,
-            fire_resistance,
             camera_y: -64.0,
             ..parity_scene(12)
         });
         assert_eq!(to_bytes(fog.color), rgb, "{name}");
         assert_eq!(fog.environmental_scale, 1.0, "{name}");
         assert_ramp(name, fog.environmental, FogRamp { start, end });
-        assert_eq!((fog.sky_end, fog.cloud_end), (end, end));
-        assert_near(name, "v", ramp(ds, start, end), v, DISTANCE_TOLERANCE);
+        assert_eq!((fog.sky_end, fog.cloud_end), (end, end), "{name}");
     }
 }

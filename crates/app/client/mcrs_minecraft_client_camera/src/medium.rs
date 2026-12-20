@@ -1,60 +1,19 @@
 use bevy::math::{DVec3, IVec3};
-use bevy::prelude::Resource;
+use bevy::prelude::Component;
 use mcrs_minecraft_block::definition::BlockDefinitions;
+use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_fog::{CameraMedium, UnderwaterVision};
-use mcrs_minecraft_volume::{BiomeVolume, BlockVolume, LightVolume, Unavailable};
+use mcrs_minecraft_fog::CameraMedium as Medium;
+use mcrs_minecraft_volume::{BlockVolume, Unavailable};
 use mcrs_minecraft_voxel_shape::{Aabb, FACE_MASK_EMPTY, FACE_MASK_FULL, FACE_RESOLUTION};
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 const NEAR_PLANE: f64 = 0.05;
-const OPEN_SKY_LIGHT: u8 = 15;
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct PlayerCameraFog {
-    pub medium: CameraMedium,
-    pub spectator: bool,
-    pub sky_light: u8,
-    pub biome_id: Option<u16>,
-    pub camera_y: f64,
-}
-
-impl Default for PlayerCameraFog {
-    fn default() -> Self {
-        Self {
-            medium: CameraMedium::Air,
-            spectator: false,
-            sky_light: OPEN_SKY_LIGHT,
-            biome_id: None,
-            camera_y: 0.0,
-        }
-    }
-}
-
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PlayerUnderwaterVision {
-    state: UnderwaterVision,
-    eye_in_water: bool,
-}
-
-impl PlayerUnderwaterVision {
-    #[must_use]
-    pub fn timer(&self) -> u16 {
-        self.state.timer()
-    }
-
-    #[must_use]
-    pub fn factor(&self) -> f32 {
-        self.state.factor(self.eye_in_water)
-    }
-
-    pub(crate) fn tick_with(&mut self, eye_in_water: bool, spectator: bool) {
-        self.eye_in_water = eye_in_water;
-        self.state.tick(eye_in_water, spectator);
-    }
-}
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CameraMedium(pub Medium);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NearPlaneFrame {
@@ -119,7 +78,6 @@ pub(crate) fn bottom_sturdy_at(
 
 pub(crate) fn sample_cell(
     blocks: &BlockDefinitions,
-    powder_snow_index: Option<usize>,
     store: &ColumnStore,
     pos: BlockPos,
 ) -> CellSample {
@@ -135,9 +93,7 @@ pub(crate) fn sample_cell(
         };
         Some((kind, f.level, f.source))
     });
-    let powder_snow = blocks
-        .block_index(state)
-        .is_some_and(|id| Some(id.index()) == powder_snow_index);
+    let powder_snow = blocks.block_index(state) == Some(Block::PowderSnow.id());
     CellSample { fluid, powder_snow }
 }
 
@@ -181,13 +137,13 @@ pub(crate) fn detect_medium(
     frame: NearPlaneFrame,
     sample: impl Fn(BlockPos) -> CellSample,
     bottom_sturdy: impl Fn(BlockPos) -> bool,
-) -> CameraMedium {
+) -> Medium {
     let cell = cell_of(frame.position);
     if let Some(fluid @ (FluidKind::Water, _, _)) = sample(cell).fluid
         && frame.position.y
             < f64::from(cell.y) + surface_height(cell, fluid, &sample, &bottom_sturdy)
     {
-        return CameraMedium::Water;
+        return Medium::Water;
     }
     let h = NEAR_PLANE
         * (f64::from(frame.option_fov_degrees) * 0.5)
@@ -210,42 +166,15 @@ pub(crate) fn detect_medium(
                 if point.y
                     <= f64::from(cell.y) + surface_height(cell, fluid, &sample, &bottom_sturdy) =>
             {
-                return CameraMedium::Lava;
+                return Medium::Lava;
             }
             Some((FluidKind::Water, _, _)) | None if s.powder_snow => {
-                return CameraMedium::PowderSnow;
+                return Medium::PowderSnow;
             }
             _ => {}
         }
     }
-    CameraMedium::Air
-}
-
-pub(crate) fn camera_fog_of(
-    blocks: Option<&BlockDefinitions>,
-    powder_snow_index: Option<usize>,
-    store: Option<&ColumnStore>,
-    frame: NearPlaneFrame,
-    spectator: bool,
-) -> PlayerCameraFog {
-    let cell = cell_of(frame.position);
-    let medium = match (blocks, store) {
-        (Some(blocks), Some(store)) => detect_medium(
-            frame,
-            |p| sample_cell(blocks, powder_snow_index, store, p),
-            |p| bottom_sturdy_at(blocks, store, p),
-        ),
-        _ => CameraMedium::Air,
-    };
-    PlayerCameraFog {
-        medium,
-        spectator,
-        sky_light: store.map_or(OPEN_SKY_LIGHT, |s| {
-            s.light(cell).map_or(OPEN_SKY_LIGHT, |b| b & 0x0f)
-        }),
-        biome_id: store.and_then(|s| s.biome_at(cell).ok()),
-        camera_y: frame.position.y,
-    }
+    Medium::Air
 }
 
 #[cfg(test)]
@@ -278,15 +207,15 @@ mod tests {
                 water_snow,
                 none
             ),
-            CameraMedium::Water
+            Medium::Water
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, surface, 0.5)), water_snow, none),
-            CameraMedium::Air
+            Medium::Air
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, surface + 0.1, 0.5)), water_snow, none),
-            CameraMedium::PowderSnow
+            Medium::PowderSnow
         );
 
         let lava_cap = |p: BlockPos| CellSample {
@@ -296,11 +225,11 @@ mod tests {
         let cap = |p: BlockPos| p == BlockPos::new(0, 11, 0);
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 11.0, 0.5)), lava_cap, cap),
-            CameraMedium::Lava
+            Medium::Lava
         );
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 11.05, 0.5)), lava_cap, cap),
-            CameraMedium::Air
+            Medium::Air
         );
         let lava_uncapped = |p: BlockPos| CellSample {
             fluid: (p == BlockPos::new(0, 10, 0)).then_some((FluidKind::Lava, 8, true)),
@@ -308,7 +237,7 @@ mod tests {
         };
         assert_eq!(
             detect_medium(frame(DVec3::new(0.5, 10.95, 0.5)), lava_uncapped, none),
-            CameraMedium::Air
+            Medium::Air
         );
 
         let water_below_corner = |p: BlockPos| CellSample {
@@ -321,7 +250,7 @@ mod tests {
                 water_below_corner,
                 none
             ),
-            CameraMedium::Air
+            Medium::Air
         );
 
         let snow_before_lava = |p: BlockPos| CellSample {
@@ -338,7 +267,7 @@ mod tests {
         };
         assert_eq!(
             detect_medium(pitched, snow_before_lava, none),
-            CameraMedium::PowderSnow
+            Medium::PowderSnow
         );
 
         assert!(bottom_face_full(&[

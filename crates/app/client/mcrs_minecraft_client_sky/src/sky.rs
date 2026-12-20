@@ -21,10 +21,15 @@ use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 use mcrs_minecraft_environment_attribute::MoonPhase;
 use mcrs_minecraft_environment_key::registry_keys::WorldClock as WorldClockKey;
 
-use mcrs_minecraft_biome_file::BiomeFile;
-use mcrs_minecraft_client_camera::{PlayerCamera, PlayerCameraFog, PlayerUnderwaterVision};
-use mcrs_minecraft_fog::{CameraMedium, CameraSubject, FogInputs};
+use crate::rain_fog::{RainFogFactor, smooth_rain_fog};
+use mcrs_minecraft_client_camera::{
+    CameraMedium, EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
+};
+use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_fog::{CameraMedium as Medium, FogInputs};
+use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
+use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
 use mcrs_minecraft_resource_set::vanilla_source;
@@ -79,7 +84,10 @@ impl From<bool> for Clouds {
 
 impl<S: States> Plugin for SkyPlugin<S> {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Clouds>()
+        app.init_resource::<SkyFrame>()
+            .init_resource::<RainFogFactor>()
+            .init_resource::<PreviousClockTicks>()
+            .init_resource::<Clouds>()
             .init_resource::<WorldFog>()
             .init_resource::<RenderDistance>()
             .add_plugins(SkyRenderPlugin)
@@ -103,6 +111,11 @@ impl<S: States> Plugin for SkyPlugin<S> {
                 PostUpdate,
                 (
                     clear_world_fog.run_if(resource_removed::<SkyEnvironment>),
+                    smooth_rain_fog.run_if(
+                        resource_exists::<SkyEnvironment>
+                            .and_then(resource_exists::<CameraOrigin>)
+                            .and_then(any_with_component::<PlayerCamera>),
+                    ),
                     evaluate_sky.run_if(resource_exists::<SkyEnvironment>),
                 )
                     .chain()
@@ -173,12 +186,13 @@ impl SkyEnvironment {
         }
     }
 
-    fn uniform(&self, values: &SkyValues, view: &SkyView) -> SkyUniform {
-        let sunrise = values.sunrise_sunset_color;
-        let cloud = values.cloud_color;
-        let [occluder_low, occluder_high] = if view.camera_y < self.min_y {
+    pub fn uniform(&self, frame: &SkyFrame, medium: Medium, drift: f32) -> SkyUniform {
+        let color = |attribute| self.value(frame, attribute).color();
+        let sunrise = color(EnvironmentAttribute::VisualSunriseSunsetColor);
+        let cloud = color(EnvironmentAttribute::VisualCloudColor);
+        let [occluder_low, occluder_high] = if frame.camera_below(self.min_y) {
             OCCLUDER_ANGLES_BELOW_MIN_Y
-        } else if frame.medium == CameraMedium::Water {
+        } else if medium == Medium::Water {
             OCCLUDER_ANGLES_UNDERWATER
         } else {
             OCCLUDER_ANGLES
@@ -206,21 +220,12 @@ impl SkyEnvironment {
     }
 }
 
-    fn fog_inputs(
-        &self,
-        frame: &SkyFrame,
-        render_distance: u8,
-        view_east: f32,
-        camera_fog: PlayerCameraFog,
-        underwater_vision: f32,
-    ) -> FogInputs {
+    fn fog_inputs(&self, frame: &SkyFrame, view: FogView) -> FogInputs {
         let color = |attribute| self.value(frame, attribute).color();
         let sunrise = color(EnvironmentAttribute::VisualSunriseSunsetColor);
         FogInputs {
-            medium: frame.medium,
-            camera_subject: CameraSubject::LocalPlayer,
-            spectator: camera_fog.spectator,
-            fire_resistance: false,
+            medium: view.medium,
+            spectator: view.spectator,
             fog_color: rgb(color(EnvironmentAttribute::VisualFogColor)).to_array(),
             sky_color: rgb(color(EnvironmentAttribute::VisualSkyColor)).to_array(),
             sunrise_color: rgb(sunrise).to_array(),
@@ -236,14 +241,14 @@ impl SkyEnvironment {
                 .scalar(frame, EnvironmentAttribute::VisualWaterFogStartDistance),
             water_fog_end_distance: self
                 .scalar(frame, EnvironmentAttribute::VisualWaterFogEndDistance),
-            underwater_vision,
-            render_distance,
+            underwater_vision: view.underwater_vision,
+            render_distance: view.render_distance,
             cloud_distance: CLOUD_DISTANCE,
-            view_east,
+            view_east: view.view_east,
             rain_level: frame.rain,
             thunder_level: frame.thunder * frame.rain,
-            rain_fog_factor: frame.rain_fog.factor(),
-            camera_y: camera_fog.camera_y as f32,
+            rain_fog_factor: view.rain_fog_factor,
+            camera_y: view.camera_y,
             min_y: self.min_y,
             flat: self.flat,
         }
@@ -354,12 +359,63 @@ struct FrameClocks<'w> {
     fixed: Option<Res<'w, Time<Fixed>>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FogView {
+    medium: Medium,
+    spectator: bool,
+    underwater_vision: f32,
+    render_distance: u8,
+    view_east: f32,
+    rain_fog_factor: f32,
+    camera_y: f32,
+}
+
 #[derive(bevy::ecs::system::SystemParam)]
-struct CameraFogParams<'w> {
-    camera_fog: Option<Res<'w, PlayerCameraFog>>,
-    underwater: Option<Res<'w, PlayerUnderwaterVision>>,
-    registries: Option<Res<'w, CurrentRegistries>>,
-    time: Option<Res<'w, Time<Real>>>,
+struct Viewer<'w, 's> {
+    camera: Single<'w, 's, (&'static GlobalTransform, &'static CameraMedium), With<PlayerCamera>>,
+    player: Option<
+        Single<
+            'w,
+            's,
+            (
+                &'static UnderwaterVisionTicks,
+                &'static EyeInWater,
+                Option<&'static PlayerGameMode>,
+            ),
+            With<Player>,
+        >,
+    >,
+    rain_fog: Res<'w, RainFogFactor>,
+    render_distance: Res<'w, RenderDistance>,
+}
+
+impl Viewer<'_, '_> {
+    fn position(&self) -> Vec3 {
+        let (camera, _) = *self.camera;
+        camera.translation()
+    }
+
+    fn view(&self) -> FogView {
+        let (camera, medium) = *self.camera;
+        let (underwater, spectator) =
+            self.player
+                .as_deref()
+                .map_or((0.0, false), |(ticks, in_water, game_mode)| {
+                    (
+                        underwater_vision(ticks.0, **in_water),
+                        game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator),
+                    )
+                });
+        FogView {
+            medium: medium.0,
+            spectator,
+            underwater_vision: underwater,
+            render_distance: self.render_distance.0,
+            view_east: camera.forward().x,
+            rain_fog_factor: self.rain_fog.0,
+            camera_y: camera.translation().y,
+        }
+    }
 }
 
 #[cfg_attr(
@@ -373,10 +429,8 @@ struct CameraFogParams<'w> {
 fn evaluate_sky(
     environment: Res<SkyEnvironment>,
     frame_clocks: FrameClocks,
-    fog_params: CameraFogParams,
+    viewer: Viewer,
     weather: Res<WeatherLevel>,
-    render_distance: Res<RenderDistance>,
-    camera: Single<&GlobalTransform, With<PlayerCamera>>,
     mut frame: ResMut<SkyFrame>,
     clear: ResMut<ClearColor>,
     mut world_fog: ResMut<WorldFog>,
@@ -404,56 +458,11 @@ fn evaluate_sky(
     environment.layout.evaluate(
         &environment.attributes,
         &time,
-        camera.translation(),
+        viewer.position(),
         *weather,
         &mut frame,
     );
-    let camera_fog = fog_params
-        .camera_fog
-        .as_deref()
-        .copied()
-        .unwrap_or_else(|| PlayerCameraFog {
-            camera_y: f64::from(camera.translation().y),
-            ..PlayerCameraFog::default()
-        });
-    let delta_ticks = match (fog_params.time.as_deref(), frame_clocks.fixed.as_deref()) {
-        (Some(time), Some(fixed)) => {
-            let tick_secs = fixed.timestep().as_secs_f32();
-            if tick_secs > 0.0 {
-                time.delta_secs() / tick_secs
-            } else {
-                0.0
-            }
-        }
-        _ => 0.0,
-    };
-    let has_precipitation = camera_fog
-        .biome_id
-        .and_then(|id| {
-            let registry = fog_params.registries.as_deref()?.registry::<BiomeFile>()?;
-            let key = Id::checked(id, registry.len())?;
-            registry.get(key)
-        })
-        .is_none_or(|biome| biome.has_precipitation);
-    frame
-        .reborrow()
-        .map_unchanged(|f| &mut f.medium)
-        .set_if_neq(camera_fog.medium);
-    let rain = frame.rain;
-    frame
-        .rain_fog
-        .step(rain, camera_fog.sky_light, has_precipitation, delta_ticks);
-    let underwater_vision = fog_params
-        .underwater
-        .as_deref()
-        .map_or(0.0, PlayerUnderwaterVision::factor);
-    let inputs = environment.fog_inputs(
-        &frame,
-        render_distance.0,
-        camera.forward().x,
-        camera_fog,
-        underwater_vision,
-    );
+    let inputs = environment.fog_inputs(&frame, viewer.view());
     let fog = frame.derive_fog(&inputs);
     let [red, green, blue] = fog.color;
     clear
@@ -498,6 +507,7 @@ fn extract_sky(
     sources: Extract<(Option<Res<SkyFrame>>, Option<Res<SkyTextures>>)>,
     only: Extract<Option<Res<SkyDrawsOnly>>>,
     clouds: Extract<Res<Clouds>>,
+    camera: Extract<Query<&CameraMedium, With<PlayerCamera>>>,
     extracted: Option<ResMut<ExtractedSky>>,
 ) {
     let (Some(frame), Some(textures)) = (sources.0.as_ref(), sources.1.as_ref()) else {
@@ -514,7 +524,11 @@ fn extract_sky(
         effects.remove(SkyEffects::CLOUDS);
     }
     let sky = ExtractedSky {
-        uniform: frame.uniform,
+        uniform: environment.uniform(
+            &frame,
+            camera.single().map_or(Medium::Air, |medium| medium.0),
+            environment.drift(&clocks),
+        ),
         effects,
         celestials: textures.celestials.id(),
         clouds: textures.clouds.id(),
@@ -775,35 +789,19 @@ mod sky_regression {
     fn packed(ticks: i64, camera: Vec3) -> SkyUniform {
         let environment = overworld();
         let resolved = ticks_at(&environment.attributes, ticks);
-        let values = environment.stacks.evaluate(&SkyTime {
-            previous: EnvironmentContext { ticks: &resolved },
-            current: EnvironmentContext { ticks: &resolved },
-            partial: 0.0,
-        });
-        let weather = WeatherLevel::default();
-        let view = SkyView {
-            camera_y: camera.y,
-            weather,
-            fog: FogParameters::from_inputs(&fog_inputs(&values, weather, 12, 0.0)),
-            drift: cloud_drift(ticks as f64),
-        };
-        environment.uniform(&values, &view)
-    }
-
-    #[test]
-    fn the_sky_gates_weather_by_dimension() {
-        let weather = WeatherLevel {
-            rain: 1.0,
-            thunder: 0.8,
-        };
-        for (dimension, expected) in [
-            ("minecraft:overworld", weather),
-            ("minecraft:the_nether", WeatherLevel::default()),
-        ] {
-            let (attributes, file) = test_dimension(dimension);
-            let environment = SkyEnvironment::compile(attributes, None, file.min_y as f32);
-            assert_eq!(environment.weather(weather), expected, "{dimension}");
-        }
+        let mut frame = SkyFrame::default();
+        environment.layout.evaluate(
+            &environment.attributes,
+            &SkyTime {
+                previous: EnvironmentContext { ticks: &resolved },
+                current: EnvironmentContext { ticks: &resolved },
+                partial: 0.0,
+            },
+            camera,
+            WeatherLevel::default(),
+            &mut frame,
+        );
+        environment.uniform(&frame, Medium::Air, cloud_drift(ticks as f64))
     }
 
     #[test]
@@ -822,14 +820,19 @@ mod sky_regression {
             WeatherLevel::default(),
             &mut frame,
         );
-        let camera_fog = PlayerCameraFog {
+        let view = FogView {
+            medium: Medium::Air,
+            spectator: false,
+            underwater_vision: 0.0,
+            render_distance: 12,
+            view_east: 0.0,
+            rain_fog_factor: 0.0,
             camera_y: -50.0,
-            ..PlayerCameraFog::default()
         };
         environment.flat = false;
-        let normal = frame.derive_fog(&environment.fog_inputs(&frame, 12, 0.0, camera_fog, 0.0));
+        let normal = frame.derive_fog(&environment.fog_inputs(&frame, view));
         environment.flat = true;
-        let flat = frame.derive_fog(&environment.fog_inputs(&frame, 12, 0.0, camera_fog, 0.0));
+        let flat = frame.derive_fog(&environment.fog_inputs(&frame, view));
         let ratio = normal.color[0] / flat.color[0];
         assert!(
             (ratio - 0.19140625).abs() < 1e-4,
@@ -840,15 +843,14 @@ mod sky_regression {
     #[test]
     fn the_occluder_rises_above_the_horizon_only_from_below_the_lowest_block() {
         for (eye_y, medium, occluder) in [
-            (-64.0, CameraMedium::Air, [-1.0, -8.0, 1.0]),
-            (-64.5, CameraMedium::Air, [15.0, 10.0, 1.0]),
-            (-64.0, CameraMedium::Water, [40.0, 20.0, 1.0]),
-            (-64.5, CameraMedium::Water, [15.0, 10.0, 1.0]),
+            (-64.0, Medium::Air, [-1.0, -8.0, 1.0]),
+            (-64.5, Medium::Air, [15.0, 10.0, 1.0]),
+            (-64.0, Medium::Water, [40.0, 20.0, 1.0]),
+            (-64.5, Medium::Water, [15.0, 10.0, 1.0]),
         ] {
             let environment = overworld();
             let resolved = ticks_at(&environment.attributes, 6000);
             let mut frame = SkyFrame::default();
-            frame.medium = medium;
             environment.layout.evaluate(
                 &environment.attributes,
                 &SkyTime {
@@ -860,7 +862,9 @@ mod sky_regression {
                 WeatherLevel::default(),
                 &mut frame,
             );
-            let packed = environment.uniform(&frame, cloud_drift(6000.0)).occluder;
+            let packed = environment
+                .uniform(&frame, medium, cloud_drift(6000.0))
+                .occluder;
             assert_eq!(packed[..3], occluder, "eye at {eye_y}, {medium:?}");
         }
     }
