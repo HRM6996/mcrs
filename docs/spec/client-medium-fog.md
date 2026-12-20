@@ -108,26 +108,47 @@ Out of scope, one line for each:
   4. After step 3, the client sets the render-distance fog `rs` and `re` from `MENU-DIST-001`,
      step 6, for every camera medium.
   5. Void darkness (CFOG-COL-002) applies to water and air. It does not apply to lava or powder
-     snow.
+     snow. When the camera entity has blindness or darkness, the effect replaces the factor `a`
+     of CFOG-COL-002 step 2 with a value that is not less than `a`. When the camera entity has
+     both effects, blindness gives this value. The formula of the value is out of scope.
   6. Night vision does not brighten water fog. The underwater vision factor `w` controls water
-     brightness instead (CMFG-WATR-003). For air, lava and powder snow, night vision brightness is
-     out of scope.
+     brightness instead (CMFG-WATR-003). Night vision does not change the lava fog colour
+     (CMFG-LAVA-001). For air and powder snow, night vision brightness is out of scope.
+  7. The client draws no sky element of CFOG-SKY-001 to CFOG-SKY-003 when one of these
+     conditions is true:
+     - the camera medium is lava or powder snow;
+     - the camera entity has blindness or darkness.
+
+     In such a frame, the sky image keeps the colour `C` (CFOG-TIME-002, step 2.2). With Improved
+     Fog off, the clear colour `C` shows where no draw covers the main image.
 - **Postconditions:**
   - Lava and powder snow override blindness and darkness for both colour and distance.
-  - Blindness and darkness override water for distance, but water still supplies the base fog
-    colour.
+  - Blindness and darkness override water for distance. Water still supplies the base fog
+    colour, but step 5 makes it darker. While blindness has more than 19 ticks left, or while
+    darkness is at its full strength, `a = 1`, and the fog colour of water and of air is black.
   - Because `CFOG-MIX-001` computes `v = max(ramp(ds, es, ee), ramp(dc, rs, re))`, render-distance
     fog can still bound water fog when `ee > rs` (for example, at small `r`).
+  - In lava, in powder snow, and with blindness or darkness, the sun, the moon, the stars and the
+    sunrise fan do not show.
 - **Edge cases:**
   - A camera entity that is not a living entity cannot have blindness, darkness, night vision or
     Fire Resistance, so those conditions are false.
+  - The client uses the status effects that it holds for the camera entity. A vanilla server
+    sends the effects of an entity only to the player of that entity and to the players who
+    ride the entity. Thus, when the camera follows another entity in Spectator mode, the client
+    normally holds no effect for it.
 
 Provenance: `source_suggested_black_box_confirmed` for medium selection among air, water, lava and
-powder snow, lava and powder snow overriding blindness and darkness while water keeps its blue
-tint with shortened distance, and render-distance clamping at `r = 2` (`rs = 28`, `re = 32` vs
+powder snow, lava and powder snow overriding blindness and darkness, the shorter water distances
+with blindness and darkness, and render-distance clamping at `r = 2` (`rs = 28`, `re = 32` vs
 `ee = 96`: `d = 20` `(88.5, 90.8, 153.4)` matching `r = 8`, `d = 28` `(87.5, 89.7, 170.2)`,
 `d = 30` `(72.5, 74.3, 193.1)`, `d = 32` `(25.0, 25.0, 255.0)` vs `r = 8` `(86.6, 88.8, 178.2)`).
-Kind: semantic. Confidence: high.
+`source_suggested` for the darker colour of step 5 and for step 7. Kind: semantic. Confidence:
+high for steps 1 to 4, medium for steps 5 and 7. Experiment: give the player blindness with an
+infinite duration, and dive into deep water. Use a resource pack with a fully transparent
+`textures/misc/underwater.png`, so that the underwater overlay does not tint the image. Look up
+through the water toward the sky. The pixels beyond 5 blocks are black, and the sun does not show. Do the
+experiment again with darkness after 30 ticks of the effect.
 
 ---
 
@@ -140,7 +161,8 @@ Kind: semantic. Confidence: high.
 - **Inputs:** whether the local player's eye is in water; whether the local player is in Spectator
   mode; each client tick.
 - **Behavior:**
-  1. `tv` starts at `0` for a new local player instance.
+  1. `tv` is `0` when the client receives a login packet or a respawn packet. Thus `tv` is `0`
+     after each join of a world, each respawn of the player and each change of dimension.
   2. Once per client tick:
      - When the local player's eye is in water, let `step = 10` if the local player is in
        Spectator mode, else `step = 1`. Set `tv = clamp(tv + step, 0, 600)`.
@@ -161,7 +183,11 @@ Kind: semantic. Confidence: high.
 Provenance: `source_suggested_black_box_confirmed` for dark initial entry, `+1`/tick rise plateauing
 at `tv = 600` (`(35.7, 36.5, 207.6)` flat from `27.1 s` to `34.6 s`), Spectator `+10`/tick entry
 plateauing at `3.08 s` (`(28.1, 28.5, 242.1)`), and `-10`/tick exit decay returning to baseline at
-`3.0 s` (`(11.2, 11.8, 56.6)` at `3.0 s` and `3.5 s`). Kind: semantic. Confidence: high.
+`3.0 s` (`(11.2, 11.8, 56.6)` at `3.0 s` and `3.5 s`); `source_suggested` for the reset of step 1.
+Kind: semantic. Confidence: high; medium for step 1. Experiment: stay under water for 30 seconds
+until the water fog is bright. Teleport to `minecraft:the_nether` with `/execute in`, then
+teleport back into the same water in less than 3 seconds, and record frames. The water fog is
+dark in the first frame under water and brightens over 30 seconds again.
 
 ### CMFG-WATR-002: Underwater vision factor
 
@@ -268,10 +294,14 @@ angles `(40°, 20°)` (pitch sweep drops steadily from `−40°` `(50.5, 80.3, 1
   3. The alpha of `C` is `1`.
 - **Postconditions:**
   - Time of day, biome and weather do not change the lava fog colour.
+  - Night vision does not change the lava fog colour. CMFG-DEV-001 does not apply here.
 
 Provenance: `source_suggested_black_box_confirmed` (`#991900`, bytes `(153, 25, 0)`, exact match in
-normal play, with blindness/darkness, and at `y = −64` confirming void darkness independence).
-Kind: semantic. Confidence: high.
+normal play, with blindness/darkness, and at `y = −64` confirming void darkness independence);
+`source_suggested` for night vision. The reference applies its brightness scale only to a colour
+with three non-zero channels, and the blue channel of the lava colour is `0`. Kind: semantic.
+Confidence: high; medium for night vision. Experiment: give the player night vision, and stand
+in lava. The fog colour is `(153, 25, 0)`.
 
 ### CMFG-LAVA-002: Lava fog distances
 
@@ -289,6 +319,13 @@ Kind: semantic. Confidence: high.
   - The amplifier and the duration that remains of Fire Resistance do not change `es` or `ee`.
   - Without Spectator mode or Fire Resistance, objects at `1` block or farther are fully fogged.
   - With Fire Resistance, objects at `5` blocks or farther are fully fogged.
+- **Edge cases:**
+  - The game mode and the effects of the camera entity count, not those of the local player.
+    When the local player in Spectator mode follows a mob, the mob is not in Spectator mode, so
+    step 2 or step 3 applies. When it follows another player, the game mode of that player
+    counts.
+  - Step 2 uses the effects that the client holds for the camera entity (CMFG-PRIO-001, edge
+    cases).
 
 Provenance: `source_suggested_black_box_confirmed` for the visibility ordering (normal dense,
 Fire Resistance brighter and farther, Spectator clear through lava), exact end distances
@@ -335,6 +372,8 @@ Kind: semantic. Confidence: high.
 - **Postconditions:**
   - Outside Spectator mode, objects at `2` blocks or farther are fully fogged.
   - Fire Resistance does not change powder snow fog.
+- **Edge cases:** the game mode of the camera entity counts, not that of the local player
+  (CMFG-LAVA-002, edge cases).
 
 Provenance: `source_suggested_black_box_confirmed` for dense fog in normal play, Fire Resistance
 independence, clear view in Spectator mode, normal end distance `ee = 2` and start distance `es = 0`
@@ -448,7 +487,8 @@ dimension is the overworld (`min_y = −64`, normal world with `o = 32`), `y = 8
 
 ### CMFG-DEV-001: Brightness scale guard uses the maximum channel
 
-- **Rule:** CMFG-WATR-003, step 4.
+- **Rule:** CMFG-WATR-003, step 4. The deviation applies only to the underwater brightness. It
+  does not apply to the brightness of night vision (CMFG-LAVA-001).
 - **Reference:** the client applies the brightness scale only when all three channels `r`, `g` and
   `b` are non-zero. If a data pack sets a colour with one zero channel (for example `#004488`),
   the client does not apply the brightness scale.
@@ -466,11 +506,9 @@ dimension is the overworld (`min_y = −64`, normal world with `o = 32`), `y = 8
 
 ## 8. Unresolved
 
-1. CMFG-WATR-001: this document does not state whether `tv` resets when the client changes worlds
-   or dimensions, or when the player respawns.
-2. CMFG-WATR-001: the exact eye-in-water fluid test belongs to a player fluid-state
+1. CMFG-WATR-001: the exact eye-in-water fluid test belongs to a player fluid-state
    specification (`CFOG-TYPE-001` tests the camera position, not the player eye position).
-3. CMFG-PRIO-001: the fog formulas of blindness, darkness and night vision belong to a future
-   status-effect fog specification.
-4. CMFG-PRIO-001: the world darkness factor of a boss bar belongs to a future boss-bar
+2. CMFG-PRIO-001: the fog formulas of blindness, darkness and night vision belong to a future
+   status-effect fog specification. This includes the value that replaces `a` in step 5.
+3. CMFG-PRIO-001: the world darkness factor of a boss bar belongs to a future boss-bar
    specification (`client-fog.md`, section 0.5).
