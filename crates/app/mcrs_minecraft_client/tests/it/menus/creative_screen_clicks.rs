@@ -506,10 +506,10 @@ const ROWS: &[Row] = &[
             &[Event::Release(LEFT)],
         ],
         sent: &[
-            sent(Area::Inventory, ClickKind::Drag, 0, Clicked::Outside),
-            sent(Area::Inventory, ClickKind::Drag, 1, Clicked::Entry(37)),
-            sent(Area::Inventory, ClickKind::Drag, 1, Clicked::Entry(38)),
-            sent(Area::Inventory, ClickKind::Drag, 2, Clicked::Outside),
+            sent(Area::Hotbar, ClickKind::Drag, 0, Clicked::Outside),
+            sent(Area::Hotbar, ClickKind::Drag, 1, Clicked::Entry(37)),
+            sent(Area::Hotbar, ClickKind::Drag, 1, Clicked::Entry(38)),
+            sent(Area::Hotbar, ClickKind::Drag, 2, Clicked::Outside),
         ],
         entries: &[
             stacks::at(37, Item::Stone, 5),
@@ -517,6 +517,33 @@ const ROWS: &[Row] = &[
         ],
         ..row(
             "a left drag over the hotbar row splits the cursor stack with creative clicks",
+            NATURAL_BLOCKS_TAB,
+        )
+    },
+    Row {
+        given: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::at(37, Item::Stone, 5),
+            stacks::at(38, Item::Stone, 3),
+        ],
+        frames: &[
+            &[over(Pointer::Hotbar(1)), Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+            &[Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+        ],
+        sent: &[
+            sent(Area::Hotbar, ClickKind::PickUp, 0, Clicked::Entry(37)),
+            sent(Area::Hotbar, ClickKind::PickUpAll, 0, Clicked::Entry(37)),
+        ],
+        entries: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::empty(37),
+            stacks::empty(38),
+        ],
+        cursor: stacks::held(Item::Stone, 8),
+        ..row(
+            "a double click on the hotbar row of an items tab gathers only from the hotbar row",
             NATURAL_BLOCKS_TAB,
         )
     },

@@ -6,6 +6,10 @@ use mcrs_minecraft_item_stack::ItemStack;
 
 pub trait GridStacks {
     fn stack(&self, slot: u16) -> Option<&ItemStack>;
+
+    fn hotbar_only(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

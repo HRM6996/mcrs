@@ -259,8 +259,11 @@ fn plan_creative(
     };
     let cursor = occupant(cursor_slot).and_then(|stack| stacks.to_value(stack));
     let click = creative.click;
+    let is_hotbar = matches!(creative.area, CreativeArea::Hotbar);
     let plan = match (creative.area, click.clicked) {
-        (CreativeArea::Hotbar, clicked) if !matches!(clicked, Clicked::Entry(entry) if HOTBAR.contains(&entry)) =>
+        (CreativeArea::Hotbar, clicked)
+            if !matches!(clicked, Clicked::Entry(entry) if HOTBAR.contains(&entry))
+                && !(click.kind == ClickKind::Drag && clicked == Clicked::Outside) =>
         {
             return CreativePlan::Refused;
         }
@@ -299,7 +302,12 @@ fn plan_creative(
                     serial: ClickPurpose::Creative.serial(),
                 },
             };
-            let Ok(request) = clicks.plan(viewer, click, clicker) else {
+            let planned = if is_hotbar {
+                clicks.plan_within(viewer, click, clicker, HOTBAR)
+            } else {
+                clicks.plan(viewer, click, clicker)
+            };
+            let Ok(request) = planned else {
                 return CreativePlan::Refused;
             };
             note_request(&request, &holders, &mut stacks, scratch);

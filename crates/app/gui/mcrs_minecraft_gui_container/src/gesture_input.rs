@@ -9,7 +9,7 @@ use mcrs_minecraft_container_gesture::{
 use mcrs_minecraft_engine_inventory_click::MenuTargetView;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_inventory_drag::{DragEntry, DragKind, DragSplit};
-use mcrs_minecraft_inventory_input::{CreativeClick, MenuAction, MenuInput};
+use mcrs_minecraft_inventory_input::{CreativeArea, CreativeClick, MenuAction, MenuInput};
 use mcrs_minecraft_item_stack::ItemStack;
 
 use crate::hover::{self, GridStacks, Hover, NoGrid};
@@ -129,7 +129,18 @@ impl<G: GridStacks> GestureInput<'_, '_, '_, G> {
                     }),
                     None => hover::inventory_click(click),
                 },
-                (GestureClick::Hit(click) | GestureClick::Menu(click), _) => match self.grid {
+                (GestureClick::Menu(click), _) => match self.grid.as_ref() {
+                    Some(grid) => MenuAction::Creative(CreativeClick {
+                        area: if grid.hotbar_only() {
+                            CreativeArea::Hotbar
+                        } else {
+                            CreativeArea::Inventory
+                        },
+                        click,
+                    }),
+                    None => MenuAction::Click(click),
+                },
+                (GestureClick::Hit(click), _) => match self.grid {
                     Some(_) => hover::inventory_click(click),
                     None => MenuAction::Click(click),
                 },

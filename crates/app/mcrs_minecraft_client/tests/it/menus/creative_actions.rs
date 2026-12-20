@@ -390,6 +390,100 @@ fn each_creative_action_leaves_the_client_and_the_server_with_the_same_stacks() 
     world.leave();
 }
 
+fn send_and_collect(world: &mut LocalWorld, actions: &[Action]) -> Vec<Sent> {
+    let viewer = world.viewer;
+    *world.app.world_mut().resource_mut::<ServerAnswers>() = ServerAnswers::default();
+    received_creative_slots(world.app.world_mut()).unwrap();
+    for action in actions {
+        let input = MenuInput {
+            viewer,
+            action: MenuAction::Creative(creative_click(world.app.world(), action)),
+        };
+        world.app.world_mut().write_message(input);
+    }
+    world.app.update();
+    round_trip(&mut world.app).unwrap();
+    assert_eq!(*world.app.world().resource::<ServerAnswers>(), AGREED);
+    received_creative_slots(world.app.world_mut())
+        .unwrap()
+        .into_iter()
+        .map(|received| Sent {
+            slot: received.slot,
+            stack: stack_of(world.app.world(), received.stack.as_ref()),
+        })
+        .collect()
+}
+
+#[test]
+fn cci_clk_002_hotbar_pick_up_all_and_drag_stay_in_the_hotbar_row() {
+    let mut world = LocalWorld::join(
+        "creative-hotbar-limit",
+        local_world::discard_thrown_items,
+        record_creative_slots,
+    );
+    let viewer = world.viewer;
+    world.switch_game_mode(GameMode::Creative);
+    world.give(&[
+        crate::stacks::at(9, Item::Stone, 63),
+        crate::stacks::at(36, Item::Stone, 5),
+    ]);
+    world.app.update();
+    round_trip(&mut world.app).unwrap();
+
+    let sent_slots = send_and_collect(
+        &mut world,
+        &[
+            grid(Item::Stone, ClickKind::PickUp, 0),
+            on(Area::Hotbar, ClickKind::PickUpAll, 37),
+        ],
+    );
+    assert_eq!(sent_slots, [sent_empty(36)]);
+    assert_eq!(
+        stack_at(world.app.world(), viewer, player_slot(9).unwrap()),
+        held(Item::Stone, 63)
+    );
+    assert_eq!(
+        stack_at(world.app.world(), viewer, player_slot(36).unwrap()),
+        None
+    );
+    assert_eq!(cursor(world.app.world(), viewer), held(Item::Stone, 6));
+
+    let drag_action = |button, clicked| Action {
+        area: Area::Hotbar,
+        kind: ClickKind::Drag,
+        button,
+        clicked,
+    };
+    let sent_slots = send_and_collect(
+        &mut world,
+        &[
+            drag_action(0, Clicked::Outside),
+            drag_action(1, Clicked::Entry(10)),
+            drag_action(1, Clicked::Entry(36)),
+            drag_action(1, Clicked::Entry(37)),
+            drag_action(2, Clicked::Outside),
+        ],
+    );
+    assert_eq!(
+        sent_slots,
+        [sent(36, Item::Stone, 3), sent(37, Item::Stone, 3)]
+    );
+    assert_eq!(
+        stack_at(world.app.world(), viewer, player_slot(10).unwrap()),
+        None
+    );
+    assert_eq!(
+        stack_at(world.app.world(), viewer, player_slot(36).unwrap()),
+        held(Item::Stone, 3)
+    );
+    assert_eq!(
+        stack_at(world.app.world(), viewer, player_slot(37).unwrap()),
+        held(Item::Stone, 3)
+    );
+    assert_eq!(cursor(world.app.world(), viewer), None);
+    world.leave();
+}
+
 fn assert_server_holds(world: &mut LocalWorld, row: &Row) {
     let viewer = world.viewer;
     world.switch_game_mode(GameMode::Survival);

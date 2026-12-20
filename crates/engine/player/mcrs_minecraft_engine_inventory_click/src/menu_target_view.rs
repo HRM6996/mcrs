@@ -24,6 +24,7 @@ impl MenuTargetView<'_> {
             layout: self.layout,
             parts: self.parts,
             buttons: self.buttons,
+            allowed: None,
             slots: &self.slots,
         }
     }

@@ -104,3 +104,91 @@ fn two_drag_clicks_in_one_system_see_each_other() {
 
     assert_eq!(ends, [0, 0, 0, 2]);
 }
+
+fn split_ops(request: &mcrs_minecraft_engine_item_request::Request) -> Vec<(SlotRef, SlotRef, u8)> {
+    request
+        .ops()
+        .map(|op| match op {
+            mcrs_minecraft_inventory_transaction::Op::Split { from, to, count } => {
+                (from, to, count)
+            }
+            other => panic!("unexpected op: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn plan_within_limits_pick_up_all_and_drag_to_the_given_range() {
+    let mut app = App::new();
+    let table = table(&[r#"{"minecraft:max_stack_size": 64}"#]);
+    app.insert_resource(table)
+        .add_plugins((ItemPlugin, MenuPlugin, MenuClickPlugin));
+    let source = app.allocate_request_source().unwrap();
+    let world = app.world_mut();
+    let viewer = world
+        .spawn(Slots::new(usize::from(Holder::Inventory.slot_count())))
+        .id();
+    let craft_grid = world.spawn(Slots::new(4)).id();
+    let craft_result = world.spawn(Slots::new(1)).id();
+    let cursor = world.spawn(Slots::new(1)).id();
+    let parts = MenuParts::new([viewer, craft_grid, craft_result]).unwrap();
+    let mut commands = world.commands();
+    commands
+        .spawn_stack(ItemStack::new(Kind(0), Count::new(6).unwrap()))
+        .put_at(cursor, 0);
+    commands
+        .spawn_stack(ItemStack::new(Kind(0), Count::new(63).unwrap()))
+        .put_at(viewer, 9);
+    commands
+        .spawn_stack(ItemStack::new(Kind(0), Count::new(5).unwrap()))
+        .put_at(viewer, 0);
+    commands
+        .entity(viewer)
+        .open_menu(MenuLayout::INVENTORY, parts, MenuButtons::default());
+    world.flush();
+    let cursor_slot = SlotRef {
+        holder: cursor,
+        index: 0,
+    };
+    let clicker = MenuClicker {
+        player: ClickPlayer::default(),
+        cursor: cursor_slot,
+        request: RequestId { source, serial: 1 },
+    };
+
+    let (pick_up_ops, drag_ops) = world
+        .run_system_once(move |mut clicks: MenuClicks| {
+            let pick_up = clicks
+                .plan_within(
+                    viewer,
+                    Click {
+                        kind: mcrs_minecraft_container_click::ClickKind::PickUpAll,
+                        button: 0,
+                        clicked: Clicked::Entry(37),
+                    },
+                    clicker,
+                    36..45,
+                )
+                .unwrap();
+            let drag = [
+                drag(0, Clicked::Outside),
+                drag(1, Clicked::Entry(10)),
+                drag(1, Clicked::Entry(37)),
+                drag(1, Clicked::Entry(38)),
+                drag(2, Clicked::Outside),
+            ]
+            .map(|click| clicks.plan_within(viewer, click, clicker, 36..45).unwrap());
+            (split_ops(&pick_up), split_ops(&drag[4]))
+        })
+        .unwrap();
+
+    let slot = |index| SlotRef {
+        holder: viewer,
+        index,
+    };
+    assert_eq!(pick_up_ops, [(slot(0), cursor_slot, 5)]);
+    assert_eq!(
+        drag_ops,
+        [(cursor_slot, slot(1), 3), (cursor_slot, slot(2), 3)]
+    );
+}

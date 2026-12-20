@@ -20,6 +20,10 @@ impl GridStacks for CreativeGrid<'_> {
     fn stack(&self, slot: u16) -> Option<&ItemStack> {
         CreativeGrid::stack(*self, slot)
     }
+
+    fn hotbar_only(&self) -> bool {
+        self.state.selected().kind() != CreativeTabKind::SurvivalInventory
+    }
 }
 
 impl<'a> CreativeGrid<'a> {

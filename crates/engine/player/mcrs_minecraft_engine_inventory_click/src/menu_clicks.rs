@@ -52,6 +52,26 @@ impl MenuClicks<'_, '_> {
         click: Click,
         clicker: MenuClicker,
     ) -> Result<Request, MenuClickError> {
+        self.plan_with(viewer, click, clicker, None)
+    }
+
+    pub fn plan_within(
+        &mut self,
+        viewer: Entity,
+        click: Click,
+        clicker: MenuClicker,
+        allowed: core::ops::Range<u16>,
+    ) -> Result<Request, MenuClickError> {
+        self.plan_with(viewer, click, clicker, Some(allowed))
+    }
+
+    fn plan_with(
+        &mut self,
+        viewer: Entity,
+        click: Click,
+        clicker: MenuClicker,
+        allowed: Option<core::ops::Range<u16>>,
+    ) -> Result<Request, MenuClickError> {
         let menu = (self.viewers.get(viewer).ok())
             .and_then(Menus::open)
             .ok_or(MenuClickError::NoOpenMenu)?;
@@ -77,6 +97,7 @@ impl MenuClicks<'_, '_> {
             layout,
             parts,
             buttons: *buttons,
+            allowed,
             slots: &slots,
         };
         let planned = mcrs_minecraft_inventory_click::request(

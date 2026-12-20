@@ -6,12 +6,21 @@ use mcrs_minecraft_inventory_menu::MenuLayout;
 
 use crate::click_slots::ClickSlots;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct ClickMenu<'menu> {
     pub(crate) layout: &'menu MenuLayout,
     pub(crate) parts: &'menu MenuParts,
     pub(crate) buttons: MenuButtons,
+    pub(crate) allowed: Option<core::ops::Range<u16>>,
     pub(crate) slots: &'menu ClickSlots<'menu>,
+}
+
+impl ClickMenu<'_> {
+    fn allows(&self, index: u16) -> bool {
+        self.allowed
+            .as_ref()
+            .is_none_or(|range| range.contains(&index))
+    }
 }
 
 impl Menu for ClickMenu<'_> {
@@ -40,10 +49,12 @@ impl Menu for ClickMenu<'_> {
     }
 
     fn permits_pick_up_all(&self, index: u16) -> bool {
-        self.layout.permits_pick_up_all(index) && !self.buttons.contains(index)
+        self.allows(index)
+            && self.layout.permits_pick_up_all(index)
+            && !self.buttons.contains(index)
     }
 
     fn permits_drag(&self, index: u16) -> bool {
-        self.layout.permits_drag(index) && !self.buttons.contains(index)
+        self.allows(index) && self.layout.permits_drag(index) && !self.buttons.contains(index)
     }
 }
