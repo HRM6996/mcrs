@@ -48,9 +48,17 @@ from the world after the cascades of the earlier writes. Then it writes the stat
 test of the block fails, the kernel breaks the block with its drop (PLC-TCK-001). The update flags
 keep only the bits of the game.
 
-`Adapt { given }` is a set without `strict` (CON-RUN-001). `given` lists the sides and the `up`
-property that the command gives. They keep their values, and the neighbours give the rest. A placement is an `Adapt` with no given side, followed by
-the support test (CON-RUN-006). Both kinds call the same function of the block behaviour.
+`Adapt { listed }` is a set without `strict` (CON-RUN-001). `listed` is a `PropertySet` of
+`mcrs_minecraft_block`: a bitset over the property indices of the block, so it names no wall side.
+Each listed property keeps the value of the command. The kernel calculates each other calculated
+property from the neighbours. That calculation does not read a listed calculated property, so wall
+`up` comes from the calculated sides. It reads the listed properties that are not calculated, such as
+`facing` of a gate. A placement is an `Adapt` with an empty set, followed by the support test
+(CON-RUN-006). Both kinds call the same function of the block behaviour.
+
+After the write, the normal shape updates run. A neighbour that changes sends a shape update back,
+and that update calculates the side to P again, also when the command listed that side. A `strict`
+set calculates nothing and sends no shape update.
 
 ### One placement contract
 

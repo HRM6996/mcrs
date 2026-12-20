@@ -487,8 +487,8 @@ where
                     self.destroy(pos, true, limit);
                 }
             }
-            WriteKind::Adapt { given } => {
-                let Ok(adapted) = behaviour.adapt_state(state, pos, given, |at| self.state(at))
+            WriteKind::Adapt { listed } => {
+                let Ok(adapted) = behaviour.adapt_state(state, pos, listed, |at| self.state(at))
                 else {
                     bump(&mut self.out.report.refused_placements);
                     return;

@@ -1,5 +1,6 @@
+use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block_behaviour::{
-    BlockBehaviour, BlockFacts, Given, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
+    BlockBehaviour, BlockFacts, Movement, Placement, StepBlocks, StepSchedule, StepUpdates,
     StepWrites, WriteKind,
 };
 use mcrs_minecraft_core::Direction;
@@ -566,12 +567,12 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        given: Given,
+        listed: PropertySet,
         mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Result<BlockStateId, Unavailable> {
         let east = read(offset(at, Direction::East))?;
         Ok(match state {
-            B if east == A && !given.sides.contains(Direction::East) => C,
+            B if east == A && !listed.contains(0) => C,
             other => other,
         })
     }
@@ -1012,12 +1013,12 @@ pub fn adapt_message(
     counter: u32,
     pos: BlockPos,
     state: BlockStateId,
-    given: Given,
+    listed: PropertySet,
 ) -> Message<ProbeKinds> {
     message(
         counter,
         MessageBody::Set {
-            kind: WriteKind::Adapt { given },
+            kind: WriteKind::Adapt { listed },
             pos,
             state,
             flags: BlockUpdateFlags::ALL,

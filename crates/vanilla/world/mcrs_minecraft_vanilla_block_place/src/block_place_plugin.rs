@@ -39,7 +39,6 @@ use mcrs_minecraft_pose::Dimensions;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSystemChatPacket;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
-use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_swing::{SwingAnimation, SwingKind};
 use mcrs_minecraft_text::{Color, IntoText, RawText, Text, TranslateArg};

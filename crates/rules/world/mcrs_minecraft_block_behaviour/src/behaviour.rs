@@ -1,9 +1,10 @@
 use crate::movement::Movement;
-use crate::placement::{Given, Placement};
+use crate::placement::Placement;
 use crate::step_blocks::StepBlocks;
 use crate::step_schedule::StepSchedule;
 use crate::step_updates::StepUpdates;
 use crate::step_writes::StepWrites;
+use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random::legacy::LegacyRandom;
 use mcrs_minecraft_random_tick::{Footprints, RandomTicks};
@@ -142,7 +143,7 @@ pub trait BlockBehaviour<K: Kinds>: Sync + Sized {
         &self,
         state: BlockStateId,
         _at: BlockPos,
-        _given: Given,
+        _listed: PropertySet,
         _read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
     ) -> Result<BlockStateId, Unavailable> {
         Ok(state)

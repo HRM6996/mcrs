@@ -7,7 +7,7 @@
 #
 # <op> is one of these:
 #   init <offset> <block>           /setblock with no properties, not strict.
-#   set <offset> <block>[<props>]   /setblock with these properties, not strict. The listed properties keep their values.
+#   set <offset> <block>[<props>]   /setblock with these properties, not strict. Each listed property keeps its value. Each other calculated property comes from the neighbours.
 #   strict <offset> <state>         /setblock ... strict. A property that the state does not list has its default value.
 #   remove <offset>                 /setblock <offset> air, not strict.
 #   place <offset> <block>          A player in creative mode with yaw 180 uses the item <block> on the top face of
@@ -3327,3 +3327,37 @@ J/29 | init P cobblestone_wall | -
 J/29 | init U stone | P=cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
 J/29 | strict U air | P=cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
 J/29 | remove E | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+## K. 26.4 set with listed properties (E14)
+K/1 | init E stone | -
+K/1 | init W stone | -
+K/1 | set P cobblestone_wall[east=none] | P=cobblestone_wall[east=none,west=low,up=false]
+K/2 | init E stone | -
+K/2 | init W stone | -
+K/2 | set P cobblestone_wall[up=true] | P=cobblestone_wall[east=low,west=low,up=true]
+K/3 | set P cobblestone_wall[up=false] | P=cobblestone_wall[up=false]
+K/4 | set P oak_fence_gate[facing=north,in_wall=true] | P=oak_fence_gate[in_wall=true]
+K/5 | init E cobblestone_wall | -
+K/5 | init W cobblestone_wall | -
+K/5 | set P cobblestone_wall[east=none] | P=cobblestone_wall[east=low,west=low,up=false]; E=cobblestone_wall[west=low]
+K/6 | init E cobblestone_wall | -
+K/6 | init W cobblestone_wall | -
+K/6 | set P cobblestone_wall[up=true] | P=cobblestone_wall[east=low,west=low,up=false]
+K/7 | init E cobblestone_wall | -
+K/7 | init W cobblestone_wall | -
+K/7 | set P oak_fence_gate[facing=north,in_wall=false] | P=oak_fence_gate[in_wall=true]
+K/8 | init E cobblestone_wall | -
+K/8 | set P cobblestone_wall[east=tall] | P=cobblestone_wall[east=low,up=true]
+K/9 | init E cobblestone_wall | -
+K/9 | init W cobblestone_wall | -
+K/9 | set P oak_fence_gate[facing=east] | P=oak_fence_gate[in_wall=false]
+K/10 | init E oak_fence | -
+K/10 | set P oak_fence[east=false] | P=oak_fence[east=true]; E=oak_fence[west=true]
+K/11 | strict E oak_fence[west=true] | -
+K/11 | set P oak_fence[east=false] | P=oak_fence[east=false]; E=oak_fence[west=true]
+K/12 | init E stone | -
+K/12 | set P oak_fence[waterlogged=true] | P=oak_fence[east=true,waterlogged=true]
+K/13 | init E stone | -
+K/13 | set P glass_pane[waterlogged=true] | P=glass_pane[east=true,waterlogged=true]
+K/14 | init E cobblestone_wall | -
+K/14 | init W cobblestone_wall | -
+K/14 | set P cobblestone_wall[waterlogged=true] | P=cobblestone_wall[east=low,west=low,waterlogged=true]

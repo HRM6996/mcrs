@@ -1,5 +1,6 @@
 use crate::probe::*;
-use mcrs_minecraft_block_behaviour::{Given, WriteKind};
+use mcrs_minecraft_block::block_schema::PropertySet;
+use mcrs_minecraft_block_behaviour::WriteKind;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_simulation::{MessageBody, Phase, StepOutput};
@@ -593,17 +594,16 @@ fn sim_plc_tck_a_placed_callback_that_replaces_the_block_keeps_the_replacement()
 fn con_run_001_a_non_strict_set_adapts_each_side_that_it_does_not_give() {
     let p = at(8, 8, 8);
     let east = offset(p, Direction::East);
-    let mut east_given = Given::default();
-    east_given.sides.insert(Direction::East);
-    let rows = [(Given::default(), C), (east_given, B)];
-    for (given, expected) in rows {
+    let east_listed = PropertySet::EMPTY.with(0).expect("index in range");
+    let rows = [(PropertySet::EMPTY, C), (east_listed, B)];
+    for (listed, expected) in rows {
         let mut host = filled(&[(0, 0, 0)]);
         host.put(east, A);
         let mut runner = Runner::new(host, Vec::new());
         runner
-            .step(100, Phase::Ingress, &[adapt_message(0, p, B, given)])
+            .step(100, Phase::Ingress, &[adapt_message(0, p, B, listed)])
             .expect("owned messages");
-        assert_eq!(runner.host.state(p), expected, "{given:?}");
+        assert_eq!(runner.host.state(p), expected, "{listed:?}");
     }
 }
 
@@ -618,7 +618,7 @@ fn con_run_001_an_adapt_beside_a_section_it_cannot_read_is_refused() {
         .step(
             100,
             Phase::Ingress,
-            &[adapt_message(0, p, B, Given::default())],
+            &[adapt_message(0, p, B, PropertySet::EMPTY)],
         )
         .expect("owned messages");
     assert_eq!(runner.host.state(p), before);

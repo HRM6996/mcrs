@@ -68,6 +68,31 @@ impl BlockProperties {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PropertySet(u32);
+
+impl PropertySet {
+    pub const EMPTY: Self = Self(0);
+
+    #[must_use]
+    pub fn with(self, index: usize) -> Option<Self> {
+        let bit = u32::try_from(index)
+            .ok()
+            .and_then(|shift| 1u32.checked_shl(shift))?;
+        Some(Self(self.0 | bit))
+    }
+
+    #[must_use]
+    pub fn contains(self, index: usize) -> bool {
+        self.with(index).is_some_and(|bit| self.0 & bit.0 == bit.0)
+    }
+
+    #[must_use]
+    pub fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+}
+
 impl<'de> Deserialize<'de> for BlockProperties {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;

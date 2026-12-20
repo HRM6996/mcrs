@@ -26,3 +26,4 @@ mcrs_minecraft_simulation_queue.workspace = true
 
 [dev-dependencies]
 proptest = "1.11.0"
+mcrs_minecraft_block.workspace = true

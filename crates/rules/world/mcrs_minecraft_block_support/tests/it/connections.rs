@@ -1,7 +1,8 @@
 use std::sync::LazyLock;
 
+use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_block::definition::BlockDefinitions;
-use mcrs_minecraft_block_behaviour::{BlockFacts, Given, WorldFacts, WorldKinds, WriteKind};
+use mcrs_minecraft_block_behaviour::{BlockFacts, WorldFacts, WorldKinds, WriteKind};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
@@ -174,21 +175,23 @@ impl World {
     }
 
     fn set(&mut self, pos: BlockPos, state: BlockStateId, given: &[(&str, &str)]) {
-        let mut given_sides = Given::default();
+        let mut names = PropertySet::EMPTY;
         let listed = given.iter().fold(state, |current, (name, value)| {
-            match Direction::from_name(name) {
-                Some(Direction::Up) => given_sides.up = true,
-                Some(side) => given_sides.sides.insert(side),
-                None => {}
-            }
-            RULES
+            let entry = RULES
                 .0
                 .owner(current)
-                .and_then(|entry| entry.with_text(current, name, value))
+                .unwrap_or_else(|| panic!("no block for {current:?}"));
+            names = entry
+                .properties
+                .index_of(name)
+                .and_then(|index| names.with(index))
+                .unwrap_or_else(|| panic!("no property {name} on {current:?}"));
+            entry
+                .with_text(current, name, value)
                 .unwrap_or_else(|| panic!("no property {name}={value} on {current:?}"))
         });
         let set = self.message(MessageBody::Set {
-            kind: WriteKind::Adapt { given: given_sides },
+            kind: WriteKind::Adapt { listed: names },
             pos,
             state: listed,
             flags: NON_STRICT,
@@ -387,7 +390,7 @@ fn vanilla_connections_fixture_matches_specification() {
     }
     labels.sort_unstable();
     labels.dedup();
-    assert_eq!((steps, items, labels.len(), voids), (3067, 2037, 961, 182));
+    assert_eq!((steps, items, labels.len(), voids), (3100, 2054, 975, 182));
     assert!(
         failures.is_empty(),
         "{} rows diverge:\n{}",
