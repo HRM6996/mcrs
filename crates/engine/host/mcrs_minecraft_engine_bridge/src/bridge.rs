@@ -681,10 +681,7 @@ fn write_payload<W: WritePacket>(sink: &mut W, data: PacketPayload) -> anyhow::R
         PacketPayload::ContainerClose(p) => sink.write_packet_fallible(&p),
         PacketPayload::CustomPayload { channel, data } => {
             if data.len() > MAX_CLIENTBOUND_PAYLOAD {
-                anyhow::bail!(
-                    "custom payload on {channel} of {} bytes exceeds {MAX_CLIENTBOUND_PAYLOAD}",
-                    data.len()
-                );
+                anyhow::bail!("a custom payload exceeded the maximum length");
             }
             let raw = RawBytes(data.as_ref());
             sink.write_packet_fallible(&ClientboundCustomPayload(ClientboundPayload::Raw(
