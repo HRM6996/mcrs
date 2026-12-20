@@ -1,6 +1,5 @@
 use std::num::NonZeroUsize;
 
-use crate::vanilla_blocks::VanillaRules;
 use crate::{
     GeneratorOrderPlugin, VanillaBlocksPlugin, VanillaFallingBlockPlugin, VanillaItemEntityPlugin,
 };
@@ -17,7 +16,6 @@ use mcrs_minecraft_engine_server::{DimensionWorldsPlugin, ServerCorePlugin, Serv
 use mcrs_minecraft_engine_shared::PersistedAppExt;
 use mcrs_minecraft_engine_world::DimensionBuilders;
 use mcrs_minecraft_vanilla_attributes::{CreativeRangePlugin, SprintAttributePlugin};
-use mcrs_minecraft_vanilla_block_place::BlockPlacePlugin;
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
@@ -119,7 +117,6 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaBlocksPlugin::default())
             .add(VanillaMobAiPlugin)
             .add(VanillaItemPlugin)
-            .add(VanillaBlockPlacePlugin)
             .add(VanillaSwingPlugin)
             .add(VanillaPlayerAttackPlugin)
             .add(GenerationPlugin)
@@ -188,14 +185,6 @@ pub struct VanillaItemPlugin;
 impl Plugin for VanillaItemPlugin {
     fn build(&self, app: &mut App) {
         app.add_persistence_plugin(InventoryPersistencePlugin);
-    }
-}
-
-pub struct VanillaBlockPlacePlugin;
-
-impl Plugin for VanillaBlockPlacePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_dimension_plugin(BlockPlacePlugin::<VanillaRules>::default());
     }
 }
 

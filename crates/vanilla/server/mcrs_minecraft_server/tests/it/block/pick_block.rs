@@ -11,7 +11,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPickItemFromBlo
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_server::{
-    VanillaBlockPlacePlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
+    VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
 };
 use mcrs_voxel::BlockPos;
 
@@ -25,9 +25,9 @@ fn picker() -> (PlayServer, Placer, BlockPos) {
     let mut app = host_app::make_host_app();
     install_item_table(app.world_mut(), test_item_table()).unwrap();
     app.add_plugins((
+        VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
     ));
     placer_in(app, on_the_ground)
 }

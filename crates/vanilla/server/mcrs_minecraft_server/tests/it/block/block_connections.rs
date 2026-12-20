@@ -16,8 +16,7 @@ use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries_with};
 use mcrs_minecraft_registry_load::RegistryAdditions;
 use mcrs_minecraft_server::{
-    VanillaBlockPlacePlugin, VanillaBlocksPlugin, VanillaEntityPhysicsPlugin,
-    VanillaItemEntityPlugin,
+    VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
 };
 use mcrs_voxel::{BlockPos, BlockStateId, SectionPos};
 
@@ -35,7 +34,6 @@ fn fence_placer(
         VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
     ));
     let (mut server, placer, ground) = placer_in(app, ground);
     let world = server.world();

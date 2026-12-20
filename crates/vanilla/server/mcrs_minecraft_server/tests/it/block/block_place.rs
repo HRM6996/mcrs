@@ -28,8 +28,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_server::{
-    VanillaBlockPlacePlugin, VanillaBlocksPlugin, VanillaEntityPhysicsPlugin,
-    VanillaItemEntityPlugin,
+    VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
 };
 use mcrs_minecraft_text::TextContent;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
@@ -88,7 +87,6 @@ fn placing_app() -> App {
         VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
     ));
     app
 }
@@ -398,7 +396,6 @@ fn plc_sup_001_a_poppy_is_placed_only_where_it_can_stay() {
         VanillaBlocksPlugin::default(),
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
-        VanillaBlockPlacePlugin,
     ));
     let (mut server, placer, ground) = placer_in(app, on_the_ground);
     let stone = stone(&mut server).number();
