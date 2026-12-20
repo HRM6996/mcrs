@@ -9,7 +9,7 @@ use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::{BlockStateData, Blocks};
 use mcrs_minecraft_block_entity::GeneratedBlockEntity;
 use mcrs_minecraft_core::{Direction, Versioned};
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_bridge::SessionConnection;
 use mcrs_minecraft_engine_bus::{ColumnChange, PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
@@ -173,6 +173,7 @@ fn place(
         .world()
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension: breaker.dimension,
             pos,
             new_state: state,
@@ -996,6 +997,7 @@ fn blocks_of_one_section_that_change_to_different_states_carry_each_state() {
     let mut requests = server.world().resource_mut::<Messages<BlockSetRequest>>();
     for (pos, state) in [(NEAR, stone), (other, dirt)] {
         requests.write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension: breaker.dimension,
             pos,
             new_state: state,

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mcrs_minecraft_block::definition::{Blocks, build_block_definitions};
 use mcrs_minecraft_block_key::block_keys::Block;
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_item::Dropped;
@@ -109,6 +109,7 @@ impl World {
             .world()
             .resource_mut::<Messages<BlockSetRequest>>()
             .write(BlockSetRequest {
+                kind: WriteKind::Set,
                 dimension,
                 pos,
                 new_state: state,

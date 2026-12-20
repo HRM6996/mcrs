@@ -475,3 +475,52 @@ fn sim_set_004_a_block_a_shape_update_turns_to_air_updates_its_neighbours() {
         assert!(check_sim_set_004(&silent, above, state, left).is_err());
     }
 }
+
+fn run_removal_then_place(
+    beside: BlockStateId,
+    placed: BlockStateId,
+    remove_first: bool,
+) -> (BlockStateId, Vec<mcrs_minecraft_simulation::Destroyed>) {
+    let p = at(8, 8, 8);
+    let neighbour = offset(p, Direction::East);
+    let below = offset(p, Direction::Down);
+    let mut host = filled(&[(0, 0, 0)]);
+    host.put(neighbour, beside);
+    host.put(below, beside);
+    let mut messages = Vec::new();
+    if remove_first {
+        messages.push(set_message(0, neighbour, AIR, 3));
+        messages.push(set_message(1, below, AIR, 3));
+    }
+    messages.push(place_message(2, p, placed));
+    let mut runner = Runner::new(host, Vec::new());
+    let out = runner
+        .step(100, Phase::Ingress, &messages)
+        .expect("owned messages");
+    (runner.host.state(p), out.destroyed)
+}
+
+#[test]
+fn sim_plc_001_a_place_reads_the_world_after_the_earlier_writes_of_its_batch() {
+    let rows = [(false, C), (true, B)];
+    for (remove_first, expected) in rows {
+        let (state, _) = run_removal_then_place(A, B, remove_first);
+        assert_eq!(state, expected, "remove first: {remove_first}");
+    }
+}
+
+#[test]
+fn sim_plc_002_a_place_whose_support_an_earlier_write_removed_is_destroyed_with_drops() {
+    let (kept, none) = run_removal_then_place(A, NEEDS_SUPPORT, false);
+    assert_eq!((kept, none.len()), (NEEDS_SUPPORT, 0));
+    let (state, destroyed) = run_removal_then_place(A, NEEDS_SUPPORT, true);
+    assert_eq!(state, AIR);
+    assert_eq!(
+        destroyed,
+        [mcrs_minecraft_simulation::Destroyed {
+            pos: at(8, 8, 8),
+            state: NEEDS_SUPPORT,
+            drops: true,
+        }]
+    );
+}

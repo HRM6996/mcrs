@@ -1,7 +1,7 @@
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_math::DVec3;
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_bridge::{OutboundQueue, dispatch_encode};
 use mcrs_minecraft_engine_bus::{PacketPayload, to};
 use mcrs_minecraft_engine_connection::BridgeTelemetry;
@@ -178,6 +178,7 @@ fn place(server: &mut PlayServer, pos: BlockPos, state: BlockStateId) {
     world
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension,
             pos,
             new_state: state,

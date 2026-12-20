@@ -1,6 +1,6 @@
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_registries::install_item_table;
@@ -79,6 +79,7 @@ fn replace_ground(server: &mut PlayServer, placer: &Placer, pos: BlockPos, block
     world
         .resource_mut::<bevy_ecs::message::Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension,
             pos,
             new_state,

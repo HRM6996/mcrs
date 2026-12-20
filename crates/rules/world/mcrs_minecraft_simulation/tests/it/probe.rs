@@ -540,6 +540,26 @@ impl BlockBehaviour<ProbeKinds> for ProbeBehaviour {
         self.nesting.fetch_sub(1, Ordering::Relaxed);
     }
 
+    fn placement_state(
+        &self,
+        state: BlockStateId,
+        at: BlockPos,
+        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+    ) -> Option<BlockStateId> {
+        let beside_a = read(offset(at, Direction::East))? == A;
+        Some(if state == B && beside_a { C } else { state })
+    }
+
+    fn can_place(
+        &self,
+        state: BlockStateId,
+        at: BlockPos,
+        mut read: impl FnMut(BlockPos) -> Option<BlockStateId>,
+    ) -> bool {
+        state != NEEDS_SUPPORT
+            || read(offset(at, Direction::Down)).is_some_and(|below| !ProbeFacts.is_air(below))
+    }
+
     fn update_shape<W: StepBlocks + StepSchedule<ProbeKinds>>(
         &self,
         _cx: &mut W,
@@ -956,4 +976,15 @@ pub fn shape_entries(log: &[Entry]) -> Vec<(BlockPos, Direction, BlockPos, Block
 
 pub fn neighbour_rule(at: BlockPos, actions: Vec<Action>) -> Rule {
     Rule::on(Hook::Neighbour, at, actions)
+}
+
+pub fn place_message(counter: u32, pos: BlockPos, state: BlockStateId) -> Message<ProbeKinds> {
+    message(
+        counter,
+        MessageBody::Place {
+            pos,
+            state,
+            limit: 512,
+        },
+    )
 }

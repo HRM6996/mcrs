@@ -12,8 +12,15 @@ pub enum VoxelUpdateSet {
     NetworkSync,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteKind {
+    Set,
+    Place,
+}
+
 #[derive(Message)]
 pub struct BlockSetRequest {
+    pub kind: WriteKind,
     pub dimension: Entity,
     pub pos: BlockPos,
     pub new_state: BlockStateId,
@@ -26,11 +33,19 @@ impl BlockSetRequest {
 
     pub fn set(dimension: Entity, pos: impl Into<BlockPos>, new_state: BlockStateId) -> Self {
         Self {
+            kind: WriteKind::Set,
             dimension,
             pos: pos.into(),
             new_state,
             flags: BlockUpdateFlags::ALL,
             recursion_left: Self::RECURSION_LIMIT,
+        }
+    }
+
+    pub fn place(dimension: Entity, pos: impl Into<BlockPos>, new_state: BlockStateId) -> Self {
+        Self {
+            kind: WriteKind::Place,
+            ..Self::set(dimension, pos, new_state)
         }
     }
 }

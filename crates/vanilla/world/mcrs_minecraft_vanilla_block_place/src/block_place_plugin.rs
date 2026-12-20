@@ -40,7 +40,6 @@ use mcrs_minecraft_pose::Dimensions;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSystemChatPacket;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
-use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_swing::{SwingAnimation, SwingKind};
 use mcrs_minecraft_text::{Color, IntoText, RawText, Text, TranslateArg};
@@ -285,10 +284,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 *spent.entry(held_item.stack).or_default() += 1;
             }
             placed.insert(pos, new_state);
-            sets.write(BlockSetRequest {
-                flags: BlockUpdateFlags::ALL | BlockUpdateFlags::PLACEMENT,
-                ..BlockSetRequest::set(dimension.0, pos, new_state)
-            });
+            sets.write(BlockSetRequest::place(dimension.0, pos, new_state));
             swings.write(held_item.swing);
         }
         for pos in [clicked, adjacent] {

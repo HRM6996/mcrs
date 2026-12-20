@@ -19,7 +19,7 @@ use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
 use mcrs_minecraft_engine_block_update as block_update;
 use mcrs_minecraft_engine_block_update::{
     BlockBroken, BlockDrops, BlockPlaced, BlockSetRequest, DroppingBlock, ItemDropped, NoBlockLoot,
-    VoxelUpdateSet,
+    VoxelUpdateSet, WriteKind,
 };
 use mcrs_minecraft_engine_column_lifecycle::SectionSimulation;
 use mcrs_minecraft_engine_dimension::{Dimension, GameRules};
@@ -322,15 +322,23 @@ fn run_block_simulation<B, D>(
             );
             continue;
         }
+        let limit = u16::try_from(request.recursion_left).unwrap_or(0);
         let stamp = SubTick::runtime(now, counter);
         counter = counter.saturating_add(1);
         inbound.push(Message {
             stamp,
-            body: MessageBody::Set {
-                pos: request.pos,
-                state: request.new_state,
-                flags: request.flags,
-                limit: u16::try_from(request.recursion_left).unwrap_or(0),
+            body: match request.kind {
+                WriteKind::Set => MessageBody::Set {
+                    pos: request.pos,
+                    state: request.new_state,
+                    flags: request.flags,
+                    limit,
+                },
+                WriteKind::Place => MessageBody::Place {
+                    pos: request.pos,
+                    state: request.new_state,
+                    limit,
+                },
             },
         });
     }

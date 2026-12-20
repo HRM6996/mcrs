@@ -7,7 +7,7 @@ use mcrs_minecraft_command_argument_vanilla::BlockStateArgument;
 use mcrs_minecraft_command_context::{CommandContext, CommandFailure, CommandResult, Invocation};
 use mcrs_minecraft_command_coordinate::{BlockPosArgument, Coordinates, block_floor};
 use mcrs_minecraft_command_effects::{Call, CommandOutput, CommandRegistrar, Feedback};
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_channel::{CommandHandoff, DimMail};
 use mcrs_minecraft_engine_dimension::{DimensionLabel, GameRules};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
@@ -187,6 +187,7 @@ pub(crate) fn run(
             continue;
         }
         sets.write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension,
             pos,
             new_state: target,

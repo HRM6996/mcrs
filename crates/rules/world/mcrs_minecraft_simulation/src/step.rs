@@ -5,7 +5,7 @@ use crate::message::{Message, MessageBody};
 use crate::output::{StepError, StepOutput};
 use crate::shard::{Env, Phase, PhaseInput, StepAt, StepState};
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, BlockFacts};
-use mcrs_minecraft_random_tick::{BlockUpdateFlags, TickKey};
+use mcrs_minecraft_random_tick::TickKey;
 use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_simulation_queue::Collected;
 use mcrs_minecraft_simulation_queue::OrderingPolicy;
@@ -194,17 +194,9 @@ where
                 flags,
                 limit,
             } => {
-                let (state, flags) = if flags.contains(BlockUpdateFlags::PLACEMENT) {
-                    let behaviour = self.behaviour;
-                    let state = behaviour
-                        .placement_state(state, pos, |at| self.state(at).ok())
-                        .unwrap_or(state);
-                    (state, flags.difference(BlockUpdateFlags::PLACEMENT))
-                } else {
-                    (state, flags)
-                };
                 self.set(pos, state, flags, limit);
             }
+            MessageBody::Place { pos, state, limit } => self.place(pos, state, limit),
             MessageBody::BlockTick {
                 pos,
                 block,

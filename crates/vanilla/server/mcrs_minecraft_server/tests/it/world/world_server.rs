@@ -11,7 +11,7 @@ use bevy_tasks::block_on;
 use mcrs_engine_link::Placement;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_engine_block::DimensionBlockRules;
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
 use mcrs_minecraft_engine_cells::{AutosaveCadence, DimCells};
 use mcrs_minecraft_engine_dimension::{Dimension, InDimension};
@@ -176,6 +176,7 @@ pub fn place(
     world
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension,
             pos,
             new_state: state,

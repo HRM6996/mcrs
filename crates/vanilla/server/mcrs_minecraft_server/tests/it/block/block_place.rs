@@ -4,7 +4,7 @@ use bevy_ecs::message::Messages;
 use bevy_math::{DVec3, IVec3, Vec3};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_core::{Direction, Look};
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
+use mcrs_minecraft_engine_block_update::{BlockSetRequest, WriteKind};
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
@@ -123,6 +123,7 @@ pub(super) fn placer_in(
         .world()
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension,
             pos: ground,
             new_state: state,
@@ -420,6 +421,7 @@ fn plc_sup_001_a_poppy_is_placed_only_where_it_can_stay() {
         .world()
         .resource_mut::<Messages<BlockSetRequest>>()
         .write(BlockSetRequest {
+            kind: WriteKind::Set,
             dimension,
             pos: ground,
             new_state: dirt,

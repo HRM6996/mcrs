@@ -424,6 +424,26 @@ where
         }
     }
 
+    pub(crate) fn place(&mut self, pos: BlockPos, state: BlockStateId, limit: u16) {
+        match self.volume.access(SectionPos::from(pos)) {
+            Access::Write => {
+                let behaviour = self.behaviour;
+                let state = behaviour
+                    .placement_state(state, pos, |at| self.state(at).ok())
+                    .unwrap_or(state);
+                self.set(pos, state, BlockUpdateFlags::ALL, limit);
+                if !behaviour.can_place(state, pos, |at| self.state(at).ok()) {
+                    self.destroy(pos, true, limit);
+                }
+            }
+            Access::Read | Access::Foreign => {
+                let stamp = self.shard.clock.stamp(self.now);
+                self.send(stamp, MessageBody::Place { pos, state, limit });
+            }
+            Access::Unloaded | Access::Outside => bump(&mut self.out.report.refused_sets),
+        }
+    }
+
     fn section_is_air(&mut self, pos: BlockPos) -> bool {
         let facts = self.facts;
         let Ok(section) = self.volume.section(SectionPos::from(pos)) else {
