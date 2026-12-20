@@ -138,6 +138,16 @@ pub struct SupportAndConnections {
 }
 
 impl<K: Kinds> BlockBehaviour<K> for SupportAndConnections {
+    fn placement_state(
+        &self,
+        state: BlockStateId,
+        at: BlockPos,
+        mut read: impl FnMut(BlockPos) -> BlockStateId,
+    ) -> Option<BlockStateId> {
+        let state = self.connections.initial_state(state, at, &mut read);
+        self.support.can_stay(state, at, read).then_some(state)
+    }
+
     fn update_shape<W: StepBlocks + StepSchedule<K>>(
         &self,
         world: &mut W,

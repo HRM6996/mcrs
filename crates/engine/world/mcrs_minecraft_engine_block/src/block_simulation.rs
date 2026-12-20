@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::mem;
 use std::num::NonZeroUsize;
 
@@ -79,20 +80,18 @@ pub struct DimensionBlockRules(pub fn(&mut SubApp));
 impl Default for DimensionBlockRules {
     fn default() -> Self {
         Self(|sub_app| {
-            sub_app.add_plugins(BlockSimulationPlugin::new(InertBlocks, InertBlocks));
+            sub_app.insert_resource(BlockRules(InertBlocks));
+            sub_app.insert_resource(BlockDropRules(InertBlocks));
+            sub_app.add_plugins(BlockSimulationPlugin::<InertBlocks, InertBlocks>::default());
         })
     }
 }
 
-pub struct BlockSimulationPlugin<B, D> {
-    rules: B,
-    drops: D,
-}
+pub struct BlockSimulationPlugin<B, D>(PhantomData<fn() -> (B, D)>);
 
-impl<B, D> BlockSimulationPlugin<B, D> {
-    #[must_use]
-    pub fn new(rules: B, drops: D) -> Self {
-        Self { rules, drops }
+impl<B, D> Default for BlockSimulationPlugin<B, D> {
+    fn default() -> Self {
+        Self(PhantomData)
     }
 }
 
@@ -101,12 +100,10 @@ pub struct BlockSimulationSet;
 
 impl<B, D> Plugin for BlockSimulationPlugin<B, D>
 where
-    B: BlockBehaviour<WorldKinds> + Clone + Send + 'static,
-    D: BlockDrops + Clone + Send + Sync + 'static,
+    B: BlockBehaviour<WorldKinds> + Send + 'static,
+    D: BlockDrops + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        app.insert_resource(BlockRules(self.rules.clone()));
-        app.insert_resource(BlockDropRules(self.drops.clone()));
         app.init_resource::<NoBlockLoot>();
         app.init_resource::<BlockSimulationConfig>();
         app.init_resource::<BlockSimulation>();
@@ -119,7 +116,9 @@ where
             FixedUpdate,
             (
                 index_random_ticks::<B>.run_if(
-                    resource_exists::<Blocks>.and_then(not(resource_exists::<RandomTickIndex>)),
+                    resource_exists::<Blocks>
+                        .and_then(resource_exists::<BlockRules<B>>)
+                        .and_then(not(resource_exists::<RandomTickIndex>)),
                 ),
                 drop_broken_blocks::<D>.run_if(on_message::<BlockBroken>),
                 run_block_simulation::<B, D>,
@@ -160,7 +159,7 @@ pub struct BlockSimulation {
 struct Kernel<'w, B: BlockBehaviour<WorldKinds> + Send + 'static> {
     simulation: ResMut<'w, BlockSimulation>,
     scheduled: ResMut<'w, ScheduledTicks>,
-    rules: Res<'w, BlockRules<B>>,
+    rules: Option<Res<'w, BlockRules<B>>>,
     definitions: Option<Res<'w, Blocks>>,
     time: Res<'w, GameTime>,
     config: Res<'w, BlockSimulationConfig>,
@@ -276,7 +275,7 @@ fn run_block_simulation<B, D>(
         With<Dimension>,
     >,
     mut kernel: Kernel<B>,
-    drop_rules: Res<BlockDropRules<D>>,
+    drop_rules: Option<Res<BlockDropRules<D>>>,
     loot: Option<Res<D::Loot>>,
     random: RandomTicking,
     mut outlets: StepOutlets,
@@ -288,7 +287,8 @@ fn run_block_simulation<B, D>(
         requests.clear();
         return;
     };
-    let Some(definitions) = kernel.definitions.as_deref() else {
+    let (Some(definitions), Some(rules)) = (kernel.definitions.as_deref(), kernel.rules.as_deref())
+    else {
         for request in requests.read() {
             block_update::apply_write(&mut blocks, &mut placed, request);
             if request.flags.contains(BlockUpdateFlags::CLIENTS) {
@@ -349,7 +349,7 @@ fn run_block_simulation<B, D>(
             .contains(SectionProperties::RUNS_SCHEDULED_TICKS)
     });
 
-    let rules = &kernel.rules.0;
+    let rules = &rules.0;
     let table = simulation.random_table.get_or_insert_default();
     let paused = random.paused();
     let runs_normally = random.runs_normally();
@@ -471,7 +471,7 @@ fn run_block_simulation<B, D>(
     {
         publish_block_events(&out.delivered, streams, &mut outlets.changes);
     }
-    if let Some(loot) = loot.as_deref() {
+    if let (Some(loot), Some(drop_rules)) = (loot.as_deref(), drop_rules.as_deref()) {
         for block in out.destroyed.iter().filter(|block| block.drops) {
             let dropping = random.dropping(block, kernel.time.0.cast_unsigned());
             let view = &volume.view;
@@ -494,7 +494,7 @@ fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
     mut harvests: MessageReader<BlockBroken>,
     world: WorldView,
     dims: Query<Entity, With<Dimension>>,
-    rules: Res<BlockDropRules<D>>,
+    rules: Option<Res<BlockDropRules<D>>>,
     loot: Option<Res<D::Loot>>,
     time: Res<GameTime>,
     seed: Option<Res<WorldSeed>>,
@@ -503,7 +503,7 @@ fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
     mut dropped: DropOutlet,
 ) {
     broken_now.clear();
-    let Some(loot) = loot.as_deref() else {
+    let (Some(loot), Some(rules)) = (loot.as_deref(), rules.as_deref()) else {
         harvests.clear();
         return;
     };

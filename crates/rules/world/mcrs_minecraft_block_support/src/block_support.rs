@@ -271,8 +271,12 @@ impl BlockSupport {
                     .is_some_and(|set| set.contains(state.index()))
             }
             Node::Not(node) => !self.node(node, at, read),
-            Node::AnyOf(nodes) => nodes.iter().any(|node| self.node(node, at, read)),
-            Node::AllOf(nodes) => nodes.iter().all(|node| self.node(node, at, read)),
+            Node::AnyOf(nodes) => nodes
+                .iter()
+                .fold(false, |any, node| self.node(node, at, read) | any),
+            Node::AllOf(nodes) => nodes
+                .iter()
+                .fold(true, |all, node| self.node(node, at, read) & all),
         }
     }
 }

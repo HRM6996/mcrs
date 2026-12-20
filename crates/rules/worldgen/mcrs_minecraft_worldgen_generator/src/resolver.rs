@@ -98,19 +98,11 @@ fn mossy_carpet_states(resolver: &Resolver<'_>) -> Compiled<Option<MossyCarpetSt
     const BLOCK: Block = Block::PaleMossCarpet;
     const FACES: [&str; 4] = ["north", "east", "south", "west"];
 
-    let text = |side: SideHeight| match side {
-        SideHeight::None => "none",
-        SideHeight::Low => "low",
-        SideHeight::Tall => "tall",
-    };
-
     let mut by_shape = [VoxelId::default(); SHAPE_COUNT];
     let mut by_state = FxHashMap::default();
     for index in 0..SHAPE_COUNT {
-        let side = |place: u32| match index / 3usize.pow(place) % 3 {
-            0 => SideHeight::None,
-            1 => SideHeight::Low,
-            _ => SideHeight::Tall,
+        let side = |place: u32| {
+            SideHeight::from_code(u8::try_from(index / 3usize.pow(place) % 3).unwrap_or(0))
         };
         let base = index >= SHAPE_COUNT / 2;
         let shape = CarpetShape {
@@ -122,7 +114,7 @@ fn mossy_carpet_states(resolver: &Resolver<'_>) -> Compiled<Option<MossyCarpetSt
             FACES
                 .iter()
                 .zip(shape.sides)
-                .map(|(face, side)| (*face, text(side))),
+                .map(|(face, side)| (*face, side.name())),
         );
         let state = missing(
             state_of(resolver.blocks, BLOCK.id(), &properties),

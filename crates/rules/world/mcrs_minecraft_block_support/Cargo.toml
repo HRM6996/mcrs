@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_block_support"
-description = "Block support: the support predicates of the block definitions, baked and evaluated, and the shape function that removes a block without support"
+description = "Block support: the support predicates of the block definitions, baked and evaluated, the shape function that removes a block without support, and the connections of fences, panes, bars, walls and gates"
 version.workspace = true
 edition.workspace = true
 

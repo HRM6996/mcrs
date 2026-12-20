@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
@@ -7,11 +9,11 @@ use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_key::block_keys::Block;
-use mcrs_minecraft_block_support::SupportAndConnections;
+use mcrs_minecraft_block_behaviour::BlockBehaviour;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, BlockRules, UseItemOnRequest, block_state, eye_position, in_reach, reach,
+    BlockBreakSet, BlockRules, UseItemOnRequest, WorldKinds, block_state, eye_position, in_reach, reach,
 };
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
@@ -49,10 +51,23 @@ use crate::pick_block::pick_blocks;
 use crate::{Click, Spot, placed_state, replaceable};
 use mcrs_minecraft_player_holders::{PickBlockRequest, PlayerInventoryAction};
 
-#[derive(Clone)]
-pub struct BlockPlacePlugin;
+pub struct BlockPlacePlugin<B>(PhantomData<fn() -> B>);
 
-impl Plugin for BlockPlacePlugin {
+impl<B> Clone for BlockPlacePlugin<B> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<B> Copy for BlockPlacePlugin<B> {}
+
+impl<B> Default for BlockPlacePlugin<B> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin<B> {
     fn build(&self, app: &mut App) {
         app.add_message::<SwingPlayer>()
             .add_message::<PickBlockRequest>()
@@ -60,7 +75,7 @@ impl Plugin for BlockPlacePlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    place_blocks
+                    place_blocks::<B>
                         .run_if(on_message::<UseItemOnRequest>)
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
@@ -102,14 +117,14 @@ type PlacerItem<'a> = (
     clippy::too_many_lines,
     reason = "the checks of PLC-ORD-001 run in their order over one request"
 )]
-fn place_blocks(
+fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
     mut requests: MessageReader<UseItemOnRequest>,
     placers: Query<PlacerItem>,
     bodies: Query<(&Transform, &PlayerGameMode, PlayerBody), With<Player>>,
     stacks: Stacks,
     world: WorldView,
     definitions: Option<Res<Blocks>>,
-    rules: Option<Res<BlockRules<SupportAndConnections>>>,
+    rules: Option<Res<BlockRules<B>>>,
     items: Option<Res<Items>>,
     adventure: AdventureRules,
     mut packets: MessageWriter<OutboundPlayerPacket>,
@@ -232,14 +247,11 @@ fn place_blocks(
                             void_air
                         }
                     };
-                    let state = rules.as_deref().map_or(state, |rules| {
-                        rules.0.connections.initial_state(state, pos, &mut read)
+                    let resolved = rules.as_deref().map_or(Some(state), |rules| {
+                        rules.0.placement_state(state, pos, &mut read)
                     });
-                    let stayed = rules
-                        .as_deref()
-                        .is_none_or(|rules| rules.0.support.can_stay(state, pos, &mut read));
                     drop(read);
-                    (stayed && !unavailable).then_some(state)
+                    resolved.filter(|_| !unavailable)
                 };
                 place(
                     &definitions,

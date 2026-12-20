@@ -1,13 +1,11 @@
 use bevy_app::{App, FixedFirst, Plugin, SubApp};
-use bevy_ecs::prelude::{Commands, Res, resource_added, resource_changed, resource_exists};
-use bevy_ecs::schedule::common_conditions::not;
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
+use bevy_ecs::prelude::{Commands, Res, resource_changed};
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_core::Versioned;
 use mcrs_minecraft_engine_block::{
     BlockDropRules, BlockRules, BlockSimulationConfig, BlockSimulationPlugin, DimensionBlockRules,
-    InertBlocks,
 };
 use mcrs_minecraft_engine_registries::RegistrySnapshot;
 use mcrs_minecraft_item_key::item_keys::Item;
@@ -102,40 +100,10 @@ fn rebuild_drop_rules(
 fn add_loot_rules(sub_app: &mut SubApp) {
     sub_app.add_systems(
         FixedFirst,
-        rebuild_drop_rules.run_if(
-            resource_changed::<Versioned<RegistrySnapshot>>
-                .and_then(not(resource_added::<Versioned<RegistrySnapshot>>))
-                .or_else(not(resource_exists::<BlockRules<SupportAndConnections>>)),
-        ),
+        rebuild_drop_rules.run_if(resource_changed::<Versioned<RegistrySnapshot>>),
     );
-    let world = sub_app.world();
-    let (Some(blocks), Some(registries)) = (
-        world.get_resource::<Blocks>(),
-        world.get_resource::<CurrentRegistries>(),
-    ) else {
-        tracing::warn!("the dimension world has no registries; its blocks drop nothing");
-        sub_app.add_plugins(BlockSimulationPlugin::new(InertBlocks, InertBlocks));
-        return;
-    };
-    let rules = bake_rules(blocks, registries);
-    let baked = world
-        .get_resource::<ItemTable>()
-        .map(|items| bake_drops(blocks, registries, items));
-    match baked {
-        Some(Ok(baked)) => {
-            for issue in &baked.issues {
-                tracing::error!("{issue}");
-            }
-            sub_app.world_mut().insert_resource(baked.loot);
-            sub_app.add_plugins(BlockSimulationPlugin::new(rules, baked.drops));
-        }
-        Some(Err(error)) => {
-            tracing::error!("{error}; the blocks drop nothing");
-            sub_app.add_plugins(BlockSimulationPlugin::new(rules, InertBlocks));
-        }
-        None => {
-            tracing::warn!("the dimension world has no item table; its blocks drop nothing");
-            sub_app.add_plugins(BlockSimulationPlugin::new(rules, InertBlocks));
-        }
-    }
+    sub_app.add_plugins(BlockSimulationPlugin::<
+        SupportAndConnections,
+        VanillaBlockDrops,
+    >::default());
 }

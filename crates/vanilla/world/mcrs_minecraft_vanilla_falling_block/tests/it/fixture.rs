@@ -18,7 +18,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_collision_table::collision_table;
-use mcrs_minecraft_engine_block::BlockSimulationPlugin;
+use mcrs_minecraft_engine_block::{BlockDropRules, BlockRules, BlockSimulationPlugin};
 use mcrs_minecraft_engine_block::InertBlocks;
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
 use mcrs_minecraft_engine_dimension::{
@@ -117,12 +117,14 @@ pub fn app(settings: Settings) -> App {
     .init_resource::<GameTime>()
     .init_resource::<BirthClock>()
     .insert_resource(test_item_table())
+    .insert_resource(BlockRules(InertBlocks))
+    .insert_resource(BlockDropRules(InertBlocks))
     .add_plugins((
         ItemPlugin,
         EntityMotionPlugin,
         EntityMotionReplicationPlugin,
         ItemEntityPlugin,
-        BlockSimulationPlugin::new(InertBlocks, InertBlocks),
+        BlockSimulationPlugin::<InertBlocks, InertBlocks>::default(),
         FallingBlockPlugin {
             settings,
             concrete_pairs: vec![PackConcretePairs {
