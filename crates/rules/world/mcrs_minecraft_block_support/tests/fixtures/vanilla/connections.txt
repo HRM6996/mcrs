@@ -352,7 +352,7 @@
 1/102 | init P oak_fence | -
 1/102 | init E+D sand | -
 1/102 | init E cactus | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
-1/102 | wait 20 | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]; E!=cactus
+#UNSTABLE(the cactus breaks one game tick after the set, because the subject at P is solid; this is a block tick of block-support.md, SUP-CACTUS-001, not a connection; E10 of block-support.md confirms this row) 1/102 | wait 20 | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]; E!=cactus
 1/102 | remove E | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
 1/103 | init P oak_fence | -
 1/103 | set E end_rod[facing=up] | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
@@ -766,7 +766,7 @@
 1/232 | init P nether_brick_fence | -
 1/232 | init E+D sand | -
 1/232 | init E cactus | P=nether_brick_fence[east=false,north=false,south=false,waterlogged=false,west=false]
-1/232 | wait 20 | P=nether_brick_fence[east=false,north=false,south=false,waterlogged=false,west=false]; E=cactus
+#UNSTABLE(the cactus breaks one game tick after the set, because the subject at P is solid; this is a block tick of block-support.md, SUP-CACTUS-001, not a connection; E10 of block-support.md corrects the first record, which kept the cactus) 1/232 | wait 20 | P=nether_brick_fence[east=false,north=false,south=false,waterlogged=false,west=false]; E!=cactus
 1/232 | remove E | P=nether_brick_fence[east=false,north=false,south=false,waterlogged=false,west=false]
 1/233 | init P nether_brick_fence | -
 1/233 | set E end_rod[facing=up] | P=nether_brick_fence[east=false,north=false,south=false,waterlogged=false,west=false]
@@ -897,11 +897,11 @@
 2.5/1 | init E stone | P=oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]
 2.5/1 | init E oak_leaves | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
 2.5/1 | init E stone | P=oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]
-#INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | setup: fence P, observer north facing south, dropper behind | dropper count 64
-#INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | stone placed east | fence oak_fence[east=true,north=true,south=false,waterlogged=false,west=false] | dropper count 64 (pulse = count decreased)
-#INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | stone removed | fence oak_fence[east=false,north=true,south=false,waterlogged=false,west=false] | dropper count 64
-#INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | oak_leaves placed east (no connection expected) | fence oak_fence[east=false,north=true,south=false,waterlogged=false,west=false] | dropper count 64
-#INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | leaves removed | dropper count 64
+# INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | setup: fence P, observer north facing south, dropper behind | dropper count 64
+# INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | stone placed east | fence oak_fence[east=true,north=true,south=false,waterlogged=false,west=false] | dropper count 64 (pulse = count decreased)
+# INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | stone removed | fence oak_fence[east=false,north=true,south=false,waterlogged=false,west=false] | dropper count 64
+# INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | oak_leaves placed east (no connection expected) | fence oak_fence[east=false,north=true,south=false,waterlogged=false,west=false] | dropper count 64
+# INVALID(dropper latch never fired in this run, even on setup; valid repeat with direct polling in section G2) 2.6 observer | leaves removed | dropper count 64
 2.7/1 | init W oak_fence | -
 2.7/1 | init E oak_fence | W=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]; E=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
 2.7/1 | init P stone | W=oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]; E=oak_fence[east=false,north=false,south=false,waterlogged=false,west=true]
@@ -1227,7 +1227,7 @@
 3/102 | init P glass_pane | -
 3/102 | init E+D sand | -
 3/102 | init E cactus | P=glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
-3/102 | wait 20 | P=glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]; E=cactus
+#UNSTABLE(the cactus breaks one game tick after the set, because the subject at P is solid; this is a block tick of block-support.md, SUP-CACTUS-001, not a connection; E10 of block-support.md corrects the first record, which kept the cactus) 3/102 | wait 20 | P=glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]; E!=cactus
 3/102 | remove E | P=glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
 3/103 | init P glass_pane | -
 3/103 | set E end_rod[facing=up] | P=glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
@@ -1641,7 +1641,7 @@
 3/232 | init P iron_bars | -
 3/232 | init E+D sand | -
 3/232 | init E cactus | P=iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]
-3/232 | wait 20 | P=iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]; E=cactus
+#UNSTABLE(the cactus breaks one game tick after the set, because the subject at P is solid; this is a block tick of block-support.md, SUP-CACTUS-001, not a connection; E10 of block-support.md corrects the first record, which kept the cactus) 3/232 | wait 20 | P=iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]; E!=cactus
 3/232 | remove E | P=iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]
 3/233 | init P iron_bars | -
 3/233 | set E end_rod[facing=up] | P=iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]
@@ -2056,7 +2056,7 @@
 4.1/102 | init P cobblestone_wall | -
 4.1/102 | init E+D sand | -
 4.1/102 | init E cactus | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
-4.1/102 | wait 20 | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]; E=cactus
+#UNSTABLE(the cactus breaks one game tick after the set, because the subject at P is solid; this is a block tick of block-support.md, SUP-CACTUS-001, not a connection; E10 of block-support.md corrects the first record, which kept the cactus) 4.1/102 | wait 20 | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]; E!=cactus
 4.1/102 | remove E | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
 4.1/103 | init P cobblestone_wall | -
 4.1/103 | set E end_rod[facing=up] | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
@@ -2827,6 +2827,7 @@ F/15 | set E+N piston_head[facing=north] | -
 F/15 | set E piston[facing=north,extended=true] | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]; E=piston[facing=north]
 F/15 | remove E | P=cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
 ## F2. candidate-state verification for selected candidates (oak_fence subject)
+# The F2 run had the ground of the flat world at E+D. F2/11 gives it as stone: snow[layers=8] with air under it breaks when the fence connects (SUP-SNOW-001, E10 of block-support.md).
 F2/1 | init P oak_fence | -
 F2/1 | init E farmland | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]; E=farmland
 F2/1 | remove E | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
@@ -2858,6 +2859,7 @@ F2/10 | init P oak_fence | -
 F2/10 | init E composter | P=oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]; E=composter
 F2/10 | remove E | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
 F2/11 | init P oak_fence | -
+F2/11 | init E+D stone | -
 F2/11 | set E snow[layers=8] | P=oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]; E=snow
 F2/11 | remove E | P=oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
 F2/12 | init P oak_fence | -

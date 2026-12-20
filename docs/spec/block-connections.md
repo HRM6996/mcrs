@@ -68,6 +68,8 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
   at offsets from P, for example `P=oak_fence[east=true,...]` or `E=stone`. The header of the fixture
   gives the full grammar. A line that starts with `## ` starts a section of the fixture, and this
   document cites the sections.
+  A row that a block tick decides, and not a connection, is void with `#UNSTABLE`. Its reason names
+  the rule of `block-support.md` that gives the result, for example SUP-CACTUS-001.
 - `derived`: a consequence of other rules of this document. No record shows it on its own.
 - `design`: a choice of mcrs. The rule states the reason.
 - `unresolved`: not decided. Section 7 collects these items.
