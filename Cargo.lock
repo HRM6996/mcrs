@@ -7282,6 +7282,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcrs_minecraft_engine_registry_derived"
+version = "0.5.8"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "mcrs_minecraft_registries",
+]
+
+[[package]]
 name = "mcrs_minecraft_engine_section"
 version = "0.5.8"
 dependencies = [
@@ -7944,7 +7953,7 @@ dependencies = [
  "mcrs_minecraft_engine_inventory_menu",
  "mcrs_minecraft_engine_item",
  "mcrs_minecraft_engine_packet_events",
- "mcrs_minecraft_engine_registries",
+ "mcrs_minecraft_engine_registry_derived",
  "mcrs_minecraft_engine_slots",
  "mcrs_minecraft_entity",
  "mcrs_minecraft_entity_attribute",
@@ -8903,6 +8912,7 @@ dependencies = [
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_shape_codec",
  "mcrs_minecraft_item_stack",
+ "mcrs_minecraft_item_stack_fixtures",
  "mcrs_minecraft_item_stack_saved",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_nbt",
@@ -9302,6 +9312,7 @@ dependencies = [
  "mcrs_minecraft_item_registries",
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_stack",
+ "mcrs_minecraft_item_stack_fixtures",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_location_predicate",
  "mcrs_minecraft_loot",
@@ -9373,6 +9384,7 @@ dependencies = [
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_shape_codec",
  "mcrs_minecraft_item_stack",
+ "mcrs_minecraft_item_stack_fixtures",
  "mcrs_minecraft_item_stack_saved",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_location_predicate",
@@ -9862,7 +9874,7 @@ dependencies = [
  "mcrs_minecraft_engine_inventory_menu",
  "mcrs_minecraft_engine_item",
  "mcrs_minecraft_engine_item_request",
- "mcrs_minecraft_engine_registries",
+ "mcrs_minecraft_engine_registry_derived",
  "mcrs_minecraft_engine_slot_gate",
  "mcrs_minecraft_engine_slots",
  "mcrs_minecraft_entity_type_key",

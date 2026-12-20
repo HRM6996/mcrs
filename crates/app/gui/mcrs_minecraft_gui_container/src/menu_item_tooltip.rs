@@ -1,5 +1,4 @@
-use bevy::ecs::change_detection::Tick;
-use bevy::ecs::system::{If, SystemChangeTick, SystemParam};
+use bevy::ecs::system::{If, SystemParam};
 use bevy::prelude::*;
 use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_engine_inventory_menu::{MenuParts, Menus};
@@ -78,7 +77,6 @@ struct ShownStack {
     stack: Option<Entity>,
     value: ItemStack,
     style: TooltipStyle,
-    written: Tick,
 }
 
 #[derive(Default)]
@@ -95,48 +93,45 @@ pub struct MenuItemTooltip {
 pub struct TooltipSources<'w> {
     items: If<Res<'w, ItemTable>>,
     registries: If<Res<'w, CurrentRegistries>>,
-    enchantments: Res<'w, EnchantmentTooltips>,
+    enchantments: If<Res<'w, EnchantmentTooltips>>,
     language: If<Res<'w, ClientLanguage>>,
     font: If<Res<'w, Font>>,
-    system: SystemChangeTick,
 }
 
 impl TooltipSources<'_> {
-    fn changed_since(&self, tick: Tick, added_sources: &[Tick]) -> bool {
-        let this_run = self.system.this_run();
-        [
-            self.items.last_changed(),
-            self.registries.last_changed(),
-            self.enchantments.last_changed(),
-            self.language.last_changed(),
-            self.font.last_changed(),
-        ]
-        .iter()
-        .chain(added_sources)
-        .any(|changed| changed.is_newer_than(tick, this_run))
+    #[must_use]
+    pub fn changed(&self) -> bool {
+        self.items.is_changed()
+            || self.registries.is_changed()
+            || self.enchantments.is_changed()
+            || self.language.is_changed()
+            || self.font.is_changed()
     }
 }
 
 #[cfg_attr(mcrs_lint, mcrs::event_condition)]
 pub fn tooltip_sources_changed(sources: TooltipSources) -> bool {
-    sources.changed_since(sources.system.last_run(), &[])
+    sources.changed()
 }
 
 impl MenuItemTooltip {
+    pub fn forget(&mut self) {
+        self.shown = None;
+        self.lines.clear();
+    }
+
     pub fn follow(
         &mut self,
         hovered: HoveredItem,
         style: TooltipStyle,
         stacks: &mut Stacks,
         sources: &TooltipSources,
-        added_sources: &[Tick],
         added: impl FnOnce(&ItemStack, &mut Vec<Text>),
     ) {
         let current = self.shown.as_ref().is_some_and(|shown| {
             shown.menu == hovered.menu
                 && shown.slot == hovered.slot
                 && shown.style == style
-                && !sources.changed_since(shown.written, added_sources)
                 && match hovered.stack {
                     HoveredStack::Entity(stack) => {
                         shown.stack == Some(stack) && stacks.equals_value(stack, &shown.value)
@@ -158,7 +153,6 @@ impl MenuItemTooltip {
             stack,
             value,
             style,
-            written: sources.system.this_run(),
         });
         if let Some(shown) = &shown {
             self.write(&shown.value, style, sources, added);
@@ -317,6 +311,9 @@ pub(crate) fn request_menu_item_tooltip(
     mut request: Single<&mut Tooltip, With<ContainerLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
+    if sources.changed() {
+        tooltip.forget();
+    }
     let shown = (player.single().ok()).and_then(|(_, menus, _)| screens.on_top(menus));
     if shown.is_none() {
         return;
@@ -348,7 +345,7 @@ pub(crate) fn request_menu_item_tooltip(
         detail: tooltip_detail(&config),
         attack,
     };
-    tooltip.follow(hovered, style, &mut stacks, &sources, &[], |_, _| {});
+    tooltip.follow(hovered, style, &mut stacks, &sources, |_, _| {});
     tooltip.request(hovered, pointer, *size, &mut request);
 }
 
@@ -624,11 +621,9 @@ mod tests {
         frame(&mut app);
         app.world_mut().entity_mut(menu).insert(ContainerScreen);
         hover(&mut app, 3);
-        assert!(
-            !shown_lines(&app).contains(&String::from("Sharpness V")),
-            "{:?}",
-            shown_lines(&app)
-        );
+        let lines = shown_lines(&app);
+        assert_eq!(lines.first().map(String::as_str), Some("Diamond Sword"));
+        assert!(!lines.contains(&String::from("Sharpness V")), "{lines:?}");
     }
 
     #[test]

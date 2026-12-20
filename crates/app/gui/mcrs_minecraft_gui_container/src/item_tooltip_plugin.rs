@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_engine_registries::RegistriesDerivedPlugin;
+use mcrs_minecraft_engine_registry_derived::RegistriesDerivedPlugin;
 use mcrs_minecraft_item_tooltip::EnchantmentTooltips;
 use mcrs_minecraft_registries::Registries;
 

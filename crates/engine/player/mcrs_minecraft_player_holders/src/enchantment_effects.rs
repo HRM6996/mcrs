@@ -5,7 +5,7 @@ use bevy_ecs::resource::Resource;
 use mcrs_minecraft_enchantment::Enchantments;
 use mcrs_minecraft_enchantment::file::EnchantmentFile;
 use mcrs_minecraft_enchantment_key::enchantment_effect_component_type_keys::EnchantmentEffectComponentType;
-use mcrs_minecraft_engine_registries::RegistriesDerivedPlugin;
+use mcrs_minecraft_engine_registry_derived::RegistriesDerivedPlugin;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::ResourceLocation;

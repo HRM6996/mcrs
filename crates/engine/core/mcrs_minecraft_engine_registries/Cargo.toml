@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_engine_registries"
-description = "The RegistryLoadPlugin: loads the registries and items from the pack files, walks the app to playing, and hands the snapshot to each dimension world; and the RegistriesDerivedPlugin that keeps a resource derived from the current registries"
+description = "The RegistryLoadPlugin: loads the registries and items from the pack files, walks the app to playing, and hands the snapshot to each dimension world"
 version.workspace = true
 edition.workspace = true
 

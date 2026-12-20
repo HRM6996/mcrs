@@ -1,7 +1,7 @@
 use bevy_app::App;
 use bevy_app::Plugin;
 use mcrs_minecraft_engine_inventory_menu::MenuPlugin;
-use mcrs_minecraft_engine_registries::RegistriesDerivedPlugin;
+use mcrs_minecraft_engine_registry_derived::RegistriesDerivedPlugin;
 use mcrs_minecraft_engine_slot_gate::Gate;
 use mcrs_minecraft_engine_slot_gate::SlotGateAppExt;
 

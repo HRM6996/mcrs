@@ -49,6 +49,9 @@ pub(crate) fn request_creative_item_tooltip(
     mut request: Single<&mut Tooltip, With<CreativeLayer>>,
     mut tooltip: Local<MenuItemTooltip>,
 ) {
+    if sources.changed() || creative.is_changed() || content.is_changed() {
+        tooltip.forget();
+    }
     let Ok((player, player_menus, instances)) = player.single() else {
         return;
     };
@@ -112,17 +115,9 @@ pub(crate) fn request_creative_item_tooltip(
         attack: AttackBases::of(instances, attribute_bases(EntityType::Player)),
     };
     let search_text = creative.search_text();
-    let added_sources = [creative.last_changed(), content.last_changed()];
-    tooltip.follow(
-        hovered,
-        style,
-        &mut stacks,
-        &sources,
-        &added_sources,
-        |stack, parts| {
-            push_added_parts(stack, added, &content, search_text, parts);
-        },
-    );
+    tooltip.follow(hovered, style, &mut stacks, &sources, |stack, parts| {
+        push_added_parts(stack, added, &content, search_text, parts);
+    });
     tooltip.request(hovered, pointer, *size, &mut request);
 }
 
