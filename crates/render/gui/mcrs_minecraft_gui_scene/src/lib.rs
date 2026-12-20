@@ -10,7 +10,7 @@ mod gui_size;
 mod quad_sink;
 mod scene_icon;
 
-pub use debug_chord::{DEBUG_MODIFIER, DebugChord, DebugModifier, DebugOverlay};
+pub use debug_chord::{DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugModifier, DebugOverlay};
 pub use draw_gate::{gui_clock, gui_frame_changed, layer_due, layer_stale};
 pub use gui_config::GuiConfig;
 pub use gui_layer::{GuiBand, GuiLayer, GuiLayerOrder};

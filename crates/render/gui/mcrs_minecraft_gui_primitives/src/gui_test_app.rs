@@ -14,7 +14,7 @@ use bevy::time::Real;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_menu::{Menu, MenuPlugin};
-use mcrs_minecraft_gui_scene::{DebugModifier, GuiConfig, GuiPointer, GuiSize};
+use mcrs_minecraft_gui_scene::{GuiConfig, GuiPointer, GuiSize};
 use mcrs_minecraft_gui_screen::{GuiScreenPlugin, TopScreen, WorldShown};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_widget_kernel::WidgetId;
@@ -35,7 +35,6 @@ pub fn menu_app_without_assets() -> App {
             scale: 1,
             ..GuiConfig::default()
         })
-        .init_resource::<DebugModifier>()
         .insert_resource(GuiSize {
             width: GUI.width,
             height: GUI.height,

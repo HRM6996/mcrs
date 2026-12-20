@@ -16,7 +16,7 @@ use mcrs_minecraft_gui_menu::lay_out_widget_screen;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_menu::{lays_out, spawned_without_menu};
 use mcrs_minecraft_gui_options::OptionsScreen;
-use mcrs_minecraft_gui_scene::{DebugChord, GuiPhase, GuiPointerSystems};
+use mcrs_minecraft_gui_scene::{DebugChord, DebugChordPlugin, GuiPhase, GuiPointerSystems};
 use mcrs_minecraft_gui_screen::InventoryClickSystems;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::close_top_screen;
@@ -31,6 +31,9 @@ pub struct PausePlugin;
 
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<DebugChordPlugin>() {
+            app.add_plugins(DebugChordPlugin);
+        }
         app.add_message::<LeaveRequest>()
             .add_observer(despawn_without_entry::<PauseScreen>)
             .add_observer(despawn_without_entry::<PauseOverlay>)

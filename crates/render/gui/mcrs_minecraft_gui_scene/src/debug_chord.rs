@@ -17,6 +17,14 @@ impl DebugModifier {
     }
 }
 
+pub struct DebugChordPlugin;
+
+impl Plugin for DebugChordPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<DebugModifier>();
+    }
+}
+
 #[derive(SystemParam)]
 pub struct DebugChord<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,

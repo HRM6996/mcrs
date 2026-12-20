@@ -28,7 +28,7 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord};
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord, DebugChordPlugin};
 use mcrs_minecraft_gui_screen::Backdrop;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -100,7 +100,11 @@ pub struct GameModeSwitcherPlugin;
 
 impl Plugin for GameModeSwitcherPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SwitcherText>()
+        if !app.is_plugin_added::<DebugChordPlugin>() {
+            app.add_plugins(DebugChordPlugin);
+        }
+        app.add_message::<DebugFeedback>()
+            .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
             .add_systems(
                 Update,
@@ -283,7 +287,7 @@ mod tests {
     use bevy::window::CursorGrabMode;
     use mcrs_minecraft_gui_debug::DebugOverlayPlugin;
     use mcrs_minecraft_gui_primitives::gui_test_app::{drained, hold, release};
-    use mcrs_minecraft_gui_scene::{DebugModifier, DebugOverlay};
+    use mcrs_minecraft_gui_scene::DebugOverlay;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 
     fn key_app(permission: u8) -> App {
@@ -295,9 +299,7 @@ mod tests {
             DebugOverlayPlugin,
         ))
         .init_resource::<GuiSize>()
-        .init_resource::<Time<Real>>()
-        .init_resource::<DebugModifier>()
-        .add_message::<DebugFeedback>();
+        .init_resource::<Time<Real>>();
         app.world_mut().spawn((
             Player,
             PlayerGameMode(GameMode::Survival),

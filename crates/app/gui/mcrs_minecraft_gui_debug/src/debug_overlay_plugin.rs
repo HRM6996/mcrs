@@ -1,9 +1,8 @@
-use bevy::input::InputSystems;
 use bevy::input::common_conditions::{input_just_pressed, input_just_released};
 use bevy::prelude::*;
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_gui_scene::{
-    DEBUG_MODIFIER, DebugChord, DebugModifier, DebugOverlay, GuiConfig, GuiPointerSystems,
+    DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugModifier, DebugOverlay, GuiConfig, GuiPhase,
 };
 
 const ADVANCED_TOOLTIPS: KeyCode = KeyCode::KeyH;
@@ -12,13 +11,16 @@ pub struct DebugOverlayPlugin;
 
 impl Plugin for DebugOverlayPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<DebugChordPlugin>() {
+            app.add_plugins(DebugChordPlugin);
+        }
         app.init_resource::<DebugOverlay>()
+            .add_message::<DebugFeedback>()
             .add_systems(
-                PreUpdate,
+                PostUpdate,
                 toggle_overlay
                     .run_if(input_just_released(DEBUG_MODIFIER))
-                    .after(InputSystems)
-                    .before(GuiPointerSystems),
+                    .before(GuiPhase::Draw),
             )
             .add_systems(
                 Update,
@@ -59,9 +61,7 @@ mod tests {
     fn key_app() -> App {
         let mut app = App::new();
         app.add_plugins((InputPlugin, DebugOverlayPlugin))
-            .init_resource::<GuiConfig>()
-            .init_resource::<DebugModifier>()
-            .add_message::<DebugFeedback>();
+            .init_resource::<GuiConfig>();
         app
     }
 

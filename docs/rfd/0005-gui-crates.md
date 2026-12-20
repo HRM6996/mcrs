@@ -1191,6 +1191,30 @@ This part replaces the modules `item_icons`, `slot_icon`, `item_decorations` and
 This part closes two questions of the previous amendment: `client_widget` owns the conversions
 of `irect` and `point`, and `gui_item_icon` owns `Decorated`.
 
+### Amendment: the F3 chord has one owner
+
+This part replaces the text about `debug_chord`, `DebugOverlayToggle` and the order of the chord
+handlers above.
+
+**The problem.** Three plugins wrote `DebugModifier`, and each ran before the set
+`DebugOverlayToggle`. `DebugOverlayPlugin` registered the resource, so a handler without the
+overlay wrote into nothing. Each new handler had to copy the order edge.
+
+**The model.**
+
+- `debug_chord` of `gui_scene` holds `DEBUG_MODIFIER`, `DebugModifier`, `DebugOverlay`,
+  `DebugChord` and `DebugChordPlugin`.
+- `DebugChordPlugin` registers `DebugModifier`. Each plugin with a chord handler adds
+  `DebugChordPlugin` when the app does not have it yet. So each composition of plugins has the
+  resource, and a handler takes it as a required resource.
+- A handler claims the chord through the system parameter `DebugChord`. `claim` returns true
+  when F3 is down and records that F3 served as a modifier.
+- `toggle_overlay` runs in `PostUpdate`, before `GuiPhase::Draw`. Every handler and every key
+  capture of a screen runs before it, in `PreUpdate` or `Update`. So no handler orders itself
+  against the toggle, and the set `DebugOverlayToggle` ends.
+- A plugin that writes `DebugFeedback` registers the message. `ClientChatPlugin` also registers
+  it and logs it as a system line.
+
 ## Migration
 
 The migration lands in a series of pull requests. Each step is one commit, and each commit builds

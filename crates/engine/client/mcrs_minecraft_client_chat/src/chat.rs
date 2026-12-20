@@ -54,16 +54,6 @@ pub enum MessageOrigin {
     Player,
 }
 
-impl ChatMessage {
-    pub fn system(text: Text<Named>) -> Self {
-        Self {
-            text,
-            tag: None,
-            origin: MessageOrigin::System,
-        }
-    }
-}
-
 #[derive(Resource, Default)]
 pub struct CommandTree(pub ClientGraph);
 
@@ -256,6 +246,16 @@ pub(crate) fn clear_session_chat(
     for screen in &screens {
         commands.entity(screen).try_despawn();
     }
+}
+
+#[cfg_attr(mcrs_lint, mcrs::event_condition)]
+pub(crate) fn chat_arrived(
+    mut messages: MessageReader<ChatMessage>,
+    mut feedback: MessageReader<DebugFeedback>,
+) -> bool {
+    let messages = messages.read().count() > 0;
+    let feedback = feedback.read().count() > 0;
+    messages || feedback
 }
 
 pub fn log_messages(
