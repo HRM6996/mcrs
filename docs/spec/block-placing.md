@@ -379,6 +379,28 @@ PLC-HGT-004 is not a check. Its message comes after all the steps. Steps 2 and 3
 their order. The same is true of the two checks in step 6, except for the message of DEV-1, and of steps
 8 to 14. Experiment E45.
 
+### 4.7 Positions that are not loaded
+
+**PLC-LOD-001** (`design`, deviation, confidence high). A placement reads these positions:
+
+- the clicked position and the target position;
+- each neighbour that the state of the placed block reads, for example the sides of a fence
+  (`block-connections.md`, CON-RUN-006);
+- each neighbour that the support test of the placed block reads (PLC-SUP-001).
+
+When one of these positions is in a section that is not *loaded* (`block-simulation.md`,
+SIM-SET-003), the server refuses the request. The block does not change. The placer gets one
+acknowledgement. The placer also gets a `block_update` for each position of the refresh that is
+loaded.
+
+The set of positions does not depend on the result of a read. For example, a gate reads both sides
+across its axis, also when the first side holds a wall. A position outside the vertical extent of the
+dimension is not in this case: it reads as `minecraft:void_air`.
+
+The server never reads a position that is not loaded as air. Such a read can give a state that
+disagrees with the real neighbour. No shape update corrects that state when the section loads later.
+Section 10 (DEV-5) states the difference of the reference.
+
 ## 5. The use of the clicked block
 
 **PLC-INT-001** (`black_box_confirmed`, semantic). The use of the clicked block comes before a placement.
@@ -517,7 +539,7 @@ packet. It is not a block item, and this document does not state it.
 
 This section gives only the tested families. Section 11 (U3) states what remains unknown. The direction
 words are the direction in which the placer looks. The rules and the rows that an experiment shows are
-`black_box_confirmed`, kind semantic. The other rows of PLC-STA-004, and the pane and the redstone wire of
+`black_box_confirmed`, kind semantic. The other rows of PLC-STA-004, and the redstone wire of
 PLC-STA-006, are `unresolved`. Section 11 (U3) holds them.
 
 **PLC-STA-001**. Direction from the yaw of the placer.
@@ -563,9 +585,10 @@ with no such property removes the water. A double slab has `waterlogged=false`, 
 slab that holds water.
 
 **PLC-STA-006**. A connected block takes its connections in the placement, and the neighbour updates in
-the same tick. `block-connections.md` states which neighbours give a connection. A fence, a pane and redstone wire are the tested cases. The placer and the observer get
-both changes in one `section_blocks_update`. Stairs take their shape from a neighbour, and the neighbour
-stays.
+the same tick. `block-connections.md` states which neighbours give a connection. Its rule CON-RUN-006
+holds the tested cases: a fence, a pane, bars, a wall and a gate. The placer and the observer get
+both changes in one `section_blocks_update`. A fence is the tested case for this packet. Stairs take
+their shape from a neighbour, and the neighbour stays.
 
 **PLC-STA-007**. A door or a trapdoor next to a powered block has `powered=true` and `open=true`.
 
@@ -669,6 +692,20 @@ checks the sequence, so BRK-SEQ-005 breaks the block. Experiment E46.
 - **Bug reference**: none.
 - **Test**: a differential test gives a new stack before each request of PLC-INV-003.
 
+**DEV-5.**
+
+- **Rule**: PLC-LOD-001.
+- **Reference**: a read at a position that is not loaded loads or generates its column, and the
+  server waits for the result (`block-simulation.md`, SIM-SET-003). Then the placement uses the real
+  neighbours. This is true for the clicked position too.
+- **Reason**: the tick never waits. A read of such a position as air gives a result that depends on
+  the time of the load. A refusal keeps the world correct, and the refresh gives the true state back.
+- **Visible to the client**: no, in normal play. Player tickets keep each column at a distance of 2 or
+  less from the column of the player loaded (SIM-TICK-005). A position in reach and each of its
+  neighbours are in these columns. A client that sends another request sees a refused placement.
+- **Bug reference**: none.
+- **Test**: a differential test sends no request whose positions are not loaded.
+
 ## 11. Unresolved
 
 Each item names the experiment that decides it.
@@ -689,7 +726,6 @@ Each item names the experiment that decides it.
   tests only the slots 36 and 45, and a stack with no components.
 - **U9**: the box of a player that sneaks, swims or has another pose. All experiments used a player that
   stands. Experiment E47.
-- **U11**: a request at a position in reach in a chunk that is not loaded.
 - **U14**: a held item has `can_place_on` with a tag, and a later reload removes that tag. The
   reference suggests that the block predicate keeps the members of the tag from before the reload.
   The behaviour that mcrs must have is not decided. Experiment E58.

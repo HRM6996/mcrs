@@ -1663,23 +1663,45 @@ wall cobblestone_wall | east: oak_fence_gate[facing=south,powered=true] | cobble
 wall cobblestone_wall | east: oak_fence_gate[facing=east,powered=true] | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
 ## done-26-4
 
-## J. 26.4 client verification (E9 open shulker box, E11 hand placement)
-# E9 open shulker_box east | subject oak_fence | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
-# E9 open shulker_box east | subject glass_pane | glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
-# E9 open shulker_box east | subject iron_bars | iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]
-# E9 open shulker_box east | subject cobblestone_wall | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
-# E11 hand-place oak_fence | east: air | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place oak_fence | east: stone | oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place oak_fence | east: cobblestone_wall | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place glass_pane | east: air | glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place glass_pane | east: stone | glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place glass_pane | east: cobblestone_wall | glass_pane[east=true,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place iron_bars | east: air | iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place iron_bars | east: stone | iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place iron_bars | east: cobblestone_wall | iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
-# E11 hand-place cobblestone_wall | east: air | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
-# E11 hand-place cobblestone_wall | east: stone | cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
-# E11 hand-place cobblestone_wall | east: cobblestone_wall | cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none]
-# E11 hand-place oak_fence_gate | east: air | oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
-# E11 hand-place oak_fence_gate | east: stone | oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
-# E11 hand-place oak_fence_gate | east: cobblestone_wall | oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+## J. 26.4 client verification (E9 open shulker box, E11 placement by a player, E12 wall side update)
+# place: the client places the subject at P on the top face of the block at P+down, yaw 180; the candidate was at P+east before; last field is the block at P+east after
+# open: shulker_box at P+east is open (the client got open_screen); the subject is set at P by /setblock
+# wall update: cobblestone_wall at P; a step marked strict sets the block above with /setblock strict
+place oak_fence | east: air | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false] | east air
+place oak_fence | east: stone | oak_fence[east=true,north=false,south=false,waterlogged=false,west=false] | east stone
+place oak_fence | east: cobblestone_wall | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false] | east cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+place oak_fence | east: oak_fence | oak_fence[east=true,north=false,south=false,waterlogged=false,west=false] | east oak_fence[east=false,north=false,south=false,waterlogged=false,west=true]
+place oak_fence | east: glass_pane | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false] | east glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
+place glass_pane | east: air | glass_pane[east=false,north=false,south=false,waterlogged=false,west=false] | east air
+place glass_pane | east: stone | glass_pane[east=true,north=false,south=false,waterlogged=false,west=false] | east stone
+place glass_pane | east: cobblestone_wall | glass_pane[east=true,north=false,south=false,waterlogged=false,west=false] | east cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+place glass_pane | east: oak_fence | glass_pane[east=false,north=false,south=false,waterlogged=false,west=false] | east oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+place glass_pane | east: glass_pane | glass_pane[east=true,north=false,south=false,waterlogged=false,west=false] | east glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+place iron_bars | east: air | iron_bars[east=false,north=false,south=false,waterlogged=false,west=false] | east air
+place iron_bars | east: stone | iron_bars[east=true,north=false,south=false,waterlogged=false,west=false] | east stone
+place iron_bars | east: cobblestone_wall | iron_bars[east=true,north=false,south=false,waterlogged=false,west=false] | east cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+place iron_bars | east: oak_fence | iron_bars[east=false,north=false,south=false,waterlogged=false,west=false] | east oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+place iron_bars | east: glass_pane | iron_bars[east=true,north=false,south=false,waterlogged=false,west=false] | east glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+place cobblestone_wall | east: air | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none] | east air
+place cobblestone_wall | east: stone | cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none] | east stone
+place cobblestone_wall | east: cobblestone_wall | cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none] | east cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+place cobblestone_wall | east: oak_fence | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none] | east oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+place cobblestone_wall | east: glass_pane | cobblestone_wall[east=low,north=none,south=none,up=true,waterlogged=false,west=none] | east glass_pane[east=false,north=false,south=false,waterlogged=false,west=true]
+place oak_fence_gate | east: air | oak_fence_gate[facing=north,in_wall=false,open=false,powered=false] | east air
+place oak_fence_gate | east: stone | oak_fence_gate[facing=north,in_wall=false,open=false,powered=false] | east stone
+place oak_fence_gate | east: cobblestone_wall | oak_fence_gate[facing=north,in_wall=true,open=false,powered=false] | east cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]
+place oak_fence_gate | east: oak_fence | oak_fence_gate[facing=north,in_wall=false,open=false,powered=false] | east oak_fence[east=false,north=false,south=false,waterlogged=false,west=true]
+place oak_fence_gate | east: glass_pane | oak_fence_gate[facing=north,in_wall=false,open=false,powered=false] | east glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
+open oak_fence | east: shulker_box (open) | oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+open glass_pane | east: shulker_box (open) | glass_pane[east=false,north=false,south=false,waterlogged=false,west=false]
+open iron_bars | east: shulker_box (open) | iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]
+open cobblestone_wall | east: shulker_box (open) | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=none]
+wall update | a: walls east,west | cobblestone_wall[east=low,north=none,south=none,up=false,waterlogged=false,west=low]
+wall update | a: then stone above (strict) | cobblestone_wall[east=low,north=none,south=none,up=false,waterlogged=false,west=low]
+wall update | a: then cobblestone_wall north | cobblestone_wall[east=tall,north=tall,south=none,up=true,waterlogged=false,west=tall]
+wall update | b: walls east,west, stone above | cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+wall update | b: then air above (strict) | cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+wall update | b: then stone north | cobblestone_wall[east=low,north=low,south=none,up=true,waterlogged=false,west=low]
+wall update | c: walls east,west, stone above | cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+wall update | c: then air above (strict) | cobblestone_wall[east=tall,north=none,south=none,up=false,waterlogged=false,west=tall]
+wall update | c: then east wall removed | cobblestone_wall[east=none,north=none,south=none,up=true,waterlogged=false,west=low]

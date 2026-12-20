@@ -23,8 +23,9 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
   section 0.3, defines them. The property of the state with that name holds the connection of the
   side. `D` and `U` are down and up.
 - **Neighbour at a side**: the state at P + side.
+- **Side height**: the value of the property of a side of a wall. It is `none`, `low` or `tall`.
 - **Connected**: a side of a fence, a pane or bars is connected when its property is `true`. A side of a
-  wall is connected when its property is `low` or `tall`.
+  wall is connected when its side height is `low` or `tall`.
 - **Fence**: a block of the tag `#minecraft:fences`. **Wooden fence**: a block of the tag
   `#minecraft:wooden_fences`. **Other fence**: a fence that is not a wooden fence.
 - **Gate**: a block of the tag `#minecraft:fence_gates`. The **axis** of a gate is the axis of its
@@ -135,10 +136,11 @@ when the neighbour at that side satisfies one of these conditions:
 3. The neighbour is not an excepted block, not a fence and not a gate, and the face of the neighbour
    that looks at P is a full face.
 
-If not, the side is `none`. A wall next to each fence has no connection (fixture, section 4.1).
+If not, the side height is `none`. A wall next to each fence has no connection (fixture, section 4.1).
 
-**CON-WALL-002** (`black_box_confirmed`, semantic, confidence high). A connected side of a wall is `tall` when the bottom area
-of the wall lid shape covers the arm area of that side. If not, the connected side is `low`.
+**CON-WALL-002** (`black_box_confirmed`, semantic, confidence high). The side height of a connected
+side is `tall` when the bottom area of the wall lid shape covers the arm area of that side. If not, the
+side height is `low`.
 
 The wall lid shape is the collision shape, not the support shape, except for a block in
 `#minecraft:wall_side_shape_override` (CON-DATA-002). That block gives its outline shape. The excepted
@@ -155,11 +157,12 @@ Observed (fixture, sections 4.3, F3, G, H and I):
 - A chest and a cake cover the post area and no arm area.
 - Leaves above a wall make its sides `tall`.
 
-`honey_block` has a collision shape that does not reach the edges, and its outline shape is the full
-block. The block is in `#minecraft:wall_side_shape_override`, so the wall lid shape of a honey block
-is the full block. Section I records `honey_block` above `cobblestone_wall` (E+W, all four sides and
-E only) and `tuff_wall` (E+W) on 26.4; each connected side becomes `tall` and `up` stays `false`
-for a line. The earlier pre-override lines in sections 4.3 and H are marked `#INVALID`.
+The collision shape of `honey_block` does not reach the edges of the block. Its outline shape is the
+full block. The block is in `#minecraft:wall_side_shape_override`, so its wall lid shape is the full
+block. Section I of the fixture records `honey_block` above `cobblestone_wall` and above `tuff_wall`.
+The walls have connected sides at `E` and `W`, at all four sides, or at `E` only. Each connected side
+becomes `tall`. For a line, `up` stays `false`. Sections 4.3 and H hold older records of
+`honey_block` that are void (`#INVALID`).
 
 **CON-WALL-003** (`black_box_confirmed`, semantic, confidence high). The `up` property of a wall is
 calculated after its sides, in this order:
@@ -175,12 +178,13 @@ Observed (fixture, sections 4.2, 4.3, 4.4, F3, G, H and I):
 
 - No connected side, one side, two sides that are not opposite, or three sides: the wall has a post.
 - The sides `E` and `W` and nothing above: no post.
-- A wall with `up=true` and arms along the line above a wall with `E` and `W` (or all four sides):
-  the sides along the line below become `tall` and step 1 keeps `up=true` (section I, E8).
-- A wall with `up=false` and arms along the line above a wall with `E` and `W` (or all four sides):
-  the sides along the line below become `tall` and step 3 keeps `up=false` (section I, E8).
-- A wall with `up=false` and arms across the line above a wall with `E` and `W`: the sides below stay
-  `low` and step 4 raises `up=true` (section I, E8).
+- Section I, E8: the wall below has the connected sides `E` and `W`, or all four sides. The wall
+  above has the connected sides `E` and `W` and `up=true`. The sides `E` and `W` below become
+  `tall`, and step 1 gives `up=true`.
+- Section I, E8: the same walls below have a wall above with the connected sides `E` and `W` and
+  `up=false`. The sides `E` and `W` below become `tall`, and step 3 gives `up=false`.
+- Section I, E8: the wall below has the connected sides `E` and `W`. The wall above has the
+  connected sides `N` and `S` and `up=false`. The sides below stay `low`, and step 4 gives `up=true`.
 - A torch, a sign, a banner, a pressure plate, tripwire or `brown_mushroom` above: a post. These
   blocks are in `#minecraft:wall_post_override` (CON-DATA-002). `short_grass` above, which is not in
   the tag and has no collision shape: no post.
@@ -212,24 +216,49 @@ axis, and a wall at P + U or P + D keep `in_wall` false. With walls at both side
 `setblock` calculates each side that the command does not give, from the neighbours at that time. A
 side that the command gives stays as given. A set with `strict` calculates no side.
 
-Observed (fixture, sections 2.1, F7 and J): `oak_fence` with no properties next to stone gets
+Observed (fixture, sections 2.1 and F7): `oak_fence` with no properties next to stone gets
 `east=true`; `oak_fence[east=false]` next to stone keeps `east=false`; `oak_fence[north=true]` with
 nothing at the north keeps `north=true`; `oak_fence` with `strict` next to stone keeps `east=false`.
-Hand placement by a player of a fence, a pane, bars, a wall and a gate next to air, stone and a
-wall computes the same sides and `in_wall` state (section J, E11). The sides that a placement by a
-player gives are also in PLC-STA-006.
+
+**CON-RUN-006** (`black_box_confirmed`, semantic, confidence high). A placement by a player
+calculates each side and `in_wall` of the placed subject from the neighbours at that time. The result
+is the result of a set without `strict` and with no properties (CON-RUN-001).
+
+A placement is a set, so each neighbour gets a shape update in the same tick (PLC-STA-006). Thus the
+neighbour calculates its side to P again, as CON-RUN-002 states. The placed subject and a subject
+next to it get their new states together. PLC-LOD-001 states the placement when a neighbour is not
+loaded.
+
+Observed (fixture, section J, E11): a player places a fence, a pane, bars, a wall and a gate. The
+neighbour at `E` is air, stone, a wall, a fence or a pane. Each placed state is the state of
+CON-FENCE-001, CON-PANE-001, CON-WALL-001 and CON-GATE-001. A fence placed next to a fence connects
+both fences. A pane placed next to a pane connects both panes.
 
 **CON-RUN-002** (`black_box_confirmed`, semantic, confidence high). A shape update from a side
-calculates that side again, from the neighbour at that side. The other three sides stay as they are.
-For a wall, the update also calculates the height of that side (CON-WALL-002) and the `up` property
-(CON-WALL-003). For a gate, an update from a side across its axis calculates `in_wall` again.
+calculates the connection of that side again, from the neighbour at that side. The connections of the
+other three sides stay as they are. For a gate, an update from a side across its axis calculates
+`in_wall` again from the two sides across the axis (CON-GATE-001).
+
+For a wall, the update then calculates the side height of each connected side again (CON-WALL-002).
+It also calculates the `up` property again (CON-WALL-003). Both calculations read the block at P + U
+at that time. Thus a side update can change the side height of a side that has the same neighbour.
 
 Observed (fixture, sections 2.1 and F7): `oak_fence[north=true]` with nothing at the north keeps
 `north=true` when stone is set at the south, and `oak_fence[east=false]` next to stone gets
 `north=true` and keeps `east=false` when stone is set at the north.
 
+Observed (fixture, section J, E12): each case sets the block at P + U with `strict`, so the wall
+below keeps its old side heights. Then a block is set at a side of the wall below.
+
+- The wall has `east=low` and `west=low`, with stone above. A wall at `N` gives `north=tall`,
+  `east=tall`, `west=tall` and `up=true`.
+- The wall has `east=tall` and `west=tall`, with air above. Stone at `N` gives `north=low`,
+  `east=low`, `west=low` and `up=true`.
+- The wall has `east=tall` and `west=tall`, with air above. The removal of the wall at `E` gives
+  `east=none`, `west=low` and `up=true`.
+
 **CON-RUN-003** (`black_box_confirmed`, semantic, confidence high). A shape update from `U`
-calculates the height of each connected side of a wall and its `up` property again (fixture, section
+calculates the side height of each connected side of a wall and its `up` property again (fixture, section
 F3: stone above the wall removed, each `tall` side becomes `low`). A shape update from `D` or `U`
 changes no side of a fence (CON-FENCE-002) and no property of a gate (CON-GATE-001). For a pane and
 bars this is `derived`: CON-PANE-001 reads only the neighbour at the side.
@@ -250,8 +279,8 @@ neighbour changes without a change of a side (fixture, section G2).
 `carved_pumpkin`, `jack_o_lantern`, `melon`, `pumpkin`, each block of `#minecraft:shulker_boxes` and
 each block of `#minecraft:leaves`. The data pack has no tag for this set, so mcrs keeps the set as data
 of the behaviour, with the tags read from the data pack. The leaves have an empty support shape
-(SUP-FACE-001), so their faces give no connection also without this set; the set names them so that a
-data pack that gives leaves a support shape keeps the vanilla result.
+(SUP-FACE-001), so their faces give no connection also without this set. The set names the leaves for
+a data pack that gives leaves a support shape. Such a data pack keeps the vanilla result.
 
 Observed (fixture, sections 1, 3, 4.1 and J): a fence, a pane, bars and a wall next to `barrier`,
 `pumpkin`, `carved_pumpkin`, `jack_o_lantern`, `melon`, `shulker_box` (closed and open),
@@ -261,8 +290,11 @@ gives no connection either, because its faces are not full.
 **CON-DATA-002** (`design`, data, confidence high). The tags `#minecraft:fences`,
 `#minecraft:wooden_fences`, `#minecraft:fence_gates`, `#minecraft:walls`, `#minecraft:bars`,
 `#minecraft:shulker_boxes`, `#minecraft:leaves`, `#minecraft:wall_post_override` and
-`#minecraft:wall_side_shape_override` come from the loaded data pack. A data pack that changes a tag changes the connections. The panes have no tag in the
-data pack, so mcrs names them by their block ids.
+`#minecraft:wall_side_shape_override` come from the loaded data pack. A data pack that changes a tag
+changes the connections. The panes have no tag in the data pack, so mcrs names them by their block ids.
+
+The rules of this document read only these tags, the block states and their shapes. The loot tables
+and the items do not change a connection, a shape update or the placement of a subject.
 
 In the shipped data pack, `#minecraft:wall_post_override` holds `torch`, `soul_torch`,
 `redstone_torch`, `copper_torch`, `tripwire`, `cactus_flower`, `brown_mushroom`, `red_mushroom`, the
@@ -276,11 +308,14 @@ None.
 ## 8. Experiments
 
 Use a vanilla server of the game version of `assets/minecraft/version.json`, with
-`online-mode=false` and `level-type=minecraft:flat`, in creative mode. The experiments send commands to
-the console only. No client is necessary. Set each block with `setblock` without `strict`: a `strict`
-set calculates no side of the subject and sends no shape update to the neighbours. Read each property
-with `execute if block <P> <block>[<property>=<value>] run say <value>`. Write each result as one
-line of the fixture: the subject, the step and the full state.
+`online-mode=false` and `level-type=minecraft:flat`, in creative mode. E1 to E8, E10 and E12 send
+commands to the console only. E9 and E11 also need one scripted client of `tools/mcrs_minecraft_probe`.
+The scenario of E9, E11 and E12 is `tools/mcrs_minecraft_probe/scenarios/block_connections.json`.
+
+Set each block with `setblock` without `strict`, except where a step states `strict`. A `strict` set
+calculates no side of the subject and sends no shape update to the neighbours. Read each property with
+`execute if block <P> <block>[<property>=<value>]`. Write each result as one line of the fixture: the
+subject, the step and the full state.
 
 | Experiment | Steps |
 |------------|-------|
@@ -291,15 +326,14 @@ line of the fixture: the subject, the step and the full state.
 | E5 | Set `cobblestone_wall` at P with walls at no side, one side, two opposite sides, two sides that are not opposite, three sides and four sides. Record `up`. |
 | E6 | With walls at `E` and `W`, at all four sides, and at `E` only: set each candidate of the fixture, section 4.3, at P + U. Record the sides and `up` before and after. |
 | E7 | Set `oak_fence_gate` with `facing=north` and with `facing=east` at P. Set `cobblestone_wall`, then `oak_fence`, at each of the six neighbours in turn. Record `in_wall` after each set and after each removal. Set walls at both sides across the axis, remove them one by one. |
-| E8 | Set `cobblestone_wall` at P with walls at `E` and `W`. At P + U, set a wall with walls at `E` and `W` of it and a torch above it, so that the wall above has `up=true` and arms along the line. Record the wall at P. |
-| E9 | With a client, open a shulker box next to a fence, a pane and a wall. Record the subject while the box is open. |
+| E8 | Set `cobblestone_wall` at P with walls at `E` and `W`. At P + U, set a wall with walls at its sides `E` and `W` and a torch above it. Record the wall at P. |
+| E9 | Set `shulker_box` at P + E and `oak_fence` at P. Open the box with the client. While the box is open, set `oak_fence`, `glass_pane`, `iron_bars` and `cobblestone_wall` at P in turn. Record each subject. |
 | E10 | Do E1 with `oxidized_copper_bars` and `waxed_copper_bars` as the candidate and as the subject, and with `tuff_wall` as the subject. |
-| E11 | With a client, place a fence, a pane, bars, a wall and a gate by hand next to stone, next to a wall and with nothing around. Record the state. |
+| E11 | Set air, stone, `cobblestone_wall`, `oak_fence` or `glass_pane` at P + E. Put the client in reach with yaw 180. Place the subject at P with the face up of the block at P + D. Record the subject and the block at P + E. Do it with `oak_fence`, `glass_pane`, `iron_bars`, `cobblestone_wall` and `oak_fence_gate`. |
+| E12 | Set `cobblestone_wall` at P with walls at `E` and `W`. Change the block at P + U with a `strict` set. Then set a block at P + N, or remove the wall at P + E. Record the wall at P after each step. |
 
-E1, E2, E4 to E7 ran on 2026-11-22, and E3 ran without the powered gate; their records are the
-fixture. E3 (powered gate), E6 (`honey_block` on 26.4), E8 and E10 ran on 2026-12-19 on vanilla 26.4;
-their records are section I of the fixture. E9 (open `shulker_box`) and E11 (hand placement) ran on
-2026-12-19 on a live vanilla 26.4 server and client; their records are section J of the fixture.
+The fixture holds the records of each experiment. Section I holds E3 with the powered gate, E6 with
+`honey_block`, E8 and E10. Section J holds E9, E11 and E12.
 
 ## 9. Intentional deviations
 
