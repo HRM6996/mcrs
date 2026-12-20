@@ -2,9 +2,13 @@ use std::sync::LazyLock;
 
 use mcrs_minecraft_block::block_schema::PropertyValue;
 use mcrs_minecraft_block::definition::BlockDefinitions;
-use mcrs_minecraft_block_support::{BlockConnections, GivenProps};
-use mcrs_minecraft_core::{Direction, direction::DirectionSet};
+use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
+use mcrs_minecraft_block_support::BlockConnections;
+use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_random_tick::GameTick;
 use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
+use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
+use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 const P: BlockPos = BlockPos::new(0, 64, 0);
@@ -61,15 +65,64 @@ fn describe(id: BlockStateId) -> String {
     }
 }
 
-fn world(blocks: &[(Direction, BlockStateId)]) -> impl FnMut(BlockPos) -> BlockStateId + use<> {
-    let placed: Vec<(BlockPos, BlockStateId)> =
-        blocks.iter().map(|(d, id)| (P + d.normal(), *id)).collect();
-    move |pos| {
-        placed
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TestKinds;
+
+impl Kinds for TestKinds {
+    type Block = u16;
+    type Fluid = u16;
+}
+
+struct Host(Vec<(BlockPos, BlockStateId)>);
+
+impl Host {
+    fn around(blocks: &[(Direction, BlockStateId)]) -> Self {
+        Host(blocks.iter().map(|(d, id)| (P + d.normal(), *id)).collect())
+    }
+
+    fn at(blocks: Vec<(BlockPos, BlockStateId)>) -> Self {
+        Host(blocks)
+    }
+}
+
+impl StepBlocks for Host {
+    fn state(&mut self, pos: BlockPos) -> Result<BlockStateId, Unavailable> {
+        Ok(self
+            .0
             .iter()
             .find(|(at, _)| *at == pos)
-            .map_or(BlockStateId::AIR, |(_, id)| *id)
+            .map_or(BlockStateId::AIR, |(_, id)| *id))
     }
+}
+
+impl StepSchedule<TestKinds> for Host {
+    fn now(&self) -> GameTick {
+        GameTick(0)
+    }
+
+    fn schedule_block_tick(&mut self, _: BlockPos, _: u16, _: i32, _: TickUrgency) {}
+
+    fn schedule_fluid_tick(&mut self, _: BlockPos, _: u16, _: i32, _: TickUrgency) {}
+
+    fn queue_block_event(&mut self, _: BlockPos, _: u16, _: i32, _: i32) {}
+}
+
+fn shape_update(
+    subject: BlockStateId,
+    at: BlockPos,
+    from: Direction,
+    neighbour: BlockStateId,
+    mut host: Host,
+) -> BlockStateId {
+    BlockBehaviour::<TestKinds>::update_shape(
+        &WORLD.1,
+        &mut host,
+        at,
+        subject,
+        from,
+        at + from.normal(),
+        neighbour,
+    )
 }
 
 fn first_token(text: &str) -> &str {
@@ -92,13 +145,31 @@ fn update(
     neighbour: BlockStateId,
     around: &[(Direction, BlockStateId)],
 ) -> BlockStateId {
-    WORLD
-        .1
-        .update_after_neighbour(subject, P, from, neighbour, world(around))
+    shape_update(subject, P, from, neighbour, Host::around(around))
 }
 
 fn init(subject: BlockStateId, around: &[(Direction, BlockStateId)]) -> BlockStateId {
-    WORLD.1.initial_state(subject, P, world(around))
+    let mut host = Host::around(around);
+    WORLD.1.initial_state(subject, P, |pos| {
+        host.state(pos).unwrap_or(BlockStateId::AIR)
+    })
+}
+
+fn set_with(
+    state: BlockStateId,
+    given: &[Direction],
+    around: &[(Direction, BlockStateId)],
+) -> BlockStateId {
+    Direction::HORIZONTAL
+        .into_iter()
+        .filter(|dir| !given.contains(dir))
+        .fold(state, |cur, dir| {
+            let neighbour = around
+                .iter()
+                .find(|(d, _)| *d == dir)
+                .map_or(BlockStateId::AIR, |(_, id)| *id);
+            update(cur, dir, neighbour, around)
+        })
 }
 
 fn part<'a>(parts: &[&'a str], index: usize, line_id: usize) -> &'a str {
@@ -202,8 +273,6 @@ fn check_special_subject_line(
         state("oak_fence"),
     );
     if head == "fence oak_fence" {
-        let mut east_given = GivenProps::default();
-        east_given.sides.insert(East);
         let actual = match middle {
             "above: stone" => update(base, Up, stone, &[(Up, stone)]),
             "below: stone" => update(base, Down, stone, &[(Down, stone)]),
@@ -214,19 +283,11 @@ fn check_special_subject_line(
             "east stone, fence replaced by oak_fence[waterlogged=true]" => {
                 init(state("oak_fence[waterlogged=true]"), &[(East, stone)])
             }
-            "stone east, then /setblock P oak_fence[east=false]" => WORLD.1.place_state(
-                state("oak_fence[east=false]"),
-                P,
-                east_given,
-                world(&[(East, stone)]),
-            ),
+            "stone east, then /setblock P oak_fence[east=false]" => {
+                set_with(state("oak_fence[east=false]"), &[East], &[(East, stone)])
+            }
             "then stone north" => {
-                let start = WORLD.1.place_state(
-                    state("oak_fence[east=false]"),
-                    P,
-                    east_given,
-                    world(&[(East, stone)]),
-                );
+                let start = set_with(state("oak_fence[east=false]"), &[East], &[(East, stone)]);
                 update(start, North, stone, &[(East, stone), (North, stone)])
             }
             "stone east, then /setblock P oak_fence (no props)" => init(fence, &[(East, stone)]),
@@ -319,12 +380,13 @@ fn check_player_line(line_id: usize, head: &str, parts: &[&str], seq: &mut Seq) 
             part(parts, 2, line_id),
             "L{line_id} placed"
         );
-        let after =
-            WORLD
-                .1
-                .update_after_neighbour(candidate, P + East.normal(), West, placed, |pos| {
-                    if pos == P { placed } else { air }
-                });
+        let after = shape_update(
+            candidate,
+            P + East.normal(),
+            West,
+            placed,
+            Host::at(vec![(P, placed)]),
+        );
         assert_eq!(
             describe(after),
             part(parts, 3, line_id).trim_start_matches("east "),
@@ -436,27 +498,18 @@ fn check_seq_line(line_id: usize, head: &str, parts: &[&str], seq: &mut Seq) {
         );
         assert_eq!(actual, part(parts, 2, line_id), "L{line_id}");
     } else if head == "2.1 fence" {
-        let mut north_given = GivenProps::default();
-        north_given.sides.insert(North);
-        let all_given = GivenProps {
-            sides: DirectionSet::all(),
-            ..GivenProps::default()
-        };
         seq.fence = match step {
             "/setblock P oak_fence[north=true], north empty" => {
-                WORLD
-                    .1
-                    .place_state(state("oak_fence[north=true]"), P, north_given, world(&[]))
+                set_with(state("oak_fence[north=true]"), &[North], &[])
             }
             "then stone south" | "(strict variant) then stone south" => {
                 update(seq.fence, South, stone, &[(South, stone)])
             }
             "then stone south removed" => update(seq.fence, South, air, &[]),
-            "/setblock P oak_fence[all true], no neighbours" => WORLD.1.place_state(
+            "/setblock P oak_fence[all true], no neighbours" => set_with(
                 state("oak_fence[north=true,east=true,south=true,west=true]"),
-                P,
-                all_given,
-                world(&[]),
+                &Direction::HORIZONTAL,
+                &[],
             ),
             "then stone above" => update(seq.fence, Up, stone, &[(South, stone), (Up, stone)]),
             other => panic!("L{line_id}: {other}"),

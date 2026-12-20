@@ -81,7 +81,7 @@ const LINE_EW: u8 = 0b1010;
 const LINE_ALL: u8 = 0b1111;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GivenProps {
+struct GivenProps {
     pub sides: DirectionSet,
     pub up: bool,
     pub in_wall: bool,
@@ -229,37 +229,13 @@ impl BlockConnections {
         &self,
         state: BlockStateId,
         at: BlockPos,
-        read: impl FnMut(BlockPos) -> BlockStateId,
-    ) -> BlockStateId {
-        self.place_state(state, at, GivenProps::default(), read)
-    }
-
-    pub fn place_state(
-        &self,
-        state: BlockStateId,
-        at: BlockPos,
-        given: GivenProps,
         mut read: impl FnMut(BlockPos) -> BlockStateId,
     ) -> BlockStateId {
         let Some(subject) = self.subject(state) else {
             return state;
         };
-        self.eval_state(subject, at, given, |pos| Some(read(pos)))
+        self.eval_state(subject, at, GivenProps::default(), |pos| Some(read(pos)))
             .unwrap_or(state)
-    }
-
-    pub fn update_after_neighbour(
-        &self,
-        state: BlockStateId,
-        at: BlockPos,
-        from: Direction,
-        neighbour_state: BlockStateId,
-        mut read: impl FnMut(BlockPos) -> BlockStateId,
-    ) -> BlockStateId {
-        self.apply_update(state, at, from, at + from.normal(), neighbour_state, |p| {
-            Some(read(p))
-        })
-        .unwrap_or(state)
     }
 
     fn apply_update(
