@@ -8,8 +8,56 @@ use mcrs_minecraft_entity_library::{
 };
 
 pub(crate) const COUNTERS: u64 = 64;
+const VISIBLE_BYTES: u64 = 8;
 const BONE_MATRIX_BYTES: u64 = 48;
 const INSTANCE_BYTES: u64 = 80;
+const FACE_BYTES: u64 = 8;
+
+#[must_use]
+pub fn fitting_capacities(
+    library: &EntityLibrary,
+    desired_full_rigs: u32,
+    limits: &wgpu::Limits,
+) -> Option<Capacities> {
+    let binding = limits
+        .max_storage_buffer_binding_size
+        .min(limits.max_buffer_size);
+    let definitions = library.definitions.len().clamp(1, MAX_DEFINITIONS) as u64;
+    let arrays = library.arrays.len().clamp(1, MAX_ARRAYS) as u64;
+    let max_bones = u64::from(
+        library
+            .definitions
+            .iter()
+            .map(|definition| definition.max_bones)
+            .max()
+            .unwrap_or(1),
+    );
+    let max_lanes = u64::from(
+        library
+            .definitions
+            .iter()
+            .map(|definition| definition.expand_lanes)
+            .max()
+            .unwrap_or(1),
+    );
+    let per_rig = [
+        definitions.saturating_mul(VISIBLE_BYTES),
+        max_bones.saturating_mul(BONE_MATRIX_BYTES),
+        definitions.saturating_mul(INSTANCE_BYTES),
+        arrays
+            .saturating_mul(max_lanes)
+            .saturating_mul(3)
+            .saturating_mul(FACE_BYTES),
+    ];
+    let mut cap = desired_full_rigs;
+    for bytes in per_rig {
+        if let Some(quotient) = binding.checked_div(bytes) {
+            let max_rigs = u32::try_from(quotient).unwrap_or(u32::MAX);
+            cap = cap.min(max_rigs);
+        }
+    }
+    (cap > 0).then(|| Capacities::for_cap(library, cap))
+}
 
 pub(crate) struct SlotBuffers {
     pub(crate) capacity: u32,
@@ -167,7 +215,11 @@ impl FrameBuffers {
                 size_of::<FrameUniform>() as u64,
                 BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             ),
-            visible: buffer("entity visible", definitions * rigs * 8, storage),
+            visible: buffer(
+                "entity visible",
+                definitions * rigs * VISIBLE_BYTES,
+                storage,
+            ),
             bone_matrices: buffer(
                 "entity bone matrices",
                 u64::from(capacities.bones) * BONE_MATRIX_BYTES,
@@ -180,7 +232,7 @@ impl FrameBuffers {
             ),
             faces: buffer(
                 "entity faces",
-                arrays * u64::from(capacities.faces) * 8,
+                arrays * u64::from(capacities.faces) * FACE_BYTES,
                 storage,
             ),
             counters: buffer(
@@ -213,5 +265,74 @@ impl FrameBuffers {
 
     pub(crate) fn reset_counters(&self, encoder: &mut CommandEncoder) {
         encoder.copy_buffer_to_buffer(&self.counters_zero, 0, &self.counters, 0, COUNTERS * 4);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mcrs_minecraft_entity_library::{DefinitionTables, InputLayout, PoseProgram, TextureArray};
+
+    fn test_library(arrays: usize, max_bones: u32, expand_lanes: u32) -> EntityLibrary {
+        EntityLibrary {
+            definitions: vec![DefinitionTables {
+                identifier: "minecraft:test".to_owned(),
+                first_model: 0,
+                models: Vec::new(),
+                palette: Vec::new(),
+                part_masks: Vec::new(),
+                expand_lanes,
+                max_bones,
+                death_flip: 0.0,
+                program: Ok(PoseProgram {
+                    wgsl: String::new(),
+                    inputs: InputLayout::default(),
+                }),
+                box_height: 1.0,
+                baby_scale: 0.5,
+            }],
+            arrays: (0..arrays)
+                .map(|_| TextureArray {
+                    side: 1,
+                    layers: Vec::new(),
+                })
+                .collect(),
+            ..EntityLibrary::default()
+        }
+    }
+
+    #[test]
+    fn fitting_capacities_clamps_to_storage_buffer_binding_limit() {
+        let default_limits = wgpu::Limits::default();
+        let faces_library = test_library(5, 8, 29);
+        let fitted = fitting_capacities(&faces_library, 75_000, &default_limits).unwrap();
+        assert_eq!(fitted.full_rigs, 38_568);
+
+        let mut large_limits = default_limits.clone();
+        large_limits.max_storage_buffer_binding_size = 512 * 1024 * 1024;
+        large_limits.max_buffer_size = 512 * 1024 * 1024;
+        assert_eq!(
+            fitting_capacities(&faces_library, 75_000, &large_limits)
+                .unwrap()
+                .full_rigs,
+            75_000
+        );
+
+        let mut buffer_limited = large_limits;
+        buffer_limited.max_buffer_size = 128 * 1024 * 1024;
+        assert_eq!(
+            fitting_capacities(&faces_library, 75_000, &buffer_limited)
+                .unwrap()
+                .full_rigs,
+            38_568
+        );
+
+        let bones_library = test_library(1, 40, 1);
+        let bones_fitted = fitting_capacities(&bones_library, 75_000, &default_limits).unwrap();
+        assert_eq!(bones_fitted.full_rigs, 69_905);
+
+        let mut tiny_limits = default_limits;
+        tiny_limits.max_storage_buffer_binding_size = 16;
+        assert!(fitting_capacities(&faces_library, 75_000, &tiny_limits).is_none());
     }
 }
