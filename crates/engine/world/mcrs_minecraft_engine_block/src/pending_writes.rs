@@ -10,16 +10,6 @@ use rustc_hash::FxHashMap;
 #[derive(Resource, Default)]
 pub(crate) struct PendingWrites(FxHashMap<BlockPos, BlockStateId>);
 
-impl PendingWrites {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
-}
-
 #[derive(SystemParam)]
 pub struct BlockWrites<'w> {
     pending: ResMut<'w, PendingWrites>,
@@ -49,9 +39,9 @@ impl BlockWrites<'_> {
 }
 
 pub(crate) fn pending_writes_empty(pending: Res<PendingWrites>) -> bool {
-    pending.is_empty()
+    pending.0.is_empty()
 }
 
 pub(crate) fn clear_pending_writes(mut pending: ResMut<PendingWrites>) {
-    pending.clear();
+    pending.0.clear();
 }

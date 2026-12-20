@@ -6,6 +6,7 @@ use mcrs_minecraft_engine_block::{
 };
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_table::ItemTable;
+use mcrs_minecraft_loot_table::BakedLoot;
 use mcrs_minecraft_loot_table_bake::{add_loot_tables, bake_loot_tables};
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_registry_load::RegistryAdditions;
@@ -49,35 +50,36 @@ fn bake_drops(
     blocks: &Blocks,
     registries: &Registries,
     items: &ItemTable,
-) -> Option<BakedDrops<VanillaBlockDrops>> {
-    let (loot, issues) = match bake_loot_tables(blocks, registries, items) {
-        Ok(baked) => baked,
+) -> BakedDrops<VanillaBlockDrops> {
+    let loot = match bake_loot_tables(blocks, registries, items) {
+        Ok((loot, issues)) => {
+            for issue in &issues {
+                tracing::error!("{issue}");
+            }
+            loot
+        }
         Err(error) => {
             tracing::error!("{error}; the loot checks are unavailable");
-            return None;
+            BakedLoot::empty(*items)
         }
     };
-    for issue in &issues {
-        tracing::error!("{issue}");
-    }
     let item_count = registries.entries::<Item>().map_or(0, |items| items.len());
-    Some(BakedDrops {
+    BakedDrops {
         drops: VanillaBlockDrops::new(item_count, blocks.clone()),
         loot,
-    })
+    }
 }
 
-fn bake_rules(blocks: &Blocks, registries: Option<&Registries>) -> Option<SupportAndConnections> {
+fn bake_rules(blocks: &Blocks, registries: Option<&Registries>) -> SupportAndConnections {
     let Some(registries) = registries else {
-        tracing::warn!("blocks do not simulate without registries");
-        return None;
+        return SupportAndConnections::inert(blocks);
     };
     let (support, issues) = BlockSupport::bake(blocks, registries);
     for issue in &issues {
         tracing::warn!("{issue}");
     }
-    Some(SupportAndConnections {
+    SupportAndConnections {
         support,
         connections: BlockConnections::bake(blocks, registries),
-    })
+    }
 }

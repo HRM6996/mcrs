@@ -4,7 +4,7 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
-use bevy_ecs::schedule::common_conditions::{not, on_message, resource_exists};
+use bevy_ecs::schedule::common_conditions::{on_message, resource_exists};
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
@@ -53,29 +53,34 @@ use crate::pick_block::pick_blocks;
 use crate::{Click, Spot, placed_state, replaceable};
 use mcrs_minecraft_player_holders::{PickBlockRequest, PlayerInventoryAction};
 
-pub struct BlockPlacePlugin<B>(PhantomData<fn() -> B>);
+pub struct BlockPlacePlugin<B, D>(PhantomData<fn() -> (B, D)>);
 
-impl<B> Clone for BlockPlacePlugin<B> {
+impl<B, D> Clone for BlockPlacePlugin<B, D> {
     fn clone(&self) -> Self {
         Self(PhantomData)
     }
 }
 
-impl<B> Default for BlockPlacePlugin<B> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<B> BlockPlacePlugin<B> {
+impl<B, D: BlockDrops> BlockPlacePlugin<B, D> {
     #[must_use]
-    pub fn for_simulation<D: BlockDrops + 'static>(_: &BlockSimulationPlugin<B, D>) -> Self {
+    pub fn for_simulation(_: &BlockSimulationPlugin<B, D>) -> Self {
         Self(PhantomData)
     }
 }
 
-impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin<B> {
+impl<B, D> Plugin for BlockPlacePlugin<B, D>
+where
+    B: BlockBehaviour<WorldKinds> + PartialEq + Send + Sync + 'static,
+    D: BlockDrops + Send + Sync + 'static,
+{
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<BlockSimulationPlugin<B, D>>() {
+            tracing::error!(
+                "block placement for rules {} needs the block simulation plugin of the same rules and drops, added first; no placement system is installed",
+                core::any::type_name::<B>()
+            );
+            return;
+        }
         app.add_message::<SwingPlayer>()
             .add_message::<PickBlockRequest>()
             .add_message::<PlayerInventoryAction>()
@@ -89,29 +94,12 @@ impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin
                         )
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
-                    report_missing_rules::<B>
-                        .run_if(
-                            resource_exists::<Blocks>
-                                .and_then(resource_exists::<CurrentRegistries>)
-                                .and_then(not(resource_exists::<BlockRules<B>>)),
-                        )
-                        .in_set(TickSet::ClientInput),
                     pick_blocks
                         .run_if(on_message::<PickBlockRequest>)
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
                 ),
             );
-    }
-}
-
-fn report_missing_rules<B: 'static>(mut reported: Local<bool>) {
-    if !*reported {
-        *reported = true;
-        tracing::error!(
-            "block placement is installed for rules {} that no block simulation of this world provides; nothing is placed",
-            core::any::type_name::<B>()
-        );
     }
 }
 
@@ -290,8 +278,12 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
             writes.write(BlockSetRequest::place(dimension.0, pos, new_state));
             swings.write(held_item.swing);
         }
-        for pos in [clicked, adjacent] {
-            if let Ok(state) = block_at(&writes, pos) {
+        for (pos, read) in [(clicked, Some(clicked_state)), (adjacent, adjacent_state)] {
+            let state = match placement {
+                Some((at, placed)) if at == pos => Some(placed),
+                _ => read,
+            };
+            if let Some(state) = state {
                 packets.write(to(session, block_state(pos, state)));
             }
         }

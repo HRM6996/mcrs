@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use bevy_app::App;
-use bevy_app::FixedUpdate;
+use bevy_app::{FixedFirst, FixedUpdate};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::query::With;
@@ -18,7 +18,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_collision_table::collision_table;
-use mcrs_minecraft_engine_block::{BlockDropRules, BlockRules, BlockSimulationPlugin, InertBlocks};
+use mcrs_minecraft_engine_block::BlockSimulationPlugin;
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
 use mcrs_minecraft_engine_dimension::{
     CellEntityIds, Dimension, DimensionTypeConfig, EntityIdRange,
@@ -116,8 +116,6 @@ pub fn app(settings: Settings) -> App {
     .init_resource::<GameTime>()
     .init_resource::<BirthClock>()
     .insert_resource(test_item_table())
-    .insert_resource(BlockRules(InertBlocks))
-    .insert_resource(BlockDropRules(InertBlocks))
     .add_plugins((
         ItemPlugin,
         EntityMotionPlugin,
@@ -154,6 +152,7 @@ pub fn app(settings: Settings) -> App {
         }
     }
     world.spawn((Dimension, DimensionTypeConfig::new(-64, 384), index));
+    app.world_mut().run_schedule(FixedFirst);
     app.edit_schedule(FixedUpdate, |schedule| {
         schedule.set_build_settings(ScheduleBuildSettings {
             ambiguity_detection: LogLevel::Error,

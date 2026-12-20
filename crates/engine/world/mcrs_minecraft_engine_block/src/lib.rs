@@ -18,7 +18,7 @@ pub use cell_volume::CellVolume;
 pub use block_break::{BlockBreakSet, block_state, eye_position, in_reach, reach};
 pub use block_break_plugin::BlockBreakPlugin;
 pub use block_simulation::{
-    BakedDrops, BlockDropRules, BlockRules, BlockSimulation, BlockSimulationConfig,
+    BakedDrops, BlockBake, BlockDropRules, BlockRules, BlockSimulation, BlockSimulationConfig,
     BlockSimulationPlugin, BlockSimulationSet, DimensionBlockRules, InertBlocks, PoolSpread,
 };
 pub use pending_writes::BlockWrites;

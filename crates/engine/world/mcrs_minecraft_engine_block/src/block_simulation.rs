@@ -7,7 +7,7 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::prelude::{Query, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::common_conditions::{
-    on_message, resource_exists, resource_exists_and_changed,
+    not, on_message, resource_exists, resource_exists_and_changed,
 };
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition, SystemSet};
 use bevy_ecs::system::{Commands, Local, Res, ResMut, SystemParam};
@@ -51,6 +51,7 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 
 use crate::block_update::{BroadcastMarks, remove_replaced_block_entities};
 use crate::cell_volume::CellVolume;
+use crate::pending_writes::{PendingWrites, clear_pending_writes, pending_writes_empty};
 use crate::random_tick_speed::RandomTickSpeed;
 use crate::world_kinds::{WorldFacts, WorldKinds};
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
@@ -92,10 +93,9 @@ pub struct BakedDrops<D: BlockDrops> {
     pub loot: D::Loot,
 }
 
-#[derive(Resource)]
 pub struct BlockSimulationPlugin<B: 'static, D: BlockDrops + 'static> {
-    pub rules: fn(&Blocks, Option<&Registries>) -> Option<B>,
-    pub drops: fn(&Blocks, &Registries, &ItemTable) -> Option<BakedDrops<D>>,
+    pub rules: fn(&Blocks, Option<&Registries>) -> B,
+    pub drops: fn(&Blocks, &Registries, &ItemTable) -> BakedDrops<D>,
 }
 
 impl<B, D: BlockDrops> Clone for BlockSimulationPlugin<B, D> {
@@ -106,14 +106,26 @@ impl<B, D: BlockDrops> Clone for BlockSimulationPlugin<B, D> {
 
 impl<B, D: BlockDrops> Copy for BlockSimulationPlugin<B, D> {}
 
+#[derive(Resource)]
+pub struct BlockBake<B: 'static, D: BlockDrops + 'static> {
+    pub rules: fn(&Blocks, Option<&Registries>) -> B,
+    pub drops: fn(&Blocks, &Registries, &ItemTable) -> BakedDrops<D>,
+}
+
+impl<B, D: BlockDrops> Clone for BlockBake<B, D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<B, D: BlockDrops> Copy for BlockBake<B, D> {}
+
 impl BlockSimulationPlugin<InertBlocks, InertBlocks> {
     pub const INERT: Self = Self {
-        rules: |_, _| Some(InertBlocks),
-        drops: |_, _, _| {
-            Some(BakedDrops {
-                drops: InertBlocks,
-                loot: NoBlockLoot,
-            })
+        rules: |_, _| InertBlocks,
+        drops: |_, _, _| BakedDrops {
+            drops: InertBlocks,
+            loot: NoBlockLoot,
         },
     };
 }
@@ -123,12 +135,15 @@ pub struct BlockSimulationSet;
 
 impl<B, D> Plugin for BlockSimulationPlugin<B, D>
 where
-    B: BlockBehaviour<WorldKinds> + Send + Sync + 'static,
+    B: BlockBehaviour<WorldKinds> + PartialEq + Send + Sync + 'static,
     D: BlockDrops + Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        app.insert_resource(*self);
-        app.init_resource::<NoBlockLoot>();
+        app.insert_resource(BlockBake {
+            rules: self.rules,
+            drops: self.drops,
+        });
+        app.init_resource::<PendingWrites>();
         app.init_resource::<BlockSimulationConfig>();
         app.init_resource::<BlockSimulation>();
         app.init_resource::<BlockTickTables>();
@@ -163,6 +178,13 @@ where
                 .in_set(TickSet::WorldWrite)
                 .after(StoredColumnLandSet)
                 .before(ColumnSaveSet),
+        );
+        app.add_systems(
+            FixedUpdate,
+            clear_pending_writes
+                .run_if(not(pending_writes_empty))
+                .in_set(TickSet::WorldWrite)
+                .after(BlockSimulationSet),
         );
         app.add_systems(
             FixedPostUpdate,
@@ -515,25 +537,26 @@ fn registries_changed() -> impl SystemCondition<()> {
 }
 
 fn rebuild_block_rules<B, D>(
-    bake: Res<BlockSimulationPlugin<B, D>>,
+    bake: Res<BlockBake<B, D>>,
     blocks: Option<Res<Blocks>>,
     registries: Option<Res<CurrentRegistries>>,
+    current: Option<Res<BlockRules<B>>>,
     mut commands: Commands,
 ) where
-    B: Send + Sync + 'static,
+    B: PartialEq + Send + Sync + 'static,
     D: BlockDrops + Send + Sync + 'static,
 {
     let Some(blocks) = blocks else {
         return;
     };
-    match (bake.rules)(&blocks, registries.as_deref().map(|current| &**current)) {
-        Some(rules) => commands.insert_resource(BlockRules(rules)),
-        None => commands.remove_resource::<BlockRules<B>>(),
+    let rules = (bake.rules)(&blocks, registries.as_deref().map(|current| &**current));
+    if current.is_none_or(|current| current.0 != rules) {
+        commands.insert_resource(BlockRules(rules));
     }
 }
 
 fn rebuild_block_drops<B, D>(
-    bake: Res<BlockSimulationPlugin<B, D>>,
+    bake: Res<BlockBake<B, D>>,
     blocks: Option<Res<Blocks>>,
     registries: Option<Res<CurrentRegistries>>,
     items: Option<Res<ItemTable>>,
@@ -545,16 +568,9 @@ fn rebuild_block_drops<B, D>(
     let (Some(blocks), Some(registries), Some(items)) = (blocks, registries, items) else {
         return;
     };
-    match (bake.drops)(&blocks, &registries, &items) {
-        Some(baked) => {
-            commands.insert_resource(baked.loot);
-            commands.insert_resource(BlockDropRules(baked.drops));
-        }
-        None => {
-            commands.remove_resource::<D::Loot>();
-            commands.remove_resource::<BlockDropRules<D>>();
-        }
-    }
+    let baked = (bake.drops)(&blocks, &registries, &items);
+    commands.insert_resource(baked.loot);
+    commands.insert_resource(BlockDropRules(baked.drops));
 }
 
 fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
