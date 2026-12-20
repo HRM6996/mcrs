@@ -17,6 +17,7 @@ use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
+use mcrs_minecraft_gui_scene::DEBUG_MODIFIER;
 use mcrs_minecraft_gui_screen::ScreenStack;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
@@ -264,7 +265,7 @@ fn track_cursor_focus(
 
 #[cfg(not(target_family = "wasm"))]
 fn toggle_fullscreen(keys: Res<ButtonInput<KeyCode>>, mut options: ResMut<ClientOptions>) {
-    if keys.just_pressed(KeyCode::F11) && !keys.pressed(KeyCode::F3) {
+    if keys.just_pressed(KeyCode::F11) && !keys.pressed(DEBUG_MODIFIER) {
         options.fullscreen = !options.fullscreen;
     }
 }

@@ -14,7 +14,7 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChangeGameMode;
 
-use mcrs_minecraft_client_chat::ChatMessage;
+use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_player::PermissionLevel;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
@@ -28,7 +28,7 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
-use mcrs_minecraft_gui_scene::{DebugModifier, DebugOverlayToggle};
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugModifier, DebugOverlayToggle, debug_chord};
 use mcrs_minecraft_gui_screen::Backdrop;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -36,7 +36,6 @@ use mcrs_minecraft_gui_screen::TopScreen;
 use mcrs_minecraft_gui_screen::close_top_screen;
 use mcrs_minecraft_gui_screen::despawn_without_entry;
 
-const MODIFIER: KeyCode = KeyCode::F3;
 const SWITCH: KeyCode = KeyCode::F4;
 const SWITCH_KEY_NAME: &str = "key.keyboard.f4";
 
@@ -101,7 +100,8 @@ pub struct GameModeSwitcherPlugin;
 
 impl Plugin for GameModeSwitcherPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ChatMessage>()
+        app.add_message::<DebugFeedback>()
+            .init_resource::<DebugModifier>()
             .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
             .add_systems(
@@ -134,14 +134,6 @@ impl Plugin for GameModeSwitcherPlugin {
     }
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "builds the debug feedback text only on the key press that cannot open the switcher"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(4))]
 fn switch_game_mode(
     keys: Res<ButtonInput<KeyCode>>,
     stack: Res<ScreenStack>,
@@ -156,7 +148,7 @@ fn switch_game_mode(
     mut switchers: Query<(Entity, &mut GameModeSwitcher)>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     connection: Option<Single<&mut ClientConnection>>,
-    mut chat: MessageWriter<ChatMessage>,
+    mut feedback: MessageWriter<DebugFeedback>,
     mut commands: Commands,
 ) {
     let Ok((mode, permission)) = player.single() else {
@@ -164,7 +156,7 @@ fn switch_game_mode(
     };
     if let Ok((entity, mut switcher)) = switchers.single_mut() {
         let selected = switcher.0;
-        if keys.just_released(MODIFIER) {
+        if keys.just_released(DEBUG_MODIFIER) {
             if let Some(send) = mode_to_send(selected, mode.map(|(current, _)| current), permission)
                 && let Some(mut connection) = connection
             {
@@ -179,8 +171,7 @@ fn switch_game_mode(
         }
         return;
     }
-    if !stack.is_empty() || !keys.pressed(MODIFIER) || !keys.just_pressed(SWITCH) || mode.is_none()
-    {
+    if !stack.is_empty() || !debug_chord(&keys, SWITCH) || mode.is_none() {
         return;
     }
     modifier.set_if_neq(DebugModifier { used: true });
@@ -190,7 +181,7 @@ fn switch_game_mode(
             grab(&mut cursor, CursorGrab::Free);
         }
         None => {
-            chat.write(ChatMessage::debug("debug.gamemodes.error"));
+            feedback.write(DebugFeedback("debug.gamemodes.error"));
         }
     }
 }
@@ -291,17 +282,24 @@ fn draw_switcher(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::InputPlugin;
+    use bevy::input::keyboard::Key;
     use bevy::window::CursorGrabMode;
     use mcrs_minecraft_gui_debug::DebugOverlayPlugin;
+    use mcrs_minecraft_gui_primitives::gui_test_app::{drained, hold, release};
     use mcrs_minecraft_gui_scene::DebugOverlay;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 
     fn key_app(permission: u8) -> App {
         let mut app = App::new();
-        app.add_plugins((GuiScreenPlugin, GameModeSwitcherPlugin, DebugOverlayPlugin))
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<GuiSize>()
-            .init_resource::<Time<Real>>();
+        app.add_plugins((
+            InputPlugin,
+            GuiScreenPlugin,
+            GameModeSwitcherPlugin,
+            DebugOverlayPlugin,
+        ))
+        .init_resource::<GuiSize>()
+        .init_resource::<Time<Real>>();
         app.world_mut().spawn((
             Player,
             PlayerGameMode(GameMode::Survival),
@@ -318,26 +316,6 @@ mod tests {
         app
     }
 
-    fn press(app: &mut App, key: KeyCode) {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-    }
-
-    fn release(app: &mut App, key: KeyCode) {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(key);
-        app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-    }
-
     fn selected(app: &mut App) -> Option<GameMode> {
         let world = app.world_mut();
         let mut switchers = world.query::<&GameModeSwitcher>();
@@ -351,40 +329,43 @@ mod tests {
     #[test]
     fn f3_alone_toggles_the_overlay_on_release() {
         let mut app = key_app(0);
-        press(&mut app, KeyCode::F3);
+        hold(&mut app, KeyCode::F3, Key::F3);
         assert!(!overlay(&app));
-        release(&mut app, KeyCode::F3);
+        release(&mut app, KeyCode::F3, Key::F3);
         assert!(overlay(&app));
     }
 
     #[test]
     fn f3_f4_cycles_the_switcher_and_leaves_the_overlay_alone() {
         let mut app = key_app(2);
-        press(&mut app, KeyCode::F3);
-        press(&mut app, KeyCode::F4);
+        hold(&mut app, KeyCode::F3, Key::F3);
+        hold(&mut app, KeyCode::F4, Key::F4);
         assert_eq!(selected(&mut app), Some(GameMode::Creative));
-        release(&mut app, KeyCode::F4);
-        press(&mut app, KeyCode::F4);
+        release(&mut app, KeyCode::F4, Key::F4);
+        hold(&mut app, KeyCode::F4, Key::F4);
         assert_eq!(selected(&mut app), Some(GameMode::Survival));
-        release(&mut app, KeyCode::F3);
+        release(&mut app, KeyCode::F3, Key::F3);
         assert_eq!(selected(&mut app), None);
         assert!(app.world().resource::<ScreenStack>().is_empty());
         assert!(!overlay(&app));
 
-        press(&mut app, KeyCode::F3);
-        release(&mut app, KeyCode::F3);
+        hold(&mut app, KeyCode::F3, Key::F3);
+        release(&mut app, KeyCode::F3, Key::F3);
         assert!(overlay(&app));
     }
 
     #[test]
     fn without_permission_f3_f4_reports_instead_of_opening() {
         let mut app = key_app(1);
-        press(&mut app, KeyCode::F3);
-        press(&mut app, KeyCode::F4);
-        release(&mut app, KeyCode::F3);
+        hold(&mut app, KeyCode::F3, Key::F3);
+        hold(&mut app, KeyCode::F4, Key::F4);
+        release(&mut app, KeyCode::F3, Key::F3);
         assert_eq!(selected(&mut app), None);
         assert!(!overlay(&app));
-        assert!(!app.world().resource::<Messages<ChatMessage>>().is_empty());
+        assert_eq!(
+            drained::<DebugFeedback>(&mut app),
+            vec![DebugFeedback("debug.gamemodes.error")]
+        );
     }
 
     mod jar {

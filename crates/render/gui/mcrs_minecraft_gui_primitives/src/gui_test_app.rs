@@ -69,19 +69,40 @@ pub fn click(app: &mut App, x: i32, y: i32) {
 }
 
 pub fn press(app: &mut App, key_code: KeyCode, logical_key: Key, text: Option<&str>) {
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        app.world_mut().write_message(KeyboardInput {
-            key_code,
-            logical_key: logical_key.clone(),
-            state,
-            text: text
-                .filter(|_| state == ButtonState::Pressed)
-                .map(Into::into),
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
-        app.update();
-    }
+    key_input(
+        app,
+        key_code,
+        logical_key.clone(),
+        text,
+        ButtonState::Pressed,
+    );
+    key_input(app, key_code, logical_key, None, ButtonState::Released);
+}
+
+pub fn hold(app: &mut App, key_code: KeyCode, logical_key: Key) {
+    key_input(app, key_code, logical_key, None, ButtonState::Pressed);
+}
+
+pub fn release(app: &mut App, key_code: KeyCode, logical_key: Key) {
+    key_input(app, key_code, logical_key, None, ButtonState::Released);
+}
+
+fn key_input(
+    app: &mut App,
+    key_code: KeyCode,
+    logical_key: Key,
+    text: Option<&str>,
+    state: ButtonState,
+) {
+    app.world_mut().write_message(KeyboardInput {
+        key_code,
+        logical_key,
+        state,
+        text: text.map(Into::into),
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
 }
 
 pub fn type_text(app: &mut App, text: &str) {

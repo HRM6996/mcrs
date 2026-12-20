@@ -31,6 +31,12 @@ pub struct ChatMessage {
     pub origin: MessageOrigin,
 }
 
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DebugFeedback(pub &'static str);
+
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChatLogSystems;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageOrigin {
     System,
@@ -44,19 +50,6 @@ impl ChatMessage {
             tag: None,
             origin: MessageOrigin::System,
         }
-    }
-
-    pub fn debug(key: &'static str) -> Self {
-        Self::system(
-            Text::text("")
-                .add_child(
-                    Text::translate("debug.prefix", vec![])
-                        .color(Color::YELLOW)
-                        .bold(),
-                )
-                .add_child(" ".into_text())
-                .add_child(Text::translate(key, vec![])),
-        )
     }
 }
 
@@ -254,7 +247,7 @@ pub(crate) fn clear_session_chat(
     }
 }
 
-pub fn log_messages(
+pub(crate) fn log_messages(
     mut messages: MessageReader<ChatMessage>,
     mut chat: ResMut<Chat>,
     tick: Res<GuiTick>,
@@ -269,6 +262,30 @@ pub fn log_messages(
             chat.log.push(message.text.clone(), tick.0, message.tag);
         }
     }
+}
+
+pub(crate) fn log_debug_feedback(
+    mut feedback: MessageReader<DebugFeedback>,
+    mut chat: ResMut<Chat>,
+    tick: Res<GuiTick>,
+) {
+    let chat = &mut *chat;
+    for &DebugFeedback(key) in feedback.read() {
+        if chat.abilities.receive_system_messages {
+            chat.log.push(debug_line(key), tick.0, None);
+        }
+    }
+}
+
+fn debug_line(key: &'static str) -> Text<Named> {
+    Text::text("")
+        .add_child(
+            Text::translate("debug.prefix", vec![])
+                .color(Color::YELLOW)
+                .bold(),
+        )
+        .add_child(" ".into_text())
+        .add_child(Text::translate(key, vec![]))
 }
 
 pub(crate) fn request_suggestions(

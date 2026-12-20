@@ -72,7 +72,7 @@ impl Plugin for ChatScreenPlugin {
             .add_systems(
                 Update,
                 project_lines
-                    .after(mcrs_minecraft_client_chat::log_messages)
+                    .after(mcrs_minecraft_client_chat::ChatLogSystems)
                     .run_if(
                         resource_exists_and_changed::<Chat>
                             .or_else(resource_exists_and_changed::<ClientLanguage>)

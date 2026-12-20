@@ -5,6 +5,7 @@ use bevy::text::FontSize;
 use bevy::transform::TransformSystems;
 use bevy::ui::{ComputedNode, UiSystems};
 use mcrs_minecraft_client_column_cache::ColumnStore;
+use mcrs_minecraft_gui_scene::DEBUG_MODIFIER;
 use mcrs_minecraft_volume::LightVolume;
 use mcrs_voxel::BlockPos;
 
@@ -109,7 +110,7 @@ impl<C: Component> Plugin for LightLevelsPlugin<C> {
 }
 
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut levels: ResMut<LightLevels>) {
-    if keys.just_pressed(KeyCode::F4) && !keys.pressed(KeyCode::F3) {
+    if keys.just_pressed(KeyCode::F4) && !keys.pressed(DEBUG_MODIFIER) {
         *levels = levels.next();
     }
 }
