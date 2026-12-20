@@ -94,6 +94,7 @@ where
         cx.seed_chain(run);
         rest = after;
     }
+    cx.shard.follow_ups.clear();
 }
 
 fn block_phase<K, V, F, B, P, O>(cx: &mut Cx<'_, K, V, F, B, O>, policy: &P)

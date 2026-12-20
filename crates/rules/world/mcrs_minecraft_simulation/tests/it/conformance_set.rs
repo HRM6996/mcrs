@@ -710,7 +710,7 @@ fn con_run_001_a_non_strict_set_adapts_each_side_that_it_does_not_give() {
 }
 
 #[test]
-fn con_run_001_an_adapt_beside_a_section_it_cannot_read_is_refused() {
+fn cmd_fill_008_an_adapt_reads_a_section_it_cannot_load_as_air() {
     let p = at(15, 8, 8);
     let mut host = filled(&[(0, 0, 0)]);
     host.set_access(section(1, 0, 0), Access::Unloaded);
@@ -723,7 +723,7 @@ fn con_run_001_an_adapt_beside_a_section_it_cannot_read_is_refused() {
             &[adapt_message(0, p, B, PropertySet::EMPTY)],
         )
         .expect("owned messages");
-    assert_eq!(runner.host.state(p), before);
-    assert_eq!(out.report.refused_sets, 1);
+    assert_ne!(runner.host.state(p), before);
+    assert_eq!(out.report.refused_sets, 0);
     assert_eq!(out.report.refused_placements, 0);
 }

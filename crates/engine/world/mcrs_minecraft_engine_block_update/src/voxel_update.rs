@@ -15,6 +15,9 @@ pub enum VoxelUpdateSet {
     NetworkSync,
 }
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WriteAnswerSet;
+
 #[derive(Message)]
 pub struct BlockSetRequest {
     pub id: Option<WriteId>,
@@ -38,6 +41,13 @@ impl BlockSetRequest {
             new_state,
             flags: BlockUpdateFlags::ALL,
             recursion_left: Self::RECURSION_LIMIT,
+        }
+    }
+
+    pub fn follow_up(dimension: Entity, pos: impl Into<BlockPos>) -> Self {
+        Self {
+            kind: WriteKind::FollowUp,
+            ..Self::set(dimension, pos, BlockStateId::AIR)
         }
     }
 

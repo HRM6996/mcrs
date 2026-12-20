@@ -17,7 +17,7 @@ use mcrs_minecraft_engine_block::{
     in_reach, reach,
 };
 use mcrs_minecraft_engine_block_update::{
-    BlockPlaceRequest, BlockSetRequest, BlockWriteOutcome, WriteIds,
+    BlockPlaceRequest, BlockSetRequest, BlockWriteOutcome, WriteAnswerSet, WriteIds,
 };
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_damage::DamageSet;
@@ -69,6 +69,7 @@ impl Plugin for BlockPlacePlugin {
             .add_message::<BlockPlaceRequest>()
             .init_resource::<WriteIds>()
             .init_resource::<PlaceAnswers>()
+            .configure_sets(FixedUpdate, WriteAnswerSet.ambiguous_with(WriteAnswerSet))
             .add_systems(
                 FixedUpdate,
                 (
@@ -79,6 +80,7 @@ impl Plugin for BlockPlacePlugin {
                     answer_placements
                         .run_if(answers_pending)
                         .in_set(TickSet::WorldWrite)
+                        .in_set(WriteAnswerSet)
                         .after(BlockSimulationSet)
                         .before(DamageSet::Collect),
                     pick_blocks

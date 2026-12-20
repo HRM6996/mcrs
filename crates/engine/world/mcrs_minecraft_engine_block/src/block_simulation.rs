@@ -165,7 +165,7 @@ where
                     resource_exists_and_changed::<BlockRules<B>>
                         .or_eager(resource_exists_and_changed::<Blocks>),
                 ),
-                drop_unrouted_requests::<B>.run_if(
+                drop_unrouted_requests.run_if(
                     on_message::<BlockSetRequest>
                         .or_eager(on_message::<BlockPlaceRequest>)
                         .and_then(not(
@@ -592,7 +592,7 @@ fn run_block_simulation<B, D>(
     scratch.places = places;
 }
 
-fn drop_unrouted_requests<B: Send + Sync + 'static>(
+fn drop_unrouted_requests(
     mut requests: MessageReader<BlockSetRequest>,
     mut place_requests: MessageReader<BlockPlaceRequest>,
     mut reported: Local<bool>,

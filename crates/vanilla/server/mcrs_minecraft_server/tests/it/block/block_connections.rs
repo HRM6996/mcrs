@@ -5,12 +5,14 @@ use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
 use mcrs_minecraft_engine_registries::replace_registries;
 use mcrs_minecraft_engine_section::SectionIndex;
 use mcrs_minecraft_engine_slots::Slots;
+use mcrs_minecraft_item::Text;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_field::player::PlayerAction;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
+use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries_with};
 use mcrs_minecraft_registry_load::RegistryAdditions;
 use mcrs_voxel::{BlockPos, BlockStateId, SectionPos};
@@ -18,7 +20,7 @@ use mcrs_voxel::{BlockPos, BlockStateId, SectionPos};
 use super::block_place::{Placer, on_the_ground, placer_in, use_on};
 use super::block_support::{KEEP_SHAPE, P, World, block_at};
 use crate::host_app::PlayServer;
-use crate::support::{placing_app_with, ticks, write_block};
+use crate::support::{failed, placing_app_with, ticks, write_block};
 
 fn fence_placer(
     ground: impl Fn(&DimensionTypeConfig) -> BlockPos,
@@ -352,4 +354,65 @@ fn con_run_001_a_fill_keeps_the_listed_side_and_calculates_the_others() {
         &[("east", "none"), ("west", "low"), ("up", "false")],
     );
     assert_eq!(world.block_at(P), wall);
+}
+
+fn connected(world: &mut World, pos: BlockPos, side: &str) -> bool {
+    let state = world.block_at(pos);
+    world.state("minecraft:oak_fence", &[(side, "true")]) == state
+}
+
+fn two_unconnected_fences(world: &mut World) -> BlockPos {
+    let fence = world.state("minecraft:oak_fence", &[]);
+    let east = P + Direction::East.normal();
+    world.set(P, fence, KEEP_SHAPE);
+    world.set(east, fence, KEEP_SHAPE);
+    east
+}
+
+fn success(count: i32) -> Text<Named> {
+    Text::translate_args("commands.fill.success", vec![count.into()])
+}
+
+#[test]
+fn cmd_fill_004_a_fill_over_two_fences_connects_both_and_counts_one() {
+    let mut world = World::with_commands();
+    let east = two_unconnected_fences(&mut world);
+    let line = "fill 10 64 8 11 64 8 minecraft:oak_fence";
+    assert_eq!(world.command_replies(line), [success(1)]);
+    assert!(connected(&mut world, P, "east"));
+    assert!(connected(&mut world, east, "west"));
+
+    assert_eq!(
+        world.command_replies(line),
+        [failed("commands.fill.failed")]
+    );
+}
+
+#[test]
+fn cmd_fill_007_a_strict_fill_over_air_counts_each_position_and_connects_nothing() {
+    let mut world = World::with_commands();
+    let east = P + Direction::East.normal();
+    let fence = world.state("minecraft:oak_fence", &[]);
+
+    let line = "fill 10 64 8 11 64 8 minecraft:oak_fence strict";
+    assert_eq!(world.command_replies(line), [success(2)]);
+    assert_eq!(world.block_at(P), fence);
+    assert_eq!(world.block_at(east), fence);
+
+    assert_eq!(
+        world.command_replies(line),
+        [failed("commands.fill.failed")]
+    );
+}
+
+#[test]
+fn cmd_fill_004_a_fill_over_air_connects_the_fences_and_counts_each_position() {
+    let mut world = World::with_commands();
+    let east = P + Direction::East.normal();
+    assert_eq!(
+        world.command_replies("fill 10 64 8 11 64 8 minecraft:oak_fence"),
+        [success(2)]
+    );
+    assert!(connected(&mut world, P, "east"));
+    assert!(connected(&mut world, east, "west"));
 }

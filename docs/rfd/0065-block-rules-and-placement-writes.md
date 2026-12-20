@@ -64,8 +64,20 @@ calls one function of the connections for both, so a placement and an `Adapt` wi
 the same connections. A block rule of another type must keep the two hooks consistent.
 
 The command `/fill` without `strict` produces `Adapt`. It builds `listed` from the properties that
-the command text names, through `BlockProperties::index_of`. It sends `Set` for a position that the
-mode `hollow` empties. No command with `strict` exists yet. When one exists, it sends `Set`.
+the command text names, through `BlockProperties::index_of`. A position that the mode `hollow`
+empties is an `Adapt` with an empty set. The command then sends one `FollowUp` write. The kernel
+keeps the position of each `Adapt` that changed a state. At the `FollowUp`, it makes the neighbour
+updates and the comparator updates of these positions, in the order of the writes. A command with
+`strict` sends `Set` with the flags of CMD-FILL-007 and no `FollowUp`.
+
+An `Adapt` reads a neighbour in an unloaded section as air. The game loads the column first and reads
+its blocks (CMD-FILL-008). The kernel cannot load a column, so a neighbour that the game would read as
+a block can differ from air.
+
+The command answers in a second system of the same tick, after the block simulation. It gives each
+write an id of `WriteIds`, counts the outcomes `Written { changed: true }`, and sends the reply
+(CMD-FILL-005, CMD-FILL-006). The result of the handler is 0, because the count is not known when the
+handler returns.
 
 After the write, the normal shape updates run. A neighbour that changes sends a shape update back,
 and that update calculates the side to P again, also when the command listed that side. A `strict`

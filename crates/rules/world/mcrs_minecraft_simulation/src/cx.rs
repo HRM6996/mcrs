@@ -6,6 +6,7 @@ use crate::output::WriteOutcome;
 use crate::output::{BlockWrite, Destroyed, StepOutput};
 use crate::region::Region;
 use crate::shard::{BlockShard, Env, KernelConfig, StepState};
+use core::mem;
 use mcrs_minecraft_block_behaviour::{
     BlockBehaviour, BlockFacts, Movement, StepBlocks, StepSchedule, StepUpdates, StepWrites,
     WriteId, WriteKind, WriteRefusal, WriteResult,
@@ -460,6 +461,10 @@ where
             self.defer(stamp, body);
             return;
         }
+        if matches!(kind, WriteKind::FollowUp) {
+            self.run_follow_ups();
+            return;
+        }
         let result = match self.volume.access(SectionPos::from(pos)) {
             Access::Write => self.resolve_and_write(kind, pos, state, flags, limit),
             Access::Read | Access::Foreign => {
@@ -487,18 +492,39 @@ where
     ) -> WriteResult {
         let behaviour = self.behaviour;
         let resolved = match kind {
-            WriteKind::Set => Ok(state),
+            WriteKind::Set | WriteKind::FollowUp => Ok(state),
             WriteKind::Adapt { listed } => behaviour
-                .adapt_state(state, pos, listed, |at| self.state(at))
+                .adapt_state(state, pos, listed, |at| match self.state(at) {
+                    Err(Unavailable::Unloaded) => Ok(BlockStateId::AIR),
+                    read => read,
+                })
                 .map_err(|_| WriteRefusal::Unloaded),
         };
         match resolved {
-            Ok(state) => WriteResult::Written {
-                state,
-                changed: self.set(pos, state, flags, limit),
-            },
+            Ok(state) => {
+                let changed = self.set(pos, state, flags, limit);
+                if changed && matches!(kind, WriteKind::Adapt { .. }) {
+                    self.shard.follow_ups.push(pos);
+                }
+                WriteResult::Written { state, changed }
+            }
             Err(refusal) => WriteResult::Refused(refusal),
         }
+    }
+
+    fn run_follow_ups(&mut self) {
+        let mut pending = mem::take(&mut self.shard.follow_ups);
+        for pos in pending.drain(..) {
+            let Ok(state) = self.state(pos) else {
+                continue;
+            };
+            let block = self.facts.block_of(state);
+            self.update_neighbours(pos, block, None);
+            if self.facts.has_analog_output(state) {
+                self.update_comparators(pos, block);
+            }
+        }
+        self.shard.follow_ups = pending;
     }
 
     pub(crate) fn place(

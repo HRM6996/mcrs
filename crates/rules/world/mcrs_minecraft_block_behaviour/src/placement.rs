@@ -23,6 +23,7 @@ pub struct Placement {
 pub enum WriteKind {
     Set,
     Adapt { listed: PropertySet },
+    FollowUp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

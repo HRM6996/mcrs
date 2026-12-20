@@ -21,6 +21,7 @@ pub struct BlockShard<K: Kinds> {
     pub(crate) chain: Chain<K>,
     pub(crate) rain_hits: Vec<PrecipitationHit>,
     pub(crate) occupants: Vec<Aabb>,
+    pub(crate) follow_ups: Vec<BlockPos>,
 }
 
 impl<K: Kinds> BlockShard<K> {
@@ -41,6 +42,7 @@ impl<K: Kinds> Default for BlockShard<K> {
             palette: PaletteBuffer::default(),
             chain: Chain::default(),
             rain_hits: Vec::new(),
+            follow_ups: Vec::new(),
             occupants: Vec::new(),
         }
     }

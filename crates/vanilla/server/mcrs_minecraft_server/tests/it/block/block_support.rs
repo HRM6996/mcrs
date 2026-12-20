@@ -13,10 +13,12 @@ use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_item::Dropped;
 use mcrs_minecraft_engine_registries::{install_item_table, install_registries};
 use mcrs_minecraft_engine_section::{RandomTickIndex, SectionIndex, Ticking, air_section};
+use mcrs_minecraft_item::Text;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_stack::{Count, Kind};
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
+use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_registry_fixtures::{test_corpus, test_item_table};
 use mcrs_minecraft_server::{
     VanillaBlocksPlugin, VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
@@ -147,9 +149,12 @@ impl World {
     }
 
     pub(super) fn command(&mut self, line: &str) -> usize {
+        self.command_replies(line).len()
+    }
+
+    pub(super) fn command_replies(&mut self, line: &str) -> Vec<Text<Named>> {
         let operator = self.operator;
         let replies = replies(&mut self.server, operator, line);
-        let replies = replies.len();
         self.server.ticks_all(2);
         replies
     }
