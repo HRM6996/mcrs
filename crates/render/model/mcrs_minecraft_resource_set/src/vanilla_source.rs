@@ -3,16 +3,22 @@ use std::path::Path;
 use bevy::app::App;
 use bevy::asset::AssetApp;
 use bevy::asset::io::memory::{Dir, MemoryAssetReader};
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
+use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, ErasedAssetReader};
 use mcrs_minecraft_client_jar::Files;
 
 pub const SOURCE: &str = "vanilla";
 
 pub fn register_source(app: &mut App, root: Dir) {
-    app.register_asset_source(
-        AssetSourceId::from(SOURCE),
-        AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
-    );
+    register_source_reader(app, move || {
+        Box::new(MemoryAssetReader { root: root.clone() })
+    });
+}
+
+pub fn register_source_reader(
+    app: &mut App,
+    reader: impl FnMut() -> Box<dyn ErasedAssetReader> + Send + Sync + 'static,
+) {
+    app.register_asset_source(AssetSourceId::from(SOURCE), AssetSourceBuilder::new(reader));
 }
 
 pub fn fill(root: &Dir, files: Files) {

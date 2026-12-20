@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::asset::io::memory::{Dir, MemoryAssetReader};
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -20,7 +19,7 @@ use mcrs_minecraft_gui_primitives::draw_centered_text;
 use mcrs_minecraft_gui_scene::GuiQuad;
 use mcrs_minecraft_resource_set::is_resource::is_resource;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-use mcrs_minecraft_resource_set::vanilla_source::{SOURCE, fill, register_source};
+use mcrs_minecraft_resource_set::vanilla_source::{fill, register_source, register_source_reader};
 
 const BAR_WIDTH: f32 = 400.0;
 const TEXT_SCALE: f32 = 2.0;
@@ -136,17 +135,13 @@ pub fn register(app: &mut App) {
         .filter(|overlays| !overlays.is_empty());
     if let Some(overlays) = overlays {
         let base = root.clone();
-        app.register_asset_source(
-            AssetSourceId::from(SOURCE),
-            AssetSourceBuilder::new(move || {
-                let mut layers =
-                    PackLayers::new(Box::new(MemoryAssetReader { root: base.clone() }));
-                for dir in overlays.dirs() {
-                    layers = layers.with_overlay(Box::new(MemoryAssetReader { root: dir.clone() }));
-                }
-                Box::new(layers)
-            }),
-        );
+        register_source_reader(app, move || {
+            let mut layers = PackLayers::new(Box::new(MemoryAssetReader { root: base.clone() }));
+            for dir in overlays.dirs() {
+                layers = layers.with_overlay(Box::new(MemoryAssetReader { root: dir.clone() }));
+            }
+            Box::new(layers)
+        });
     } else {
         register_source(app, root.clone());
     }
