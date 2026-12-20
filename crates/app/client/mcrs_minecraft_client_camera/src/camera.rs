@@ -38,6 +38,12 @@ const BLOCKS_PER_CHUNK_OF_CLOUD_RANGE: f32 = 16.0;
 
 pub struct CameraPlugin;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CameraSet {
+    Place,
+    Override,
+}
+
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorFocus {
     #[default]
@@ -75,6 +81,13 @@ impl Plugin for CameraPlugin {
                     .chain()
                     .before(LocalPlayerTick),
             )
+            .configure_sets(
+                PostUpdate,
+                (CameraSet::Place, CameraSet::Override)
+                    .chain()
+                    .before(TransformSystems::Propagate)
+                    .before(CameraUpdateSystems),
+            )
             .add_systems(
                 PostUpdate,
                 (
@@ -88,8 +101,7 @@ impl Plugin for CameraPlugin {
                     follow_render_distance.run_if(resource_changed::<RenderDistance>),
                 )
                     .chain()
-                    .before(TransformSystems::Propagate)
-                    .before(CameraUpdateSystems),
+                    .in_set(CameraSet::Place),
             );
     }
 }

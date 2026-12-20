@@ -1,4 +1,4 @@
 mod camera;
 mod camera_distance;
 
-pub use camera::{CameraPlugin, CursorFocus, FovOptions, PlayerCamera};
+pub use camera::{CameraPlugin, CameraSet, CursorFocus, FovOptions, PlayerCamera};

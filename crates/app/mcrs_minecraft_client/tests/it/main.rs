@@ -1,5 +1,6 @@
 #![cfg(test)]
 mod boot;
+mod camera;
 #[cfg(all(feature = "singleplayer", unix))]
 mod control;
 #[cfg(feature = "singleplayer")]
