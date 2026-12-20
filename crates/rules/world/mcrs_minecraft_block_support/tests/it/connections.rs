@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
-use mcrs_minecraft_block_support::BlockConnections;
+use mcrs_minecraft_block_support::{BlockConnections, BlockSupport, SupportAndConnections};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_random_tick::GameTick;
 use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
@@ -10,41 +10,32 @@ use mcrs_minecraft_scheduled_tick::{Kinds, TickUrgency};
 use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
-use super::{P, around};
+use super::P;
 
 const FIXTURE: &str = include_str!("../fixtures/vanilla/connections.txt");
 
-static WORLD: LazyLock<(&'static BlockDefinitions, BlockConnections)> = LazyLock::new(|| {
+const SHAPE_ORDER: [Direction; 6] = [
+    Direction::West,
+    Direction::East,
+    Direction::North,
+    Direction::South,
+    Direction::Down,
+    Direction::Up,
+];
+
+const CASCADE_DEPTH: u8 = 64;
+
+static RULES: LazyLock<(&'static BlockDefinitions, SupportAndConnections)> = LazyLock::new(|| {
     let defs: &'static BlockDefinitions = &test_corpus().0;
-    (defs, BlockConnections::bake(defs, test_registries()))
+    let registries = test_registries();
+    (
+        defs,
+        SupportAndConnections {
+            support: BlockSupport::bake(defs, registries).0,
+            connections: BlockConnections::bake(defs, registries),
+        },
+    )
 });
-
-fn state(text: &str) -> BlockStateId {
-    super::state(WORLD.0, text)
-}
-
-fn describe(id: BlockStateId) -> String {
-    let Some(entry) = WORLD.0.owner(id) else {
-        return format!("state({})", id.number());
-    };
-    let mut props: Vec<String> = entry
-        .properties
-        .0
-        .iter()
-        .filter_map(|prop| {
-            let value = entry.value_of(id, &prop.name)?;
-            Some(format!("{}={}", prop.name, value.to_text()))
-        })
-        .collect();
-    props.sort();
-    let short = entry.identifier.to_string();
-    let short = short.strip_prefix("minecraft:").unwrap_or(&short);
-    if props.is_empty() {
-        short.to_owned()
-    } else {
-        format!("{short}[{}]", props.join(","))
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct TestKinds;
@@ -54,29 +45,37 @@ impl Kinds for TestKinds {
     type Fluid = u16;
 }
 
-struct Host(Vec<(BlockPos, BlockStateId)>);
+type Props<'a> = Vec<(&'a str, &'a str)>;
 
-impl Host {
-    fn around(blocks: &[(Direction, BlockStateId)]) -> Self {
-        Host(around(blocks))
-    }
-
-    fn at(blocks: Vec<(BlockPos, BlockStateId)>) -> Self {
-        Host(blocks)
-    }
+#[derive(Debug)]
+enum Op<'a> {
+    Init(BlockPos, &'a str),
+    Set(BlockPos, &'a str, Props<'a>),
+    Strict(BlockPos, &'a str),
+    Remove(BlockPos),
+    Place(BlockPos, &'a str),
+    Open,
+    Wait,
 }
 
-impl StepBlocks for Host {
+#[derive(Debug)]
+enum Check<'a> {
+    Is(BlockPos, &'a str, Props<'a>),
+    IsNot(BlockPos, &'a str),
+}
+
+#[derive(Default)]
+struct World {
+    blocks: Vec<(BlockPos, BlockStateId)>,
+}
+
+impl StepBlocks for World {
     fn state(&mut self, pos: BlockPos) -> Result<BlockStateId, Unavailable> {
-        Ok(self
-            .0
-            .iter()
-            .find(|(at, _)| *at == pos)
-            .map_or(BlockStateId::AIR, |(_, id)| *id))
+        Ok(self.get(pos))
     }
 }
 
-impl StepSchedule<TestKinds> for Host {
+impl StepSchedule<TestKinds> for World {
     fn now(&self) -> GameTick {
         GameTick(0)
     }
@@ -88,537 +87,267 @@ impl StepSchedule<TestKinds> for Host {
     fn queue_block_event(&mut self, _: BlockPos, _: u16, _: i32, _: i32) {}
 }
 
-fn shape_update(
-    subject: BlockStateId,
-    at: BlockPos,
-    from: Direction,
-    neighbour: BlockStateId,
-    mut host: Host,
-) -> BlockStateId {
-    BlockBehaviour::<TestKinds>::update_shape(
-        &WORLD.1,
-        &mut host,
-        at,
-        subject,
-        from,
-        at + from.normal(),
-        neighbour,
-    )
-}
+impl World {
+    fn get(&self, pos: BlockPos) -> BlockStateId {
+        self.blocks
+            .iter()
+            .find(|(at, _)| *at == pos)
+            .map_or(BlockStateId::AIR, |(_, id)| *id)
+    }
 
-fn first_token(text: &str) -> &str {
-    text.split([' ', '(']).next().unwrap_or(text).trim()
-}
+    fn put(&mut self, pos: BlockPos, state: BlockStateId) {
+        self.blocks.retain(|(at, _)| *at != pos);
+        if state != BlockStateId::AIR {
+            self.blocks.push((pos, state));
+        }
+    }
 
-fn side_list(list: &str) -> Vec<Direction> {
-    if list.trim() == "none" {
-        Vec::new()
-    } else {
-        list.split(',')
-            .filter_map(|name| Direction::from_name(name.trim()))
-            .collect()
+    fn shape_update(&mut self, at: BlockPos, state: BlockStateId, from: Direction) -> BlockStateId {
+        let neighbour = at + from.normal();
+        let neighbour_state = self.get(neighbour);
+        BlockBehaviour::<TestKinds>::update_shape(
+            &RULES.1,
+            self,
+            at,
+            state,
+            from,
+            neighbour,
+            neighbour_state,
+        )
+    }
+
+    fn cascade(&mut self, pos: BlockPos, depth: u8) {
+        let Some(depth) = depth.checked_sub(1) else {
+            return;
+        };
+        for from in SHAPE_ORDER {
+            let target = pos + from.normal();
+            let current = self.get(target);
+            let next = self.shape_update(target, current, from.opposite());
+            if next != current {
+                self.put(target, next);
+                self.cascade(target, depth);
+            }
+        }
+    }
+
+    fn write(&mut self, pos: BlockPos, state: BlockStateId) {
+        self.put(pos, state);
+        self.cascade(pos, CASCADE_DEPTH);
+    }
+
+    fn adapt(&mut self, pos: BlockPos, state: BlockStateId) -> BlockStateId {
+        let adapted = SHAPE_ORDER
+            .into_iter()
+            .fold(state, |current, from| self.shape_update(pos, current, from));
+        if adapted == BlockStateId::AIR {
+            state
+        } else {
+            adapted
+        }
+    }
+
+    fn set(&mut self, pos: BlockPos, state: BlockStateId, given: &[(&str, &str)]) {
+        let with_given = |start| {
+            given.iter().fold(start, |current, (name, value)| {
+                RULES
+                    .0
+                    .owner(current)
+                    .and_then(|entry| entry.with_text(current, name, value))
+                    .unwrap_or_else(|| panic!("no property {name}={value} on {current:?}"))
+            })
+        };
+        let adapted = self.adapt(pos, with_given(state));
+        self.write(pos, with_given(adapted));
+    }
+
+    fn place(&mut self, pos: BlockPos, block: &str) {
+        let default = block_state(block);
+        let facing_north = RULES
+            .0
+            .owner(default)
+            .and_then(|entry| entry.with_text(default, "facing", "north"))
+            .unwrap_or(default);
+        let mut read = |at| Some(self.get(at));
+        let Some(state) =
+            BlockBehaviour::<TestKinds>::placement_state(&RULES.1, facing_north, pos, &mut read)
+        else {
+            return;
+        };
+        if BlockBehaviour::<TestKinds>::can_place(&RULES.1, state, pos, &mut read) {
+            self.write(pos, state);
+        }
+    }
+
+    fn run(&mut self, op: &Op) {
+        match op {
+            Op::Init(pos, block) => self.set(*pos, block_state(block), &[]),
+            Op::Set(pos, block, props) => self.set(*pos, block_state(block), props),
+            Op::Strict(pos, text) => self.put(*pos, super::state(RULES.0, text)),
+            Op::Remove(pos) => self.set(*pos, BlockStateId::AIR, &[]),
+            Op::Place(pos, block) => self.place(*pos, block),
+            Op::Open | Op::Wait => {}
+        }
+    }
+
+    fn holds(&self, check: &Check) -> bool {
+        match check {
+            Check::Is(pos, block, props) => {
+                let state = self.get(*pos);
+                RULES.0.owner(state).is_some_and(|entry| {
+                    is_block(entry.identifier.to_string(), block)
+                        && props.iter().all(|(name, value)| {
+                            entry
+                                .value_of(state, name)
+                                .is_some_and(|actual| actual.to_text() == *value)
+                        })
+                })
+            }
+            Check::IsNot(pos, block) => RULES
+                .0
+                .owner(self.get(*pos))
+                .is_none_or(|entry| !is_block(entry.identifier.to_string(), block)),
+        }
     }
 }
 
-fn update(
-    subject: BlockStateId,
-    from: Direction,
-    neighbour: BlockStateId,
-    around: &[(Direction, BlockStateId)],
-) -> BlockStateId {
-    shape_update(subject, P, from, neighbour, Host::around(around))
+fn is_block(identifier: String, name: &str) -> bool {
+    identifier.strip_prefix("minecraft:").unwrap_or(&identifier) == name
 }
 
-fn init(subject: BlockStateId, around: &[(Direction, BlockStateId)]) -> BlockStateId {
-    let mut host = Host::around(around);
-    WORLD
-        .1
-        .initial_state(subject, P, |pos| host.state(pos).ok())
-        .unwrap_or(subject)
+fn block_state(name: &str) -> BlockStateId {
+    super::state(RULES.0, name)
 }
 
-fn set_with(
-    state: BlockStateId,
-    given: &[Direction],
-    around: &[(Direction, BlockStateId)],
-) -> BlockStateId {
-    Direction::HORIZONTAL
-        .into_iter()
-        .filter(|dir| !given.contains(dir))
-        .fold(state, |cur, dir| {
-            let neighbour = around
-                .iter()
-                .find(|(d, _)| *d == dir)
-                .map_or(BlockStateId::AIR, |(_, id)| *id);
-            update(cur, dir, neighbour, around)
+fn offset(text: &str) -> BlockPos {
+    if text == "P" {
+        return P;
+    }
+    text.split('+').fold(P, |pos, term| {
+        let (letter, count) = term
+            .split_at_checked(1)
+            .unwrap_or_else(|| panic!("empty term in offset {text}"));
+        let direction = match letter {
+            "E" => Direction::East,
+            "W" => Direction::West,
+            "S" => Direction::South,
+            "N" => Direction::North,
+            "U" => Direction::Up,
+            "D" => Direction::Down,
+            other => panic!("unknown direction {other} in offset {text}"),
+        };
+        let count: i32 = if count.is_empty() {
+            1
+        } else {
+            count
+                .parse()
+                .unwrap_or_else(|_| panic!("bad count in offset {text}"))
+        };
+        (0..count).fold(pos, |at, _| at + direction.normal())
+    })
+}
+
+fn block_and_props(text: &str) -> (&str, Props<'_>) {
+    let Some((block, props)) = text.split_once('[') else {
+        return (text, Vec::new());
+    };
+    let props = props
+        .trim_end_matches(']')
+        .split(',')
+        .map(|pair| {
+            pair.split_once('=')
+                .unwrap_or_else(|| panic!("bad property {pair} in {text}"))
         })
+        .collect();
+    (block, props)
 }
 
-fn part<'a>(parts: &[&'a str], index: usize, line_id: usize) -> &'a str {
-    parts
-        .get(index)
-        .copied()
-        .unwrap_or_else(|| panic!("L{line_id}: missing part {index}"))
+fn parse_op(text: &str) -> Op<'_> {
+    let mut words = text.splitn(3, ' ');
+    let verb = words.next().unwrap_or_default();
+    let at = words.next().unwrap_or_default();
+    let rest = words.next().unwrap_or_default();
+    match verb {
+        "init" => Op::Init(offset(at), rest),
+        "set" => {
+            let (block, props) = block_and_props(rest);
+            Op::Set(offset(at), block, props)
+        }
+        "strict" => Op::Strict(offset(at), rest),
+        "remove" => Op::Remove(offset(at)),
+        "place" => Op::Place(offset(at), rest),
+        "open" => Op::Open,
+        "wait" => Op::Wait,
+        other => panic!("unknown op {other} in {text}"),
+    }
 }
 
-struct Seq {
-    fence: BlockStateId,
-    wall: BlockStateId,
-    gate_fence: BlockStateId,
-    trap_fence: BlockStateId,
-    replace_fence: BlockStateId,
-    wall_update: BlockStateId,
-    wall_around: Vec<(Direction, BlockStateId)>,
-}
-
-fn check_subject_line(
-    line_id: usize,
-    subject_name: &str,
-    head: &str,
-    parts: &[&str],
-    seq: &mut Seq,
-) {
-    use Direction::{East, Up, West};
-    let (air, wall) = (BlockStateId::AIR, state("cobblestone_wall"));
-    let middle = part(parts, 1, line_id);
-    let expected = part(parts, 2, line_id);
-    let base = state(subject_name);
-    if let Some(candidate) = middle.strip_prefix("east: ") {
-        if subject_name == "cobblestone_wall" && expected.contains(" ; gate ") {
-            let (wall_exp, gate_exp) = expected.split_once(" ; ").expect("pair");
-            let gate = init(state(first_token(candidate)), &[(West, wall)]);
-            assert_eq!(
-                describe(init(base, &[(East, gate)])),
-                wall_exp.trim_start_matches("wall "),
-                "L{line_id}"
-            );
-            assert_eq!(
-                describe(gate),
-                gate_exp.trim_start_matches("gate "),
-                "L{line_id}"
-            );
-        } else {
-            let cand = state(first_token(candidate));
-            let placed = update(base, East, cand, &[(East, cand)]);
-            let actual = if candidate.contains("-> removed") {
-                update(placed, East, air, &[])
+fn parse_checks(text: &str) -> Vec<Check<'_>> {
+    if text == "-" {
+        return Vec::new();
+    }
+    text.split("; ")
+        .map(|item| {
+            if let Some((at, block)) = item.split_once("!=") {
+                Check::IsNot(offset(at), block)
             } else {
-                placed
-            };
-            assert_eq!(describe(actual), expected, "L{line_id}");
-        }
-    } else if let Some(rest) = middle.strip_prefix("sides(walls): ") {
-        if let Some((sides, above_rest)) = rest.split_once(", above: ") {
-            let above = state(first_token(above_rest));
-            let mut around: Vec<_> = side_list(sides).into_iter().map(|d| (d, wall)).collect();
-            let before = init(base, &around);
-            let raw_after = if let Some(before_exp) = expected.strip_prefix("before ") {
-                assert_eq!(describe(before), before_exp, "L{line_id} before");
-                part(parts, 3, line_id)
-            } else {
-                expected
-            };
-            let after_exp = raw_after
-                .trim_start_matches("after ")
-                .trim_start_matches("below ")
-                .split(" (above is ")
-                .next()
-                .expect("after");
-            around.push((Up, above));
-            assert_eq!(
-                describe(update(before, Up, above, &around)),
-                after_exp,
-                "L{line_id} after"
-            );
-        } else {
-            let around: Vec<_> = side_list(rest).into_iter().map(|d| (d, wall)).collect();
-            assert_eq!(describe(init(base, &around)), expected, "L{line_id}");
-        }
-    } else {
-        check_special_subject_line(line_id, head, middle, expected, base, seq);
-    }
-}
-
-fn check_special_subject_line(
-    line_id: usize,
-    head: &str,
-    middle: &str,
-    expected: &str,
-    base: BlockStateId,
-    seq: &mut Seq,
-) {
-    use Direction::{Down, East, North, Up, West};
-    let (air, stone, wall, fence) = (
-        BlockStateId::AIR,
-        state("stone"),
-        state("cobblestone_wall"),
-        state("oak_fence"),
-    );
-    if head == "fence oak_fence" {
-        let actual = match middle {
-            "above: stone" => update(base, Up, stone, &[(Up, stone)]),
-            "below: stone" => update(base, Down, stone, &[(Down, stone)]),
-            "below: stone, east: stone" => init(base, &[(Down, stone), (East, stone)]),
-            "below: stone, east: stone, above: stone" => {
-                init(base, &[(Down, stone), (East, stone), (Up, stone)])
+                let (at, rest) = item
+                    .split_once('=')
+                    .unwrap_or_else(|| panic!("bad expectation {item}"));
+                let (block, props) = block_and_props(rest);
+                Check::Is(offset(at), block, props)
             }
-            "east stone, fence replaced by oak_fence[waterlogged=true]" => {
-                init(state("oak_fence[waterlogged=true]"), &[(East, stone)])
-            }
-            "stone east, then /setblock P oak_fence[east=false]" => {
-                set_with(state("oak_fence[east=false]"), &[East], &[(East, stone)])
-            }
-            "then stone north" => {
-                let start = set_with(state("oak_fence[east=false]"), &[East], &[(East, stone)]);
-                update(start, North, stone, &[(East, stone), (North, stone)])
-            }
-            "stone east, then /setblock P oak_fence (no props)" => init(fence, &[(East, stone)]),
-            other => panic!("L{line_id}: {other}"),
-        };
-        assert_eq!(describe(actual), expected, "L{line_id}");
-    } else if head == "wall cobblestone_wall" {
-        seq.wall = match middle {
-            "sides east,west walls, above stone" => {
-                init(wall, &[(East, wall), (West, wall), (Up, stone)])
-            }
-            "then wall added north" => update(
-                seq.wall,
-                North,
-                wall,
-                &[(East, wall), (West, wall), (North, wall), (Up, stone)],
-            ),
-            "then stone above removed" => update(
-                seq.wall,
-                Up,
-                air,
-                &[(East, wall), (West, wall), (North, wall)],
-            ),
-            "then oak_slab bottom above" => {
-                let slab = state("oak_slab[type=bottom]");
-                update(
-                    seq.wall,
-                    Up,
-                    slab,
-                    &[(East, wall), (West, wall), (North, wall), (Up, slab)],
-                )
-            }
-            "east wall, stone below" => init(wall, &[(East, wall), (Down, stone)]),
-            other => panic!("L{line_id}: {other}"),
-        };
-        assert_eq!(describe(seq.wall), expected, "L{line_id}");
-    } else {
-        panic!("L{line_id}: {head} | {middle}");
-    }
-}
-
-fn check_player_line(line_id: usize, head: &str, parts: &[&str], seq: &mut Seq) -> bool {
-    use Direction::{East, North, Up, West};
-    let (air, stone, wall) = (BlockStateId::AIR, state("stone"), state("cobblestone_wall"));
-    if head == "wall update" {
-        let (_, text) = part(parts, 1, line_id)
-            .split_once(": ")
-            .unwrap_or_else(|| panic!("L{line_id}: case"));
-        let set = |around: &mut Vec<(Direction, BlockStateId)>, side, block| {
-            around.retain(|(d, _)| *d != side);
-            around.push((side, block));
-        };
-        let around = &mut seq.wall_around;
-        match text {
-            "walls east,west" | "walls east,west, stone above" => {
-                *around = vec![(East, wall), (West, wall)];
-                if text.ends_with("stone above") {
-                    around.push((Up, stone));
-                }
-                seq.wall_update = init(wall, around);
-            }
-            "then stone above (strict)" => set(around, Up, stone),
-            "then air above (strict)" => set(around, Up, air),
-            "then cobblestone_wall north" | "then stone north" => {
-                let block = if text == "then stone north" {
-                    stone
-                } else {
-                    wall
-                };
-                set(around, North, block);
-                seq.wall_update = update(seq.wall_update, North, block, around);
-            }
-            "then east wall removed" => {
-                set(around, East, air);
-                seq.wall_update = update(seq.wall_update, East, air, around);
-            }
-            other => panic!("L{line_id}: {other}"),
-        }
-        assert_eq!(
-            describe(seq.wall_update),
-            part(parts, 2, line_id),
-            "L{line_id}"
-        );
-    } else if let Some(name) = head.strip_prefix("place ") {
-        let candidate = part(parts, 1, line_id).trim_start_matches("east: ");
-        let candidate = state(first_token(candidate));
-        let placed = init(state(name), &[(East, candidate)]);
-        assert_eq!(
-            describe(placed),
-            part(parts, 2, line_id),
-            "L{line_id} placed"
-        );
-        let after = shape_update(
-            candidate,
-            P + East.normal(),
-            West,
-            placed,
-            Host::at(vec![(P, placed)]),
-        );
-        assert_eq!(
-            describe(after),
-            part(parts, 3, line_id).trim_start_matches("east "),
-            "L{line_id} neighbour"
-        );
-    } else if let Some(name) = head.strip_prefix("open ") {
-        let candidate = state(first_token(
-            part(parts, 1, line_id).trim_start_matches("east: "),
-        ));
-        assert_eq!(
-            describe(init(state(name), &[(East, candidate)])),
-            part(parts, 2, line_id),
-            "L{line_id}"
-        );
-    } else {
-        return false;
-    }
-    true
-}
-
-fn check_gate_line(line_id: usize, head: &str, parts: &[&str]) {
-    use Direction::{East, North, South, West};
-    let (air, wall) = (BlockStateId::AIR, state("cobblestone_wall"));
-    if let Some(spec) = head.strip_prefix("gate oak_fence_gate") {
-        let (side_name, rest) = part(parts, 1, line_id).split_once(": ").expect("side");
-        let side = Direction::from_name(side_name).expect("dir");
-        let n = state(first_token(rest));
-        let after_set = update(
-            state(&format!("oak_fence_gate{spec}")),
-            side,
-            n,
-            &[(side, n)],
-        );
-        assert_eq!(describe(after_set), part(parts, 2, line_id), "L{line_id}");
-        let after_rm = update(after_set, side, air, &[]);
-        assert_eq!(
-            describe(after_rm),
-            part(parts, 3, line_id).trim_start_matches("removed -> "),
-            "L{line_id} rm"
-        );
-    } else if head.starts_with("gate placed between walls ") {
-        let we = head.ends_with("west+east");
-        let (around, side) = if we {
-            ([(West, wall), (East, wall)], East)
-        } else {
-            ([(North, wall), (South, wall)], South)
-        };
-        let (gate_exp, wall_exp) = part(parts, 2, line_id).split_once(" ; ").expect("pair");
-        let gate = init(
-            state(&format!("oak_fence_gate[{}]", part(parts, 1, line_id))),
-            &around,
-        );
-        assert_eq!(describe(gate), gate_exp, "L{line_id} gate");
-        assert_eq!(
-            describe(init(wall, &[(side, gate)])),
-            wall_exp
-                .trim_start_matches("west wall ")
-                .trim_start_matches("north wall "),
-            "L{line_id} wall"
-        );
-    } else {
-        let mut cur = state(&format!(
-            "oak_fence_gate[{}]",
-            head.trim_start_matches("gate ")
-        ));
-        for (idx, from, n, around, prefix) in [
-            (1, West, wall, &[(West, wall)][..], "wall west -> "),
-            (
-                2,
-                East,
-                wall,
-                &[(West, wall), (East, wall)][..],
-                "+wall east -> ",
-            ),
-            (3, West, air, &[(East, wall)][..], "west removed -> "),
-            (4, East, air, &[][..], "east removed -> "),
-        ] {
-            cur = update(cur, from, n, around);
-            assert_eq!(
-                describe(cur),
-                part(parts, idx, line_id).trim_start_matches(prefix),
-                "L{line_id} step {idx}"
-            );
-        }
-    }
-}
-
-fn check_seq_line(line_id: usize, head: &str, parts: &[&str], seq: &mut Seq) {
-    use Direction::{Down, East, North, South, Up, West};
-    let (air, stone, wall) = (BlockStateId::AIR, state("stone"), state("cobblestone_wall"));
-    let step = part(parts, 1, line_id);
-    if head == "wall column" {
-        let y0: &[(Direction, BlockStateId)] = match step {
-            "before" | "wall east of top" => &[(Up, wall)],
-            "wall east of bottom" => &[(Up, wall), (East, wall)],
-            "walls east+west of bottom" => &[(Up, wall), (East, wall), (West, wall)],
-            other => panic!("L{line_id}: {other}"),
-        };
-        let y2: &[(Direction, BlockStateId)] = if step == "wall east of top" {
-            &[(Down, wall), (East, wall)]
-        } else {
-            &[(Down, wall)]
-        };
-        let actual = format!(
-            "y0 {} y1 {} y2 {}",
-            describe(init(wall, y0)),
-            describe(init(wall, &[(Down, wall), (Up, wall)])),
-            describe(init(wall, y2))
-        );
-        assert_eq!(actual, part(parts, 2, line_id), "L{line_id}");
-    } else if head == "2.1 fence" {
-        seq.fence = match step {
-            "/setblock P oak_fence[north=true], north empty" => {
-                set_with(state("oak_fence[north=true]"), &[North], &[])
-            }
-            "then stone south" | "(strict variant) then stone south" => {
-                update(seq.fence, South, stone, &[(South, stone)])
-            }
-            "then stone south removed" => update(seq.fence, South, air, &[]),
-            "/setblock P oak_fence[all true], no neighbours" => set_with(
-                state("oak_fence[north=true,east=true,south=true,west=true]"),
-                &Direction::HORIZONTAL,
-                &[],
-            ),
-            "then stone above" => update(seq.fence, Up, stone, &[(South, stone), (Up, stone)]),
-            other => panic!("L{line_id}: {other}"),
-        };
-        assert_eq!(describe(seq.fence), part(parts, 2, line_id), "L{line_id}");
-    } else {
-        check_fence_change_line(line_id, head, step, parts, seq);
-    }
-}
-
-fn check_fence_change_line(line_id: usize, head: &str, step: &str, parts: &[&str], seq: &mut Seq) {
-    use Direction::{East, West};
-    let (air, stone, leaves) = (BlockStateId::AIR, state("stone"), state("oak_leaves"));
-    if head == "2.2 fence" {
-        let gate = state(if step == "gate opened" {
-            "oak_fence_gate[facing=north,open=true]"
-        } else {
-            "oak_fence_gate[facing=north,open=false]"
-        });
-        seq.gate_fence = update(seq.gate_fence, East, gate, &[(East, gate)]);
-        assert_eq!(
-            describe(seq.gate_fence),
-            part(parts, 2, line_id).split(" ; ").next().expect("fence"),
-            "L{line_id}"
-        );
-    } else if head == "2.3 fence" {
-        let facing = if step.contains("facing=east") {
-            "east"
-        } else {
-            "west"
-        };
-        let open = if step.contains("opened") {
-            "true"
-        } else {
-            "false"
-        };
-        let td = state(&format!("oak_trapdoor[facing={facing},open={open}]"));
-        seq.trap_fence = update(seq.trap_fence, East, td, &[(East, td)]);
-        assert_eq!(
-            describe(seq.trap_fence),
-            part(parts, 2, line_id),
-            "L{line_id}"
-        );
-    } else if head == "2.5 fence" {
-        let n = if step.contains("replaced by /setblock oak_leaves") {
-            leaves
-        } else {
-            stone
-        };
-        seq.replace_fence = update(seq.replace_fence, East, n, &[(East, n)]);
-        assert_eq!(
-            describe(seq.replace_fence),
-            part(parts, 2, line_id),
-            "L{line_id}"
-        );
-    } else if head == "2.7 two fences" {
-        let (label, expected) = step
-            .strip_prefix("before: ")
-            .map_or_else(|| (step, part(parts, 2, line_id)), |e| ("before", e));
-        let (n, around): (BlockStateId, &[(Direction, BlockStateId)]) =
-            if label == "stone placed between" {
-                (stone, &[(East, stone), (West, stone)])
-            } else {
-                (air, &[])
-            };
-        let fence = state("oak_fence");
-        let actual = format!(
-            "west {} east {}",
-            describe(update(fence, East, n, around)),
-            describe(update(fence, West, n, around))
-        );
-        assert_eq!(actual, expected, "L{line_id}");
-    } else {
-        panic!("unhandled L{line_id}: {head}");
-    }
+        })
+        .collect()
 }
 
 #[test]
 fn vanilla_connections_fixture_matches_specification() {
-    let fence = state("oak_fence");
-    let mut seq = Seq {
-        fence,
-        wall: state("cobblestone_wall"),
-        gate_fence: fence,
-        trap_fence: fence,
-        replace_fence: fence,
-        wall_update: state("cobblestone_wall"),
-        wall_around: Vec::new(),
-    };
-    let mut checked = 0usize;
-    for (line_no, raw) in FIXTURE.lines().enumerate() {
-        let line = raw.trim();
-        let line_id = line_no + 1;
-        if line.is_empty()
-            || line.starts_with('#')
-            || line.contains("NOT EXECUTED")
-            || line.starts_with("2.6 observer")
-            || line.contains("strict, north empty")
-            || line.contains("oak_fence strict")
-        {
-            if line.contains("strict, north empty") {
-                seq.fence = state("oak_fence[north=true]");
-            }
+    let (mut steps, mut items, mut voids) = (0, 0, 0);
+    let mut cases: Vec<&str> = Vec::new();
+    let mut labels: Vec<&str> = Vec::new();
+    let mut world = World::default();
+    let mut failures = Vec::new();
+    for (index, line) in FIXTURE.lines().enumerate() {
+        if line.starts_with("#INVALID") || line.starts_with("#UNSTABLE") {
+            voids += 1;
+            let label = line
+                .split(" | ")
+                .next()
+                .and_then(|head| head.rsplit_once(") "))
+                .map(|(_, label)| label)
+                .filter(|label| !label.contains(' '));
+            labels.extend(label);
             continue;
         }
-        let parts: Vec<&str> = line.split(" | ").collect();
-        let head = part(&parts, 0, line_id);
-        if check_player_line(line_id, head, &parts, &mut seq) {
-            checked += 1;
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some(subject_name) = (head != "wall column")
-            .then(|| {
-                head.strip_prefix("fence ")
-                    .or_else(|| head.strip_prefix("pane "))
-                    .or_else(|| head.strip_prefix("bars "))
-                    .or_else(|| head.strip_prefix("wall "))
-            })
-            .flatten()
-        {
-            check_subject_line(line_id, subject_name, head, &parts, &mut seq);
-        } else if head.starts_with("gate ") {
-            check_gate_line(line_id, head, &parts);
-        } else {
-            check_seq_line(line_id, head, &parts, &mut seq);
+        let mut columns = line.splitn(3, " | ");
+        let (Some(case), Some(op), Some(expect)) = (columns.next(), columns.next(), columns.next())
+        else {
+            panic!("line {}: not a row: {line}", index + 1);
+        };
+        if cases.last() != Some(&case) {
+            cases.push(case);
+            labels.push(case);
+            world = World::default();
         }
-        checked += 1;
+        world.run(&parse_op(op));
+        let checks = parse_checks(expect);
+        steps += 1;
+        items += checks.len();
+        for check in checks.iter().filter(|check| !world.holds(check)) {
+            failures.push(format!("line {}: {case} | {op}: {check:?}", index + 1));
+        }
     }
-    assert!(checked > 1500, "only checked {checked} fixture lines");
+    labels.sort_unstable();
+    labels.dedup();
+    assert_eq!((steps, items, labels.len(), voids), (3071, 2047, 961, 182));
+    assert!(
+        failures.is_empty(),
+        "{} rows diverge:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
