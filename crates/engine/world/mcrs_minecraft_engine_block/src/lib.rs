@@ -7,6 +7,7 @@ mod break_session;
 mod cell_volume;
 mod dig_rate;
 mod diggers;
+mod pending_writes;
 mod random_tick_speed;
 mod use_item_on_request;
 mod world_kinds;
@@ -20,6 +21,7 @@ pub use block_simulation::{
     BlockDropRules, BlockRules, BlockSimulation, BlockSimulationConfig, BlockSimulationPlugin,
     BlockSimulationSet, DimensionBlockRules, InertBlocks, PoolSpread,
 };
+pub use pending_writes::{BlockWrites, PendingWrites};
 pub use random_tick_speed::RandomTickSpeed;
 pub use use_item_on_request::UseItemOnRequest;
 pub use world_kinds::WorldKinds;

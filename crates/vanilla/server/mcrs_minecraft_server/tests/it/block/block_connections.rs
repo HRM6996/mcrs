@@ -9,6 +9,9 @@ use mcrs_minecraft_engine_section::SectionIndex;
 use mcrs_minecraft_engine_slots::Slots;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_stack::Kind;
+use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol_field::player::PlayerAction;
+use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries_with};
 use mcrs_minecraft_registry_load::RegistryAdditions;
@@ -321,4 +324,47 @@ fn block_place_rejects_fence_next_to_an_unloaded_horizontal_neighbour() {
     ticks(&mut server, 2);
     let placed = block_at(&mut server, dimension, loaded_target);
     assert_eq!(placed, fence);
+}
+
+#[test]
+fn a_plain_write_into_an_unloaded_section_does_not_make_it_readable_to_a_placement_in_the_same_tick()
+ {
+    let (mut server, placer, ground, dimension) =
+        fence_placer(|cfg| BlockPos::new(15, cfg.min_y + 1, 8));
+    let target = ground + Direction::Up.normal();
+    let east = target + Direction::East.normal();
+    let stone = server
+        .world()
+        .resource::<Blocks>()
+        .default_state("minecraft:stone")
+        .unwrap();
+    write(&mut server, dimension, east, stone, KEEP_SHAPE);
+    server.queue(placer.anchor, &use_on(ground, Direction::Up, 1));
+    ticks(&mut server, 2);
+    assert_eq!(block_at(&mut server, dimension, target), BlockStateId::AIR);
+}
+
+#[test]
+fn a_placement_reads_the_break_of_the_same_tick() {
+    let (mut server, placer, ground, dimension) = fence_placer(on_the_ground);
+    let blocks = server.world().resource::<Blocks>();
+    let stone = blocks.default_state("minecraft:stone").unwrap();
+    let fence = blocks.default_state("minecraft:oak_fence").unwrap();
+    let target = ground + Direction::Up.normal();
+    let east = target + Direction::East.normal();
+    write(&mut server, dimension, east, stone, KEEP_SHAPE);
+    ticks(&mut server, 2);
+    server.queue(
+        placer.anchor,
+        &ServerboundPlayerAction {
+            action: PlayerAction::StartDestroyBlock,
+            pos: east,
+            direction: Direction::Up,
+            sequence: VarInt(1),
+        },
+    );
+    server.queue(placer.anchor, &use_on(ground, Direction::Up, 2));
+    ticks(&mut server, 2);
+    assert_eq!(block_at(&mut server, dimension, east), BlockStateId::AIR);
+    assert_eq!(block_at(&mut server, dimension, target), fence);
 }

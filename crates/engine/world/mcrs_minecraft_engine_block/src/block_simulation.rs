@@ -49,6 +49,7 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 
 use crate::block_update::{BroadcastMarks, remove_replaced_block_entities};
 use crate::cell_volume::CellVolume;
+use crate::pending_writes::{PendingWrites, clear_pending_writes, pending_writes_empty};
 use crate::random_tick_speed::RandomTickSpeed;
 use crate::world_kinds::{WorldFacts, WorldKinds};
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
@@ -110,6 +111,7 @@ where
         app.init_resource::<RandomTickSpeed>();
         app.init_resource::<ScheduledTicks>();
         app.init_resource::<BroadcastMarks>();
+        app.init_resource::<PendingWrites>();
         app.add_message::<ItemDropped>();
         app.add_message::<BlockBroken>();
         app.add_systems(
@@ -125,6 +127,13 @@ where
             )
                 .chain()
                 .in_set(BlockSimulationSet),
+        );
+        app.add_systems(
+            FixedUpdate,
+            clear_pending_writes
+                .run_if(not(pending_writes_empty))
+                .in_set(TickSet::WorldWrite)
+                .after(BlockSimulationSet),
         );
         app.configure_sets(
             FixedUpdate,

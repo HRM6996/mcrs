@@ -1,23 +1,21 @@
 use std::marker::PhantomData;
 
-use bevy_app::{App, FixedPostUpdate, FixedUpdate, Plugin};
+use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{MessageCursor, MessageReader, MessageWriter, Messages};
+use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
-use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::on_message;
-use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
+use bevy_ecs::system::{Commands, Local, Query, Res};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_behaviour::BlockBehaviour;
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockBreakSet, BlockRules, UseItemOnRequest, WorldKinds, block_state, eye_position, in_reach,
-    reach,
+    BlockBreakSet, BlockRules, BlockWrites, PendingWrites, UseItemOnRequest, WorldKinds,
+    block_state, eye_position, in_reach, reach,
 };
-use mcrs_minecraft_engine_block_update::BlockSetRequest;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -44,7 +42,7 @@ use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_swing::{SwingAnimation, SwingKind};
 use mcrs_minecraft_text::{Color, IntoText, RawText, Text, TranslateArg};
 use mcrs_minecraft_vanilla_swing::InteractAnimation;
-use mcrs_minecraft_volume::{BlockVolume, Unavailable, Volume};
+use mcrs_minecraft_volume::{Unavailable, Volume};
 use mcrs_voxel::{BlockPos, BlockStateId};
 use rustc_hash::FxHashMap;
 
@@ -69,7 +67,7 @@ impl<B> Default for BlockPlacePlugin<B> {
 
 impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin<B> {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SeededWrites>()
+        app.init_resource::<PendingWrites>()
             .add_message::<SwingPlayer>()
             .add_message::<PickBlockRequest>()
             .add_message::<PlayerInventoryAction>()
@@ -85,19 +83,8 @@ impl<B: BlockBehaviour<WorldKinds> + Send + 'static> Plugin for BlockPlacePlugin
                         .in_set(TickSet::ClientInput)
                         .after(BlockBreakSet),
                 ),
-            )
-            .add_systems(
-                FixedPostUpdate,
-                settle_seeded_writes.run_if(on_message::<BlockSetRequest>),
             );
     }
-}
-
-#[derive(Resource, Default)]
-struct SeededWrites(MessageCursor<BlockSetRequest>);
-
-fn settle_seeded_writes(mut seeded: ResMut<SeededWrites>, sets: Res<Messages<BlockSetRequest>>) {
-    seeded.0.clear(&sets);
 }
 
 const OPERATOR_BLOCKS: [Block; 7] = [
@@ -140,10 +127,8 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
     items: Option<Res<Items>>,
     adventure: AdventureRules,
     mut packets: MessageWriter<OutboundPlayerPacket>,
-    mut sets: ResMut<Messages<BlockSetRequest>>,
-    mut seeded: ResMut<SeededWrites>,
+    mut writes: BlockWrites,
     mut swings: MessageWriter<SwingPlayer>,
-    mut placed: Local<FxHashMap<BlockPos, BlockStateId>>,
     mut spent: Local<FxHashMap<Entity, u8>>,
     mut commands: Commands,
 ) {
@@ -151,11 +136,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
         requests.clear();
         return;
     };
-    placed.clear();
     spent.clear();
-    for write in seeded.0.read(&sets) {
-        placed.insert(write.pos, write.new_state);
-    }
     for request in requests.read() {
         if request.sequence.0 < 0 {
             continue;
@@ -190,18 +171,14 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
             continue;
         }
         let void_air = definitions.default_state_of(Block::VoidAir.id());
-        let block_at =
-            |placed: &FxHashMap<BlockPos, BlockStateId>, pos: BlockPos| match placed.get(&pos) {
-                Some(&state) => Some(state),
-                None => match view.block(pos) {
-                    Ok(state) => Some(state),
-                    Err(Unavailable::Outside) => Some(void_air),
-                    Err(_) => None,
-                },
-            };
+        let block_at = |writes: &BlockWrites, pos: BlockPos| match writes.block(&view, pos) {
+            Ok(state) => Some(state),
+            Err(Unavailable::Outside) => Some(void_air),
+            Err(_) => None,
+        };
         let adjacent = clicked + request.face.normal();
-        let clicked_state = block_at(&placed, clicked);
-        let adjacent_state = block_at(&placed, adjacent);
+        let clicked_state = block_at(&writes, clicked);
+        let adjacent_state = block_at(&writes, adjacent);
         let held_stack = match request.hand {
             Hand::Main => selected.map(|selected| usize::from(selected.0)),
             Hand::Off => Some(usize::from(OFF_HAND)),
@@ -238,7 +215,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                                 dimension: dimension.0,
                                 pos: clicked,
                                 state: clicked_state,
-                                entity_current: !placed.contains_key(&clicked),
+                                entity_current: !writes.is_pending(clicked),
                             },
                         ),
                 };
@@ -254,7 +231,7 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                     .map(|(transform, _, body)| body_of(transform, body.dimensions()));
                 let spots = ((clicked, clicked_state), (adjacent, adjacent_state));
                 let resolve = |pos, state| {
-                    let mut read = |at| block_at(&placed, at);
+                    let mut read = |at| block_at(&writes, at);
                     let Some(rules) = rules.as_deref() else {
                         return Some(state);
                     };
@@ -283,12 +260,11 @@ fn place_blocks<B: BlockBehaviour<WorldKinds> + Send + 'static>(
                 commands.entity(held_item.stack).consume(1);
                 *spent.entry(held_item.stack).or_default() += 1;
             }
-            placed.insert(pos, new_state);
-            sets.write(BlockSetRequest::place(dimension.0, pos, new_state));
+            writes.place(dimension.0, pos, new_state);
             swings.write(held_item.swing);
         }
         for pos in [clicked, adjacent] {
-            if let Some(state) = block_at(&placed, pos) {
+            if let Some(state) = block_at(&writes, pos) {
                 packets.write(to(session, block_state(pos, state)));
             }
         }

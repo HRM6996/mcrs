@@ -4,6 +4,7 @@ use crate::block_break::{
 };
 use crate::break_session::BreakSession;
 use crate::diggers::Diggers;
+use crate::pending_writes::PendingWrites;
 use crate::use_item_on_request::{UseItemOnRequest, handle_use_item_on};
 use bevy_app::{App, FixedPostUpdate, FixedUpdate, Plugin};
 use bevy_ecs::schedule::common_conditions::on_message;
@@ -25,6 +26,7 @@ impl Plugin for BlockBreakPlugin {
         app.add_observer(handle_player_action);
         app.add_observer(handle_use_item_on);
         app.init_resource::<Diggers>();
+        app.init_resource::<PendingWrites>();
         if let Err(error) = app.try_register_required_components::<Player, BreakSession>() {
             tracing::error!("a player does not require its dig session: {error}");
         }
