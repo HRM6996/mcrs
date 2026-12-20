@@ -50,7 +50,8 @@ refers to the rules of these documents by id.
   is a **part**. A part can give more than one line (CCS-TIP-001).
 - **Creative tooltip**: an item tooltip that the creative screen requests for a slot of
   its grid (`client-creative-inventory.md`).
-- **Advanced tooltips**: the option that F3 + H changes. It is off by default.
+- **Advanced tooltips**: the option Advanced Tooltips that F3 + H changes. It is off by
+  default (`client-debug-keys.md`, CDBG-TIP-001).
 - **Pick key**: the key binding `key.pickItem`. Its default is the middle mouse button.
 
 ### 0.2 Provenance, kind and observer

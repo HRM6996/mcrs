@@ -129,7 +129,8 @@ Out of scope:
 
 - the pause on a loss of the window focus;
 - the debug screen, the other keys of the debug modifier, and the release of the debug modifier
-  in other cases than MENU-PAUSE-007 and MENU-PAUSE-010;
+  in other cases than MENU-PAUSE-007 and MENU-PAUSE-010. `client-debug-keys.md` states the
+  chords in general, F3 + H, and the release of the debug modifier after a chord;
 - the screen of the key binding `key.friends`, "Friends". It can open over each form of the
   pause screen;
 - the title screen, and the screens between it and a world (`client-title-screen.md`);
@@ -1367,7 +1368,9 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
      another screen replaces it. For example, the options screen is removed when a sub-screen
      opens;
   3. after each change of Fullscreen by the key "Toggle Fullscreen", by a switch of the window
-     that fails, or by the system (MENU-DISP-003, MENU-DISP-005).
+     that fails, or by the system (MENU-DISP-003, MENU-DISP-005);
+  4. after each change of Advanced Tooltips by the chord F3 + H (`client-debug-keys.md`,
+     CDBG-TIP-002).
 - **Postconditions:**
   - Each moment of this rule also sends `client_information` when its content changed
     (MENU-DIST-002).

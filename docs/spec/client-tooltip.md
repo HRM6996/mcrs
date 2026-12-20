@@ -258,7 +258,8 @@ pack. Kind: layout. Confidence: high.
 | `gui.entity_tooltip.type` | `Type: %s` |
 | `entity.minecraft.pig` | `Pig` |
 
-"Advanced Tooltips" is the option that F3 + H changes. It is off by default.
+"Advanced Tooltips" is the option that F3 + H changes. It is off by default
+(`client-debug-keys.md`, CDBG-TIP-001).
 
 Provenance: `source_suggested`. Kind: semantic; layout for the wrap width. Confidence: medium.
 

@@ -1092,6 +1092,8 @@ directory, open the chat options and read each value.
     client cannot send messages and does not receive player messages.
   - A message from the server with the source "server system" needs "receive system
     messages". A message with the source "player" needs "receive player messages".
+  - A message that the client makes itself, for example a debug message, passes the filter with
+    each value of "Chat" and each restriction (`client-debug-keys.md`, CDBG-MSG-002).
   - The visibility filter drops each message that fails its test (CHAT-LOG-001).
 - **Input that is blocked:**
   - A command input is blocked when the client cannot send commands.
