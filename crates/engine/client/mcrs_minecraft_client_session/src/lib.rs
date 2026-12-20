@@ -2,6 +2,7 @@
 mod asset_source;
 mod clock_sync;
 mod collision_tables;
+mod custom_payload;
 mod game_packets;
 mod joined_game;
 mod local_world_pause;
@@ -17,6 +18,7 @@ mod session;
 pub use asset_source::asset_source;
 pub use clock_sync::ClientGameTime;
 pub use collision_tables::ClientPhysicsTables;
+pub use custom_payload::{CustomPayload, CustomPayloadAppExt, CustomPayloadChannel};
 pub use game_packets::GAME_CLIENTBOUND;
 pub use joined_game::{CurrentDimension, JoinedGame};
 pub use local_world_pause::{LocalWorldPause, world_ticks_run};

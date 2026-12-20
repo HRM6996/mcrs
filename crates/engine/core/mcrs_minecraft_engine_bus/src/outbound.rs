@@ -20,6 +20,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundSetTime, ClientboundSystemChatPacket,
     ClientboundTabList, ClientboundTickingState, ClientboundTickingStep,
 };
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_text::Text;
 use mcrs_voxel::ColumnPos;
 use smallvec::SmallVec;
@@ -84,7 +85,10 @@ pub enum PacketPayload {
     BlockChangedAck(ClientboundBlockChangedAck),
     BlockDestruction(ClientboundBlockDestruction),
     Disconnect(Text),
-    ChunkLoad { column: ColumnPos, packet: Bytes },
+    ChunkLoad {
+        column: ColumnPos,
+        packet: Bytes,
+    },
     ChunkUnload(ClientboundForgetLevelChunk),
     ChunkBatchStart(ClientboundChunkBatchStart),
     ChunkBatchFinished(ClientboundChunkBatchFinished),
@@ -95,7 +99,9 @@ pub enum PacketPayload {
     OpLevelEntityEvent(ClientboundEntityEvent),
     SetChunkCacheCenter(ClientboundSetChunkCacheCenter),
     SetChunkCacheRadius(ClientboundChunkCacheRadius),
-    PlayerInfoUpdate { entries: Vec<PlayerInfoEntry> },
+    PlayerInfoUpdate {
+        entries: Vec<PlayerInfoEntry>,
+    },
     TabList(ClientboundTabList<'static>),
     PlayerPosition(ClientboundPlayerPosition),
     PlayerLookAt(ClientboundPlayerLookAt),
@@ -117,6 +123,10 @@ pub enum PacketPayload {
     SetCursorItem(ClientboundSetCursorItem),
     OpenScreen(ClientboundOpenScreen<'static>),
     ContainerClose(ClientboundContainerClose),
+    CustomPayload {
+        channel: ResourceLocationBuf,
+        data: Bytes,
+    },
 }
 
 #[derive(Clone, Debug)]

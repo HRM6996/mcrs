@@ -17,6 +17,7 @@ mcrs_minecraft_protocol::extend_packet_table! {
         "container_set_data" => ClientboundContainerSetData,
         "container_set_slot" => ClientboundContainerSetSlot,
         "custom_chat_completions" => ClientboundCustomChatCompletions<'a>,
+        "custom_payload" => ClientboundCustomPayload<'a>,
         "damage_event" => ClientboundDamageEvent,
         "disguised_chat" => ClientboundDisguisedChat<'a>,
         "entity_event" => ClientboundEntityEvent,
