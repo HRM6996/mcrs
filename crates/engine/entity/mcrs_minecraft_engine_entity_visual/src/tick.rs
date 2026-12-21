@@ -41,10 +41,9 @@ pub(crate) fn tick_entities<A: TickingArea>(
         game_time: game_time.map_or(0, |time| time.0),
         riders: &riders,
     };
-    let mut entities = entities.reborrow();
     for root in &roots {
         pending.push((root, Carrier::None));
-        step.drain(&mut entities, &mut pending, &mut scan);
+        step.drain(entities.reborrow(), &mut pending, &mut scan);
     }
 }
 
@@ -78,18 +77,18 @@ struct Step<'a, A> {
 impl<A: TickingArea> Step<'_, A> {
     fn drain(
         &self,
-        entities: &mut Query<Ticked>,
+        mut entities: Query<Ticked>,
         pending: &mut Vec<(Entity, Carrier)>,
         scan: &mut Vec<Entity>,
     ) {
         while let Some((id, carrier)) = pending.pop() {
-            self.visit(entities, id, carrier, pending, scan);
+            self.visit(entities.reborrow(), id, carrier, pending, scan);
         }
     }
 
     fn visit(
         &self,
-        entities: &mut Query<Ticked>,
+        mut entities: Query<Ticked>,
         id: Entity,
         carrier: Carrier,
         pending: &mut Vec<(Entity, Carrier)>,
