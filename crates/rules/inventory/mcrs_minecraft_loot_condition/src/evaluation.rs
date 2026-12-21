@@ -1,7 +1,7 @@
 use core::num::NonZeroI32;
 
 use glam::DVec3;
-use mcrs_minecraft_environment_attribute::AttributeValue;
+use mcrs_minecraft_environment_attribute::{AttributeValue, PlainValue};
 use mcrs_minecraft_item_predicate::ItemSubject;
 use mcrs_minecraft_numeric::{Divisor, max_f32, min_f32, pow_f32};
 use mcrs_minecraft_predicate::{BakedDamageSourcePredicate, PredicateScratch, PredicateTables};
@@ -432,15 +432,21 @@ impl<'e, 'i, 'c, E: Copy, W: LootWorld<E>, R: Random> ConditionEvaluation<'e, 'i
 
     fn environment_int(&self, read: &EnvironmentRead<i32>) -> i32 {
         match self.environment_value(read) {
-            Some(AttributeValue::Integer(value)) => value,
+            Some(AttributeValue::Plain(PlainValue::Integer(value))) => value,
             _ => read.default,
         }
     }
 
     fn environment_float(&self, read: &EnvironmentRead<EnvironmentNumber>) -> f32 {
         match (self.environment_value(read), read.default) {
-            (Some(AttributeValue::Integer(value)), EnvironmentNumber::Int(_)) => value as f32,
-            (Some(AttributeValue::Float(value)), EnvironmentNumber::Float(_)) => value,
+            (
+                Some(AttributeValue::Plain(PlainValue::Integer(value))),
+                EnvironmentNumber::Int(_),
+            ) => value as f32,
+            (
+                Some(AttributeValue::Plain(PlainValue::Float(value))),
+                EnvironmentNumber::Float(_),
+            ) => value,
             (_, EnvironmentNumber::Int(default)) => default as f32,
             (_, EnvironmentNumber::Float(default)) => default,
         }

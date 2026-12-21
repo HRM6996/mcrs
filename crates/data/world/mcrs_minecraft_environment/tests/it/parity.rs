@@ -9,7 +9,7 @@ use serde_json::Value;
 use mcrs_minecraft_environment::{ClockTime, ClockTimeMarker};
 use mcrs_minecraft_environment::{Easing, NamedEasing, Timeline};
 use mcrs_minecraft_environment_attribute::{
-    Argument, AttributeType, AttributeValue, Interpolation, Operation, read_argument,
+    Argument, AttributeType, AttributeValue, Interpolation, Operation, PlainValue, read_argument,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 
@@ -84,9 +84,9 @@ fn value(kind: AttributeType, value: &Value) -> AttributeValue {
 
 fn floats(value: &AttributeValue) -> Vec<f32> {
     match value {
-        AttributeValue::Float(value) => vec![*value],
-        AttributeValue::Rgb(channels) => channels.to_vec(),
-        AttributeValue::Argb(channels) => channels.to_vec(),
+        AttributeValue::Plain(PlainValue::Float(value)) => vec![*value],
+        AttributeValue::Plain(PlainValue::Rgb(channels)) => channels.to_vec(),
+        AttributeValue::Plain(PlainValue::Argb(channels)) => channels.to_vec(),
         _ => Vec::new(),
     }
 }
@@ -314,12 +314,16 @@ fn a_value_outside_its_range_becomes_the_nearer_bound() {
         let float = |name: &str| case[name].as_f64().unwrap() as f32;
         let sum = Operation::Add
             .apply(
-                &AttributeValue::Float(float("value")),
-                &Argument::Value(AttributeValue::Float(float("add"))),
+                &AttributeValue::Plain(PlainValue::Float(float("value"))),
+                &Argument::Value(AttributeValue::Plain(PlainValue::Float(float("add")))),
             )
             .unwrap()
             .sanitized(attribute);
-        assert_eq!(sum, AttributeValue::Float(float("result")), "{case}");
+        assert_eq!(
+            sum,
+            AttributeValue::Plain(PlainValue::Float(float("result"))),
+            "{case}"
+        );
     }
 }
 

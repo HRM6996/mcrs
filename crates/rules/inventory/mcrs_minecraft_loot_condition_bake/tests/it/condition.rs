@@ -4,7 +4,7 @@ use glam::DVec3;
 use mcrs_minecraft_enchantment::EnchantmentLevel;
 use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_entity_data_key::registry_keys::DamageType;
-use mcrs_minecraft_environment_attribute::{AttributeType, AttributeValue};
+use mcrs_minecraft_environment_attribute::{AttributeType, AttributeValue, PlainValue};
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_shape::NoNames;
@@ -793,11 +793,11 @@ fn loot_cnd_019_environment_attribute_check_reads_by_position() {
     let fog_start = |value: &str| check("visual/fog_start_distance", value);
     let fast_lava = |value: &str| check("gameplay/fast_lava", value);
     let at = Some(DVec3::new(0.5, 64.5, 0.5));
-    let at_origin = [(at, AttributeValue::Float(8.0))];
-    let in_dimension = [(None, AttributeValue::Float(8.0))];
-    let negative_zero = [(at, AttributeValue::Float(-0.0))];
-    let zero = [(at, AttributeValue::Float(0.0))];
-    let lava_in_dimension = [(None, AttributeValue::Boolean(true))];
+    let at_origin = [(at, AttributeValue::Plain(PlainValue::Float(8.0)))];
+    let in_dimension = [(None, AttributeValue::Plain(PlainValue::Float(8.0)))];
+    let negative_zero = [(at, AttributeValue::Plain(PlainValue::Float(-0.0)))];
+    let zero = [(at, AttributeValue::Plain(PlainValue::Float(0.0)))];
+    let lava_in_dimension = [(None, AttributeValue::Plain(PlainValue::Boolean(true)))];
     let ash = |probability: f32| {
         let particle = NbtCompound::from_iter([("type".to_owned(), "minecraft:ash".into())]);
         let entry = NbtCompound::from_iter([

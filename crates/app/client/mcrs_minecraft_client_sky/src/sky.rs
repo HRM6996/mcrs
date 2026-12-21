@@ -4,24 +4,25 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
-use bevy::render::{Extract, ExtractSchedule, RenderApp};
+use bevy::render::{Extract, ExtractSchedule, MainWorld, RenderApp};
 use bevy::transform::TransformSystems;
+use core::mem;
+use core::time::Duration;
 use mcrs_minecraft_client_session::{CurrentDimension, SessionSet, session_boundary};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
 
-use crate::sky_state::{SkyFrame, SkyKey, SkyLayout, SkyStatic, SkyTime, SkyValue};
+use crate::sky_state::{NotPlain, SkyFrame, SkyKey, SkyStacks, SkyTime, SkyValues};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::{
     DimensionAttributes, EnvironmentContext, WeatherLevel,
 };
 use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 use mcrs_minecraft_environment_attribute::MoonPhase;
-use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 use mcrs_minecraft_environment_key::registry_keys::WorldClock as WorldClockKey;
 
 use mcrs_minecraft_client_camera::PlayerCamera;
-use mcrs_minecraft_fog::FogInputs;
+use mcrs_minecraft_fog::{FogInputs, FogParameters};
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
@@ -77,9 +78,7 @@ impl From<bool> for Clouds {
 
 impl<S: States> Plugin for SkyPlugin<S> {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SkyFrame>()
-            .init_resource::<PreviousClockTicks>()
-            .init_resource::<Clouds>()
+        app.init_resource::<Clouds>()
             .init_resource::<WorldFog>()
             .init_resource::<RenderDistance>()
             .add_plugins(SkyRenderPlugin)
@@ -100,10 +99,6 @@ impl<S: States> Plugin for SkyPlugin<S> {
                 ),
             )
             .add_systems(
-                FixedPreUpdate,
-                record_previous_ticks.run_if(resource_exists::<SkyEnvironment>),
-            )
-            .add_systems(
                 PostUpdate,
                 (
                     clear_world_fog.run_if(resource_removed::<SkyEnvironment>),
@@ -113,7 +108,7 @@ impl<S: States> Plugin for SkyPlugin<S> {
                     .after(TransformSystems::Propagate),
             );
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-            render_app.add_systems(ExtractSchedule, extract_sky);
+            render_app.add_systems(ExtractSchedule, extract_sky.run_if(sky_extract_due));
         }
     }
 }
@@ -132,18 +127,32 @@ const CLOUD_DRIFT_SPAN: f64 = 4096.0 * 12.0;
 #[derive(Resource)]
 pub struct SkyEnvironment {
     attributes: DimensionAttributes,
-    layout: SkyLayout,
-    statics: SkyStatic,
+    stacks: SkyStacks,
+    key: SkyKey,
     clock: Option<Id<WorldClockKey>>,
     min_y: f32,
 }
 
 impl SkyEnvironment {
-    pub fn key(&self) -> SkyKey {
-        self.statics.key
+    fn compile(
+        attributes: DimensionAttributes,
+        clock: Option<Id<WorldClockKey>>,
+        min_y: f32,
+    ) -> Result<Self, NotPlain> {
+        Ok(SkyEnvironment {
+            stacks: SkyStacks::compile(&attributes)?,
+            key: SkyKey::of(&attributes),
+            attributes,
+            clock,
+            min_y,
+        })
     }
 
-    pub fn drift(&self, clocks: &WorldClocks) -> f32 {
+    pub fn key(&self) -> SkyKey {
+        self.key
+    }
+
+    fn drift(&self, clocks: &WorldClocks) -> f32 {
         cloud_drift(
             self.clock
                 .and_then(|clock| clocks.get(clock))
@@ -153,102 +162,80 @@ impl SkyEnvironment {
         )
     }
 
-    fn value(&self, frame: &SkyFrame, attribute: EnvironmentAttribute) -> SkyValue {
-        frame
-            .get(attribute)
-            .or_else(|| self.statics.get(attribute))
-            .unwrap_or(SkyValue::Scalar(0.0))
-    }
-
-    fn scalar(&self, frame: &SkyFrame, attribute: EnvironmentAttribute) -> f32 {
-        match self.value(frame, attribute) {
-            SkyValue::Scalar(scalar) => scalar,
-            SkyValue::Color(_) => 0.0,
+    fn weather(&self, weather: WeatherLevel) -> WeatherLevel {
+        if self.attributes.can_have_weather() {
+            weather
+        } else {
+            WeatherLevel::default()
         }
     }
 
-    pub fn uniform(&self, frame: &SkyFrame, drift: f32) -> SkyUniform {
-        let color = |attribute| self.value(frame, attribute).color();
-        let sunrise = color(EnvironmentAttribute::VisualSunriseSunsetColor);
-        let cloud = color(EnvironmentAttribute::VisualCloudColor);
-        let [occluder_low, occluder_high] = if frame.camera_below(self.min_y) {
+    fn uniform(&self, values: &SkyValues, view: &SkyView) -> SkyUniform {
+        let sunrise = values.sunrise_sunset_color;
+        let cloud = values.cloud_color;
+        let [occluder_low, occluder_high] = if view.camera_y < self.min_y {
             OCCLUDER_ANGLES_BELOW_MIN_Y
         } else {
             OCCLUDER_ANGLES
         };
         SkyUniform {
-            disc: raw(color(EnvironmentAttribute::VisualSkyColor), 0.0),
+            disc: raw(values.sky_color, 0.0),
             sunrise: rgba(sunrise, alpha(sunrise)),
             angles: [
-                self.scalar(frame, EnvironmentAttribute::VisualSunAngle)
-                    .to_radians(),
-                self.scalar(frame, EnvironmentAttribute::VisualMoonAngle)
-                    .to_radians(),
-                self.scalar(frame, EnvironmentAttribute::VisualStarAngle)
-                    .to_radians(),
-                Srgba::gamma_function(
-                    self.scalar(frame, EnvironmentAttribute::VisualStarBrightness),
-                ),
+                values.sun_angle.to_radians(),
+                values.moon_angle.to_radians(),
+                values.star_angle.to_radians(),
+                Srgba::gamma_function(values.star_brightness),
             ],
-            moon: [
-                1.0 + self.scalar(frame, EnvironmentAttribute::VisualMoonPhase),
-                1.0 - frame.weather.rain,
-                0.0,
-                0.0,
-            ],
-            fog: Vec3::from_array(frame.fog.color)
-                .extend(frame.fog.sky_end)
+            moon: [1.0 + values.moon_phase, 1.0 - view.weather.rain, 0.0, 0.0],
+            fog: Vec3::from_array(view.fog.color)
+                .extend(view.fog.sky_end)
                 .to_array(),
             cloud_color: rgba(cloud, alpha(cloud)),
-            cloud: [
-                self.scalar(frame, EnvironmentAttribute::VisualCloudHeight),
-                drift,
-                frame.fog.cloud_end,
-                0.0,
-            ],
-            sky_light: raw(
-                color(EnvironmentAttribute::VisualSkyLightColor),
-                self.scalar(frame, EnvironmentAttribute::VisualSkyLightFactor),
-            ),
-            block_light: raw(
-                color(EnvironmentAttribute::VisualBlockLightTint),
-                BLOCK_LIGHT_FACTOR,
-            ),
-            ambient: raw(color(EnvironmentAttribute::VisualAmbientLightColor), 0.0),
-            occluder: [
-                occluder_low,
-                occluder_high,
-                self.scalar(frame, EnvironmentAttribute::VisualHasSkyOccluder),
-                0.0,
-            ],
+            cloud: [values.cloud_height, view.drift, view.fog.cloud_end, 0.0],
+            sky_light: raw(values.sky_light_color, values.sky_light_factor),
+            block_light: raw(values.block_light_tint, BLOCK_LIGHT_FACTOR),
+            ambient: raw(values.ambient_light_color, 0.0),
+            occluder: [occluder_low, occluder_high, values.has_sky_occluder, 0.0],
         }
     }
+}
 
-    fn fog_inputs(&self, frame: &SkyFrame, render_distance: u8, view_east: f32) -> FogInputs {
-        let color = |attribute| self.value(frame, attribute).color();
-        let sunrise = color(EnvironmentAttribute::VisualSunriseSunsetColor);
-        FogInputs {
-            fog_color: rgb(color(EnvironmentAttribute::VisualFogColor)).to_array(),
-            sky_color: rgb(color(EnvironmentAttribute::VisualSkyColor)).to_array(),
-            sunrise_color: rgb(sunrise).to_array(),
-            sunrise_alpha: alpha(sunrise),
-            sun_angle: self.scalar(frame, EnvironmentAttribute::VisualSunAngle),
-            fog_start_distance: self.scalar(frame, EnvironmentAttribute::VisualFogStartDistance),
-            fog_end_distance: self.scalar(frame, EnvironmentAttribute::VisualFogEndDistance),
-            sky_fog_end_distance: self.scalar(frame, EnvironmentAttribute::VisualSkyFogEndDistance),
-            cloud_fog_end_distance: self
-                .scalar(frame, EnvironmentAttribute::VisualCloudFogEndDistance),
-            render_distance,
-            cloud_distance: CLOUD_DISTANCE,
-            view_east,
-            rain_level: frame.weather.rain,
-            thunder_level: frame.weather.effective_thunder(),
-        }
+struct SkyView {
+    camera_y: f32,
+    weather: WeatherLevel,
+    fog: FogParameters,
+    drift: f32,
+}
+
+fn fog_inputs(
+    values: &SkyValues,
+    weather: WeatherLevel,
+    render_distance: u8,
+    view_east: f32,
+) -> FogInputs {
+    let sunrise = values.sunrise_sunset_color;
+    FogInputs {
+        fog_color: rgb(values.fog_color).to_array(),
+        sky_color: rgb(values.sky_color).to_array(),
+        sunrise_color: rgb(sunrise).to_array(),
+        sunrise_alpha: alpha(sunrise),
+        sun_angle: values.sun_angle,
+        fog_start_distance: values.fog_start_distance,
+        fog_end_distance: values.fog_end_distance,
+        sky_fog_end_distance: values.sky_fog_end_distance,
+        cloud_fog_end_distance: values.cloud_fog_end_distance,
+        render_distance,
+        cloud_distance: CLOUD_DISTANCE,
+        view_east,
+        rain_level: weather.rain,
+        thunder_level: weather.effective_thunder(),
     }
 }
 
 fn clear_sky(mut commands: Commands) {
     commands.remove_resource::<SkyEnvironment>();
+    commands.remove_resource::<SkyFrame>();
 }
 
 fn clear_world_fog(mut fog: ResMut<WorldFog>) {
@@ -258,7 +245,6 @@ fn clear_world_fog(mut fog: ResMut<WorldFog>) {
 fn build_sky_environment(
     current: Single<&CurrentDimension, Changed<CurrentDimension>>,
     registries: Res<CurrentRegistries>,
-    clocks: Res<WorldClocks>,
     mut commands: Commands,
 ) {
     let (Some(dimension_types), Some(world_clocks)) = (
@@ -272,73 +258,87 @@ fn build_sky_environment(
         key: dimension,
         dimension_type,
     } = &**current;
-    let attributes =
-        match DimensionAttributes::of_dimension(&registries, dimension, *dimension_type) {
-            Ok(attributes) => attributes,
-            Err(error) => {
-                error!(%dimension, %error, "no environment to draw a sky from");
-                commands.remove_resource::<SkyEnvironment>();
-                return;
-            }
-        };
     let type_id = Id::checked(dimension_type.number(), dimension_types.len());
-    let layout = SkyLayout::derive(&attributes);
-
-    let mut ticks = Vec::new();
-    attributes.clock_ticks(&clocks, &mut ticks);
-    let statics = layout.constants(&attributes, &EnvironmentContext { ticks: &ticks });
-
     let file = type_id.and_then(|id| dimension_types.get(id));
     let clock = file.and_then(|file| file.default_clock);
     let min_y = file.map_or(f32::MIN, |file| file.min_y as f32);
+    let environment =
+        match DimensionAttributes::of_dimension(&registries, dimension, *dimension_type) {
+            Ok(attributes) => {
+                SkyEnvironment::compile(attributes, clock, min_y).map_err(|error| error.to_string())
+            }
+            Err(error) => Err(error.to_string()),
+        };
+    let environment = match environment {
+        Ok(environment) => environment,
+        Err(error) => {
+            error!(%dimension, %error, "no environment to draw a sky from");
+            commands.remove_resource::<SkyEnvironment>();
+            commands.remove_resource::<SkyFrame>();
+            return;
+        }
+    };
+    let key = environment.key();
 
     info!(
         %dimension,
         dimension_type = ?type_id.and_then(|id| dimension_types.name(id)).map(ToString::to_string),
-        skybox = ?statics.key.skybox,
-        effects = ?statics.key.effects,
-        draws = statics.key.draws(),
+        skybox = ?key.skybox,
+        effects = ?key.effects,
+        draws = key.draws(),
         clock = ?clock
             .and_then(|clock| Id::checked(clock.number(), world_clocks.len()))
             .and_then(|clock| world_clocks.name(clock))
             .map(ToString::to_string),
         "built the sky environment"
     );
-    commands.insert_resource(SkyEnvironment {
-        attributes,
-        layout,
-        statics,
-        clock,
-        min_y,
+    commands.insert_resource(environment);
+    commands.insert_resource(SkyFrame {
+        uniform: SkyUniform::default(),
+        effects: key.effects,
     });
 }
 
-#[derive(Resource, Default)]
-struct PreviousClockTicks(Vec<i64>);
+#[derive(Default)]
+struct TickHistory {
+    tick: Duration,
+    previous: Vec<i64>,
+    current: Vec<i64>,
+}
 
-fn record_previous_ticks(
-    environment: Res<SkyEnvironment>,
-    clocks: Res<WorldClocks>,
-    mut previous: ResMut<PreviousClockTicks>,
-) {
-    environment.attributes.clock_ticks(&clocks, &mut previous.0);
+impl TickHistory {
+    fn follow(&mut self, tick: Duration, environment: &Res<SkyEnvironment>, clocks: &WorldClocks) {
+        if tick != self.tick {
+            self.tick = tick;
+            mem::swap(&mut self.previous, &mut self.current);
+        }
+        environment
+            .attributes
+            .clock_ticks(clocks, &mut self.current);
+        if environment.is_changed() || self.previous.len() != self.current.len() {
+            self.previous.clone_from(&self.current);
+        }
+    }
+
+    fn time(&self, partial: f32) -> SkyTime<'_> {
+        SkyTime {
+            previous: EnvironmentContext {
+                ticks: &self.previous,
+            },
+            current: EnvironmentContext {
+                ticks: &self.current,
+            },
+            partial,
+        }
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct FrameClocks<'w> {
     clocks: Res<'w, WorldClocks>,
-    previous: Res<'w, PreviousClockTicks>,
     fixed: Option<Res<'w, Time<Fixed>>>,
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "the lint counts the clone of the AttributeValue base value of each sky attribute; the sky fields are colors and floats and never hold a heap variant"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(5))]
 fn evaluate_sky(
     environment: Res<SkyEnvironment>,
     frame_clocks: FrameClocks,
@@ -348,35 +348,23 @@ fn evaluate_sky(
     mut frame: ResMut<SkyFrame>,
     clear: ResMut<ClearColor>,
     mut world_fog: ResMut<WorldFog>,
-    mut ticks: Local<Vec<i64>>,
+    mut history: Local<TickHistory>,
 ) {
-    environment
-        .attributes
-        .clock_ticks(&frame_clocks.clocks, &mut ticks);
-    let previous = &frame_clocks.previous.0;
-    let previous_ticks: &[i64] = if previous.len() == ticks.len() {
-        previous
-    } else {
-        &ticks
-    };
-    let time = SkyTime {
-        previous: EnvironmentContext {
-            ticks: previous_ticks,
-        },
-        current: EnvironmentContext { ticks: &ticks },
-        partial: frame_clocks
-            .fixed
-            .map_or(1.0, |fixed| fixed.overstep_fraction()),
-    };
-    environment.layout.evaluate(
-        &environment.attributes,
-        &time,
-        camera.translation(),
-        *weather,
-        &mut frame,
-    );
-    let inputs = environment.fog_inputs(&frame, render_distance.0, camera.forward().x);
-    let fog = frame.derive_fog(&inputs);
+    let (tick, partial) = frame_clocks
+        .fixed
+        .as_ref()
+        .map_or((Duration::ZERO, 1.0), |fixed| {
+            (fixed.elapsed(), fixed.overstep_fraction())
+        });
+    history.follow(tick, &environment, &frame_clocks.clocks);
+    let values = environment.stacks.evaluate(&history.time(partial));
+    let weather = environment.weather(*weather);
+    let fog = FogParameters::from_inputs(&fog_inputs(
+        &values,
+        weather,
+        render_distance.0,
+        camera.forward().x,
+    ));
     let [red, green, blue] = fog.color;
     clear
         .map_unchanged(|clear| &mut clear.0)
@@ -386,31 +374,48 @@ fn evaluate_sky(
         environmental: fog.environmental,
         render_distance: fog.render_distance,
     });
+    let view = SkyView {
+        camera_y: camera.translation().y,
+        weather,
+        fog,
+        drift: environment.drift(&frame_clocks.clocks),
+    };
+    frame.set_if_neq(SkyFrame {
+        uniform: environment.uniform(&values, &view),
+        effects: environment.key.effects,
+    });
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::ungated_system,
-        reason = "the sky uniform follows the world clocks and the camera on each frame, and the render world must drop the sky on the frame that the main world loses its environment"
-    )
-)]
+fn sky_extract_due(main: Res<MainWorld>, extracted: Option<Res<ExtractedSky>>) -> bool {
+    let Some(frame) = main.get_resource_ref::<SkyFrame>() else {
+        return extracted.is_some();
+    };
+    frame.is_changed()
+        || main
+            .get_resource_ref::<SkyTextures>()
+            .is_some_and(|textures| textures.is_changed())
+        || main
+            .get_resource_ref::<Clouds>()
+            .is_some_and(|clouds| clouds.is_changed())
+        || main
+            .get_resource_ref::<SkyDrawsOnly>()
+            .is_some_and(|only| only.is_changed())
+}
+
 fn extract_sky(
     mut commands: Commands,
-    sources: Extract<(Option<Res<SkyEnvironment>>, Option<Res<SkyTextures>>)>,
-    frame: Extract<Res<SkyFrame>>,
-    clocks: Extract<Res<WorldClocks>>,
+    sources: Extract<(Option<Res<SkyFrame>>, Option<Res<SkyTextures>>)>,
     only: Extract<Option<Res<SkyDrawsOnly>>>,
     clouds: Extract<Res<Clouds>>,
     extracted: Option<ResMut<ExtractedSky>>,
 ) {
-    let (Some(environment), Some(textures)) = (sources.0.as_ref(), sources.1.as_ref()) else {
+    let (Some(frame), Some(textures)) = (sources.0.as_ref(), sources.1.as_ref()) else {
         if extracted.is_some() {
             commands.remove_resource::<ExtractedSky>();
         }
         return;
     };
-    let mut effects = environment.key().effects;
+    let mut effects = frame.effects;
     if let Some(only) = only.as_ref() {
         effects &= only.0;
     }
@@ -418,7 +423,7 @@ fn extract_sky(
         effects.remove(SkyEffects::CLOUDS);
     }
     let sky = ExtractedSky {
-        uniform: environment.uniform(&frame, environment.drift(&clocks)),
+        uniform: frame.uniform,
         effects,
         celestials: textures.celestials.id(),
         clouds: textures.clouds.id(),
@@ -636,15 +641,7 @@ mod sky_regression {
 
     fn overworld() -> SkyEnvironment {
         let (attributes, file) = test_dimension("minecraft:overworld");
-        let layout = SkyLayout::derive(&attributes);
-        let statics = layout.constants(&attributes, &EnvironmentContext { ticks: &[] });
-        SkyEnvironment {
-            attributes,
-            layout,
-            statics,
-            clock: None,
-            min_y: file.min_y as f32,
-        }
+        SkyEnvironment::compile(attributes, None, file.min_y as f32).unwrap()
     }
 
     fn ticks_at(attributes: &DimensionAttributes, ticks: i64) -> Vec<i64> {
@@ -666,19 +663,35 @@ mod sky_regression {
     fn packed(ticks: i64, camera: Vec3) -> SkyUniform {
         let environment = overworld();
         let resolved = ticks_at(&environment.attributes, ticks);
-        let mut frame = SkyFrame::default();
-        environment.layout.evaluate(
-            &environment.attributes,
-            &SkyTime {
-                previous: EnvironmentContext { ticks: &resolved },
-                current: EnvironmentContext { ticks: &resolved },
-                partial: 0.0,
-            },
-            camera,
-            WeatherLevel::default(),
-            &mut frame,
-        );
-        environment.uniform(&frame, cloud_drift(ticks as f64))
+        let values = environment.stacks.evaluate(&SkyTime {
+            previous: EnvironmentContext { ticks: &resolved },
+            current: EnvironmentContext { ticks: &resolved },
+            partial: 0.0,
+        });
+        let weather = WeatherLevel::default();
+        let view = SkyView {
+            camera_y: camera.y,
+            weather,
+            fog: FogParameters::from_inputs(&fog_inputs(&values, weather, 12, 0.0)),
+            drift: cloud_drift(ticks as f64),
+        };
+        environment.uniform(&values, &view)
+    }
+
+    #[test]
+    fn the_sky_gates_weather_by_dimension() {
+        let weather = WeatherLevel {
+            rain: 1.0,
+            thunder: 0.8,
+        };
+        for (dimension, expected) in [
+            ("minecraft:overworld", weather),
+            ("minecraft:the_nether", WeatherLevel::default()),
+        ] {
+            let (attributes, file) = test_dimension(dimension);
+            let environment = SkyEnvironment::compile(attributes, None, file.min_y as f32).unwrap();
+            assert_eq!(environment.weather(weather), expected, "{dimension}");
+        }
     }
 
     #[test]

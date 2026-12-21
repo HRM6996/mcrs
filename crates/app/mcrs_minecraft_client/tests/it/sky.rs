@@ -17,8 +17,8 @@ use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
 
 fn sky(app: &App) -> Option<(SkyUniform, String)> {
     let environment = app.world().get_resource::<SkyEnvironment>()?;
-    let uniform = environment.uniform(app.world().resource::<SkyFrame>(), 0.0);
-    Some((uniform, format!("{:?}", environment.key())))
+    let frame = app.world().get_resource::<SkyFrame>()?;
+    Some((frame.uniform, format!("{:?}", environment.key())))
 }
 
 fn join(app: &mut App, connection: Entity, dimension: &str, dimension_type: Id<DimensionType>) {

@@ -17,8 +17,8 @@ use crate::value::{
 use mcrs_minecraft_environment_key::activity_keys::Activity;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum AttributeValue {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlainValue {
     Boolean(bool),
     TriState(TriState),
     Float(f32),
@@ -27,6 +27,11 @@ pub enum AttributeValue {
     Argb([f32; 4]),
     MoonPhase(MoonPhase),
     Activity(Activity),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AttributeValue {
+    Plain(PlainValue),
     BedRule(BedRule),
     Particle(ParticleOptions<Named>),
     BackgroundMusic(BackgroundMusic),
@@ -80,31 +85,34 @@ pub fn default_value(attribute: EnvironmentAttribute) -> AttributeValue {
         VisualSunriseSunsetColor, VisualWaterFogColor, VisualWaterFogEndDistance,
         VisualWaterFogStartDistance,
     };
+    use PlainValue as P;
     match attribute {
-        VisualFogColor | VisualSkyColor | VisualAmbientLightColor => V::Rgb(color::rgb(0x000000)),
-        VisualWaterFogColor => V::Rgb(color::rgb(0x050533)),
-        VisualBlockLightTint => V::Rgb(color::rgb(0xFFD88C)),
-        VisualSkyLightColor => V::Rgb(color::rgb(0xFFFFFF)),
-        VisualNightVisionColor => V::Rgb(color::rgb(0x999999)),
-        VisualSunriseSunsetColor | VisualCloudColor => V::Argb(color::argb(0x0000_0000)),
+        VisualFogColor | VisualSkyColor | VisualAmbientLightColor => {
+            V::Plain(P::Rgb(color::rgb(0x000000)))
+        }
+        VisualWaterFogColor => V::Plain(P::Rgb(color::rgb(0x050533))),
+        VisualBlockLightTint => V::Plain(P::Rgb(color::rgb(0xFFD88C))),
+        VisualSkyLightColor => V::Plain(P::Rgb(color::rgb(0xFFFFFF))),
+        VisualNightVisionColor => V::Plain(P::Rgb(color::rgb(0x999999))),
+        VisualSunriseSunsetColor | VisualCloudColor => V::Plain(P::Argb(color::argb(0x0000_0000))),
         VisualFogStartDistance
         | VisualSunAngle
         | VisualMoonAngle
         | VisualStarAngle
         | VisualStarBrightness
         | GameplaySurfaceSlimeSpawnChance
-        | GameplayCatWakingUpGiftChance => V::Float(0.0),
-        VisualFogEndDistance => V::Float(1024.0),
-        VisualSkyFogEndDistance => V::Float(512.0),
-        VisualCloudFogEndDistance => V::Float(2048.0),
-        VisualWaterFogStartDistance => V::Float(-8.0),
-        VisualWaterFogEndDistance => V::Float(96.0),
-        VisualCloudHeight => V::Float(192.33),
-        VisualSkyLightFactor | AudioMusicVolume => V::Float(1.0),
-        GameplaySkyLightLevel => V::Float(15.0),
-        GameplayTurtleEggHatchChance => V::Float(0.002),
-        GameplayCreatureWorldGenSpawnProbability => V::Float(0.1),
-        VisualMoonPhase => V::MoonPhase(MoonPhase::FullMoon),
+        | GameplayCatWakingUpGiftChance => V::Plain(P::Float(0.0)),
+        VisualFogEndDistance => V::Plain(P::Float(1024.0)),
+        VisualSkyFogEndDistance => V::Plain(P::Float(512.0)),
+        VisualCloudFogEndDistance => V::Plain(P::Float(2048.0)),
+        VisualWaterFogStartDistance => V::Plain(P::Float(-8.0)),
+        VisualWaterFogEndDistance => V::Plain(P::Float(96.0)),
+        VisualCloudHeight => V::Plain(P::Float(192.33)),
+        VisualSkyLightFactor | AudioMusicVolume => V::Plain(P::Float(1.0)),
+        GameplaySkyLightLevel => V::Plain(P::Float(15.0)),
+        GameplayTurtleEggHatchChance => V::Plain(P::Float(0.002)),
+        GameplayCreatureWorldGenSpawnProbability => V::Plain(P::Float(0.1)),
+        VisualMoonPhase => V::Plain(P::MoonPhase(MoonPhase::FullMoon)),
         VisualHasSkyOccluder
         | AudioFireflyBushSounds
         | GameplayWaterEvaporates
@@ -115,9 +123,9 @@ pub fn default_value(attribute: EnvironmentAttribute) -> AttributeValue {
         | GameplaySnowGolemMelts
         | GameplayCreakingActive
         | GameplayBeesStayInHive
-        | GameplayMonstersBurn => V::Boolean(false),
+        | GameplayMonstersBurn => V::Plain(P::Boolean(false)),
         GameplayCanStartRaid | GameplayPiglinsZombify | GameplayCanPillagerPatrolSpawn => {
-            V::Boolean(true)
+            V::Plain(P::Boolean(true))
         }
         VisualDefaultDripstoneParticle => V::Particle(ParticleOptions::DrippingDripstoneWater),
         VisualAmbientParticles => V::AmbientParticles(Vec::new()),
@@ -125,9 +133,11 @@ pub fn default_value(attribute: EnvironmentAttribute) -> AttributeValue {
         AudioAmbientSounds => V::AmbientSounds(AmbientSounds::default()),
         GameplayBedRule => V::BedRule(bed_rule(BedRuleCondition::Always, OnLeave::Keep)),
         GameplayStrawBedRule => V::BedRule(bed_rule(BedRuleCondition::Never, OnLeave::Destroy)),
-        GameplayEyeblossomOpen => V::TriState(TriState::Default),
+        GameplayEyeblossomOpen => V::Plain(P::TriState(TriState::Default)),
         GameplayNaturalMobSpawns => V::MobSpawnSettings(MobSpawnSettings::default()),
-        GameplayVillagerActivity | GameplayBabyVillagerActivity => V::Activity(Activity::Idle),
+        GameplayVillagerActivity | GameplayBabyVillagerActivity => {
+            V::Plain(P::Activity(Activity::Idle))
+        }
     }
 }
 
@@ -177,15 +187,16 @@ fn tri_state(tag: &NbtTag) -> Result<TriState, AttributeReadError> {
 impl AttributeValue {
     pub fn read(kind: AttributeType, tag: &NbtTag) -> Result<AttributeValue, AttributeReadError> {
         use AttributeType as T;
+        use PlainValue as P;
         Ok(match kind {
-            T::Boolean => AttributeValue::Boolean(boolean(tag)?),
-            T::TriState => AttributeValue::TriState(tri_state(tag)?),
-            T::Float | T::AngleDegrees => AttributeValue::Float(read_float(tag)?),
-            T::Integer => AttributeValue::Integer(read_integer(tag)?),
-            T::RgbColor => AttributeValue::Rgb(color::read_rgb(tag)?),
-            T::ArgbColor => AttributeValue::Argb(color::read_argb(tag)?),
-            T::MoonPhase => AttributeValue::MoonPhase(decode(tag)?),
-            T::Activity => AttributeValue::Activity(decode(tag)?),
+            T::Boolean => AttributeValue::Plain(P::Boolean(boolean(tag)?)),
+            T::TriState => AttributeValue::Plain(P::TriState(tri_state(tag)?)),
+            T::Float | T::AngleDegrees => AttributeValue::Plain(P::Float(read_float(tag)?)),
+            T::Integer => AttributeValue::Plain(P::Integer(read_integer(tag)?)),
+            T::RgbColor => AttributeValue::Plain(P::Rgb(color::read_rgb(tag)?)),
+            T::ArgbColor => AttributeValue::Plain(P::Argb(color::read_argb(tag)?)),
+            T::MoonPhase => AttributeValue::Plain(P::MoonPhase(decode(tag)?)),
+            T::Activity => AttributeValue::Plain(P::Activity(decode(tag)?)),
             T::BedRule => AttributeValue::BedRule(decode(tag)?),
             T::Particle => AttributeValue::Particle(decode(tag)?),
             T::BackgroundMusic => AttributeValue::BackgroundMusic(decode(tag)?),
@@ -196,29 +207,23 @@ impl AttributeValue {
     }
 
     #[must_use]
-    pub fn packed_argb(&self) -> Option<u32> {
-        let pack = |[red, green, blue, alpha]: [f32; 4]| {
-            u32::from_be_bytes([
-                color::byte(alpha),
-                color::byte(red),
-                color::byte(green),
-                color::byte(blue),
-            ])
-        };
+    pub fn plain(&self) -> Option<PlainValue> {
         match self {
-            AttributeValue::Rgb([red, green, blue]) => Some(pack([*red, *green, *blue, 1.0])),
-            AttributeValue::Argb(channels) => Some(pack(*channels)),
+            AttributeValue::Plain(value) => Some(*value),
             _ => None,
         }
     }
 
     #[must_use]
+    pub fn packed_argb(&self) -> Option<u32> {
+        self.plain().and_then(PlainValue::packed_argb)
+    }
+
+    #[must_use]
     pub fn sanitized(self, attribute: EnvironmentAttribute) -> AttributeValue {
-        match (self, info(attribute).range) {
-            (AttributeValue::Float(value), Some(range)) => {
-                AttributeValue::Float(range.clamp(value))
-            }
-            (value, _) => value,
+        match self {
+            AttributeValue::Plain(value) => AttributeValue::Plain(value.sanitized(attribute)),
+            value => value,
         }
     }
 
@@ -232,28 +237,77 @@ impl AttributeValue {
     ) -> AttributeValue {
         use AttributeValue as V;
         match (from, to) {
-            (V::Float(a), V::Float(b)) => match (kind, place) {
-                (AttributeType::AngleDegrees, Interpolation::PartialTick) => {
-                    V::Float(degrees(t, *a, *b))
-                }
-                _ => V::Float(lerp(t, *a, *b)),
-            },
-            (V::Integer(a), V::Integer(b)) => V::Integer(lerp_i32(t, *a, *b)),
-            (V::Rgb(a), V::Rgb(b)) => V::Rgb(channels(t, *a, *b)),
-            (V::Argb(a), V::Argb(b)) => V::Argb(channels(t, *a, *b)),
+            (V::Plain(a), V::Plain(b)) => V::Plain(PlainValue::interpolate(kind, place, t, *a, *b)),
             (V::AmbientParticles(a), V::AmbientParticles(b)) => cross_fade(t, a, b),
-            _ => {
-                let threshold = match place {
-                    Interpolation::Keyframe => 1.0,
-                    Interpolation::Spatial => 0.5,
-                    Interpolation::Weather | Interpolation::PartialTick => 0.0,
-                };
-                if t >= threshold {
-                    to.clone()
-                } else {
-                    from.clone()
+            _ if t >= place.threshold() => to.clone(),
+            _ => from.clone(),
+        }
+    }
+}
+
+impl From<PlainValue> for AttributeValue {
+    fn from(value: PlainValue) -> Self {
+        AttributeValue::Plain(value)
+    }
+}
+
+impl Interpolation {
+    fn threshold(self) -> f32 {
+        match self {
+            Interpolation::Keyframe => 1.0,
+            Interpolation::Spatial => 0.5,
+            Interpolation::Weather | Interpolation::PartialTick => 0.0,
+        }
+    }
+}
+
+impl PlainValue {
+    #[must_use]
+    pub fn packed_argb(self) -> Option<u32> {
+        let pack = |[red, green, blue, alpha]: [f32; 4]| {
+            u32::from_be_bytes([
+                color::byte(alpha),
+                color::byte(red),
+                color::byte(green),
+                color::byte(blue),
+            ])
+        };
+        match self {
+            PlainValue::Rgb([red, green, blue]) => Some(pack([red, green, blue, 1.0])),
+            PlainValue::Argb(channels) => Some(pack(channels)),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn sanitized(self, attribute: EnvironmentAttribute) -> PlainValue {
+        match (self, info(attribute).range) {
+            (PlainValue::Float(value), Some(range)) => PlainValue::Float(range.clamp(value)),
+            (value, _) => value,
+        }
+    }
+
+    #[must_use]
+    pub fn interpolate(
+        kind: AttributeType,
+        place: Interpolation,
+        t: f32,
+        from: PlainValue,
+        to: PlainValue,
+    ) -> PlainValue {
+        use PlainValue as P;
+        match (from, to) {
+            (P::Float(a), P::Float(b)) => match (kind, place) {
+                (AttributeType::AngleDegrees, Interpolation::PartialTick) => {
+                    P::Float(degrees(t, a, b))
                 }
-            }
+                _ => P::Float(lerp(t, a, b)),
+            },
+            (P::Integer(a), P::Integer(b)) => P::Integer(lerp_i32(t, a, b)),
+            (P::Rgb(a), P::Rgb(b)) => P::Rgb(channels(t, a, b)),
+            (P::Argb(a), P::Argb(b)) => P::Argb(channels(t, a, b)),
+            _ if t >= place.threshold() => to,
+            _ => from,
         }
     }
 }
@@ -302,17 +356,25 @@ fn cross_fade(t: f32, a: &[AmbientParticle], b: &[AmbientParticle]) -> Attribute
     AttributeValue::AmbientParticles(faded)
 }
 
+impl Serialize for PlainValue {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            PlainValue::Boolean(value) => serializer.serialize_bool(*value),
+            PlainValue::TriState(value) => value.serialize(serializer),
+            PlainValue::Float(value) => serializer.serialize_f32(*value),
+            PlainValue::Integer(value) => serializer.serialize_i32(*value),
+            PlainValue::Rgb(value) => serializer.serialize_str(&color::rgb_hex(*value)),
+            PlainValue::Argb(value) => serializer.serialize_str(&color::argb_hex(*value)),
+            PlainValue::MoonPhase(value) => value.serialize(serializer),
+            PlainValue::Activity(value) => value.serialize(serializer),
+        }
+    }
+}
+
 impl Serialize for AttributeValue {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            AttributeValue::Boolean(value) => serializer.serialize_bool(*value),
-            AttributeValue::TriState(value) => value.serialize(serializer),
-            AttributeValue::Float(value) => serializer.serialize_f32(*value),
-            AttributeValue::Integer(value) => serializer.serialize_i32(*value),
-            AttributeValue::Rgb(value) => serializer.serialize_str(&color::rgb_hex(*value)),
-            AttributeValue::Argb(value) => serializer.serialize_str(&color::argb_hex(*value)),
-            AttributeValue::MoonPhase(value) => value.serialize(serializer),
-            AttributeValue::Activity(value) => value.serialize(serializer),
+            AttributeValue::Plain(value) => value.serialize(serializer),
             AttributeValue::BedRule(value) => value.serialize(serializer),
             AttributeValue::Particle(value) => value.serialize(serializer),
             AttributeValue::BackgroundMusic(value) => value.serialize(serializer),

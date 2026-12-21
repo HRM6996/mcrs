@@ -11,7 +11,7 @@ use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType as Di
 use mcrs_minecraft_environment::{Timeline, Track};
 use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 use mcrs_minecraft_environment_attribute::{
-    AttributeValue, Interpolation, ModifierMap, default_value, info,
+    AttributeValue, Interpolation, ModifierMap, PlainValue, default_value, info,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 use mcrs_minecraft_environment_key::registry_keys::{
@@ -42,10 +42,16 @@ pub enum EnvironmentError {
     UnknownDimensionType(u16),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct TrackLayer {
     clock: usize,
     track: Track,
+}
+
+impl TrackLayer {
+    fn ticks(&self, ctx: &EnvironmentContext) -> i64 {
+        ctx.ticks.get(self.clock).copied().unwrap_or(0)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -68,12 +74,23 @@ impl AttributeStack {
     }
 
     #[must_use]
+    pub fn plain(&self) -> Option<PlainStack> {
+        Some(PlainStack {
+            attribute: self.attribute,
+            base: self.base.plain()?,
+            tracks: self.tracks.clone(),
+        })
+    }
+
+    #[must_use]
     pub fn evaluate(&self, ctx: &EnvironmentContext) -> AttributeValue {
+        if let Some(base) = self.base.plain() {
+            return evaluate_plain(self.attribute, base, &self.tracks, ctx).into();
+        }
         self.tracks
             .iter()
             .fold(self.base.clone(), |value, layer| {
-                let ticks = ctx.ticks.get(layer.clock).copied().unwrap_or(0);
-                layer.track.apply(value, ticks)
+                layer.track.apply(value, layer.ticks(ctx))
             })
             .sanitized(self.attribute)
     }
@@ -91,7 +108,7 @@ impl AttributeStack {
         }
         let mut value = self.base.clone();
         for (index, layer) in self.tracks.iter().enumerate() {
-            let ticks = ctx.ticks.get(layer.clock).copied().unwrap_or(0);
+            let ticks = layer.ticks(ctx);
             let modifier = layer.track.sample(ticks).map(|argument| TraceModifier {
                 operation: layer.track.modifier(),
                 argument,
@@ -129,6 +146,64 @@ impl AttributeStack {
             &now,
         )
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlainStack {
+    attribute: EnvironmentAttribute,
+    base: PlainValue,
+    tracks: Vec<TrackLayer>,
+}
+
+impl PlainStack {
+    #[must_use]
+    pub fn attribute(&self) -> EnvironmentAttribute {
+        self.attribute
+    }
+
+    #[must_use]
+    pub fn is_dynamic(&self) -> bool {
+        !self.tracks.is_empty()
+    }
+
+    #[must_use]
+    pub fn evaluate(&self, ctx: &EnvironmentContext) -> PlainValue {
+        evaluate_plain(self.attribute, self.base, &self.tracks, ctx)
+    }
+
+    #[must_use]
+    pub fn frame_value(
+        &self,
+        previous: &EnvironmentContext,
+        current: &EnvironmentContext,
+        partial: f32,
+    ) -> PlainValue {
+        let now = self.evaluate(current);
+        if !self.is_dynamic() {
+            return now;
+        }
+        PlainValue::interpolate(
+            info(self.attribute).kind,
+            Interpolation::PartialTick,
+            partial,
+            self.evaluate(previous),
+            now,
+        )
+    }
+}
+
+fn evaluate_plain(
+    attribute: EnvironmentAttribute,
+    base: PlainValue,
+    tracks: &[TrackLayer],
+    ctx: &EnvironmentContext,
+) -> PlainValue {
+    tracks
+        .iter()
+        .fold(base, |value, layer| {
+            layer.track.apply_plain(value, layer.ticks(ctx))
+        })
+        .sanitized(attribute)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -342,8 +417,11 @@ mod tests {
         assert_eq!(trace.rows.len(), 1);
         assert_eq!(trace.rows[0].kind, TraceKind::BaseValue);
         assert_eq!(trace.rows[0].index, None);
-        assert_eq!(trace.rows[0].value, AttributeValue::Float(0.5));
-        assert_eq!(trace.value, AttributeValue::Float(0.5));
+        assert_eq!(
+            trace.rows[0].value,
+            AttributeValue::Plain(PlainValue::Float(0.5))
+        );
+        assert_eq!(trace.value, AttributeValue::Plain(PlainValue::Float(0.5)));
     }
 
     #[test]

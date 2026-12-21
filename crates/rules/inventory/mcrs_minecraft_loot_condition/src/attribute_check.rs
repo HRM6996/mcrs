@@ -1,7 +1,9 @@
 use core::fmt;
 
 use glam::DVec3;
-use mcrs_minecraft_environment_attribute::{AttributeType, AttributeValue, default_value, info};
+use mcrs_minecraft_environment_attribute::{
+    AttributeType, AttributeValue, PlainValue, default_value, info,
+};
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
@@ -82,10 +84,13 @@ impl AttributeCheck {
 
 fn same_value(first: &AttributeValue, second: &AttributeValue) -> bool {
     use AttributeValue as V;
+    use PlainValue as P;
     match (first, second) {
-        (V::Float(first), V::Float(second)) => first.to_bits() == second.to_bits(),
-        (V::Rgb(first), V::Rgb(second)) => same_bits(first, second),
-        (V::Argb(first), V::Argb(second)) => same_bits(first, second),
+        (V::Plain(P::Float(first)), V::Plain(P::Float(second))) => {
+            first.to_bits() == second.to_bits()
+        }
+        (V::Plain(P::Rgb(first)), V::Plain(P::Rgb(second))) => same_bits(first, second),
+        (V::Plain(P::Argb(first)), V::Plain(P::Argb(second))) => same_bits(first, second),
         (V::AmbientParticles(first), V::AmbientParticles(second)) => {
             first.len() == second.len()
                 && first.iter().zip(second).all(|(first, second)| {

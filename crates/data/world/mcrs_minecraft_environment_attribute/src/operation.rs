@@ -6,7 +6,9 @@ use mcrs_minecraft_numeric::lerp;
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
-use crate::attribute_value::{AttributeValue, Interpolation, channels, lerp_i32, read_float};
+use crate::attribute_value::{
+    AttributeValue, Interpolation, PlainValue, channels, lerp_i32, read_float,
+};
 use crate::kind::AttributeType;
 use crate::mob_spawns::MobSpawnSettings;
 use crate::read_error::AttributeReadError;
@@ -106,38 +108,56 @@ impl Operation {
     #[must_use]
     pub fn apply(self, subject: &AttributeValue, argument: &Argument) -> Option<AttributeValue> {
         use AttributeValue as V;
-        use Operation::{AlphaBlend, Append, BlendToGray, Multiply, Overlay, Override};
+        use Operation::{Append, Overlay, Override};
         Some(match (self, subject, argument) {
             (Override, _, Argument::Value(value)) => value.clone(),
-            (_, V::Float(s), Argument::Value(V::Float(a))) => V::Float(self.float(*s, *a)?),
-            (AlphaBlend, V::Float(s), Argument::FloatBlend { value, alpha }) => {
-                V::Float(lerp(*alpha, *s, *value))
-            }
-            (_, V::Integer(s), Argument::Value(V::Integer(a))) => V::Integer(self.int(*s, *a)?),
-            (_, V::Boolean(s), Argument::Value(V::Boolean(a))) => V::Boolean(self.boolean(*s, *a)?),
-            (_, V::Rgb(s), Argument::Value(V::Rgb(a))) => V::Rgb(self.rgb_channels(*s, *a)?),
-            (_, V::Argb(s), Argument::Value(V::Rgb(a))) => V::Argb(self.argb_with_rgb(*s, *a)?),
-            (AlphaBlend, V::Rgb(s), Argument::Value(V::Argb(a))) => V::Rgb(rgb_alpha_blend(*s, *a)),
-            (Multiply, V::Argb(s), Argument::Value(V::Argb(a))) => {
-                V::Argb([s[0] * a[0], s[1] * a[1], s[2] * a[2], s[3] * a[3]])
-            }
-            (AlphaBlend, V::Argb(s), Argument::Value(V::Argb(a))) => {
-                V::Argb(argb_alpha_blend(*s, *a))
-            }
-            (BlendToGray, V::Rgb(s), Argument::Gray { brightness, factor }) => {
-                let [red, green, blue] = s;
-                let [red, green, blue, _] =
-                    blend_to_gray([*red, *green, *blue, 0.0], *brightness, *factor);
-                V::Rgb([red, green, blue])
-            }
-            (BlendToGray, V::Argb(s), Argument::Gray { brightness, factor }) => {
-                V::Argb(blend_to_gray(*s, *brightness, *factor))
-            }
+            (_, V::Plain(s), argument) => V::Plain(self.apply_plain(*s, argument.plain()?)?),
             (Append, V::AmbientParticles(s), Argument::Value(V::AmbientParticles(a))) => {
                 V::AmbientParticles(s.iter().chain(a).cloned().collect())
             }
             (Overlay, V::MobSpawnSettings(s), Argument::Value(V::MobSpawnSettings(a))) => {
                 V::MobSpawnSettings(overlay(s, a))
+            }
+            _ => return None,
+        })
+    }
+
+    #[must_use]
+    pub fn apply_plain(self, subject: PlainValue, argument: PlainArgument) -> Option<PlainValue> {
+        use Operation::{AlphaBlend, BlendToGray, Multiply, Override};
+        use PlainValue as V;
+        Some(match (self, subject, argument) {
+            (Override, _, PlainArgument::Value(value)) => value,
+            (_, V::Float(s), PlainArgument::Value(V::Float(a))) => V::Float(self.float(s, a)?),
+            (AlphaBlend, V::Float(s), PlainArgument::FloatBlend { value, alpha }) => {
+                V::Float(lerp(alpha, s, value))
+            }
+            (_, V::Integer(s), PlainArgument::Value(V::Integer(a))) => V::Integer(self.int(s, a)?),
+            (_, V::Boolean(s), PlainArgument::Value(V::Boolean(a))) => {
+                V::Boolean(self.boolean(s, a)?)
+            }
+            (_, V::Rgb(s), PlainArgument::Value(V::Rgb(a))) => V::Rgb(self.rgb_channels(s, a)?),
+            (_, V::Argb(s), PlainArgument::Value(V::Rgb(a))) => V::Argb(self.argb_with_rgb(s, a)?),
+            (AlphaBlend, V::Rgb(s), PlainArgument::Value(V::Argb(a))) => {
+                V::Rgb(rgb_alpha_blend(s, a))
+            }
+            (Multiply, V::Argb(s), PlainArgument::Value(V::Argb(a))) => {
+                V::Argb([s[0] * a[0], s[1] * a[1], s[2] * a[2], s[3] * a[3]])
+            }
+            (AlphaBlend, V::Argb(s), PlainArgument::Value(V::Argb(a))) => {
+                V::Argb(argb_alpha_blend(s, a))
+            }
+            (
+                BlendToGray,
+                V::Rgb([red, green, blue]),
+                PlainArgument::Gray { brightness, factor },
+            ) => {
+                let [red, green, blue, _] =
+                    blend_to_gray([red, green, blue, 0.0], brightness, factor);
+                V::Rgb([red, green, blue])
+            }
+            (BlendToGray, V::Argb(s), PlainArgument::Gray { brightness, factor }) => {
+                V::Argb(blend_to_gray(s, brightness, factor))
             }
             _ => return None,
         })
@@ -151,32 +171,60 @@ impl Operation {
         from: &Argument,
         to: &Argument,
     ) -> Argument {
+        if let (Some(from), Some(to)) = (from.plain(), to.plain()) {
+            return self.interpolate_plain(kind, t, from, to).into();
+        }
         match (from, to) {
-            (
-                Argument::FloatBlend { value, alpha },
-                Argument::FloatBlend {
-                    value: to_value,
-                    alpha: to_alpha,
-                },
-            ) => Argument::FloatBlend {
-                value: lerp(t, *value, *to_value),
-                alpha: lerp(t, *alpha, *to_alpha),
-            },
-            (
-                Argument::Gray { brightness, factor },
-                Argument::Gray {
-                    brightness: to_brightness,
-                    factor: to_factor,
-                },
-            ) => Argument::Gray {
-                brightness: lerp(t, *brightness, *to_brightness),
-                factor: lerp(t, *factor, *to_factor),
-            },
-            (Argument::Value(a), Argument::Value(b)) => {
-                Argument::Value(self.interpolate_value(kind, t, a, b))
+            (Argument::Value(a), Argument::Value(b))
+                if matches!(self, Operation::Override | Operation::Append) =>
+            {
+                Argument::Value(AttributeValue::interpolate(
+                    kind,
+                    Interpolation::Keyframe,
+                    t,
+                    a,
+                    b,
+                ))
             }
             _ if t >= 1.0 => to.clone(),
             _ => from.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn interpolate_plain(
+        self,
+        kind: AttributeType,
+        t: f32,
+        from: PlainArgument,
+        to: PlainArgument,
+    ) -> PlainArgument {
+        match (from, to) {
+            (
+                PlainArgument::FloatBlend { value, alpha },
+                PlainArgument::FloatBlend {
+                    value: to_value,
+                    alpha: to_alpha,
+                },
+            ) => PlainArgument::FloatBlend {
+                value: lerp(t, value, to_value),
+                alpha: lerp(t, alpha, to_alpha),
+            },
+            (
+                PlainArgument::Gray { brightness, factor },
+                PlainArgument::Gray {
+                    brightness: to_brightness,
+                    factor: to_factor,
+                },
+            ) => PlainArgument::Gray {
+                brightness: lerp(t, brightness, to_brightness),
+                factor: lerp(t, factor, to_factor),
+            },
+            (PlainArgument::Value(a), PlainArgument::Value(b)) => {
+                PlainArgument::Value(self.interpolate_value(kind, t, a, b))
+            }
+            _ if t >= 1.0 => to,
+            _ => from,
         }
     }
 
@@ -184,20 +232,20 @@ impl Operation {
         self,
         kind: AttributeType,
         t: f32,
-        a: &AttributeValue,
-        b: &AttributeValue,
-    ) -> AttributeValue {
-        use AttributeValue as V;
+        a: PlainValue,
+        b: PlainValue,
+    ) -> PlainValue {
+        use PlainValue as V;
         match (self, a, b) {
             (Operation::Override | Operation::Append, _, _) => {
-                AttributeValue::interpolate(kind, Interpolation::Keyframe, t, a, b)
+                PlainValue::interpolate(kind, Interpolation::Keyframe, t, a, b)
             }
-            (_, V::Float(a), V::Float(b)) => V::Float(lerp(t, *a, *b)),
-            (_, V::Integer(a), V::Integer(b)) => V::Integer(lerp_i32(t, *a, *b)),
-            (_, V::Rgb(a), V::Rgb(b)) => V::Rgb(channels(t, *a, *b)),
-            (_, V::Argb(a), V::Argb(b)) => V::Argb(channels(t, *a, *b)),
-            _ if t >= 1.0 => b.clone(),
-            _ => a.clone(),
+            (_, V::Float(a), V::Float(b)) => V::Float(lerp(t, a, b)),
+            (_, V::Integer(a), V::Integer(b)) => V::Integer(lerp_i32(t, a, b)),
+            (_, V::Rgb(a), V::Rgb(b)) => V::Rgb(channels(t, a, b)),
+            (_, V::Argb(a), V::Argb(b)) => V::Argb(channels(t, a, b)),
+            _ if t >= 1.0 => b,
+            _ => a,
         }
     }
 
@@ -288,6 +336,23 @@ pub enum Argument {
     Gray { brightness: f32, factor: f32 },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlainArgument {
+    Value(PlainValue),
+    FloatBlend { value: f32, alpha: f32 },
+    Gray { brightness: f32, factor: f32 },
+}
+
+impl From<PlainArgument> for Argument {
+    fn from(argument: PlainArgument) -> Self {
+        match argument {
+            PlainArgument::Value(value) => Argument::Value(AttributeValue::Plain(value)),
+            PlainArgument::FloatBlend { value, alpha } => Argument::FloatBlend { value, alpha },
+            PlainArgument::Gray { brightness, factor } => Argument::Gray { brightness, factor },
+        }
+    }
+}
+
 fn unit(name: &'static str, tag: Option<&NbtTag>) -> Result<f32, AttributeReadError> {
     let value = read_float(tag.ok_or(AttributeReadError::Missing(name))?)?;
     if (0.0..=1.0).contains(&value) {
@@ -298,6 +363,21 @@ fn unit(name: &'static str, tag: Option<&NbtTag>) -> Result<f32, AttributeReadEr
 }
 
 impl Argument {
+    #[must_use]
+    pub fn plain(&self) -> Option<PlainArgument> {
+        Some(match self {
+            Argument::Value(value) => PlainArgument::Value(value.plain()?),
+            Argument::FloatBlend { value, alpha } => PlainArgument::FloatBlend {
+                value: *value,
+                alpha: *alpha,
+            },
+            Argument::Gray { brightness, factor } => PlainArgument::Gray {
+                brightness: *brightness,
+                factor: *factor,
+            },
+        })
+    }
+
     pub fn read(kind: ArgumentKind, tag: &NbtTag) -> Result<Argument, AttributeReadError> {
         match (kind, tag) {
             (ArgumentKind::Value(kind), tag) => {

@@ -7,7 +7,7 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::attribute_value::AttributeValue;
+use crate::attribute_value::{AttributeValue, PlainValue};
 use crate::kind::{AttributeType, info};
 use crate::operation::{Argument, Operation};
 use crate::read_error::AttributeReadError;
@@ -45,7 +45,9 @@ pub(crate) fn check_range(
     value: &AttributeValue,
 ) -> Result<(), AttributeReadError> {
     match (value, info(attribute).range) {
-        (AttributeValue::Float(value), Some(range)) if !range.contains(*value) => {
+        (AttributeValue::Plain(PlainValue::Float(value)), Some(range))
+            if !range.contains(*value) =>
+        {
             Err(AttributeReadError::OutOfRange {
                 value: *value,
                 min: range.min,

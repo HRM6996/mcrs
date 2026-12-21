@@ -6,7 +6,7 @@ use mcrs_minecraft_snbt::{java_double, java_float};
 use mcrs_minecraft_text_flatten::{TextHost, plain_text};
 use mcrs_minecraft_value_provider::IntProvider;
 
-use crate::attribute_value::AttributeValue;
+use crate::attribute_value::{AttributeValue, PlainValue};
 use crate::fixed_text::fixed_text;
 use crate::mob_spawns::MobSpawnSettings;
 use crate::operation::{Argument, Operation};
@@ -94,18 +94,7 @@ impl<H: TextHost> Display for ArgumentText<'_, H> {
 impl<H: TextHost> Display for ValueText<'_, H> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self.value {
-            AttributeValue::Boolean(value) => write!(f, "{value}"),
-            AttributeValue::TriState(value) => f.write_str(match value {
-                TriState::True => "true",
-                TriState::False => "false",
-                TriState::Default => "default",
-            }),
-            AttributeValue::Float(value) => f.write_str(&fixed_text(f64::from(*value))),
-            AttributeValue::Integer(value) => write!(f, "{value}"),
-            AttributeValue::Rgb(channels) => write_channels(f, channels),
-            AttributeValue::Argb(channels) => write_channels(f, channels),
-            AttributeValue::MoonPhase(phase) => f.write_str(phase.name()),
-            AttributeValue::Activity(activity) => f.write_str(activity.location().path()),
+            AttributeValue::Plain(value) => write_plain(f, *value),
             AttributeValue::BedRule(rule) => write_bed_rule(f, rule, self.host),
             AttributeValue::Particle(particle) => f.write_str(particle.location()),
             AttributeValue::BackgroundMusic(music) => write_background_music(f, music),
@@ -113,6 +102,23 @@ impl<H: TextHost> Display for ValueText<'_, H> {
             AttributeValue::MobSpawnSettings(settings) => write_spawn_settings(f, settings),
             AttributeValue::AmbientParticles(particles) => write_ambient_particles(f, particles),
         }
+    }
+}
+
+fn write_plain(f: &mut Formatter<'_>, value: PlainValue) -> fmt::Result {
+    match value {
+        PlainValue::Boolean(value) => write!(f, "{value}"),
+        PlainValue::TriState(value) => f.write_str(match value {
+            TriState::True => "true",
+            TriState::False => "false",
+            TriState::Default => "default",
+        }),
+        PlainValue::Float(value) => f.write_str(&fixed_text(f64::from(value))),
+        PlainValue::Integer(value) => write!(f, "{value}"),
+        PlainValue::Rgb(channels) => write_channels(f, &channels),
+        PlainValue::Argb(channels) => write_channels(f, &channels),
+        PlainValue::MoonPhase(phase) => f.write_str(phase.name()),
+        PlainValue::Activity(activity) => f.write_str(activity.location().path()),
     }
 }
 
