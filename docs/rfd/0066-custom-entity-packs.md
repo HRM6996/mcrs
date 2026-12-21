@@ -207,11 +207,16 @@ protocol does not change.
 - Migrate or scope `EntityAssets.variants` and `box_size` so custom identifiers work cleanly
   without requiring an `EntityType` entry (baked rest bounds already serve as `box_size`'s
   fallback).
-- While `MAX_DEFINITIONS` remains in force in Step 2 (until Step 3 lifts the cap), order vanilla
-  (`minecraft:`) definitions before non-vanilla definitions before applying `MAX_DEFINITIONS` in
-  `EntityLibrary::build`, protecting `minecraft:pig`, `minecraft:frog`, and `minecraft:player`
-  from eviction by custom packs. When a requested identifier is missing or truncated by
-  `MAX_DEFINITIONS`, log once and skip slot assignment (never silently substitute another model).
+- While `MAX_DEFINITIONS` and `MAX_ARRAYS` remain in force in Step 2 (until Step 3 lifts the caps):
+  - Order vanilla (`minecraft:`) definitions before non-vanilla definitions **in `EntityPack`
+    itself**, before `EntityLibrary::build` and index assignment, so `pack.entities[slot.definition]`
+    and `library.definitions[slot.definition]` stay aligned at identical indices and
+    `minecraft:pig`, `minecraft:frog`, and `minecraft:player` cannot be evicted by custom packs.
+  - Apply the matching vanilla-first ordering to entity textures before
+    `EntityLibrary::add_textures`, so custom namespaces that sort before `minecraft:` cannot
+    exhaust `MAX_ARRAYS = 8` before vanilla textures are placed.
+  - When a requested identifier is missing or truncated by `MAX_DEFINITIONS`, log once and skip
+    slot assignment (never silently substitute another model).
 
 ### 3. Host input via Bedrock entity properties (`query.property`), not `variable.*`
 
@@ -386,7 +391,9 @@ this RFD.
    remove `EntityPack::repository()` / `build.rs` embed, key `EntityAssets` by client entity
    identifier (making `ClientEntity` optional across `assign_slots`, `write_ticks`, `write_layers`,
    `write_inputs`, and `RenderInputsQuery` / `RenderInputs`), order vanilla definitions ahead of
-   custom ones under `MAX_DEFINITIONS`, and add Bedrock entity properties
+   custom ones in `EntityPack` (keeping `pack.entities` and `library.definitions` indices aligned
+   under `MAX_DEFINITIONS`) and vanilla textures ahead of custom ones before
+   `EntityLibrary::add_textures` (under `MAX_ARRAYS = 8`), and add Bedrock entity properties
    (`query.property('ns:name')`) backed by an ECS component whose change detection (or work queue)
    triggers both `write_inputs` and `write_layers`.
 4. **Step 3 (after #1109 Steps 3 & 6 + budget measurements):** Track B static-table packing, sparse
