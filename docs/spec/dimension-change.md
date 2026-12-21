@@ -29,6 +29,8 @@ architecture.
 - **Camera**: the entity through which a player sees the world. A spectator can take another
   entity as its camera.
 - **Network id**: the integer id of an entity on the wire.
+- **Level packets**: the packets that tell a player the state of the dimension that it enters.
+  DIM-CHG-010 gives their content and order.
 - Provenance labels: `registry.md`, section 0.3. ID prefix: `DIM-CHG`. The experiments are in
   section 3.
 
@@ -244,7 +246,7 @@ ends at `0.5 64 0.5`.
 ### DIM-CHG-010: The level packets
 
 - **Inputs:** a player and a target dimension.
-- **Behavior:** the server sends the **level packets** to the player in this order, in one tick:
+- **Behavior:** the server must send the level packets to the player in this order, in one tick:
 
 | Step | Packet | Content |
 |------|--------|---------|
@@ -264,14 +266,14 @@ ends at `0.5 64 0.5`.
 - **Values:** the rain strength and the thunder strength are the values of the target dimension
   at the time of the send (`command-weather.md`, CMD-W-003). While a strength moves, the value
   can be between 0 and 1. In the rain case with the thunder strength 0, step 6 carries 0.
-- **Occasions:** the server sends the level packets on each of these occasions:
+- **Occasions:** the server must send the level packets on each of these occasions:
   1. A join. The target dimension is the dimension of the player. The level packets come after
      `player_position` and the `player_info_update` packets of the join. They come before
      `update_mob_effect`, `post_effects` and `container_set_content` of the join.
   2. A dimension change. The target dimension is the new dimension (DIM-CHG-003, steps 8 to 14).
   3. A respawn (`player-death.md`, PLD-NET-001, step 8). The target dimension is the respawn
      dimension, also when it is the dimension of the player before the respawn.
-- **Postconditions:** on each occasion, steps 4 to 6 come before event 13 of step 7.
+- **Postconditions:** on each occasion, steps 4 to 6 must come before event 13 of step 7.
 
 Provenance: `source_suggested_black_box_confirmed` for the order on a dimension change
 (DIM-CHG-E1, parts 1 and 4); `source_suggested` for the rain case, the values, the join and the
