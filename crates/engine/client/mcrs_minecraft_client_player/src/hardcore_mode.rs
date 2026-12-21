@@ -11,6 +11,10 @@ pub enum HardcoreMode {
 impl HardcoreMode {
     #[must_use]
     pub fn from_settings(settings: &JoinSettings) -> Self {
-        if settings.hardcore { Self::On } else { Self::Off }
+        if settings.hardcore {
+            Self::On
+        } else {
+            Self::Off
+        }
     }
 }

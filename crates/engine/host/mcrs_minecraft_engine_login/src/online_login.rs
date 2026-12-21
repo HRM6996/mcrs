@@ -34,9 +34,9 @@ use mcrs_minecraft_text::Text;
 use crate::admission_request::request_admission;
 use crate::has_joined_stage::{HasJoinedAnswer, HasJoinedInput, HasJoinedJob, HasJoinedStage};
 use crate::login_clock::elapsed;
-use mcrs_minecraft_engine_tick::BirthClock;
 use crate::login_settings::LoginSettings;
 use crate::singleplayer_profile::{SingleplayerProfile, hello_profile};
+use mcrs_minecraft_engine_tick::BirthClock;
 
 #[derive(Debug)]
 enum KeyFailure {
