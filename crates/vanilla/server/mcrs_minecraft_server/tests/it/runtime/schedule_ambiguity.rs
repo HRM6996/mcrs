@@ -7,7 +7,6 @@ use bevy_ecs::system::System;
 use bevy_ecs::world::World;
 use mcrs_minecraft_engine_cells::DimSubAppHandle;
 use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
-use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_server::MinecraftServerPlugins;
 use mcrs_minecraft_world_preset::chunk_generator::ChunkGenerator;
 use mcrs_minecraft_world_preset::dimension::{DimensionEntry, Dimensions};
@@ -89,7 +88,7 @@ fn no_simulation_schedule_has_an_unordered_conflicting_pair() {
     );
     plugins.network.announce_on_lan = false;
     plugins.worlds.dimensions = Some(Dimensions::from([(
-        ResourceKeyBuf::from_location("mcrs:ambiguity".parse().expect("a valid identifier")),
+        "mcrs:ambiguity".parse().expect("a valid identifier"),
         DimensionEntry {
             dimension_type: crate::support::dimension_type("minecraft:overworld"),
             generator: ChunkGenerator::Debug,

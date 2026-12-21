@@ -26,7 +26,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 };
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_replication_codec::LIST_INTERVAL_TICKS;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_text::TextContent;
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
 
@@ -88,7 +88,7 @@ fn position_of(packets: &[PacketPayload], wanted: impl Fn(&PacketPayload) -> boo
 }
 
 fn the_end() -> ResourceKeyBuf<mcrs_minecraft_dimension_key::registry_keys::Dimension> {
-    ResourceKeyBuf::from_location(ResourceLocationBuf::read("minecraft:the_end").unwrap())
+    "minecraft:the_end".parse().unwrap()
 }
 
 #[test]

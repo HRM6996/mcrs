@@ -29,7 +29,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_serverbound::serverbound::{
     PlayerCommandAction, ServerboundPlayerCommand,
 };
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_save::{PlayerDat, read_player_dat};
 use mcrs_minecraft_server::{
     VanillaCreativeRangePlugin, VanillaEntityAttributesPlugin, VanillaSprintAttributePlugin,
@@ -379,9 +379,7 @@ fn a_modifier_of_a_player_holds_after_a_change_of_dimension() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform: Transform::from_translation(DVec3::new(100.5, 49.0, 0.5)),
         });
     let packets = server.ticks(anchor, 3);

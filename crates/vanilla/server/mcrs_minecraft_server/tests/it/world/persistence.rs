@@ -32,7 +32,7 @@ use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_region_disk::{RegionDisk, region_dir};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_save::{WorldGenSettings, write_world_gen_settings};
 use mcrs_minecraft_structure_piece::piece::{GridTag, MonumentBuildingTag, SavedPiece};
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
@@ -356,9 +356,7 @@ fn an_inventory_crosses_a_dimension_change() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
         });
     server.ticks_all(3);
@@ -429,9 +427,7 @@ fn a_dimension_change_and_a_leave_capture_the_player_with_their_cause() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
         });
     server.ticks_all(3);
@@ -487,7 +483,7 @@ fn a_leave_without_a_world_save_still_captures_the_player() {
 const SEED: i64 = 4;
 
 fn overworld_disk(app: &App, save_dir: &std::path::Path) -> RegionDisk {
-    let key = ResourceKeyBuf::from_location(ResourceLocationBuf::read(OVERWORLD).unwrap());
+    let key = OVERWORLD.parse().unwrap();
     RegionDisk::new(
         region_dir(save_dir, &key).unwrap(),
         app.world().resource::<Blocks>().clone(),

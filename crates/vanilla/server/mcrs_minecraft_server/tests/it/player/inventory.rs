@@ -32,7 +32,6 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundSetCarriedItem, ServerboundSetCreativeModeSlot,
 };
 use mcrs_minecraft_registry_fixtures::test_item_table;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_save::{PlayerDat, read_player_dat};
 use mcrs_minecraft_server::{
     VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin, VanillaItemPlugin,
@@ -382,7 +381,7 @@ fn inv_cls_003_a_dimension_change_throws_the_cursor_that_finds_no_room() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(ResourceLocationBuf::read(THE_END.0).unwrap()),
+            to: THE_END.0.parse().unwrap(),
             transform,
         });
     server.ticks_all(3);

@@ -16,9 +16,7 @@ const OVERWORLD_CLOCK: &str = "minecraft:overworld";
 fn overworld_clock(app: &App) -> Id<WorldClock> {
     app.world()
         .resource::<CurrentRegistries>()
-        .id(&ResourceKeyBuf::from_location(
-            OVERWORLD_CLOCK.parse().unwrap(),
-        ))
+        .id(&OVERWORLD_CLOCK.parse().unwrap())
         .expect("the overworld clock is registered")
 }
 
@@ -55,7 +53,7 @@ pub fn every_dimension_builds_its_environment_from_its_tag(app: &App) {
         DimensionAttributes::of_dimension(
             set,
             &dimension,
-            set.id::<DimensionType>(&ResourceKeyBuf::from_location(name.parse().unwrap()))
+            set.id::<DimensionType>(&name.parse().unwrap())
                 .unwrap_or_else(|error| panic!("{name}: {error}")),
         )
         .ok()

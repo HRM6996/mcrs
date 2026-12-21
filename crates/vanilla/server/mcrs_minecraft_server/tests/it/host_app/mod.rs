@@ -3,7 +3,7 @@ use mcrs_minecraft_engine_shared::{
     DefaultOpLevel, GameProfile, InboundPlayerDespawn, InboundPlayerPacket, InboundPlayerSpawn,
     OpList, OpListEntry, OutboundPlayerAttached, PersistedSnapshot, PlayerOpLevel,
 };
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceKeyBuf;
 use std::sync::Arc;
 
 use bevy_app::{App, SubApp, TaskPoolPlugin};
@@ -124,9 +124,9 @@ pub fn enqueue_spawn(app: &mut App, id: &str, dimension_type: &str) {
         .resource_mut::<DimSpawnQueue>()
         .0
         .push(DimSpawnRequest {
-            dimension: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read(id).expect("a test dimension id is a valid identifier"),
-            ),
+            dimension: id
+                .parse()
+                .expect("a test dimension id is a valid identifier"),
             dimension_type: crate::support::dimension_type(dimension_type),
         });
 }

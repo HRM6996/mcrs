@@ -23,9 +23,7 @@ use mcrs_minecraft_registry_fixtures::{
     ClientPacks, every_registry, from_pack, key_of, load_registries, sent_by, test_registries,
 };
 use mcrs_minecraft_registry_load::{Loaded, RegistryAdditions, RegistryLoadError};
-use mcrs_minecraft_resource::{
-    Registered, RegistryValue, ResourceKeyBuf, ResourceLocationBuf, TagKeyBuf, rl,
-};
+use mcrs_minecraft_resource::{Registered, RegistryValue, ResourceLocationBuf, TagKeyBuf, rl};
 use mcrs_minecraft_resource_id::{Id, TagId};
 use mcrs_minecraft_variant_file::variant::{WolfVariantFile, spawn_selectors};
 use mcrs_minecraft_world_preset::chunk_generator::ChunkGenerator;
@@ -1562,10 +1560,8 @@ fn tag_in<R: Registered>(set: &Registries, name: &str) -> TagId<R> {
 }
 
 fn id_in<R: Registered>(set: &Registries, name: &str) -> Id<R> {
-    set.id(&ResourceKeyBuf::from_location(
-        ResourceLocationBuf::read(name).unwrap(),
-    ))
-    .unwrap_or_else(|error| panic!("{error}"))
+    set.id(&name.parse().unwrap())
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 #[test]
@@ -1660,12 +1656,8 @@ fn every_preset_parses_in_registry_context() {
             .and_then(|id| presets.get(id))
             .unwrap_or_else(|| panic!("no preset {name}"))
     };
-    let overworld = |name: &str| {
-        &preset(name).dimensions[&ResourceKeyBuf::from_location(
-            ResourceLocationBuf::read("minecraft:overworld").unwrap(),
-        )]
-            .generator
-    };
+    let overworld =
+        |name: &str| &preset(name).dimensions[&"minecraft:overworld".parse().unwrap()].generator;
 
     let ChunkGenerator::Noise(normal) = overworld("minecraft:normal") else {
         panic!("the normal overworld is a noise generator");
@@ -1727,10 +1719,7 @@ fn a_preset_reads_its_dimensions_as_a_map_by_key() {
     );
     let beta_type: Id<DimensionType> = id_in(set, "minecraft:beta");
     assert_eq!(
-        beta.dimensions[&ResourceKeyBuf::from_location(
-            ResourceLocationBuf::read("minecraft:overworld").unwrap()
-        )]
-            .dimension_type,
+        beta.dimensions[&"minecraft:overworld".parse().unwrap()].dimension_type,
         beta_type
     );
 

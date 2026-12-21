@@ -12,7 +12,7 @@ use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
-use mcrs_minecraft_dimension_key::registry_keys::{Dimension as DimensionKey, DimensionType};
+use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
 use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClock, WorldClocks};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_registries::jukebox_song::JukeboxSong;
@@ -28,7 +28,7 @@ use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_receive::Received;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, rl};
+use mcrs_minecraft_resource::rl;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_volume::ColumnLayout;
 
@@ -82,7 +82,7 @@ fn dimension_type(app: &App, name: &str) -> Id<DimensionType> {
 
 fn current(name: &str, dimension_type: Id<DimensionType>) -> CurrentDimension {
     CurrentDimension {
-        key: dimension_key(name),
+        key: name.parse().unwrap(),
         dimension_type,
     }
 }
@@ -115,10 +115,6 @@ fn set_connection_state(app: &mut App, connection: Entity, state: ConnectionStat
     app.update();
 }
 
-fn dimension_key(name: &str) -> ResourceKeyBuf<DimensionKey> {
-    ResourceKeyBuf::from_location(ResourceLocationBuf::read(name).unwrap())
-}
-
 fn receive_respawn(
     app: &mut App,
     connection: Entity,
@@ -128,7 +124,7 @@ fn receive_respawn(
     let packet = ClientboundRespawn {
         player_spawn_info: PlayerSpawnInfo::new(
             dimension_type,
-            dimension_key(dimension),
+            dimension.parse().unwrap(),
             GameMode::Survival,
         ),
         data_to_keep: 0,
@@ -417,7 +413,7 @@ fn a_respawn_starts_a_level_only_for_another_dimension_key() {
     let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
     login.player_spawn_info = PlayerSpawnInfo::new(
         overworld,
-        dimension_key("minecraft:overworld"),
+        "minecraft:overworld".parse().unwrap(),
         GameMode::Survival,
     );
     receive(&mut app, connection, &login).unwrap();

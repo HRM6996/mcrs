@@ -28,7 +28,6 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundChatCommand, ServerboundClientCommand, ServerboundMovePlayerPos,
     ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundUseItemOn,
 };
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_save::{PlayerDat, RespawnData};
 use mcrs_minecraft_server::{
     VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin, VanillaRespawnPlugin,
@@ -787,9 +786,7 @@ fn dimension_change() -> Vec<PacketPayload> {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
         });
     sent_to(session, server.ticks_all(2))

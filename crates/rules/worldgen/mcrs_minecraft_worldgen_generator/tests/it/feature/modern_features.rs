@@ -1,6 +1,6 @@
 use crate::fault::Checked;
 use crate::fault::OrFault;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_minecraft_worldgen_feature::compile::LoadedFeatures;
 use mcrs_minecraft_worldgen_feature::placer::FeatureBuffers;
@@ -378,7 +378,5 @@ fn a_source_only_fluid_query_holds_sources_and_waterlogged_blocks() -> Checked {
 }
 
 fn fluid_set(name: &str) -> Checked<KeySet<Fluid>> {
-    Ok(KeySet::List(Box::new([ResourceKeyBuf::from_location(
-        ResourceLocationBuf::read(name)?,
-    )])))
+    Ok(KeySet::List(Box::new([name.parse()?])))
 }

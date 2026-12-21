@@ -22,7 +22,7 @@ use mcrs_minecraft_engine_session::{
 };
 use mcrs_minecraft_engine_shared::{GameProfile, InboundPlayerSpawn, PersistedSnapshot};
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceKeyBuf;
 
 use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
 
@@ -232,7 +232,7 @@ fn a_joining_player_enters_its_saved_dimension_or_else_the_overworld() {
         ResourceKeyBuf::<Dimension>::from(mcrs_minecraft_dimension_key::dimension_keys::THE_NETHER);
     let overworld =
         ResourceKeyBuf::<Dimension>::from(mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD);
-    let gone = ResourceKeyBuf::from_location(ResourceLocationBuf::read("test:gone").unwrap());
+    let gone = "test:gone".parse().unwrap();
     for (saved, expected) in [
         (Some(nether.clone()), nether),
         (Some(gone), overworld.clone()),

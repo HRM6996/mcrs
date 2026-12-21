@@ -9,7 +9,6 @@ use mcrs_minecraft_fog::FogRamp;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_resource_id::Id;
 
 use crate::boot::{boot, receive_registries, received_id};
@@ -26,7 +25,7 @@ fn join(app: &mut App, connection: Entity, dimension: &str, dimension_type: Id<D
     app.world_mut()
         .entity_mut(connection)
         .insert(CurrentDimension {
-            key: ResourceKeyBuf::from_location(ResourceLocationBuf::read(dimension).unwrap()),
+            key: dimension.parse().unwrap(),
             dimension_type,
         });
     app.update();

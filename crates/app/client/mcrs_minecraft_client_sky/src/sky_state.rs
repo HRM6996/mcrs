@@ -301,7 +301,6 @@ mod tests {
     use super::*;
     use super::{test_clock_count, test_dimension, test_resolved};
     use mcrs_minecraft_registries::Named;
-    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 
     const NOON: i64 = 6000;
 
@@ -346,7 +345,7 @@ mod tests {
     fn build(name: &str, timelines: &[Timeline]) -> DimensionAttributes {
         let (_, file) = test_dimension(name);
         let (dimension_type, environment) = file.split();
-        let key = ResourceKeyBuf::from_location(ResourceLocationBuf::read(name).unwrap());
+        let key = name.parse().unwrap();
         let borrowed: Vec<&Timeline> = timelines.iter().collect();
         DimensionAttributes::build(
             &DimensionEnvironment::of(&key, &dimension_type, &environment),

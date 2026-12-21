@@ -16,7 +16,6 @@ use mcrs_minecraft_worldgen_fixtures::vanilla_dir;
 use mcrs_minecraft_dimension_environment::dimension_type::{
     DimensionTypeEnvironment, DimensionTypeFile,
 };
-use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute as A;
 
 const NOON: i64 = 6000;
@@ -130,15 +129,11 @@ fn overworld_timeline(tracks: serde_json::Value) -> Timeline {
     )
 }
 
-fn dimension_key(id: &str) -> ResourceKeyBuf<Dimension> {
-    ResourceKeyBuf::from_location(id.parse().unwrap())
-}
-
 fn build(file: &str, timelines: &[Timeline]) -> DimensionAttributes {
     let (dimension_type, environment) = dimension_type(file);
     let borrowed: Vec<&Timeline> = timelines.iter().collect();
     let shape = DimensionEnvironment::of(
-        &dimension_key("minecraft:overworld"),
+        &"minecraft:overworld".parse().unwrap(),
         &dimension_type,
         &environment,
     );
@@ -336,7 +331,7 @@ fn weather_needs_skylight_no_ceiling_and_a_dimension_other_than_the_end() {
         ("minecraft:the_end", "overworld.json", false),
     ] {
         let (dimension_type, environment) = dimension_type(file);
-        let shape = DimensionEnvironment::of(&dimension_key(key), &dimension_type, &environment);
+        let shape = DimensionEnvironment::of(&key.parse().unwrap(), &dimension_type, &environment);
         let attributes = DimensionAttributes::build(&shape, &[], 0).unwrap();
         assert_eq!(attributes.can_have_weather(), expected, "{key} {file}");
     }

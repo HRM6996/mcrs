@@ -85,11 +85,8 @@ pub fn insert_registries(app: &mut App) {
 }
 
 pub fn dimension_type(name: impl std::fmt::Display) -> Id<DimensionType> {
-    Resolver::id(
-        test_registries(),
-        &ResourceKeyBuf::from_location(ResourceLocationBuf::read(&name.to_string()).unwrap()),
-    )
-    .unwrap_or_else(|error| panic!("the dimension type {name} is loaded: {error}"))
+    Resolver::id(test_registries(), &name.to_string().parse().unwrap())
+        .unwrap_or_else(|error| panic!("the dimension type {name} is loaded: {error}"))
 }
 
 pub fn preset(name: impl std::fmt::Display) -> Dimensions {
@@ -116,7 +113,7 @@ pub fn dimension_list_with_extra() -> DimensionList {
 
     let mut dimensions = preset(mcrs_minecraft_world_preset::world_preset_keys::NORMAL);
     dimensions.insert(
-        ResourceKeyBuf::from_location("test:extra".parse().unwrap()),
+        "test:extra".parse().unwrap(),
         DimensionEntry {
             dimension_type: dimension_type(
                 mcrs_minecraft_dimension_key::dimension_type_keys::OVERWORLD,
