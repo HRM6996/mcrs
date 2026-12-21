@@ -1,8 +1,5 @@
 use bevy_app::{App, FixedUpdate, Plugin};
-use bevy_ecs::{
-    schedule::IntoScheduleConfigs, schedule::SystemCondition,
-    schedule::common_conditions::on_message,
-};
+use bevy_ecs::{schedule::IntoScheduleConfigs, schedule::common_conditions::on_message};
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
 use mcrs_minecraft_engine_damage::{DamageSet, Damaged, PendingHits};
@@ -10,9 +7,12 @@ use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity_motion_state::BodyRequest;
 
 use crate::attack_counter::{reset_on_punch, start_counting};
-use crate::attack_knockback::{AttackKnockbacks, has_attack_knockbacks};
+use crate::attack_knockback::{
+    AttackKnockbacks, PrimaryDamagedCursor, SweepDamagedCursor, SweepKnockbacks,
+    clear_primary_cursor, has_attack_knockbacks, has_sweep_knockbacks,
+};
 use crate::attack_packet::on_attack;
-use crate::knock_back::knock_back;
+use crate::knock_back::{ComposedKnockbacks, knock_back, sweep_knock_back};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerAttackPlugin;
@@ -24,6 +24,10 @@ impl Plugin for PlayerAttackPlugin {
         }
         app.init_resource::<PendingHits>()
             .init_resource::<AttackKnockbacks>()
+            .init_resource::<SweepKnockbacks>()
+            .init_resource::<ComposedKnockbacks>()
+            .init_resource::<PrimaryDamagedCursor>()
+            .init_resource::<SweepDamagedCursor>()
             .add_message::<OutboundPlayerPacket>()
             .add_message::<Damaged>()
             .add_message::<BodyRequest>()
@@ -32,9 +36,17 @@ impl Plugin for PlayerAttackPlugin {
             .add_observer(reset_on_punch)
             .add_systems(
                 FixedUpdate,
-                knock_back
-                    .run_if(has_attack_knockbacks.or_else(on_message::<Damaged>))
-                    .in_set(DamageSet::PacketReport),
+                (
+                    clear_primary_cursor
+                        .run_if(on_message::<Damaged>)
+                        .in_set(DamageSet::PacketFilter),
+                    knock_back
+                        .run_if(has_attack_knockbacks)
+                        .in_set(DamageSet::PacketPrimaryReport),
+                    sweep_knock_back
+                        .run_if(has_sweep_knockbacks)
+                        .in_set(DamageSet::PacketFollowUpReport),
+                ),
             );
     }
 }

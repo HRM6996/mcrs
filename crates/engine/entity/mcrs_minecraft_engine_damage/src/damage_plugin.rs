@@ -97,52 +97,7 @@ impl Plugin for DamagePlugin {
         app.add_message::<Died>();
         app.add_message::<HealthRequest>();
         app.add_message::<RespawnRequest>();
-        app.configure_sets(
-            FixedUpdate,
-            (
-                DamageSet::PacketRequests,
-                DamageSet::PacketCollect,
-                DamageSet::PacketFilter,
-                DamageSet::PacketApply,
-                DamageSet::PacketReport,
-            )
-                .chain()
-                .after(TickSet::ClientInput)
-                .before(TickSet::Simulate),
-        );
-        app.configure_sets(
-            FixedUpdate,
-            DamageSet::Count
-                .after(DamageSet::PacketReport)
-                .before(TickSet::Simulate)
-                .before(MotionPass),
-        );
-        app.configure_sets(
-            FixedUpdate,
-            (
-                DamageSet::Collect,
-                DamageSet::Filter,
-                DamageSet::Apply,
-                DamageSet::Report,
-            )
-                .chain()
-                .in_set(TickSet::WorldWrite)
-                .in_set(GameTickSystems)
-                .after(MotionPass),
-        );
-        app.configure_sets(
-            FixedUpdate,
-            (DamageSet::PlayerCount, DamageSet::Requests)
-                .chain()
-                .in_set(TickSet::WorldWrite)
-                .after(DamageSet::Report),
-        );
-        app.configure_sets(
-            FixedUpdate,
-            DamageSet::Clamp
-                .in_set(TickSet::Project)
-                .after(AttributeEdits),
-        );
+        configure_damage_sets(app);
         add_command_settle(app);
         app.add_systems(
             FixedUpdate,
@@ -161,6 +116,10 @@ impl Plugin for DamagePlugin {
                     .run_if(has_pending_hits)
                     .in_set(DamageSet::PacketApply),
                 apply_hits
+                    .with_input(ApplyOrder::Queue)
+                    .run_if(has_pending_hits)
+                    .in_set(DamageSet::PacketFollowUpApply),
+                apply_hits
                     .with_input(ApplyOrder::Target)
                     .run_if(has_pending_hits)
                     .in_set(DamageSet::Apply),
@@ -170,6 +129,65 @@ impl Plugin for DamagePlugin {
             ),
         );
     }
+}
+
+fn configure_damage_sets(app: &mut App) {
+    app.configure_sets(
+        FixedUpdate,
+        (
+            DamageSet::PacketRequests,
+            DamageSet::PacketCollect,
+            DamageSet::PacketFilter,
+            DamageSet::PacketApply,
+            DamageSet::PacketReport,
+        )
+            .chain()
+            .after(TickSet::ClientInput)
+            .before(TickSet::Simulate),
+    );
+    app.configure_sets(
+        FixedUpdate,
+        (
+            DamageSet::PacketPrimaryReport,
+            DamageSet::PacketFollowUpApply,
+            DamageSet::PacketFollowUpReport,
+        )
+            .chain()
+            .in_set(DamageSet::PacketReport),
+    );
+    app.configure_sets(
+        FixedUpdate,
+        DamageSet::Count
+            .after(DamageSet::PacketReport)
+            .before(TickSet::Simulate)
+            .before(MotionPass),
+    );
+    app.configure_sets(
+        FixedUpdate,
+        (
+            DamageSet::Collect,
+            DamageSet::Filter,
+            DamageSet::Apply,
+            DamageSet::Report,
+        )
+            .chain()
+            .in_set(TickSet::WorldWrite)
+            .in_set(GameTickSystems)
+            .after(MotionPass),
+    );
+    app.configure_sets(
+        FixedUpdate,
+        (DamageSet::PlayerCount, DamageSet::Requests)
+            .chain()
+            .in_set(TickSet::WorldWrite)
+            .after(DamageSet::Report),
+    );
+    app.configure_sets(
+        FixedUpdate,
+        DamageSet::Clamp
+            .in_set(TickSet::Project)
+            .after(AttributeEdits),
+    );
 }
 
 fn add_command_settle(app: &mut App) {

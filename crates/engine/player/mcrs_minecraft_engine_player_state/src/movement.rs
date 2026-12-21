@@ -13,8 +13,9 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_shared::DimInboxDrain;
 use mcrs_minecraft_engine_tick::{CommandSettle, SettleSet, TickSet, messages_pending};
 use mcrs_minecraft_protocol_serverbound::serverbound::{
-    ServerboundAcceptTeleportation, ServerboundMovePlayerPos, ServerboundMovePlayerPosRot,
-    ServerboundMovePlayerRot, ServerboundMovePlayerStatusOnly, ServerboundMoveVehicle,
+    ServerboundAcceptTeleportation, ServerboundClientTickEnd, ServerboundMovePlayerPos,
+    ServerboundMovePlayerPosRot, ServerboundMovePlayerRot, ServerboundMovePlayerStatusOnly,
+    ServerboundMoveVehicle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,7 @@ use crate::loaded_client::{LoadedClientTickSet, UnloadedClient};
 use crate::player_request::{
     LevelLoadStarts, PlayerMotionSet, PlayerRequest, apply_player_requests, send_level_packets,
 };
+use crate::player_state::PlayerFileState;
 use crate::teleport::{
     AcceptOutcome, MAX_XZ, MAX_Y, TeleportSync, landing, position_packet, teleport_to,
 };
@@ -32,6 +34,19 @@ use mcrs_minecraft_text::Text;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ClientOnGround(pub bool);
 
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+pub struct LastMove {
+    horizontal_sq: f64,
+    moved_this_tick: bool,
+}
+
+impl LastMove {
+    #[must_use]
+    pub const fn horizontal_distance_sq(self) -> f64 {
+        self.horizontal_sq
+    }
+}
+
 pub struct MovementPlugin;
 
 impl Plugin for MovementPlugin {
@@ -41,12 +56,16 @@ impl Plugin for MovementPlugin {
         app.add_observer(handle_move_rot);
         app.add_observer(handle_move_status_only);
         app.add_observer(handle_move_vehicle);
+        app.add_observer(handle_client_tick_end);
         app.add_observer(handle_accept_teleportation);
         app.add_message::<PlayerMovement>();
         app.add_message::<PlayerRequest>();
         app.add_message::<LevelLoadStarts>();
         if let Err(error) = app.try_register_required_components::<Player, ClientOnGround>() {
             tracing::error!("a player does not require its on-ground flag: {error}");
+        }
+        if let Err(error) = app.try_register_required_components::<Player, LastMove>() {
+            tracing::error!("a player does not require its last movement: {error}");
         }
         app.configure_sets(
             FixedPreUpdate,
@@ -177,6 +196,18 @@ fn handle_move_vehicle(
     }
 }
 
+fn handle_client_tick_end(
+    on: On<Received<ServerboundClientTickEnd>>,
+    mut writer: MessageWriter<PlayerMovement>,
+) {
+    if on.packet().is_some() {
+        writer.write(PlayerMovement {
+            entity: on.entity,
+            input: MovementInput::TickEnd,
+        });
+    }
+}
+
 fn write_movement(
     writer: &mut MessageWriter<PlayerMovement>,
     entity: Entity,
@@ -186,18 +217,27 @@ fn write_movement(
 ) {
     writer.write(PlayerMovement {
         entity,
-        position,
-        look,
-        on_ground: on_ground.map(ClientOnGround),
+        input: MovementInput::Move {
+            position,
+            look,
+            on_ground: on_ground.map(ClientOnGround),
+        },
     });
+}
+
+enum MovementInput {
+    Move {
+        position: Option<DVec3>,
+        look: Option<Rotation>,
+        on_ground: Option<ClientOnGround>,
+    },
+    TickEnd,
 }
 
 #[derive(Message)]
 pub struct PlayerMovement {
     entity: Entity,
-    position: Option<DVec3>,
-    look: Option<Rotation>,
-    on_ground: Option<ClientOnGround>,
+    input: MovementInput,
 }
 
 fn process_movement(
@@ -208,6 +248,8 @@ fn process_movement(
             Mut<TeleportSync>,
             Mut<Transform>,
             Mut<ClientOnGround>,
+            Option<&mut LastMove>,
+            Option<&mut PlayerFileState>,
         ),
         Without<UnloadedClient>,
     >,
@@ -215,12 +257,34 @@ fn process_movement(
     mut packets: MessageWriter<OutboundPlayerPacket>,
 ) {
     for movement in reader.read() {
-        let Ok((owner, mut state, mut transform, mut on_ground)) = query.get_mut(movement.entity)
+        let Ok((owner, mut state, mut transform, mut on_ground, last_move, file_state)) =
+            query.get_mut(movement.entity)
         else {
             continue;
         };
+        let (position, look, reported_ground) = match movement.input {
+            MovementInput::TickEnd => {
+                if let Some(mut last_move) = last_move {
+                    let next = if last_move.moved_this_tick {
+                        LastMove {
+                            horizontal_sq: last_move.horizontal_sq,
+                            moved_this_tick: false,
+                        }
+                    } else {
+                        LastMove::default()
+                    };
+                    last_move.set_if_neq(next);
+                }
+                continue;
+            }
+            MovementInput::Move {
+                position,
+                look,
+                on_ground,
+            } => (position, look, on_ground),
+        };
         if state.pending().is_some() {
-            if let Some(look) = movement.look {
+            if let Some(look) = look {
                 let in_sync = state.diverged_from(*transform).is_none();
                 transform.set_if_neq(transform.with_rotation(look));
                 if in_sync {
@@ -234,14 +298,38 @@ fn process_movement(
             }
             continue;
         }
-        if let Some(position) = movement.position {
-            transform.set_if_neq(transform.with_translation(reachable(position)));
+        let previous = transform.translation;
+        let mut delta = DVec3::ZERO;
+        if let Some(position) = position {
+            let next = reachable(position);
+            delta = next - previous;
+            transform.set_if_neq(transform.with_translation(next));
+            if let Some(mut last_move) = last_move {
+                last_move.set_if_neq(LastMove {
+                    horizontal_sq: delta.x * delta.x + delta.z * delta.z,
+                    moved_this_tick: true,
+                });
+            }
         }
-        if let Some(look) = movement.look {
+        if let Some(look) = look {
             transform.set_if_neq(transform.with_rotation(look));
         }
-        if let Some(reported) = movement.on_ground {
+        let grounded = reported_ground.map_or(on_ground.0, |reported| reported.0);
+        if let Some(reported) = reported_ground {
             on_ground.set_if_neq(reported);
+        }
+        if let Some(mut file_state) = file_state {
+            let current_fall = file_state.fall_distance;
+            let next_fall = if grounded {
+                0.0
+            } else if position.is_some() && delta.y < 0.0 {
+                current_fall - delta.y
+            } else {
+                current_fall
+            };
+            if next_fall != current_fall {
+                file_state.fall_distance = next_fall;
+            }
         }
         state.client_moved_to(*transform);
     }
@@ -313,14 +401,19 @@ fn invalid_movement(owner: &Owner) -> OutboundPlayerPacket {
 
 fn handle_accept_teleportation(
     event: On<Received<ServerboundAcceptTeleportation>>,
-    mut players: Query<(&Owner, &mut TeleportSync, Mut<Transform>)>,
+    mut players: Query<(
+        &Owner,
+        &mut TeleportSync,
+        Mut<Transform>,
+        Option<&mut LastMove>,
+    )>,
     time: Res<GameTime>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
 ) {
     let Some(accept) = event.packet() else {
         return;
     };
-    let Ok((owner, mut state, mut transform)) = players.get_mut(event.entity) else {
+    let Ok((owner, mut state, mut transform, last_move)) = players.get_mut(event.entity) else {
         return;
     };
     let position: DVec3 = accept.position.into();
@@ -344,6 +437,9 @@ fn handle_accept_teleportation(
         }
         AcceptOutcome::Confirmed => {
             transform.set_if_neq(transform.with_rotation(look));
+            if let Some(mut last_move) = last_move {
+                last_move.set_if_neq(LastMove::default());
+            }
         }
         AcceptOutcome::Ignored => {}
     }
@@ -412,9 +508,11 @@ mod tests {
     fn movement(entity: Entity, position: DVec3) -> PlayerMovement {
         PlayerMovement {
             entity,
-            position: Some(position),
-            look: None,
-            on_ground: None,
+            input: MovementInput::Move {
+                position: Some(position),
+                look: None,
+                on_ground: None,
+            },
         }
     }
 
@@ -456,9 +554,11 @@ mod tests {
             let look = Rotation::new(90.0, -30.0);
             world.write_message(PlayerMovement {
                 entity: player,
-                position: Some(DVec3::new(9.0, 64.0, 0.0)),
-                look: Some(look),
-                on_ground: None,
+                input: MovementInput::Move {
+                    position: Some(DVec3::new(9.0, 64.0, 0.0)),
+                    look: Some(look),
+                    on_ground: None,
+                },
             });
 
             world.run_system_once(process_movement).unwrap();
@@ -794,6 +894,89 @@ mod tests {
             reported,
             [true, true, false, true, false, false],
             "BRK-PRG-002"
+        );
+    }
+
+    #[test]
+    fn last_move_and_fall_distance_track_accepted_moves_and_tick_end() {
+        use mcrs_minecraft_protocol::Encode;
+        use mcrs_minecraft_protocol_serverbound::MoveFlags;
+
+        let mut world = movement_world();
+        world.add_observer(handle_move_pos);
+        world.add_observer(handle_client_tick_end);
+        let player = world
+            .spawn((
+                Owner(PlayerSession(1)),
+                Transform::default().with_translation(DVec3::new(0.0, 10.0, 0.0)),
+                TeleportSync::default(),
+                ClientOnGround(false),
+                LastMove::default(),
+                PlayerFileState::default(),
+            ))
+            .id();
+
+        let send_pos = |world: &mut World, pos: DVec3, on_ground: bool| {
+            let mut body = Vec::new();
+            ServerboundMovePlayerPos {
+                position: pos.into(),
+                flags: MoveFlags::new().with_on_ground(on_ground),
+            }
+            .encode(&mut body)
+            .unwrap();
+            world.trigger(Received::<ServerboundMovePlayerPos>::new(
+                player,
+                body.into(),
+            ));
+            world.run_system_once(process_movement).unwrap();
+            world.resource_mut::<Messages<PlayerMovement>>().clear();
+        };
+        let send_tick_end = |world: &mut World| {
+            world.trigger(Received::<ServerboundClientTickEnd>::new(
+                player,
+                Vec::new().into(),
+            ));
+            world.run_system_once(process_movement).unwrap();
+            world.resource_mut::<Messages<PlayerMovement>>().clear();
+        };
+
+        send_pos(&mut world, DVec3::new(0.3, 8.5, 0.4), false);
+        assert!(
+            (world
+                .get::<LastMove>(player)
+                .unwrap()
+                .horizontal_distance_sq()
+                - 0.25)
+                .abs()
+                < 1.0e-9
+        );
+        assert!((world.get::<PlayerFileState>(player).unwrap().fall_distance - 1.5).abs() < 1.0e-9);
+
+        send_tick_end(&mut world);
+        assert!(
+            (world
+                .get::<LastMove>(player)
+                .unwrap()
+                .horizontal_distance_sq()
+                - 0.25)
+                .abs()
+                < 1.0e-9,
+            "tick end keeps movement from a tick that had a move packet"
+        );
+        send_tick_end(&mut world);
+        assert_eq!(
+            world
+                .get::<LastMove>(player)
+                .unwrap()
+                .horizontal_distance_sq(),
+            0.0,
+            "tick end clears movement when no move packet arrived"
+        );
+
+        send_pos(&mut world, DVec3::new(0.3, 8.0, 0.4), true);
+        assert_eq!(
+            world.get::<PlayerFileState>(player).unwrap().fall_distance,
+            0.0
         );
     }
 }

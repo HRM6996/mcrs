@@ -1,7 +1,7 @@
 use bevy_ecs::{
     change_detection::DetectChanges, change_detection::DetectChangesMut, change_detection::Ref,
-    message::MessageWriter, observer::On, query::Has, query::With, system::Query, system::Res,
-    system::ResMut,
+    entity::Entity, message::MessageWriter, observer::On, query::Has, query::With, system::Query,
+    system::Res, system::ResMut,
 };
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
@@ -9,7 +9,7 @@ use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_damage::{DamageSource, Hit, Knockback};
 use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
-use mcrs_minecraft_engine_damage::{Dying, HitTarget, PendingHits};
+use mcrs_minecraft_engine_damage::{Dying, Health, HitTarget, PendingHits};
 use mcrs_minecraft_engine_dimension::GameRules;
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_entity_motion::Body;
@@ -17,20 +17,26 @@ use mcrs_minecraft_engine_entity_motion::motion_row;
 use mcrs_minecraft_engine_entity_motion_replication::NetworkIds;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_engine_player_state::{PlayerBody, PlayerSprinting, UnloadedClient};
+use mcrs_minecraft_engine_player_state::{
+    ClientOnGround, LastMove, PlayerBody, PlayerFileState, PlayerSprinting, UnloadedClient,
+};
 use mcrs_minecraft_engine_session::Owner;
+use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_data_key::{damage_type_keys::PLAYER_ATTACK, registry_keys::DAMAGE_TYPE};
 use mcrs_minecraft_entity_key::{Cause, EntityUuid, WriterKey};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
+use mcrs_minecraft_item_key::{item_keys::Item, item_tag_keys::SWORDS};
+use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundAttack;
 use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_text::Text;
 
-use crate::attack_knockback::{AttackKnockback, AttackKnockbacks};
+use crate::attack_knockback::{AttackKnockback, AttackKnockbacks, SweepAttack};
 use crate::birth_tick::birth_tick;
 use crate::ignores_attacks::ignores_attacks;
 use crate::{attack_amount, in_attack_reach};
@@ -38,6 +44,16 @@ use crate::{attack_amount, in_attack_reach};
 const FULL_STRENGTH: f32 = 0.9;
 const HALF_TICK: f32 = 0.5;
 const SPRINT_KNOCKBACK: f32 = 0.5;
+const CRITICAL_MULTIPLIER: f32 = 1.5;
+const SWEEP_SPEED_SCALE: f32 = 2.5;
+
+type AttackerMotion<'w> = (
+    Option<&'w ClientOnGround>,
+    Option<&'w LastMove>,
+    Option<&'w PlayerFileState>,
+    Option<&'w Slots>,
+    Option<&'w Selected>,
+);
 
 type Attackers<'w, 's> = Query<
     'w,
@@ -51,6 +67,7 @@ type Attackers<'w, 's> = Query<
         &'static Transform,
         PlayerBody,
         Ref<'static, PlayerSprinting>,
+        AttackerMotion<'static>,
         Has<Dying>,
         Has<UnloadedClient>,
     ),
@@ -76,6 +93,7 @@ type OtherTargets<'w, 's> = Query<
         &'static EntityType,
         &'static Body,
         Has<Dying>,
+        Has<Health>,
     ),
 >;
 
@@ -91,6 +109,7 @@ struct Target {
     hit: HitTarget,
     kind: EntityType,
     alive: bool,
+    living: bool,
     bounds: Aabb,
 }
 
@@ -125,10 +144,11 @@ fn find_target(
             },
             kind: EntityType::Player,
             alive: !dying,
+            living: true,
             bounds: Aabb::of_body(transform.translation, dimensions.width, dimensions.height),
         });
     }
-    let (&key, &kind, body, dying) = others.get(entity).ok()?;
+    let (&key, &kind, body, dying, living) = others.get(entity).ok()?;
     let row = motion_row(kind)?;
     Some(Target {
         hit: HitTarget {
@@ -138,6 +158,7 @@ fn find_target(
         },
         kind,
         alive: !dying,
+        living,
         bounds: Aabb::of_body(
             body.state().position,
             row.dimensions.width,
@@ -170,11 +191,142 @@ fn attack_source(
     Some(source)
 }
 
+fn holds_sword(
+    registries: Option<&CurrentRegistries>,
+    slots: Option<&Slots>,
+    selected: Option<&Selected>,
+    kinds: &Query<&Kind>,
+) -> bool {
+    let (Some(registries), Some(slots)) = (registries, slots) else {
+        return false;
+    };
+    let Some(stack) = slots.get(usize::from(selected.map_or(0, |slot| slot.0))) else {
+        return false;
+    };
+    let Ok(kind) = kinds.get(stack) else {
+        return false;
+    };
+    let Some(item_count) = registries.entries::<Item>().map(|entries| entries.len()) else {
+        return false;
+    };
+    let Some(id) = Id::<Item>::checked(kind.0, item_count) else {
+        return false;
+    };
+    registries
+        .tags::<Item>()
+        .and_then(|tags| tags.id(SWORDS).map(|tag| tags.contains(tag, id)))
+        .unwrap_or(false)
+}
+
+struct AttackMotion<'a> {
+    attributes: &'a AttributeInstances,
+    on_ground: Option<&'a ClientOnGround>,
+    last_move: Option<&'a LastMove>,
+    file_state: Option<&'a PlayerFileState>,
+    slots: Option<&'a Slots>,
+    selected: Option<&'a Selected>,
+    sprinting: bool,
+    full_strength: bool,
+}
+
+fn can_sweep(
+    motion: &AttackMotion<'_>,
+    registries: Option<&CurrentRegistries>,
+    kinds: &Query<&Kind>,
+    critical: bool,
+) -> bool {
+    let grounded = motion.on_ground.is_some_and(|ground| ground.0);
+    let sprint_attack = motion.sprinting && motion.full_strength;
+    let move_speed = motion
+        .attributes
+        .value(Attribute::MovementSpeed)
+        .unwrap_or(0.0) as f32;
+    let max_move = f64::from(move_speed * SWEEP_SPEED_SCALE);
+    let slow_enough = motion
+        .last_move
+        .copied()
+        .map_or(0.0, LastMove::horizontal_distance_sq)
+        < max_move * max_move;
+    motion.full_strength
+        && !critical
+        && !sprint_attack
+        && grounded
+        && slow_enough
+        && holds_sword(registries, motion.slots, motion.selected, kinds)
+}
+
+struct AttackRequest<'a> {
+    attacker: Entity,
+    uuid: EntityUuid,
+    target: Target,
+    source: DamageSource,
+    transform: &'a Transform,
+    mode: GameMode,
+    sprint_changed: bevy_ecs::change_detection::Tick,
+    base_amount: f32,
+    strength: f32,
+}
+
+fn queue_attack(
+    request: &AttackRequest<'_>,
+    motion: &AttackMotion<'_>,
+    registries: Option<&CurrentRegistries>,
+    kinds: &Query<&Kind>,
+    pending: &mut PendingHits,
+    knockbacks: &mut AttackKnockbacks,
+) {
+    let grounded = motion.on_ground.is_some_and(|ground| ground.0);
+    let falling = motion
+        .file_state
+        .is_some_and(|state| state.fall_distance > 0.0);
+    let critical =
+        motion.full_strength && falling && !grounded && !motion.sprinting && request.target.living;
+    let amount = if critical {
+        request.base_amount * CRITICAL_MULTIPLIER
+    } else {
+        request.base_amount
+    };
+    let sprint_attack = motion.sprinting && motion.full_strength;
+    let sweep = can_sweep(motion, registries, kinds, critical).then(|| {
+        let ratio = motion
+            .attributes
+            .value(Attribute::SweepingDamageRatio)
+            .unwrap_or(0.0) as f32;
+        SweepAttack {
+            amount: (1.0 + ratio * request.base_amount) * request.strength,
+            source: request.source,
+            target_bounds: request.target.bounds,
+            attacker_pos: request.transform.translation,
+            yaw: request.transform.rotation.yaw(),
+        }
+    });
+    pending.push(
+        request.target.hit,
+        WriterKey::Entity { key: request.uuid },
+        Hit::new(amount, request.source),
+        None,
+    );
+    knockbacks.0.push(AttackKnockback {
+        attacker: request.attacker,
+        attacker_uuid: request.uuid,
+        target: request.target.hit.entity,
+        knockback: Knockback {
+            strength: attack_knockback(motion.attributes, sprint_attack),
+            yaw: request.transform.rotation.yaw(),
+            position: request.transform.translation,
+        },
+        sprint_changed: request.sprint_changed,
+        sweep,
+        add_exhaustion: !Abilities::new(request.mode).invulnerable,
+    });
+}
+
 pub(crate) fn on_attack(
     received: On<Received<ServerboundAttack>>,
     mut attackers: Attackers,
     players: PlayerTargets,
     others: OtherTargets,
+    kinds: Query<&Kind>,
     ids: Option<Res<NetworkIds>>,
     rules: Option<Res<GameRules>>,
     registries: Option<Res<CurrentRegistries>>,
@@ -196,6 +348,7 @@ pub(crate) fn on_attack(
         transform,
         body,
         sprinting,
+        (on_ground, last_move, file_state, slots, selected),
         dying,
         unloaded,
     )) = attackers.get_mut(attacker)
@@ -247,30 +400,39 @@ pub(crate) fn on_attack(
         return;
     };
     let strength = previous.strength(now, speed, HALF_TICK);
-    let Some(amount) = attack_amount(damage, strength) else {
+    let Some(base_amount) = attack_amount(damage, strength) else {
         return;
     };
     let Some(source) = attack_source(registries.as_deref(), *uuid, mode.0) else {
         return;
     };
-    pending.push(
-        target.hit,
-        WriterKey::Entity { key: *uuid },
-        Hit::new(amount, source),
-        None,
-    );
-    knockbacks.0.push(AttackKnockback {
+    let motion = AttackMotion {
+        attributes,
+        on_ground,
+        last_move,
+        file_state,
+        slots,
+        selected,
+        sprinting: sprinting.is_sprinting(),
+        full_strength: strength > FULL_STRENGTH,
+    };
+    let request = AttackRequest {
         attacker,
-        attacker_uuid: *uuid,
-        target: target.hit.entity,
-        knockback: Knockback {
-            strength: attack_knockback(
-                attributes,
-                sprinting.is_sprinting() && strength > FULL_STRENGTH,
-            ),
-            yaw: transform.rotation.yaw(),
-            position: transform.translation,
-        },
+        uuid: *uuid,
+        target,
+        source,
+        transform,
+        mode: mode.0,
         sprint_changed: sprinting.last_changed(),
-    });
+        base_amount,
+        strength,
+    };
+    queue_attack(
+        &request,
+        &motion,
+        registries.as_deref(),
+        &kinds,
+        &mut pending,
+        &mut knockbacks,
+    );
 }
