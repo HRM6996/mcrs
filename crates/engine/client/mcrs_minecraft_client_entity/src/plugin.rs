@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
 use mcrs_minecraft_client_session::{SessionSet, WorldTickPlugin, session_boundary};
+use mcrs_minecraft_engine_entity::Riding;
 use mcrs_minecraft_engine_entity_motion::{Body, BodyRequestPlugin, ViewerMotionPlugin};
 use mcrs_minecraft_engine_entity_motion_state::BodySet;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
@@ -15,7 +16,9 @@ use mcrs_minecraft_server_ticking::WorldTicks;
 use crate::fuse::burn_fuses;
 use crate::network_entities::{NetworkEntities, clear_network_entities};
 use crate::orb_interpolation::step_orb_turns;
+use crate::passengers::stop_passengers;
 use crate::receive::{self, EntityDamaged, sync_scale};
+use crate::remembered_vehicle::RememberedVehicle;
 use crate::remove_spent_entities::remove_spent_entities;
 use crate::simulated_step::{ViewerBlocks, stir_changed_blocks, tiles_stirred};
 use crate::tracked_velocity::tick_velocities;
@@ -39,6 +42,7 @@ impl Plugin for ClientEntityPlugin {
         }
         app.add_message::<ConnectionEnded>()
             .init_resource::<NetworkEntities>()
+            .init_resource::<RememberedVehicle>()
             .add_message::<ColumnChange>()
             .add_message::<EntityDamaged>()
             .add_plugins(EntityTickPlugin::<ColumnStore>::default())
@@ -53,6 +57,9 @@ impl Plugin for ClientEntityPlugin {
                     stir_changed_blocks
                         .run_if(on_message::<ColumnChange>.or_else(tiles_stirred))
                         .before(MotionPass),
+                    stop_passengers
+                        .after(tick_velocities)
+                        .run_if(any_with_component::<Riding>),
                     step_orb_turns.after(ClientEntityTick).before(MotionPass),
                     (burn_fuses, remove_spent_entities)
                         .chain()

@@ -3,6 +3,7 @@ use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_player::apply_entity_data;
 use mcrs_minecraft_client_session::{ControlledPlayer, InSession, JoinedGame};
+use mcrs_minecraft_engine_entity::Passengers;
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyWrite};
 use mcrs_minecraft_engine_mob_attributes::{
     AttributeChanged, AttributeEdit, Attributes, spawn_attributes,
@@ -30,8 +31,9 @@ use crate::add_entity_data::AddEntityData;
 use crate::fuse::{FUSE_INDEX, Fuse};
 use crate::item_entity_stack::{ITEM_STACK_INDEX, ItemEntityStack};
 use crate::network_entities::NetworkEntities;
-use crate::passengers::on_set_passengers;
+use crate::passengers::{on_set_passengers, remember_carried_player};
 use crate::receive_movement;
+use crate::remembered_vehicle::RememberedVehicle;
 use crate::tracked_velocity::TrackedVelocity;
 use mcrs_minecraft_engine_entity_motion::{Body, LifelessStart, OrbTarget, spawn_body};
 
@@ -65,11 +67,13 @@ pub(crate) fn add_observers(app: &mut bevy_app::App) {
 fn on_add_entity(
     event: On<Received<ClientboundAddEntity>>,
     mut entities: ResMut<NetworkEntities>,
+    mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
         return;
     };
+    remembered.forget_id(packet.id.0);
     let client = ClientEntity {
         network_id: packet.id.0,
         uuid: packet.uuid,
@@ -147,6 +151,9 @@ fn on_add_entity(
 fn on_remove_entities(
     event: On<Received<ClientboundRemoveEntities>>,
     mut entities: ResMut<NetworkEntities>,
+    vehicles: Query<&Passengers>,
+    own_player: Query<Entity, With<ControlledPlayer>>,
+    mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
@@ -154,6 +161,7 @@ fn on_remove_entities(
     };
     for id in packet.entity_ids {
         if let Some(entity) = entities.remove(id.0) {
+            remember_carried_player(entity, id.0, &vehicles, &own_player, &mut remembered);
             commands.entity(entity).despawn();
         }
     }

@@ -7,6 +7,7 @@ mod passengers;
 mod plugin;
 mod receive;
 mod receive_movement;
+mod remembered_vehicle;
 mod remove_spent_entities;
 mod simulated_step;
 mod tracked_velocity;

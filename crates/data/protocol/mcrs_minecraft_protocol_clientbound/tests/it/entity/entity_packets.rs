@@ -219,6 +219,19 @@ fn passengers_round_trip() {
 }
 
 #[test]
+fn a_bad_passenger_count_is_a_decode_error() {
+    let cases: [(&str, &[u8]); 3] = [
+        ("negative count", &[12, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]),
+        ("count above the bytes left", &[12, 3, 13, 14]),
+        ("missing vehicle", &[]),
+    ];
+    for (name, bytes) in cases {
+        let mut r = bytes;
+        assert!(ClientboundSetPassengers::decode(&mut r).is_err(), "{name}");
+    }
+}
+
+#[test]
 fn attributes_round_trip_with_modifiers() {
     let packet = ClientboundUpdateAttributes {
         entity_id: VarInt(5),

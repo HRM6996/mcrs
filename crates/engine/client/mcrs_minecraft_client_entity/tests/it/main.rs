@@ -2,6 +2,7 @@
 mod attributes;
 mod moving_entities;
 mod packets;
+mod passengers;
 mod pig_walk;
 mod replay;
 mod simulated_step;
