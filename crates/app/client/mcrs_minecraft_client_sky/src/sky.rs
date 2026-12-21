@@ -257,7 +257,8 @@ struct SkyView {
     drift: f32,
 }
 
-fn clear_sky(mut commands: Commands) {
+fn clear_sky(mut rain_fog: ResMut<RainFogFactor>, mut commands: Commands) {
+    rain_fog.set_if_neq(RainFogFactor::default());
     commands.remove_resource::<SkyEnvironment>();
     commands.remove_resource::<SkyFrame>();
 }
