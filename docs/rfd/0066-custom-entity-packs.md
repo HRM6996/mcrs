@@ -1,26 +1,27 @@
 # RFD 66: Custom entity packs, resource-pack loading and `data`/`rules` CPU pose
 
 - Authors: HRM6996
-- State: prediscussion
-- Labels: render, entity, client
+- State: discussion
+- Labels: crate, render, client
 
 This RFD proposes how `mcrs` opens its Bedrock entity and Molang pipeline to external clients and
-servers without adding a second loader, a second variable model or a parallel renderer. It answers
-the seven points raised when issue #1403 was accepted as RFD 66.
+servers without adding a second loader, a second host-input model or a parallel renderer. It
+addresses the requirements listed on issue #1403 and the review comments on this pull request.
 
 Layer names in this RFD follow the directories under `crates/` and the ranks of
 `xtask/src/layer_dependencies.rs` (`base` = 0, `wire` = 1, `network` = 2, `data` = 3, `rules` = 4,
 `engine` and `render` = 5, `vanilla` = 6, `app` = 7). In #1403, "layer 4" refers to the
 `data`/`rules` layer below `engine` and `render`.
 
-Where a sentence records guidance already stated by the maintainer on #1403, the text marks it
-**Settled in #1403**. Every other design choice is **Proposed** for determination before this RFD
-moves to `published`.
+Where a sentence records a requirement from the maintainer's comment on #1403, the text marks it
+**Required in #1403**. Every other design choice is **Proposed** for determination in the review of
+this pull request before the RFD moves to `published`.
 
 Related work: #1403 (this RFD), #1109 (render boundary and WGSL-derived layout refactor), #1234
 (llvmpipe 128 MiB storage-buffer limit), #1296 (per-entity hide and player skin pixels), #1300
-(overlay resource packs), `docs/molang.md`, `docs/entity-render.md`, `docs/entity-render-budget.md`,
-and RFD 51 (`docs/rfd/0051-crate-boundaries.md`).
+(prerequisite: overlay resource packs with directory merging), `docs/molang.md`,
+`docs/entity-render.md`, `docs/entity-render-budget.md`, RFD 2
+(`docs/rfd/0002-mission-principles-values.md`), and RFD 51 (`docs/rfd/0051-crate-boundaries.md`).
 
 ## Problem
 
@@ -36,8 +37,8 @@ prevent external clients and servers from using it:
 3. **Render-only CPU geometry, animation and locators.** `mcrs_minecraft_entity_model`,
    `mcrs_minecraft_entity_geometry` and `mcrs_minecraft_entity_animation` sit under
    `crates/render/entity/`, even though they depend on neither Bevy nor `wgpu`. Servers cannot link
-   them to compute posed bone transforms or Bedrock `locators` for ballistics, seats or hit
-   detection.
+   them to compute posed attachment points (Bedrock `locators`) or posed cube geometry for
+   ballistics, seats or hit detection.
 4. **GPU table, cap and boundary walls.** Static `models`, `bones` and `variants` tables sit in
    64 KiB `var<uniform>` bindings; `cutout` allocates dense
    `textures * (cuboids + 2 * explicit_faces)` bytes; `fitting_capacities` scales `bone_matrices`
@@ -60,19 +61,22 @@ Each group states whether it is **read from source**, **measured from an externa
 
 | Fact | Source |
 |---|---|
-| `EntityPack::repository()` embeds **12** JSON files (3 each in `entity/`, `animations/`, `geometry/`, `render_controllers/`); `build.rs` uses non-recursive `read_dir` and skips `geometry/block/` (20 files), matching `entity_pack.rs:51` | `crates/render/entity/mcrs_minecraft_entity_library/build.rs:23-32`, `src/entity_pack.rs:51` |
-| `assets/mcrs/entity` is already bundled into `web_assets.bin` for `wasm32` builds, and `ResourceSet::load` already reads `mcrs/entity/geometry` from `AssetSourceId::Default` for `BlockEntityModels` | `crates/app/mcrs_minecraft_client/build.rs:16`, `crates/render/model/mcrs_minecraft_resource_set/src/block_entity_model.rs:19` |
-| `ResourceSet::load` reads `"vanilla"` (`AssetSourceId::from("vanilla")`) through `mcrs_minecraft_client_jar::is_resource` (8 folders: `equipment`, `blockstates`, `models`, `textures`, `items`, `atlases`, `font`, `lang`), and separately reads only the 3-entry `BLOCK_ENTITY_DIRECTORIES` list from `AssetSourceId::Default` | `crates/render/model/mcrs_minecraft_resource_set/src/resource_set.rs:18,67-84`, `crates/data/registry/mcrs_minecraft_client_jar/src/resource.rs:1-41` |
-| `PackLayers` lives in `crates/engine/core/mcrs_minecraft_assets/` (`Layer::Engine`) and passes `read_directory` and `is_directory` straight through to `self.inner` without merging overlay directories | `crates/engine/core/mcrs_minecraft_assets/src/packs.rs:227-236` |
-| `PackFiles::add_file` rejects duplicate paths with `Err(PackError::Duplicate)` | `crates/data/registry/mcrs_minecraft_resource_pack/src/pack_files.rs:11-19` |
-| `EntityAssets.kinds` is `HashMap<EntityType, usize>`, `EntityPack::repository()` is called at line 118, and `pub(crate) fn add_pack` is at line 142; `EntityAssets.variants` and `box_size` also still consult `EntityType` | `crates/render/entity/mcrs_minecraft_entity_view/src/entity_assets.rs:31-32,58,118,142`, `entity_library.rs:334-350` |
-| `SKIN_SLOTS = 256` 64×64 skin slots are appended after pack textures; `texture_identifier` maps bare paths to `minecraft:`; `EntityLibrary::build` silently drops definitions past `MAX_DEFINITIONS = 16` and textures past `MAX_ARRAYS = 8` with only a diagnostic warning | `entity_assets.rs:22,83-89,148`, `entity_library.rs:118-134,285-298` |
-| `VariableLayout` (`layout.rs:31-36`, `impl` 43–104) and `Variables` (`subject.rs:7-71`) implement the dense `f32`/`bits` column with an `is_set` flag per slot and **no dirty tracking**; `lowering.rs:1196` auto-declares read-only `variable.*` references seen during `Rig::compile` (not variables used only in render controllers); `EntityAnimation::variables()` returns `&Variables` only | `crates/base/math/mcrs_molang/src/layout.rs:31-104`, `lowering.rs:1196`, `crates/base/math/mcrs_molang_vm/src/subject.rs:7-71`, `entity_animation.rs:69,85,103-106`, `rig.rs:62,156` |
-| `records.rs:68,92` defines `INPUT_VALUES = 32` and `InputRecord = 160 B`, whereas `docs/molang.md:356` and `docs/entity-render.md:216,220` still document 16 slots and 96 B | `crates/render/entity/mcrs_minecraft_entity_library/src/records.rs:68,92` |
-| Bedrock `locators` are already parsed and baked into `BakedLocator { name, bone, position, rotation, ignore_inherited_scale }`; `PoseBinding::model_transforms` computes CPU model-space bone `Affine3A` transforms | `crates/render/entity/mcrs_minecraft_entity_geometry/src/geometry.rs:118,132-134,141,299-323`, `crates/render/entity/mcrs_minecraft_entity_animation/src/pose_binding.rs:50-76` |
-| `EntityPack::load` (in `mcrs_minecraft_entity_library/src/entity_pack.rs`) compiles `RenderControllers` from `mcrs_minecraft_render_controller` (`crates/render/world/`, `Layer::Render`), which depends on `mcrs_minecraft_entity_animation`, `pack_file`, `molang`, `molang_vm` (zero GPU/Bevy deps) | `crates/render/world/mcrs_minecraft_render_controller/Cargo.toml` |
-| `crates/base/`, `crates/data/`, and `crates/rules/` have **zero** normal dependencies on `bytemuck` (`mcrs_molang_gpu` uses `bytemuck` only under `[dev-dependencies]`) | `git grep -n bytemuck crates/base crates/data crates/rules` |
-| `xtask/src/layer_dependencies.rs:46-53` forbids any layer except `Render` and `App` from depending on `Render`, and forbids `Render` from depending on `Network` or `Engine`; `xtask/src/checks.rs:97-100` lists `entity_animation`, `entity_geometry`, `entity_gpu`, `entity_model` in `NO_BEVY_OUTSIDE_LAYERS` | `xtask/src/layer_dependencies.rs:46-53`, `xtask/src/checks.rs:97-100` |
+| `EntityPack::repository()` embeds 12 JSON files (3 each in `entity/`, `animations/`, `geometry/`, `render_controllers/`); `build.rs` uses non-recursive `read_dir` and skips `geometry/block/` (20 files), matching `entity_pack.rs` | `crates/render/entity/mcrs_minecraft_entity_library/build.rs`, `src/entity_pack.rs` |
+| `assets/mcrs/entity` is already bundled into `web_assets.bin` for `wasm32` builds, and `ResourceSet::load` already reads `mcrs/entity/geometry` from `AssetSourceId::Default` for `BlockEntityModels` | `crates/app/mcrs_minecraft_client/build.rs`, `crates/render/model/mcrs_minecraft_resource_set/src/block_entity_model.rs` |
+| `ResourceSet::load` reads `"vanilla"` (`AssetSourceId::from("vanilla")`) through `mcrs_minecraft_client_jar::is_resource` (8 folders: `equipment`, `blockstates`, `models`, `textures`, `items`, `atlases`, `font`, `lang`), and separately reads only the 3-entry `BLOCK_ENTITY_DIRECTORIES` list from `AssetSourceId::Default` | `crates/render/model/mcrs_minecraft_resource_set/src/resource_set.rs`, `crates/data/registry/mcrs_minecraft_client_jar/src/resource.rs` |
+| `PackLayers` lives in `crates/engine/core/mcrs_minecraft_assets/` (`Layer::Engine`) and passes `read_directory` and `is_directory` straight through to `self.inner` without merging overlay directories | `crates/engine/core/mcrs_minecraft_assets/src/packs.rs` |
+| `PackFiles::add_file` rejects duplicate paths with `Err(PackError::Duplicate)` | `crates/data/registry/mcrs_minecraft_resource_pack/src/pack_files.rs` |
+| `EntityAssets.kinds` is `HashMap<EntityType, usize>`, `EntityPack::repository()` is called inside `EntityAssets::build`, and `add_pack` is `pub(crate)`; `EntityAssets.variants` and `box_size` also still consult `EntityType` | `crates/render/entity/mcrs_minecraft_entity_view/src/entity_assets.rs`, `crates/render/entity/mcrs_minecraft_entity_library/src/entity_library.rs` |
+| `SKIN_SLOTS = 256` 64×64 skin slots are appended after pack textures; `texture_identifier` maps bare paths to `minecraft:`; `EntityLibrary::build` drops definitions past `MAX_DEFINITIONS = 16` and textures past `MAX_ARRAYS = 8` with only a diagnostic warning | `entity_assets.rs`, `entity_library.rs` |
+| `VariableLayout` and `Variables` implement the dense `f32`/`bits` column with an `is_set` flag per slot and no dirty tracking; `lowering.rs` auto-declares read-only `variable.*` references seen during `Rig::compile` (not variables used only in render controllers); `EntityAnimation::variables()` returns `&Variables` only | `crates/base/math/mcrs_molang/src/layout.rs`, `src/lowering.rs`, `crates/base/math/mcrs_molang_vm/src/subject.rs`, `crates/render/entity/mcrs_minecraft_entity_animation/src/entity_animation.rs`, `src/rig.rs` |
+| `mcrs_molang` supports a custom `QueryHost` with per-property return types and comparison checks (used by `query.block_state` in `BlockQueries`), `Arguments::Literals(1)` with numeric `LiteralKey::Number` (used by `head_x_rotation` / `head_y_rotation` in `EntityQuery`), and `Arguments::Literals(2)` with `LiteralKey::String` (used by `query.equipment_texture`); `docs/spec/molang-queries.md` already lists `query.property` returning `number or string` | `crates/base/math/mcrs_molang/src/query.rs`, `crates/data/block/mcrs_minecraft_block/src/state_condition.rs`, `crates/render/entity/mcrs_minecraft_entity_animation/src/entity_query.rs`, `crates/render/world/mcrs_minecraft_render_controller/src/render_controllers.rs`, `docs/spec/molang-queries.md` |
+| `records.rs` defines `INPUT_VALUES = 32` and `InputRecord = 160 B`, whereas `docs/molang.md` and `docs/entity-render.md` still document 16 slots and 96 B | `crates/render/entity/mcrs_minecraft_entity_library/src/records.rs`, `docs/molang.md`, `docs/entity-render.md` |
+| `mcrs_minecraft_entity_model` holds 4 pure-geometry files (`lib.rs`, `baked_geometry.rs`, `face.rs`, `space.rs`) and 2 GPU render-format files (`gpu_record.rs`, `cuboid_records.rs`) that depend on `bytemuck` | `crates/render/entity/mcrs_minecraft_entity_model/src/` |
+| Bedrock `locators` are already parsed and baked into `BakedLocator { name, bone, position, rotation, ignore_inherited_scale }`; `PoseBinding::model_transforms` computes CPU model-space bone `Affine3A` transforms | `crates/render/entity/mcrs_minecraft_entity_geometry/src/geometry.rs`, `crates/render/entity/mcrs_minecraft_entity_animation/src/pose_binding.rs` |
+| `EntityPack::load` compiles `RenderControllers` from `mcrs_minecraft_render_controller` (`crates/render/world/`, `Layer::Render`), which depends on `mcrs_minecraft_entity_animation`, `pack_file`, `molang`, and `molang_vm` (zero GPU or Bevy deps) | `crates/render/entity/mcrs_minecraft_entity_library/src/entity_pack.rs`, `crates/render/world/mcrs_minecraft_render_controller/Cargo.toml` |
+| `crates/base/`, `crates/data/`, and `crates/rules/` have zero normal dependencies on `bytemuck` (`mcrs_molang_gpu` uses `bytemuck` only under `[dev-dependencies]`) | `git grep -n bytemuck crates/base crates/data crates/rules` |
+| `xtask/src/layer_dependencies.rs` forbids any layer except `Render` and `App` from depending on `Render`, and forbids `Render` from depending on `Network` or `Engine`; `xtask/src/checks.rs` lists `entity_animation`, `entity_geometry`, `entity_gpu`, and `entity_model` in `NO_BEVY_OUTSIDE_LAYERS` | `xtask/src/layer_dependencies.rs`, `xtask/src/checks.rs` |
+| `crates/profiles.json` already defines the `kernel-caller` profile (refusing `bevy*`, `wgpu`, `tokio`), which currently covers `mcrs_minecraft_entity_library` | `crates/profiles.json` |
 
 ### Crate entry counts and normal dependencies (read from source and `cargo tree`)
 
@@ -82,12 +86,12 @@ dependencies come from each crate's `Cargo.toml`. None of these three crates dep
 
 | Crate | Current path | `src/` entries | Normal dependencies | Direct workspace consumers (normal) |
 |---|---|---:|---|---|
-| `mcrs_minecraft_entity_model` | `crates/render/entity/` | 6 | `bytemuck`, `glam` | `entity_geometry`, `entity_animation`, `entity_library`, `entity_gpu`, `resource_set` |
+| `mcrs_minecraft_entity_model` | `crates/render/entity/` | 6 (4 geometry + 2 GPU records) | `bytemuck` (GPU records only), `glam` | `entity_geometry`, `entity_animation`, `entity_library`, `entity_gpu`, `resource_set` |
 | `mcrs_minecraft_entity_geometry` | `crates/render/entity/` | 10 | `glam`, `entity_model`, `mcrs_minecraft_pack_file` (`crates/data/registry/`) | `entity_library`, `resource_set` |
 | `mcrs_minecraft_entity_animation` | `crates/render/entity/` | 10 | `glam`, `entity_model`, `mcrs_minecraft_pack_file`, `mcrs_molang`, `mcrs_molang_vm` (`crates/base/math/`) | `entity_library`, `entity_view`, `render_controller` (`entity_gpu` is dev-only) |
-| `mcrs_minecraft_entity_library` | `crates/render/entity/` | 13 | adds `half`, `entity`, `entity_geometry`, `entity_visual*`, `render_controller`, `resource_pack`, `molang_gpu`, etc. | `entity_gpu`, `entity_view`, `entity_render` |
+| `mcrs_minecraft_entity_library` | `crates/render/entity/` | 13 | adds `half`, `entity`, `entity_geometry`, `entity_visual*`, `render_controller`, `resource_pack`, `molang_gpu`, etc. | `entity_gpu`, `entity_view`, `entity_render`, `client_entity_view`, `client_scene_capture` |
 
-Moving `entity_model` and `entity_geometry` into `crates/data/entity/` (rank 3) and
+Moving the pure geometry types and `entity_geometry` into `crates/data/entity/` (rank 3) and
 `entity_animation` into `crates/rules/entity/` (rank 4) keeps every edge pointing downward in
 `xtask/src/layer_dependencies.rs`.
 
@@ -105,7 +109,7 @@ and a real server-side pose consumer:
 | Distinct `max(w, h)` array sides | 7 (`16, 32, 64, 128, 256, 512, 1024`) | `MAX_ARRAYS = 8` (combined with vanilla + skins) |
 | Total bones across all models | 1,713 (max 53 in one vehicle, max depth 6) | 1,365 in 64 KiB `var<uniform>` |
 | Total cubes across all models | 11,148 (max 992 in one vehicle) | — |
-| Max hideable parts on one vehicle | 68 (61 destructible deco cubes + 6 ERA plates + rupture tip) | `HIDEABLE_ENTRIES = 16` |
+| Max hideable parts on one vehicle | 68 (61 destructible deco cubes + 6 ERA plates + rupture tip) | `HIDEABLE_ENTRIES = 16`, `StateRecord.flags: u32`, `LayerChoice::shown_parts: u64` |
 | Scalar inputs on one vehicle | 20 floats (turret, RCWS, deploy, steer, 14 wheel offsets) | `INPUT_VALUES = 32` |
 | Concurrent clips on one weapon | 1 active clip (max 54 clips defined in one file) | `CLIP_SLOTS = 4` |
 | Bedrock `"locators"` entries | 0 / 151 (custom parser omitted `locators`; sockets are named bones like `muzzle_point`, `eject_port`, `slot_optic`, `barrel`, `gun_mantlet`) | already parsed by `mcrs_minecraft_entity_geometry` |
@@ -127,8 +131,8 @@ namespace (`items/`, `models/item/`, `textures/item/`, merged `lang/`), while re
 
 ### GPU table and binding-budget walls (calculated from struct layouts, not measured on GPU)
 
-`gpu_record.rs:52-55` asserts `ModelRecord` = 64 B, `BoneRecord` = 48 B, `CuboidRecord` = 32 B and
-`ExplicitFaceRecord` = 64 B at compile time. `VariantRecord` (`entity_library.rs:41-45`) holds
+`gpu_record.rs` asserts `ModelRecord` = 64 B, `BoneRecord` = 48 B, `CuboidRecord` = 32 B and
+`ExplicitFaceRecord` = 64 B at compile time. `VariantRecord` (`entity_library.rs`) holds
 `u32 + [f32; 2] + u32` = 16 B (no compile-time `assert!`).
 
 | Resource / check | Calculation | Result |
@@ -136,10 +140,10 @@ namespace (`items/`, `models/item/`, `textures/item/`, merged `lang/`), while re
 | `bones` (`var<uniform>`, 64 KiB WebGPU cap) | `floor(65,536 / 48)` = 1,365 bones max; external corpus = `1,713 × 48` | **82,224 B (80.3 KiB)** — overflows `tables_fit()` by 16,688 B (348 bones) before adding vanilla |
 | `models` (`var<uniform>`, 64 KiB cap) | `floor(65,536 / 64)` = 1,024 models max | fits 151 models (9.4 KiB) |
 | `variants` (`var<uniform>`, 64 KiB cap) | `floor(65,536 / 16)` = 4,096 variants max | fits 464 variants (`7,424 B = 7.25 KiB`) |
-| `cutout` (dense `textures × slots`) | `slots = cuboids.len() / 32 = cuboids + 2 * explicit_faces` (`entity_library.rs:277`, `cuboid_records.rs:30-32`). Lower bound (0 explicit faces): `(188 + 256) × 11,148` | **>= 4,949,712 B (4.72 MiB)** before vanilla; rotated / per-face-UV cubes emit up to 13 slots per 6-face cube, leaving unused padding bytes permanently zero |
-| `faces` binding 14 in `fitting_capacities` (128 MiB limit, #1234) | `arrays × max_lanes × 3 × 8`; `max_lanes` sums the top `MAX_LAYERS = 4` geometries (`entity_library.rs:210-213`). Single 992-cube layer × 7 arrays = `166,656 B/rig` (vs frog `2 × 16 × 24 = 768 B/rig`) | `full_rigs` drops from **75,000** to **805** (`93×` loss) for 1 layer (or **704** at `MAX_ARRAYS = 8`); 4 active high-cube layers divide that further |
+| `cutout` (dense `textures × slots`) | `slots = cuboids.len() / 32 = cuboids + 2 * explicit_faces`. Lower bound (0 explicit faces): `(188 + 256) × 11,148` | **>= 4,949,712 B (4.72 MiB)** before vanilla; rotated / per-face-UV cubes emit up to 13 slots per 6-face cube, leaving unused padding bytes permanently zero |
+| `faces` binding 14 in `fitting_capacities` (128 MiB limit, #1234) | `arrays × max_lanes × 3 × 8`; `max_lanes` sums the top `MAX_LAYERS = 4` geometries. Single 992-cube layer × 7 arrays = `166,656 B/rig` (vs frog `2 × 16 × 24 = 768 B/rig`) | `full_rigs` drops from **75,000** to **805** (`93×` loss) for 1 layer (or **704** at `MAX_ARRAYS = 8`); 4 active high-cube layers divide that further |
 | `bone_matrices` per rig | `max_bones × 48` (sums top 4 layers). Single layer: pig (6) = 288 B; frog (16) = 768 B; tank (53) = **2,544 B** | `8.8×` vs pig, `3.3×` vs frog for 1 layer |
-| Stage storage-buffer slots (`gpu_layouts.rs:43-92`) | `POSE` (43–55): **8 storage + 3 uniform**; `EXPAND` (56–69): **8 storage + 4 uniform**; `DRAW` (82–92): **6 storage + 3 uniform** | Merging `models`/`bones`/`variants`/`cuboids`/`cutout` into one storage buffer shrinks `EXPAND` (8→7), keeps `DRAW` at 6 (6→6, 3→1 uniform), and grows `POSE` (8→9, requiring one consolidated binding) |
+| Stage storage-buffer slots (`gpu_layouts.rs`) | `POSE`: **8 storage + 3 uniform**; `EXPAND`: **8 storage + 4 uniform**; `DRAW`: **6 storage + 3 uniform** | Merging `models`/`bones`/`variants`/`cuboids`/`cutout` into one storage buffer shrinks `EXPAND` (8→7), keeps `DRAW` at 6 (6→6, 3→1 uniform), and grows `POSE` (8→9, requiring one consolidated binding) |
 
 Gaps against `docs/entity-render-budget.md`: no GPU frame-time or bandwidth numbers exist yet for
 large custom rigs or packed storage tables on tiers `M`, `D`, or `W`, and the `Compatibility`
@@ -154,18 +158,18 @@ no mode-toggle flag or parallel entity renderer is added.
 
 ### 1. One resource-pack layer for all pack files
 
-**Settled in #1403:** no `add_entity_pack` API. Entity packs load through the same resource-pack
+**Required in #1403:** no `add_entity_pack` API. Entity packs load through the same resource-pack
 layer as vanilla assets, item models, block models and `lang/*.json`.
 
 **Proposed:**
 - Wire one ordered resource-pack stack in `crates/app/` (avoiding any `Render -> Engine` edge
-  forbidden by `xtask/src/layer_dependencies.rs:50`): Minecraft vanilla jar → built-in `mcrs` pack
+  forbidden by `xtask/src/layer_dependencies.rs`): Minecraft vanilla jar → built-in `mcrs` pack
   (`assets/mcrs/...`, native disk or `web_assets.bin`) → host/user overlay packs.
 - Resolve file overrides inside the `ErasedAssetReader` layer **before** populating `PackFiles`,
   because `PackFiles::add_file` rejects duplicate paths.
-- Extend the reader layering (aligning with #1300 / `PackLayers`) to merge `read_directory` and
-  `is_directory` across overlay packs so `ResourceSet::load`'s `read_tree` discovers new custom
-  `.geo.json`, `.animation.json`, `.entity.json`, and texture files.
+- Rely on **#1300** (directory-merging overlay resource packs, open PR #1380) as a **prerequisite**
+  to Step 2 so `ResourceSet::load`'s `read_tree` discovers new custom `.geo.json`,
+  `.animation.json`, `.entity.json`, and texture files added only in overlays.
 - Extend `ResourceSet::load` to collect entity pack directories from `AssetSourceId::Default` (and
   overlays) into `ResourceSet::files()`. Keep `mcrs_minecraft_client_jar::is_resource` narrow for
   vanilla jar resolution so `web_rule()` / `is_web_resource()` do not unexpectedly change which jar
@@ -182,74 +186,128 @@ layer as vanilla assets, item models, block models and `lang/*.json`.
 
 ### 2. Client entity identifier as the definition key
 
-**Settled in #1403:** replace `HashMap<EntityType, usize>` with lookup by client entity identifier
+**Required in #1403:** replace `HashMap<EntityType, usize>` with lookup by client entity identifier
 (`minecraft:pig`, `yourmod:turret`). Vanilla maps `EntityType` to its canonical identifier. The
 protocol does not change.
 
 **Proposed:**
-- Key `EntityAssets` and `assign_slots` (`main_world.rs:88`) by client entity identifier through one
-  uniform lookup path (no `if vanilla else custom` branch).
+- Key `EntityAssets` and `assign_slots` by client entity identifier through one uniform lookup
+  path (no `if vanilla else custom` branch).
 - Vanilla entities resolve via `EntityType -> identifier`; host entities attach their client entity
   identifier component directly (how the host chooses or replicates that identifier stays outside
   `mcrs` and leaves the Minecraft protocol unchanged).
-- Migrate or scope `EntityAssets.variants` and `box_size` (`entity_library.rs:334-350`) so custom
-  identifiers work cleanly without requiring an `EntityType` entry (baked rest bounds already serve
-  as `box_size`'s fallback).
-- Define explicit behavior when a requested identifier is missing or truncated by
-  `MAX_DEFINITIONS`: log once and skip slot assignment (never silently substitute another model).
+- Migrate or scope `EntityAssets.variants` and `box_size` so custom identifiers work cleanly
+  without requiring an `EntityType` entry (baked rest bounds already serve as `box_size`'s
+  fallback).
+- When a requested identifier is missing or truncated by `MAX_DEFINITIONS`, log once and skip slot
+  assignment (never silently substitute another model).
 
-### 3. `VariableLayout` column, not a map
+### 3. Host input via Bedrock entity properties (`query.property`), not `variable.*`
 
-**Settled in #1403:** do not add a per-entity map (`EntityMolangVars::from([(name, value)])`). Use
-the dense `VariableLayout` column of `docs/molang.md` §5.1.
+**Required in #1403:** host-supplied entity values must not be a per-entity string map
+(`EntityMolangVars::from([(name, value)])`).
 
 **Proposed:**
-- At asset load, the host resolves variable names to `VariableSlot` once via `rig.layout().slot(name)`.
-- Add mutable slot access and per-entity dirty tracking on top of `Variables` / `EntityAnimation`
-  (today `EntityAnimation::variables()` is `&Variables` only and `Variables` stores no dirty bits),
-  so writing a slot whose value changed marks only that entity's `InputRecord` dirty for upload and
-  makes host-vs-`pre_animation` write precedence explicit.
-- Reconcile the `InputRecord` size drift in `docs/molang.md:356` and `docs/entity-render.md:216,220`
-  (16 slots / 96 B vs actual `INPUT_VALUES = 32` / 160 B in `records.rs:68,92`) as part of Track A.1,
-  and verify total slot headroom across `State` channels + `cpu_queries` + scalar variables.
-- Note that `lowering.rs:1196` declares read-only `variable.*` slots only for expressions seen in
-  `Rig::compile`; variables read exclusively by render controllers need a shared layout if hosts
-  write them too (see **Open questions**).
+- Keep `variable.*` (`VariableLayout` / `Variables`) strictly script-owned, exactly as
+  `docs/molang.md` §5.1 states. Do **not** add dirty tracking inside `Variables` or let hosts write
+  into script variable slots.
+- Use Bedrock **entity properties** for values set by the owner of an entity:
+  - A pack declares each property with its namespaced identifier (`ns:name`), type (`bool`, `int`,
+    `float`, or `enum`), default value, and numeric range.
+  - Molang animations and render controllers both read the property through
+    `query.property('ns:name')` (already listed in `docs/spec/molang-queries.md`, returning
+    `number or string`).
+  - Because `QueryDeclaration` fixes one return type and `EntityQuery` is `Copy`, entity properties
+    use a custom `QueryHost` wrapper (following the existing `BlockQueries` pattern for
+    `query.block_state`) rather than extending `EntityQuery`. At compile time, each declared numeric
+    or boolean property maps to a `QuerySlot` of rate `EntityTick` with pose input kind `tick`
+    (`f32`), reusing the existing `cpu_queries` → `InputRecord.values` GPU path; enum properties
+    retain Bedrock string-equality semantics on CPU (`render_controllers` / `ChannelClass::State`)
+    or lower to integer ordinals when a pack declares an enum list. `cpu_queries` and
+    `input_record` currently scan only clip expressions for numeric queries, so Step 2 extends that
+    path to cover non-clip expressions (`initialize`, `pre_animation`, `scale`, `animate` weights)
+    and string-valued properties where needed.
+  - Scripts never write a property, so no write-precedence rule with `pre_animation` is needed, and
+    render controllers read the exact same query value.
+  - On the entity, property values live in a dedicated ECS component storing a dense column indexed
+    by the load-resolved `PropertySlot` (no string lookup per frame). Bevy's own change detection —
+    or a work queue when few entities change inside a large population — selects which
+    `InputRecord`s upload.
+- Reconcile the `InputRecord` size drift in `docs/molang.md` and `docs/entity-render.md` (16 slots /
+  96 B vs actual `INPUT_VALUES = 32` / 160 B in `records.rs`) as part of Track A.1, and verify total
+  slot headroom across `State` channels, `cpu_queries` (including properties), and script-owned
+  variables.
 
-### 4. Layer 4 (`data`/`rules`) CPU pose and Bedrock `locators` (RFD 51 justification)
+### 4. `data`/`rules` CPU pose, render-format separation and two explicit query APIs (RFD 51)
 
-**Settled in #1403:** gameplay attachment queries ask for Bedrock `locators` (not bones), because
+**Required in #1403:** gameplay attachment queries ask for Bedrock `locators` (not bones), because
 `mcrs_minecraft_entity_geometry` already reads them, and a renderer-only query is not acceptable
 because servers need muzzle and attachment positions too.
 
-**Proposed (zero new crates):**
-- Move three pure-CPU crates out of `crates/render/entity/` to `crates/data/` and `crates/rules/`
-  (RFD 51 reasons: *"A user takes a capability without the rest"* — backed by the external server's
-  ballistics, barrel sweep, seat and armor-raycast consumer — and *"The cut keeps the direction of
-  the layers"*):
-  - `mcrs_minecraft_entity_model` → `crates/data/entity/` (6 files; see Open question 2 regarding
-    `bytemuck` and GPU records);
+**Proposed (zero new crates; split decided by meaning per RFD 2, "Architecture before metrics"):**
+- **GPU records stay in the render layer.** `ModelRecord`, `BoneRecord`, `CuboidRecord`,
+  `ExplicitFaceRecord`, and `CuboidRecords` (`gpu_record.rs`, `cuboid_records.rs`) are a render
+  format, not game data. They move to the render layer (`mcrs_minecraft_entity_library` or another
+  render crate), keeping `bytemuck` out of `crates/data/`. If moving those two files into
+  `mcrs_minecraft_entity_library` (reaching 15/15 entries) later blocks Track B under
+  `wide-directory`, raise that separately as a question about the rule or layout rather than
+  distorting the data/render boundary.
+- **Move pure CPU geometry and animation below `engine` and `render`** (RFD 51 reasons: *"A user
+  takes a capability without the rest"* — backed by the external server's ballistics, barrel sweep,
+  seat and armor-raycast consumer — and *"The cut keeps the direction of the layers"*):
+  - `mcrs_minecraft_entity_model` (pure geometry only: `BakedGeometry`, `BakedBone`, `BakedCube`,
+    `BakedFace`, `BakedLocator`, `BonePose`, `CuboidShape`, `BoxUv`, `VisibleBounds`, `Face`,
+    `space` — 4 files, zero `bytemuck`) → `crates/data/entity/`;
   - `mcrs_minecraft_entity_geometry` → `crates/data/entity/` (10 files; depends only on `glam`,
-    `entity_model` and `mcrs_minecraft_pack_file` in `crates/data/registry/`);
+    `entity_model`, and `mcrs_minecraft_pack_file` in `crates/data/registry/`);
   - `mcrs_minecraft_entity_animation` → `crates/rules/entity/` (10 files; depends only on `glam`,
-    `entity_model`, `mcrs_minecraft_pack_file`, `mcrs_molang` and `mcrs_molang_vm`).
+    `entity_model`, `mcrs_minecraft_pack_file`, `mcrs_molang`, and `mcrs_molang_vm`).
 - Remove `mcrs_minecraft_entity_animation`, `mcrs_minecraft_entity_geometry`, and
-  `mcrs_minecraft_entity_model` from `NO_BEVY_OUTSIDE_LAYERS` in `xtask/src/checks.rs:97-100` once
-  they sit inside `NO_BEVY_LAYER_DIRS`.
-- Add a locator evaluation helper in `mcrs_minecraft_entity_animation` on top of
-  `PoseBinding::model_transforms` and `BakedGeometry.locators`, honoring
-  `BakedLocator::ignore_inherited_scale`. Keep `model_transforms` and `BakedGeometry.cubes`
-  accessible so servers can evaluate multi-part raycasts against the same posed transforms.
-- Reuse the existing `"kernel-caller"` profile in `crates/profiles.json` (do not invent a new
-  profile; RFD 51 restricts adding profiles to the maintainer) to guard `mcrs_minecraft_entity_animation`
-  against pulling in `bevy*`, `wgpu`, or `tokio`.
+  `mcrs_minecraft_entity_model` from `NO_BEVY_OUTSIDE_LAYERS` in `xtask/src/checks.rs` once they sit
+  inside `NO_BEVY_LAYER_DIRS`, and move the GPU-record tests in
+  `mcrs_minecraft_entity_geometry/tests/it/{geometry_rules,parity}.rs` into `crates/render/` (since
+  `xtask/src/layer_dependencies.rs` forbids `Data -> Render` even for `[dev-dependencies]`).
+- Add `mcrs_minecraft_entity_animation` under the existing `kernel-caller` profile in
+  `crates/profiles.json` (adding no new profile name, per RFD 51) to guard it against pulling in
+  `bevy*`, `wgpu`, or `tokio`.
+- Expose **two separate public query APIs** with explicit contracts (all coordinates are in model
+  units = 1/16 block, internal `-X` handedness; callers apply `EntityAnimation::scale()` outside
+  these helpers because `model_transforms` does not fold entity scale in):
+  1. **Attachment-point query (locators only, never bones):**
+     - `BakedGeometry::locator_index(&self, name: &str) -> Option<usize>` — ASCII
+       case-insensitive lookup over `BakedGeometry::locators` (matching `push_locator`); returns
+       `None` when no locator has that name.
+     - `BakedGeometry::locator_transform(&self, bone_transforms: &[Affine3A], locator: usize) -> Option<Affine3A>`
+       — placed on `BakedGeometry` (not `PoseBinding`) so rest-pose and geometry-only callers do
+       not need a `Rig`. Takes the model-space bone transforms returned by
+       `BakedGeometry::model_transforms` or `PoseBinding::model_transforms` and a locator index.
+       Composes `bone_transforms[loc.bone]` with `loc.position` and `loc.rotation`. When
+       `loc.ignore_inherited_scale` is true, normalizes the inherited linear basis axes
+       (orthogonalizing shear from non-uniform parent scale and leaving the basis as identity if an
+       axis has zero length, avoiding `NaN`), while keeping `loc.position` attached to the bone
+       origin and leaving `loc.rotation` unscaled. Returns the model-space transform of the locator,
+       or `None` if `locator` or `loc.bone` is out of bounds. All attachment points (muzzle, seat,
+       optic) use this API and only locators.
+  2. **Posed-geometry query (separate API for armor layers, multi-part hitboxes, destructible
+     parts):**
+     - `BakedGeometry::posed_cubes<'a>(&'a self, bone_transforms: &'a [Affine3A]) -> impl Iterator<Item = PosedCube> + 'a`
+       yielding `PosedCube { cube: usize, bone: usize, transform: Affine3A, min: Vec3, max: Vec3 }`.
+       `cube` is the index into `BakedGeometry::cubes`; `bone` is its owning bone index (skips
+       entries whose `cube.bone >= bone_transforms.len()`; includes `never_render` bones so callers
+       filter by `geometry.bones[bone].never_render` or detached subtrees as needed); `[min, max]`
+       is the inflated box in unrotated bone-local internal space, applying the same per-axis clamp
+       as `bake_cube` (`if lo > hi { let mid = (lo + hi) * 0.5; (mid, mid) }` so `[min, max]`
+       matches `BakedFace::corners` on flat or negatively inflated cubes); and `transform` maps
+       unrotated bone-local internal space to model space (`bone_transforms[cube.bone]` composed
+       with the cube's local pivot and rotation). Callers guard `transform.inverse()` against
+       singular zero-scale matrices before intersecting rays against `[min, max]`.
 - Moving `Clip` into `crates/rules/` also creates the natural place for future CPU/server keyframe
   events (`sound_effects`, `particle_effects`, `timeline`) without another crate move (those events
   are out of scope here).
 
 ### 5. External render passes via extra views (Track B, after #1109)
 
-**Settled in #1403:** `EntityRenderState` and raw `EntityGpu` buffers stay private (`pub(crate)`).
+**Required in #1403:** `EntityRenderState` and raw `EntityGpu` buffers stay private (`pub(crate)`).
 
 **Proposed:**
 - External passes (custom shadows, thermal overlays, outlines, decals) read posed entities through
@@ -260,7 +318,7 @@ because servers need muzzle and attachment positions too.
 
 ### 6. Track B limits and mandatory measurements (after #1109)
 
-**Settled in #1403:** moving tables out of `var<uniform>` competes with WebGPU's 8-storage-buffer
+**Required in #1403:** moving tables out of `var<uniform>` competes with WebGPU's 8-storage-buffer
 stage budget and #1234. Per `docs/entity-render.md` §11, no size or path change merges without
 measurements in the format of `docs/entity-render-budget.md`, including the web path.
 
@@ -280,32 +338,58 @@ benchmark scene alongside vanilla S1:
    `full_rigs × arrays × max_lanes × 3 × 8` and `full_rigs × global_max_bones` (removing the `93×`+
    cap collapse when high-cube vehicles join vanilla mobs, and easing #1234).
 4. **Lifting caps** justified by measurements: `MAX_DEFINITIONS = 16`, widening hideable masks
-   beyond `HIDEABLE_ENTRIES = 16` (external vehicles need up to 68), and revisiting `MAX_ARRAYS = 8`
-   alongside `SKIN_SLOTS = 256` on WebGL2 (`max_texture_array_layers = 256`, where adding any custom
-   64×64 texture splits skins across two arrays and consumes 2 of 8 array slots). Replace silent
-   truncation with explicit load diagnostics or errors. `CLIP_SLOTS = 4` and `INPUT_VALUES = 32` stay
-   unchanged until a real pack overflows them.
+   beyond `HIDEABLE_ENTRIES = 16` (`StateRecord.flags: u32` and `LayerChoice::shown_parts: u64`
+   both overflow at 68 parts), and revisiting `MAX_ARRAYS = 8` alongside `SKIN_SLOTS = 256` on
+   WebGL2 (`max_texture_array_layers = 256`, where adding any custom 64×64 texture splits skins
+   across two arrays and consumes 2 of 8 array slots). Replace silent truncation with explicit load
+   diagnostics or errors. `CLIP_SLOTS = 4` and `INPUT_VALUES = 32` stay unchanged until a real pack
+   overflows them.
 
-### 7. Order and vanilla invariance
+### 7. Order, `#1300` prerequisite and vanilla invariance
 
-**Settled in #1403:** vanilla mobs must not change. Each code step includes before/after client
+**Required in #1403:** vanilla mobs must not change. Each code step includes before/after client
 screenshots of vanilla mobs (`pig`, `frog`, `player`).
 
-1. **Track A.1 (parallel now, no RFD gate, approved in #1403):** `PureInput::Variable`, per-channel
-   `ChannelClass::State` fallback in `InputRecord`, `start_delay` / `loop_delay` support, and
-   reconciling the `INPUT_VALUES` doc drift (16 vs 32). Does not touch `gpu_layouts.rs`,
-   `counts_readback.rs`, or the upload path.
-2. **Step 1 (after RFD 66 is `published`):** move `entity_model`, `entity_geometry` and
-   `entity_animation` to `crates/data/` and `crates/rules/`, update `NO_BEVY_OUTSIDE_LAYERS`, add
-   locator evaluation, add the `"kernel-caller"` row in `crates/profiles.json`, and separate
-   server-usable pack loading from `render_controllers` per Open question 3.
-3. **Step 2 (after Step 1 and directory-merging overlay reader):** unify resource-pack loading for
-   entity packs, remove `EntityPack::repository()` / `build.rs` embed, key `EntityAssets` by client
-   entity identifier, and wire mutable dirty-column writes from `Variables`.
+**Prerequisite (outside RFD 66):** **#1300** (overlay resource packs with `read_directory` /
+`is_directory` merging, open PR #1380, owned by `HRM6996`) is a prerequisite for Step 2, not part of
+this RFD.
+
+1. **In parallel now (no RFD gate):**
+   - **Track A.1** (approved in #1403, owned by `HRM6996`): script-owned `PureInput::Variable`,
+     per-channel `ChannelClass::State` fallback in `InputRecord`, `start_delay` / `loop_delay`
+     support, and reconciling the `INPUT_VALUES` doc drift (16 vs 32). Does not touch
+     `gpu_layouts.rs`, `counts_readback.rs`, or the upload path.
+   - **#1300** (overlay resource-pack directory merging, PR #1380, owned by `HRM6996`).
+2. **Step 1 (after RFD 66 is `published`; independent of #1300):** move pure `entity_model` (baked
+   geometry only), `entity_geometry`, and `entity_animation` to `crates/data/entity/` and
+   `crates/rules/entity/`; move `gpu_record.rs` and `cuboid_records.rs` into the render layer and
+   move the GPU-record tests in `entity_geometry/tests/it/{geometry_rules,parity}.rs` into
+   `crates/render/`; update `NO_BEVY_OUTSIDE_LAYERS`; add `mcrs_minecraft_entity_animation` under
+   the existing `kernel-caller` profile in `crates/profiles.json`; add the `BakedGeometry` locator
+   and posed-cube APIs; and separate server-usable CPU pack loading from `render_controllers` per
+   Open question 2.
+3. **Step 2 (after both Step 1 and #1300 merge):** unify resource-pack loading for entity packs,
+   remove `EntityPack::repository()` / `build.rs` embed, key `EntityAssets` by client entity
+   identifier, and add Bedrock entity properties (`query.property('ns:name')`) backed by an ECS
+   component with Bevy change detection (or a work queue).
 4. **Step 3 (after #1109 Steps 3 & 6 + budget measurements):** Track B static-table packing, sparse
    cutout, per-definition sizing (#1234), lifted caps, and the extra-view API.
 
 ## Options
+
+### Host-supplied entity inputs: entity properties vs writes to `variable.*`
+
+| Criterion | Bedrock entity properties (`query.property('ns:name')`) | Host writes to `Variables` (`variable.*`) with dirty tracking |
+|---|---|---|
+| Conflict with `pre_animation` | None — scripts never write properties | Same slot written by host and `pre_animation` each frame; needs a write-precedence rule |
+| Render controllers | Read the exact same `query.property` slot | Invisible to `Rig.layout` when referenced only in render controllers |
+| Change tracking | Uses Bevy ECS change detection (or a work queue) on the property component | Duplicates dirty bits inside Bevy-free `Variables` |
+| Fit with `docs/molang.md` §5.1 | Keeps `variable.*` script-only as specified | Changes the contract of `variable.*` |
+| Existing GPU path | `EntityTick` numeric query slots with pose input kind `tick` already flow through `cpu_queries` → `InputRecord` for clip expressions (extended to non-clip expressions in Step 2) | Requires a new host-write dirty path alongside `cpu_queries` |
+
+**Proposed choice:** Bedrock entity properties (`query.property('ns:name')`).
+
+### Other options considered
 
 - **Keep external models in a separate client/server stack (status quo).** Rejected: forces every
   host to duplicate Bedrock parsing, animation evaluation, culling, and G-buffer packing while
@@ -313,12 +397,17 @@ screenshots of vanilla mobs (`pig`, `frog`, `player`).
 - **Add `app.add_entity_pack`, a per-entity variable map, and a renderer-only bone query (original
   #1403 draft).** Rejected in #1403: creates a second pack loader, adds map lookups on every
   entity, hides socket queries from the server, and breaks encapsulation of `EntityRenderState`.
+- **Keep GPU record structs (`gpu_record.rs`, `cuboid_records.rs`) in `crates/data/entity/` to avoid
+  filling `entity_library/src` to 15/15.** Rejected per RFD 2 ("Architecture before metrics"): GPU
+  records are a render format, not game data, and a file count must not decide a layer cut.
 - **Duplicate a minimal CPU pose parser inside external servers.** Rejected: two parsers drift on
   rotation signs, `ignore_inherited_scale`, and parent inheritance.
-- **Wait for all of #1109 before Track A.** Rejected: Track A.1 and the `data`/`rules`, pack, and
-  identifier work do not touch `gpu_layouts.rs`, `counts_readback.rs`, or the upload path.
-- **One resource-pack layer, `VariableLayout` column, identifier key, `data`/`rules` CPU pose +
-  locators, and measured Track B after #1109 (this RFD).** Chosen direction.
+- **Wait for all of #1109 before Track A.** Rejected: Track A.1 and the `data`/`rules`, pack,
+  identifier, and property work do not touch `gpu_layouts.rs`, `counts_readback.rs`, or the upload
+  path.
+- **One resource-pack layer, entity properties, identifier key, `data`/`rules` CPU pose with
+  separate locator and posed-cube APIs, and measured Track B after #1109 (this RFD).** Proposed
+  direction.
 
 ## Open questions
 
@@ -329,27 +418,13 @@ screenshots of vanilla mobs (`pig`, `frog`, `player`).
    `<namespace>/{entity,animations,geometry,render_controllers}/`?
    *Recommendation:* keep `<namespace>/entity/...` so existing `mcrs/entity` assets and block entity
    models need no path churn.
-2. **Placement of GPU record structs (`gpu_record.rs`, `cuboid_records.rs`) and `bytemuck`:**
-   - *Option 4A:* keep them in `mcrs_minecraft_entity_model` (6 files). Adds `bytemuck` as a **new
-     normal dependency** under `crates/data/` (today `mcrs_molang_gpu` uses `bytemuck` only in
-     `[dev-dependencies]`).
-   - *Option 4B:* move `gpu_record.rs` and `cuboid_records.rs` into `mcrs_minecraft_entity_library`
-     so `crates/data/` holds zero GPU record formats and zero `bytemuck` dependency, leaving
-     `entity_library/src` at 15/15 entries (no headroom for Track B files without redesign).
-   *Recommendation:* maintainer ruling between keeping `bytemuck` out of `crates/data/` (4B) and
-   keeping `entity_library` below 15 entries (4A).
-3. **Server pack loader vs `mcrs_minecraft_render_controller`:** `EntityPack::load` compiles
-   `render_controllers` (currently in `crates/render/world/`, though it has zero GPU/Bevy deps).
+2. **Server pack loader vs `mcrs_minecraft_render_controller`:** `EntityPack::load` compiles
+   `render_controllers` (currently in `crates/render/world/`, though it has zero GPU or Bevy deps).
    Should a CPU-only loader (`.entity.json`, `.geo.json`, `.animation.json`) live in
    `mcrs_minecraft_entity_animation` (adding a normal dep on `entity_geometry`), or should
    `mcrs_minecraft_render_controller` also move down below `render`?
    *Recommendation:* keep a small CPU pack loader in `mcrs_minecraft_entity_animation` (servers do
    not need render controllers) and compose render controllers inside `entity_library`.
-4. **Render-controller-only Molang variables:** should `Rig.layout` stay scoped to animation
-   scripts/clips, or share one `VariableLayout` with `RenderControllers` so hosts can drive
-   render-controller variables (e.g., visibility toggles) through the same column?
-   *Recommendation:* share one `VariableLayout` if Track A.2 exposes host variable writes; otherwise
-   hosts still need a second variable path for render controllers.
 
 ## What would reopen this
 
@@ -359,11 +434,14 @@ screenshots of vanilla mobs (`pig`, `frog`, `player`).
   rather than rebuilding on resource-pack reload.
 - Proof that `EntityType` → identifier lookup introduces measurable cost on `assign_slots` (entity
   spawn) or reload paths.
+- A real pack needing more than `INPUT_VALUES = 32` slots once entity properties share the
+  `InputRecord` alongside `State` channels and `cpu_queries`.
 
 ## Not in scope
 
 - #1296 (hiding an entity model in the world view and reading player skin pixels).
 - #1298 (scene depth view after `WorldPass::Entities` and per-pass GPU timestamps).
+- #1300 itself (overlay resource-pack directory merging; prerequisite to Step 2).
 - Client host overrides (#1293 camera, #1294 input suppression/remapping, #1295 movement
   modifiers) — to be proposed in a separate RFD per #1403.
 - Non-entity holders (`GeoBlockRenderer`, `GeoItemRenderer`, attached child-model hierarchy).
@@ -374,54 +452,51 @@ screenshots of vanilla mobs (`pig`, `frog`, `player`).
 
 ## Objections
 
-These objections come from an independent review pass against commit `7d28aa00ce`.
+These objections come from a fresh independent review pass against the `discussion` draft at
+commit `7d28aa00ce`.
 
-1. **Moving `entity_model` drags `bytemuck` and GPU record layouts into `crates/data/`.**
-   `crates/{base,data,rules}` have zero normal dependencies on `bytemuck` today (`mcrs_molang_gpu`
-   uses it only in `[dev-dependencies]`). Option 4A adds both `bytemuck` and GPU record layouts to
-   `crates/data/`; Option 4B fills `mcrs_minecraft_entity_library/src` to 15/15 entries with zero
-   headroom for Track B. *It stands as Open question 2 for the maintainer.*
-2. **Requiring Bedrock `locators` leaves the motivating external corpus 0 / 151 incompatible, while
-   keeping `model_transforms` and `BakedGeometry.cubes` public weakens the "locators, not bones"
-   boundary.**
-   Answered: `mcrs_minecraft_entity_geometry` already parses `locators` and Bedrock uses them as the
-   standard socket contract; migrating 151 files' named socket bones to `locators` is a one-time
-   asset conversion on the external host. `model_transforms` and `cubes` remain needed for
-   multi-part armor-layer raycasts, which are geometry queries rather than attachment sockets. The
-   tension remains noted for #1403.
-3. **Unifying entity packs through `PackLayers` hits a layer wall and a missing `read_directory`
-   merge.**
-   Answered: `PackLayers` (`Layer::Engine`) cannot be depended on by `ResourceSet` (`Layer::Render`),
-   so layering must be assembled in `crates/app/` behind `AssetSourceId::Default`, and `read_directory`
-   / `is_directory` merging must land before `ResourceSet::load` can discover files added only in
-   overlays (building on #1300). `PackFiles::add_file` duplicate rejection is avoided by resolving
-   overrides in `ErasedAssetReader` before building `PackFiles`.
-4. **Track A.1 and §3 rely on mutable dirty-variable writes and `InputRecord` headroom that do not
-   exist yet.**
-   Answered: `docs/molang.md` / `docs/entity-render.md` doc drift (16 slots / 96 B vs actual
-   `INPUT_VALUES = 32` / 160 B) and the missing mutable/dirty `Variables` API are now explicitly
-   tracked in §3 and Step 1/2. Render-controller-only variables are raised as Open question 4.
-5. **Deferring the `EntityPack` / `mcrs_minecraft_render_controller` split leaves the headless server
-   witness incomplete.**
-   Answered: Open question 3 recommends a small CPU-only pack loader in
-   `mcrs_minecraft_entity_animation` so servers load `.entity.json`, `.geo.json`, and
-   `.animation.json` without `mcrs_minecraft_render_controller`.
-6. **Track B's early calculations cover only single-layer `Full`-path geometry and omit
-   `Compatibility`, `Minimal`, and WebGL2 `SKIN_SLOTS` pressure.**
-   It stands as a constraint on Step 3: no Track B layout or cap change merges until measurements
-   cover multi-layer definitions, explicit-face `cutout` inflation, `SKIN_SLOTS = 256` on WebGL2,
-   and all three paths (`Full`, `Compatibility`, `Minimal`).
-7. **Silent truncation under `MAX_DEFINITIONS = 16` / `MAX_ARRAYS = 8` can hide broken custom packs.**
-   It stands as work for §2 and §6: define explicit missing/truncated diagnostics and avoid
-   silently substituting another model.
+1. **`query.property` couples gameplay state to asset schemas and fights the `f32`-only GPU path.**
+   Requiring packs to declare every host-driven property with type, range, and default plus
+   handling Bedrock's `number or string` return type needs a custom `QueryHost` wrapper (like
+   `BlockQueries`), extending `cpu_queries` beyond clip expressions, and either enum-ordinal
+   lowering or CPU fallback for string queries. *Answered in §3; the extra machinery stands as
+   deliberate cost in exchange for avoiding `variable.*` write conflicts and matching Bedrock.*
+2. **The locators-only rule mismatches the RFD's own RFD 51 evidence corpus.**
+   The measured corpus defines **0 / 151** Bedrock `"locators"` entries and uses named socket bones
+   today. *It stands as a one-time asset migration on the external host; `mcrs` keeps locators and
+   posed-cube geometry queries strictly separate per §4.*
+3. **Track B lists goals without yet proving all limits fit together on WebGPU and WebGL2.**
+   `POSE` grows from 8 to 9 storage buffers before consolidation, `fitting_capacities` still
+   multiplies `arrays × max_lanes`, WebGL2's 256-layer cap collides with `SKIN_SLOTS = 256` and
+   `MAX_ARRAYS = 8`, and 68 hideable parts overflow both `StateRecord.flags: u32` and
+   `LayerChoice::shown_parts: u64`. *It stands as a hard gate on Step 3 (§6).*
+4. **Zero-new-crates leaves `mcrs_minecraft_entity_library/src/` at 15/15 and relocates
+   `entity_geometry`'s GPU-record tests.**
+   Adding `gpu_record.rs` and `cuboid_records.rs` fills `entity_library/src/` to 15/15 with no
+   headroom for Track B, and `Data -> Render` forbids keeping `geometry_rules.rs` / `parity.rs`
+   dev-dependencies inside `crates/data/`. *Answered per RFD 2 in §4: the data/render boundary is
+   decided by meaning; if 15/15 blocks Track B later, it will be raised against the rule/layout
+   directly.*
+5. **Monolithic `EntityPack` / `ResourceSet` loading couples all hosts to #1300 overlay semantics
+   and full rebuilds.**
+   Removing `EntityPack::repository()` and loading solely through `AssetSourceId::Default` + #1300
+   leaves no dynamic single-model swap without rebuilding textures, cutout bytes, and GPU buffers.
+   *It stands as an explicit trade-off favoring one resource-pack mechanism over a second loader.*
+6. **Web bundle size and remaining `EntityType` / namespace assumptions are unmeasured.**
+   The external corpus is 34.75 MiB raw (no `web_assets.bin` / download budget analysis),
+   `EntityAssets.variants` and `box_size`/`baby_scale` still reference `EntityType`, and
+   `texture_identifier` silently prefixes bare paths with `minecraft:`. *It stands for Step 2 and
+   Track B measurements.*
 
 ## References
 
 - Issue #1403 (acceptance as RFD 66 and the seven review points).
 - RFD 1 (`docs/rfd/0001-requests-for-discussion.md`).
+- RFD 2 (`docs/rfd/0002-mission-principles-values.md`).
 - RFD 51 (`docs/rfd/0051-crate-boundaries.md`).
 - `docs/molang.md` (§5.1 variable layout, §10.1–10.2 GPU channels and pose inputs).
 - `docs/entity-render.md` (§4.5 input record, §5.5 shading, §6 execution paths, §10 deferred extra
   views, §11 rejected choices).
 - `docs/entity-render-budget.md` (§1–2 shapes, bytes and tier model).
-- Issues #1109, #1234, #1296, #1300.
+- `docs/spec/molang-queries.md` (`query.property`).
+- Issues #1109, #1234, #1296, #1300 (PR #1380).
