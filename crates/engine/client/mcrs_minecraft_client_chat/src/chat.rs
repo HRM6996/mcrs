@@ -66,7 +66,7 @@ pub struct OnlinePlayer {
 #[derive(Resource, Default, Debug)]
 pub struct OnlinePlayers(pub Vec<OnlinePlayer>);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChatOptions {
     pub auto_suggest: bool,
     pub save_unsent: bool,
