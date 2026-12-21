@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column::{Column, Columns, Dimension};
-use mcrs_minecraft_client_column_cache::{ColumnCachePlugin, ColumnStore};
+use mcrs_minecraft_client_column_cache::{Arrivals, ColumnCachePlugin, ColumnStore};
 use mcrs_minecraft_client_player::ClientPlayerPlugin;
 use mcrs_minecraft_client_session::{ClientGameTime, CurrentDimension, Player};
 use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
@@ -13,7 +13,7 @@ use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
-use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClock, WorldClocks};
+use mcrs_minecraft_environment::{ClockTime, ClockTimeMarkers, WorldClock, WorldClocks};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_registries::jukebox_song::JukeboxSong;
 use mcrs_minecraft_item::Items;
@@ -23,7 +23,11 @@ use mcrs_minecraft_item_shape::{EntryRef, NameLookup, NameTable, ValueView, Valu
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::ConnectionState;
-use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundGameEvent, ClientboundRespawn};
+use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol_clientbound::chunk::LightData;
+use mcrs_minecraft_protocol_clientbound::clientbound::{
+    ClientboundGameEvent, ClientboundLightUpdate, ClientboundRespawn,
+};
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -263,15 +267,16 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
     assert_eq!(app.world().resource::<ColumnStore>().len(), 2);
 
     receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
-    app.world_mut()
-        .entity_mut(connection)
-        .insert(current("minecraft:the_nether", nether));
-    app.update();
 
-    let clock_after = clock_time(&app, overworld_clock).unwrap();
-    assert_eq!(clock_after.total_ticks, 6000);
-    assert_eq!(clock_after.partial_tick, 0.25);
-    assert_eq!(clock_after.rate, 1.0);
+    assert_eq!(
+        clock_time(&app, overworld_clock),
+        Some(ClockTime {
+            total_ticks: 6000,
+            partial_tick: 0.25,
+            rate: 1.0,
+            paused: false,
+        })
+    );
     assert_eq!(
         *app.world().resource::<ClientGameTime>(),
         ClientGameTime(Some(500))
@@ -320,6 +325,101 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
     let after = clock_time(&app, overworld_clock).unwrap();
     assert_eq!(after.total_ticks, 6005);
     assert_eq!(after.partial_tick, 0.25);
+}
+
+#[test]
+fn a_respawn_with_the_same_key_and_another_type_keeps_the_columns_and_the_layout() {
+    let Play {
+        mut app,
+        connection,
+    } = in_play();
+    let nether = dimension_type(&app, "minecraft:the_nether");
+
+    receive_respawn(&mut app, connection, "minecraft:overworld", nether);
+
+    let store = app.world().resource::<ColumnStore>();
+    assert_eq!(store.len(), 2);
+    assert_eq!(store.extent(), Some(OVERWORLD_EXTENT));
+}
+
+#[test]
+fn the_new_level_enters_before_a_packet_that_follows_the_respawn_in_the_same_frame() {
+    let Play {
+        mut app,
+        connection,
+    } = in_play();
+    let nether = dimension_type(&app, "minecraft:the_nether");
+    let past_the_nether = LightData {
+        empty_sky_light_mask: vec![1_u64 << 20].into(),
+        sky_light_mask: Vec::new().into(),
+        block_light_mask: Vec::new().into(),
+        empty_block_light_mask: Vec::new().into(),
+        sky_light_arrays: Vec::new().into(),
+        block_light_arrays: Vec::new().into(),
+    };
+
+    let respawn = ClientboundRespawn {
+        player_spawn_info: PlayerSpawnInfo::new(
+            nether,
+            "minecraft:the_nether".parse().unwrap(),
+            GameMode::Survival,
+        ),
+        data_to_keep: 0,
+    };
+    receive(&mut app, connection, &respawn).unwrap();
+    receive(
+        &mut app,
+        connection,
+        &ClientboundLightUpdate {
+            x: VarInt(0),
+            z: VarInt(0),
+            light_data: past_the_nether,
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        app.world().resource::<Arrivals>().pending(),
+        1,
+        "the nether's 18 light rows refuse row 20, so only the level entry waits"
+    );
+}
+
+#[test]
+fn a_dimension_type_outside_the_session_registries_drops_the_connection() {
+    let spawn_past_the_types = |app: &App| {
+        let count = app
+            .world()
+            .resource::<CurrentRegistries>()
+            .registry::<DimensionTypeFile>()
+            .unwrap()
+            .len();
+        PlayerSpawnInfo::new(
+            Id::checked(u16::try_from(count).unwrap(), count + 1).unwrap(),
+            "minecraft:overworld".parse().unwrap(),
+            GameMode::Survival,
+        )
+    };
+
+    let mut app = boot(|_| {});
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    receive_registries(&mut app, connection, |_| {});
+    let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
+    login.player_spawn_info = spawn_past_the_types(&app);
+    receive(&mut app, connection, &login).unwrap();
+    app.update();
+    assert!(app.world().get_entity(connection).is_err());
+
+    let mut app = boot(|_| {});
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    receive_registries(&mut app, connection, |_| {});
+    let respawn = ClientboundRespawn {
+        player_spawn_info: spawn_past_the_types(&app),
+        data_to_keep: 0,
+    };
+    receive(&mut app, connection, &respawn).unwrap();
+    app.update();
+    assert!(app.world().get_entity(connection).is_err());
 }
 
 #[test]

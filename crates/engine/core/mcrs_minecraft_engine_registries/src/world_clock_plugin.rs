@@ -24,7 +24,7 @@ impl Plugin for WorldClockPlugin {
     }
 }
 
-pub fn seed_clocks(mut clocks: ResMut<WorldClocks>, registries: Res<CurrentRegistries>) {
+fn seed_clocks(mut clocks: ResMut<WorldClocks>, registries: Res<CurrentRegistries>) {
     let count = registries
         .registry::<WorldClock>()
         .map_or(0, mcrs_minecraft_registries::Registry::len);

@@ -53,13 +53,19 @@ fn on_set_time(
         state.advance_by_game_ticks(elapsed);
     }
     let count = clocks.len();
-    for update in &packet.clocks {
+    for update in packet
+        .clocks
+        .iter()
+        .filter(|update| update.partial_tick.is_finite() && update.rate.is_finite())
+    {
         let state = u16::try_from(update.clock.0)
             .ok()
             .and_then(|number| Id::checked(number, count))
             .and_then(|id| clocks.get_mut(id));
         if let Some(state) = state {
-            state.sync(update.total_ticks.0, update.partial_tick, update.rate);
+            state.total_ticks = update.total_ticks.0;
+            state.partial_tick = update.partial_tick;
+            state.rate = update.rate;
         }
     }
 }
@@ -96,25 +102,43 @@ mod tests {
         for _ in 0..20 {
             app.world_mut().run_schedule(FixedUpdate);
         }
-        let state = clock_time(&app, clock).unwrap();
-        assert_eq!(state.total_ticks, 6000);
-        assert_eq!(state.partial_tick, 0.5);
+        assert_eq!(
+            clock_time(&app, clock),
+            Some(ClockTime {
+                total_ticks: 6000,
+                partial_tick: 0.5,
+                rate: 0.0,
+                paused: false
+            })
+        );
 
         set_time(&mut app, connection, 120, &[(0, 100, 0.0, 0.25)]).unwrap();
         for _ in 0..10 {
             app.world_mut().run_schedule(FixedUpdate);
         }
-        let state = clock_time(&app, clock).unwrap();
-        assert_eq!(state.total_ticks, 102);
-        assert_eq!(state.partial_tick, 0.5);
+        assert_eq!(
+            clock_time(&app, clock),
+            Some(ClockTime {
+                total_ticks: 102,
+                partial_tick: 0.5,
+                rate: 0.25,
+                paused: false
+            })
+        );
 
         set_time(&mut app, connection, 130, &[(0, 100, 0.0, -1.0)]).unwrap();
         for _ in 0..5 {
             app.world_mut().run_schedule(FixedUpdate);
         }
-        let state = clock_time(&app, clock).unwrap();
-        assert_eq!(state.total_ticks, 95);
-        assert_eq!(state.partial_tick, 0.0);
+        assert_eq!(
+            clock_time(&app, clock),
+            Some(ClockTime {
+                total_ticks: 95,
+                partial_tick: 0.0,
+                rate: -1.0,
+                paused: false
+            })
+        );
     }
 
     #[test]
@@ -123,9 +147,15 @@ mod tests {
         let past_f32_exact = 16_777_217_i64;
         set_time(&mut app, connection, 100, &[(0, 0, 0.0, 1.0)]).unwrap();
         set_time(&mut app, connection, 100 + past_f32_exact, &[]).unwrap();
-        let state = clock_time(&app, clock).unwrap();
-        assert_eq!(state.total_ticks, past_f32_exact);
-        assert_eq!(state.partial_tick, 0.0);
+        assert_eq!(
+            clock_time(&app, clock),
+            Some(ClockTime {
+                total_ticks: past_f32_exact,
+                partial_tick: 0.0,
+                rate: 1.0,
+                paused: false
+            })
+        );
         assert_eq!(
             *app.world().resource::<ClientGameTime>(),
             ClientGameTime(Some(100 + past_f32_exact))
@@ -133,8 +163,15 @@ mod tests {
 
         set_time(&mut app, connection, 115, &[(0, 100, 0.0, -1.0)]).unwrap();
         set_time(&mut app, connection, 120, &[]).unwrap();
-        let state = clock_time(&app, clock).unwrap();
-        assert_eq!(state.total_ticks, 95);
+        assert_eq!(
+            clock_time(&app, clock),
+            Some(ClockTime {
+                total_ticks: 95,
+                partial_tick: 0.0,
+                rate: -1.0,
+                paused: false
+            })
+        );
     }
 
     #[test]
@@ -152,13 +189,13 @@ mod tests {
         );
         set_time(&mut app, connection, 500, &[]).unwrap();
         assert_eq!(
-            clock_time(&app, clock).unwrap(),
-            ClockTime {
+            clock_time(&app, clock),
+            Some(ClockTime {
                 total_ticks: 6000,
                 partial_tick: 0.25,
                 rate: 1.0,
                 paused: false,
-            }
+            })
         );
     }
 
@@ -198,9 +235,23 @@ mod tests {
 
         app.world_mut().run_schedule(FixedUpdate);
         let clocks = app.world().resource::<WorldClocks>();
-        assert_eq!(clocks.get(first).unwrap().total_ticks, 1001);
-        assert_eq!(clocks.get(second).unwrap().total_ticks, 2002);
-        assert!(clocks.get(first).unwrap().partial_tick.is_finite());
-        assert!(clocks.get(second).unwrap().partial_tick.is_finite());
+        assert_eq!(
+            *clocks.get(first).unwrap(),
+            ClockTime {
+                total_ticks: 1001,
+                partial_tick: 0.25,
+                rate: 1.0,
+                paused: false
+            }
+        );
+        assert_eq!(
+            *clocks.get(second).unwrap(),
+            ClockTime {
+                total_ticks: 2002,
+                partial_tick: 0.5,
+                rate: 2.0,
+                paused: false
+            }
+        );
     }
 }

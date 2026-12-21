@@ -22,21 +22,28 @@ const SERVER_TICKS: u64 = 10;
 static GAME_TIME: AtomicI64 = AtomicI64::new(0);
 static SERVER_TICK_COUNT: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Copy, Debug)]
-struct Sides {
-    game_time: i64,
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ClientSide {
     client_game_time: ClientGameTime,
     gui_tick: u64,
     overstep: Duration,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Sides {
+    game_time: i64,
+    client: ClientSide,
 }
 
 impl Sides {
     fn read(app: &App) -> Self {
         Self {
             game_time: GAME_TIME.load(Ordering::SeqCst),
-            client_game_time: *app.world().resource::<ClientGameTime>(),
-            gui_tick: app.world().resource::<GuiTick>().0,
-            overstep: app.world().resource::<Time<Fixed>>().overstep(),
+            client: ClientSide {
+                client_game_time: *app.world().resource::<ClientGameTime>(),
+                gui_tick: app.world().resource::<GuiTick>().0,
+                overstep: app.world().resource::<Time<Fixed>>().overstep(),
+            },
         }
     }
 }
@@ -81,7 +88,7 @@ fn assert_both_tick(app: &mut App, phase: &str) {
         "{phase}: the server runs game ticks, from {before:?} to {after:?}"
     );
     let most = (FRAME * frames).as_millis() / TICK.as_millis() + 1;
-    let ticks = after.gui_tick - before.gui_tick;
+    let ticks = after.client.gui_tick - before.client.gui_tick;
     assert!(
         ticks > 0 && u128::from(ticks) <= most,
         "{phase}: the client runs {ticks} world ticks in {frames} frames, at most {most}"
@@ -111,8 +118,7 @@ fn a_screen_that_pauses_stops_the_world_ticks_of_the_local_world_until_it_closes
         "the server runs at most one game tick after the frame of the screen, from {start:?} to {paused:?}"
     );
     assert_eq!(
-        (paused.gui_tick, paused.overstep, paused.client_game_time),
-        (start.gui_tick, start.overstep, start.client_game_time),
+        paused.client, start.client,
         "the client runs no world tick and keeps its partial tick and game time"
     );
 
@@ -147,7 +153,7 @@ fn a_screen_that_pauses_stops_the_world_ticks_of_the_local_world_until_it_closes
         app.update();
     }
     assert!(
-        Sides::read(app).gui_tick > left.gui_tick,
+        Sides::read(app).client.gui_tick > left.client.gui_tick,
         "the client ticks again after the host leaves in a pause"
     );
     world.leave();

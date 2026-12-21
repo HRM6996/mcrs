@@ -65,58 +65,10 @@ impl ClockTime {
         self.total_ticks = self.total_ticks.saturating_add(whole as i64);
     }
 
-    pub fn sync(&mut self, total_ticks: i64, partial_tick: f32, rate: f32) {
-        if partial_tick.is_finite() && rate.is_finite() {
-            self.total_ticks = total_ticks;
-            self.partial_tick = partial_tick;
-            self.rate = rate;
-        }
-    }
-
     pub fn advance_by_game_ticks(&mut self, game_ticks: i64) {
         let reached = f64::from(self.partial_tick) + game_ticks as f64 * f64::from(self.rate);
         let whole = reached.floor();
         self.partial_tick = (reached - whole) as f32;
         self.total_ticks = self.total_ticks.saturating_add(whole as i64);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sync_rejects_non_finite_entries() {
-        let initial = ClockTime {
-            total_ticks: 6000,
-            partial_tick: 0.25,
-            rate: 1.0,
-            paused: true,
-        };
-        let invalid = [
-            (f32::NAN, 1.0),
-            (f32::INFINITY, 1.0),
-            (f32::NEG_INFINITY, 1.0),
-            (0.5, f32::NAN),
-            (0.5, f32::INFINITY),
-            (0.5, f32::NEG_INFINITY),
-        ];
-        for (partial_tick, rate) in invalid {
-            let mut clock = initial;
-            clock.sync(999, partial_tick, rate);
-            assert_eq!(clock, initial);
-        }
-
-        let mut clock = initial;
-        clock.sync(456, 0.75, 2.5);
-        assert_eq!(
-            clock,
-            ClockTime {
-                total_ticks: 456,
-                partial_tick: 0.75,
-                rate: 2.5,
-                paused: true,
-            }
-        );
     }
 }

@@ -8,10 +8,9 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRespawn, ClientboundSetEntityData,
+    ClientboundLogin, ClientboundSetEntityData,
 };
-use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
-use mcrs_minecraft_registries::{CurrentRegistries, Namer, Registries};
+use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::game_mode::PermissionLevel;
 use crate::hardcore_mode::HardcoreMode;
@@ -21,7 +20,7 @@ use crate::local_player::LastSentInput;
 use crate::player_at::player_at;
 use crate::player_load::{LoadProgress, PlayerLoad};
 use crate::respawn_screen::RespawnScreen;
-use mcrs_minecraft_client_session::{CurrentDimension, InSession, JoinedGame, Player};
+use mcrs_minecraft_client_session::{InSession, Player};
 use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -33,9 +32,7 @@ use mcrs_minecraft_player_holders::restore_holders;
 
 pub(crate) fn add_observers(app: &mut App) {
     app.world_mut().register_system_cached(restore_holders);
-    app.add_observer(on_login)
-        .add_observer(on_respawn)
-        .add_observer(on_set_entity_data);
+    app.add_observer(on_login).add_observer(on_set_entity_data);
 }
 
 fn refuse_packet(
@@ -54,19 +51,8 @@ fn refuse_packet(
     );
 }
 
-fn in_session(registries: Option<&Registries>, spawn: &PlayerSpawnInfo) -> anyhow::Result<()> {
-    let id = spawn.dimension_type_id;
-    anyhow::ensure!(
-        registries.is_some_and(|registries| Namer::name(registries, id).is_some()),
-        "dimension type {} is not an entry of the session registries",
-        id.number()
-    );
-    Ok(())
-}
-
 fn on_login(
     event: On<Received<ClientboundLogin>>,
-    registries: Option<Res<CurrentRegistries>>,
     players: Query<Entity, With<Player>>,
     mut commands: Commands,
 ) {
@@ -75,83 +61,35 @@ fn on_login(
     };
     let respawn_screen = RespawnScreen::from_login(&login);
     let hardcore_mode = HardcoreMode::from_login(&login);
-    let session = registries.as_deref().map(|registries| &**registries);
-    match in_session(session, &login.player_spawn_info) {
-        Ok(()) => {
-            commands.entity(event.entity).insert((
-                JoinedGame {
-                    player_id: login.player_id,
-                    dimensions: login.dimensions,
-                },
-                CurrentDimension::of(&login.player_spawn_info),
-            ));
-            if let Ok(player) = players.single() {
-                commands
-                    .entity(player)
-                    .insert((respawn_screen, hardcore_mode));
-            } else if players.is_empty() {
-                let mode = login.player_spawn_info.game_mode;
-                let mut player = commands.spawn((
-                    player_at(DVec3::ZERO, 0.0, 0.0),
-                    Abilities::new(mode),
-                    LocalMotion::spawned(mode, DVec3::ZERO),
-                    SyncedData::default(),
-                    LastSentInput::default(),
-                    PermissionLevel::default(),
-                    respawn_screen,
-                    hardcore_mode,
-                    NEW_PLAYER_FOOD,
-                    InSession(event.entity),
-                    PlayerLoad::Loading(LoadProgress::default()),
-                ));
-                spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
-                player.insert((
-                    PlayerGameMode(mode),
-                    PreviousGameMode(login.player_spawn_info.prev_game_mode.0),
-                ));
-                if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
-                    spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
-                }
-                let player = player.id();
-                commands.run_system_cached_with(restore_holders, (player, PlayerItems::default()));
-            }
+    if let Ok(player) = players.single() {
+        commands
+            .entity(player)
+            .insert((respawn_screen, hardcore_mode));
+    } else if players.is_empty() {
+        let mode = login.player_spawn_info.game_mode;
+        let mut player = commands.spawn((
+            player_at(DVec3::ZERO, 0.0, 0.0),
+            Abilities::new(mode),
+            LocalMotion::spawned(mode, DVec3::ZERO),
+            SyncedData::default(),
+            LastSentInput::default(),
+            PermissionLevel::default(),
+            respawn_screen,
+            hardcore_mode,
+            NEW_PLAYER_FOOD,
+            InSession(event.entity),
+            PlayerLoad::Loading(LoadProgress::default()),
+        ));
+        spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
+        player.insert((
+            PlayerGameMode(mode),
+            PreviousGameMode(login.player_spawn_info.prev_game_mode.0),
+        ));
+        if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
+            spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
         }
-        Err(error) => refuse_packet(
-            commands.reborrow(),
-            event.entity,
-            ClientboundLogin::NAME,
-            error,
-        ),
-    }
-}
-
-fn on_respawn(
-    event: On<Received<ClientboundRespawn>>,
-    registries: Option<Res<CurrentRegistries>>,
-    current: Query<&CurrentDimension>,
-    mut commands: Commands,
-) {
-    let Some(respawn) = event.packet() else {
-        return;
-    };
-    let session = registries.as_deref().map(|registries| &**registries);
-    match in_session(session, &respawn.player_spawn_info) {
-        Ok(()) => {
-            let target = CurrentDimension::of(&respawn.player_spawn_info);
-            if current
-                .get(event.entity)
-                .is_ok_and(|current| current.key == target.key)
-            {
-                return;
-            }
-            commands.entity(event.entity).insert(target);
-        }
-        Err(error) => refuse_packet(
-            commands.reborrow(),
-            event.entity,
-            ClientboundRespawn::NAME,
-            error,
-        ),
+        let player = player.id();
+        commands.run_system_cached_with(restore_holders, (player, PlayerItems::default()));
     }
 }
 
@@ -192,18 +130,19 @@ fn on_set_entity_data(
 mod tests {
     use super::*;
     use mcrs_minecraft_datapack::ReadError;
-    use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_NETHER};
+    use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
     use mcrs_minecraft_dimension_key::registry_keys::DIMENSION_TYPE;
-    use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
+    use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
     use mcrs_minecraft_entity_data_key::registry_keys::CAT_VARIANT;
     use mcrs_minecraft_entity_data_key::registry_keys::CatVariant;
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::ConnectionState;
     use mcrs_minecraft_protocol::{Encode, VarInt};
     use mcrs_minecraft_protocol_field::entity::{MetaDataValue, Metadata, MetadataEntry};
+    use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
     use mcrs_minecraft_registries::{Declaration, RegistriesBuilder};
     use mcrs_minecraft_registry_receive::{Received, receive};
-    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+    use mcrs_minecraft_resource::ResourceLocationBuf;
     use mcrs_minecraft_resource_id::Id;
 
     fn name(text: &str) -> ResourceLocationBuf {
@@ -260,16 +199,6 @@ mod tests {
         }
     }
 
-    fn respawn(
-        dimension: ResourceKeyBuf<Dimension>,
-        dimension_type: Id<DimensionType>,
-    ) -> ClientboundRespawn {
-        ClientboundRespawn {
-            player_spawn_info: PlayerSpawnInfo::new(dimension_type, dimension, GameMode::Survival),
-            data_to_keep: 0,
-        }
-    }
-
     struct Client {
         app: App,
         connection: Entity,
@@ -291,43 +220,9 @@ mod tests {
                 .unwrap();
         }
 
-        fn current(&self) -> Option<CurrentDimension> {
-            self.app
-                .world()
-                .get::<CurrentDimension>(self.connection)
-                .cloned()
-        }
-
         fn dropped(&self) -> bool {
             self.app.world().get_entity(self.connection).is_err()
         }
-    }
-
-    #[test]
-    fn a_respawn_moves_the_current_dimension_to_the_key_and_type_it_names() {
-        let mut client = Client::playing(Some(session(0)));
-
-        client.deliver(&login(7, dimension_type(3)));
-        let first = client.current().expect("the login names type 3");
-        assert_eq!(first.key, OVERWORLD);
-        assert_eq!(first.dimension_type.index(), 3);
-
-        client.deliver(&respawn(THE_NETHER.into(), dimension_type(1)));
-        let second = client.current().expect("the respawn names type 1");
-        assert_eq!(second.key, THE_NETHER);
-        assert_eq!(second.dimension_type.index(), 1);
-        assert_eq!(
-            client
-                .app
-                .world()
-                .get::<JoinedGame>(client.connection)
-                .unwrap()
-                .player_id,
-            7
-        );
-
-        client.deliver(&respawn(OVERWORLD.into(), dimension_type(4)));
-        assert!(client.dropped(), "a type number past the dimension types");
     }
 
     #[test]
@@ -363,16 +258,5 @@ mod tests {
 
         client.deliver(&entity_data(2));
         assert!(client.dropped(), "one past the session's cat variants");
-    }
-
-    #[test]
-    fn a_login_naming_a_type_outside_the_session_registries_drops_the_connection() {
-        let mut client = Client::playing(Some(session(0)));
-        client.deliver(&login(7, dimension_type(4)));
-        assert!(client.dropped());
-
-        let mut without = Client::playing(None);
-        without.deliver(&login(7, dimension_type(0)));
-        assert!(without.dropped(), "no session registries at all");
     }
 }

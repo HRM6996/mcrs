@@ -73,9 +73,12 @@ Run it on every field, component, resource, cache or event, in order.
   run. Write through `set_if_neq`, or narrow the condition of that reader.
 - **D9. A condition that repeats the condition of a set.** A `run_if` that
   calls the same predicate as an existing set is a missing `in_set`. Put the
-  set inside that set with `configure_sets`. Do this only when no system of
-  the outer set changes the value that the predicate reads: Bevy evaluates
-  the condition of a set once, before the first system of that set.
+  set inside that set with `configure_sets`. Do this only when the input of
+  the predicate cannot change between the first and the last system of the
+  set in one schedule run, by a system of the set or by a system outside it
+  that runs between them. Bevy evaluates the condition of a set once per
+  run, before the first system of the set. Otherwise keep a separate
+  `run_if` on each system.
 
 ## Dimension sub-apps
 

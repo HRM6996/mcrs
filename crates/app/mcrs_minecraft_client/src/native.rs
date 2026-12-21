@@ -22,12 +22,10 @@ use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_inventory_menu::Menus;
-use mcrs_minecraft_environment::WorldClocks;
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_in_world::PauseScreen;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_resource_id::Id;
 
 use mcrs_minecraft_assets::packs::PackRoots;
 use mcrs_minecraft_client::config::{Knobs, MAX_VIEW_DISTANCE, TerrainLimits};
@@ -245,8 +243,7 @@ pub fn run() -> AppExit {
     )
     .add_systems(
         Update,
-        (log_registry_counts, log_seeded_resources)
-            .run_if(resource_exists_and_changed::<CurrentRegistries>),
+        log_registry_counts.run_if(resource_exists_and_changed::<CurrentRegistries>),
     )
     .add_systems(
         PostStartup,
@@ -602,22 +599,6 @@ fn log_spawned_transforms(
         yaw = physics.rotation.yaw(),
         pitch = physics.rotation.pitch(),
         "spawned player"
-    );
-}
-
-fn log_seeded_resources(clocks: Res<WorldClocks>, registries: Res<CurrentRegistries>) {
-    let names = registries.registry::<WorldClock>();
-    info!(
-        clocks = ?clocks
-            .iter()
-            .map(|(id, state)| {
-                let name = names.and_then(|names| {
-                    names.name(Id::checked(id.number(), names.len())?)
-                });
-                (name.map(ToString::to_string), state.total_ticks)
-            })
-            .collect::<Vec<_>>(),
-        "seeded resources from save"
     );
 }
 

@@ -18,7 +18,6 @@ use mcrs_minecraft_datapack::{DirectoryPacks, PackSource, read_vanilla};
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_registries::{
     BlockLoadError, WorldClockPlugin, load_block_definitions, load_item_definitions, load_items,
-    seed_clocks,
 };
 use mcrs_minecraft_environment::Timeline;
 use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClocks};
@@ -113,7 +112,7 @@ impl Plugin for ClientRegistriesPlugin {
                     (clear_derived_tables, clock_sync::reset_game_time)
                         .in_set(SessionSet::Clear)
                         .run_if(session_boundary),
-                    (derive_clock_markers, seed_clocks, build_collision_tables)
+                    (derive_clock_markers, build_collision_tables)
                         .in_set(SessionSet::Derive)
                         .run_if(resource_exists_and_changed::<CurrentRegistries>),
                 ),
@@ -129,6 +128,7 @@ impl Plugin for ClientRegistriesPlugin {
                 ClientNetworkSystems::Deliver.run_if(resource_exists::<Blocks>),
             );
         crate::session::add_observers(app);
+        crate::joined_game::add_observers(app);
         crate::clock_sync::add_systems(app);
         crate::weather_sync::add_systems(app);
         crate::pong::add_observers(app);

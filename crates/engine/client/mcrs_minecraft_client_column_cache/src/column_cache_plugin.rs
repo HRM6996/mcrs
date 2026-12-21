@@ -26,8 +26,7 @@ impl Plugin for ColumnCachePlugin {
         app.init_resource::<Arrivals>();
         app.init_resource::<BlockPredictions>();
         app.add_message::<ColumnChange>();
-        app.add_observer(arrivals::on_login);
-        app.add_observer(arrivals::on_respawn);
+        app.add_observer(arrivals::on_enter_dimension);
         app.add_observer(arrivals::on_level_chunk);
         app.add_observer(arrivals::on_light_update);
         app.add_observer(arrivals::on_block_update);
