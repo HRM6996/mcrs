@@ -113,6 +113,49 @@ fn each_seat_is_the_turned_point_of_the_type_less_the_vehicle_point() {
 }
 
 #[test]
+fn an_interaction_carries_at_its_point_size() {
+    let stand = plain(EntityType::ArmorStand);
+    check([
+        (
+            "an interaction with no size entry carries at its position",
+            plain(EntityType::Interaction),
+            0.0,
+            stand.clone(),
+            ONE,
+            DVec3::ZERO,
+        ),
+        (
+            "an interaction with a size entry of 1.0 carries one block up",
+            with(EntityType::Interaction, |data| {
+                data.body = BodyData::Interaction {
+                    width: 1.0,
+                    height: 1.0,
+                    size_received: true,
+                };
+            }),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(1.0),
+        ),
+        (
+            "an interaction carries at the height of its entry",
+            with(EntityType::Interaction, |data| {
+                data.body = BodyData::Interaction {
+                    width: 1.0,
+                    height: 2.0,
+                    size_received: true,
+                };
+            }),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(2.0),
+        ),
+    ]);
+}
+
+#[test]
 fn the_entity_data_changes_the_box_and_the_points() {
     let stand = plain(EntityType::ArmorStand);
     check([
@@ -134,27 +177,6 @@ fn the_entity_data_changes_the_box_and_the_points() {
             stand.clone(),
             ONE,
             DVec3::ZERO,
-        ),
-        (
-            "an interaction with no size carries one block up",
-            plain(EntityType::Interaction),
-            0.0,
-            stand.clone(),
-            ONE,
-            up(1.0),
-        ),
-        (
-            "an interaction carries at the height of its entry",
-            with(EntityType::Interaction, |data| {
-                data.body = BodyData::Interaction {
-                    width: 1.0,
-                    height: 2.0,
-                };
-            }),
-            0.0,
-            stand.clone(),
-            ONE,
-            up(2.0),
         ),
         (
             "a crouching mannequin carries at the crouching height",

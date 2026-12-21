@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 use crate::synced_data::SyncedData;
 
+const INTERACTION_EYE_FACTOR: f32 = 0.85;
+
 #[cfg_attr(
     feature = "bevy",
     derive(bevy_ecs::component::Component),
@@ -56,6 +58,9 @@ impl ClientEntity {
 
     #[must_use]
     pub fn eye_height(&self, data: &SyncedData) -> f64 {
+        if let Some(height) = data.body.interaction_point_height() {
+            return f64::from(INTERACTION_EYE_FACTOR * height);
+        }
         self.dimensions(data)
             .map_or(0.0, |dimensions| f64::from(dimensions.eye_height))
     }

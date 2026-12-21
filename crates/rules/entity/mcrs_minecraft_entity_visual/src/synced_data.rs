@@ -58,6 +58,7 @@ pub enum BodyData {
     Interaction {
         width: f32,
         height: f32,
+        size_received: bool,
     },
 }
 
@@ -85,8 +86,21 @@ impl BodyData {
             EntityType::Interaction => Self::Interaction {
                 width: 1.0,
                 height: 1.0,
+                size_received: false,
             },
             _ => Self::None,
+        }
+    }
+
+    #[must_use]
+    pub fn interaction_point_height(self) -> Option<f32> {
+        match self {
+            Self::Interaction {
+                height,
+                size_received,
+                ..
+            } => Some(if size_received { height } else { 0.0 }),
+            _ => None,
         }
     }
 }

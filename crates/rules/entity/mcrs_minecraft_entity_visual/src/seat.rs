@@ -424,8 +424,16 @@ fn shape(body: SeatBody<'_>, ride: Ride) -> Shape {
                 factors,
             );
         }
-        (EntityType::Interaction, BodyData::Interaction { width, height }) => {
-            return Shape::fixed(width, height, f64::from(height));
+        (
+            EntityType::Interaction,
+            BodyData::Interaction {
+                width,
+                height,
+                size_received,
+            },
+        ) => {
+            let point = if size_received { height } else { 0.0 };
+            return Shape::fixed(width, height, f64::from(point));
         }
         (EntityType::Warden, _) if matches!(data.pose, Pose::Digging | Pose::Emerging) => {
             return Shape::fixed(type_size.width, 1.0, 1.0);
