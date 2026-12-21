@@ -55,7 +55,10 @@ Fixtures and developer tools live in `tools/`, outside the layers.
   (`query.iter()`) straight in. A crate without Bevy holds no copy of ECS data:
   no table, roster or snapshot that exists so that a kernel avoids a query. A
   `bevy` feature on a crate below layer 5 adds derives, at most one resource
-  and one message, is off by default and adds no system.
+  and one message, is off by default and adds no system. One exception: a
+  crate that owns a tick decision may add one plugin that configures the set
+  of that decision with its run condition. Crates of every layer then join
+  that set, and the gate exists once.
 - Bevy is a feature below layer 5, never a requirement; tokio likewise below
   layer 3.
 - Headless is first-class. The client is network, world state and input;

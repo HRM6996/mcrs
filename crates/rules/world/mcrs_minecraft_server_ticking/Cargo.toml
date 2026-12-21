@@ -11,8 +11,9 @@ doctest = false
 workspace = true
 
 [dependencies]
+bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 
 [features]
 default = []
-bevy = ["dep:bevy_ecs"]
+bevy = ["dep:bevy_app", "dep:bevy_ecs"]

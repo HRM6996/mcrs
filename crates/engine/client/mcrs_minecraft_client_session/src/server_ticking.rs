@@ -5,7 +5,9 @@ use mcrs_minecraft_engine_registries::WorldClockSystems;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundTickingState, ClientboundTickingStep,
 };
-use mcrs_minecraft_server_ticking::{ServerTicking, WorldTickDecision, WorldTicks};
+use mcrs_minecraft_server_ticking::{
+    ServerTicking, WorldTickDecision, WorldTicks, WorldTicksPlugin,
+};
 
 use crate::registries::SessionSet;
 use crate::session::session_boundary;
@@ -19,16 +21,12 @@ impl Plugin for WorldTickPlugin {
 }
 
 fn add_systems(app: &mut App) {
+    if !app.is_plugin_added::<WorldTicksPlugin>() {
+        app.add_plugins(WorldTicksPlugin);
+    }
     app.init_resource::<ServerTicking>()
         .add_message::<ConnectionEnded>()
-        .configure_sets(
-            FixedUpdate,
-            (
-                WorldTickDecision.before(WorldTicks),
-                WorldTicks.run_if(world_runs),
-                WorldClockSystems.in_set(WorldTicks),
-            ),
-        )
+        .configure_sets(FixedUpdate, WorldClockSystems.in_set(WorldTicks))
         .add_systems(
             FixedUpdate,
             decide_world_tick
@@ -43,10 +41,6 @@ fn add_systems(app: &mut App) {
         )
         .add_observer(on_ticking_state)
         .add_observer(on_ticking_step);
-}
-
-fn world_runs(ticking: Option<Res<ServerTicking>>) -> bool {
-    ticking.is_none_or(|ticking| ticking.runs())
 }
 
 fn decision_pending(ticking: Res<ServerTicking>) -> bool {

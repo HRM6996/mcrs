@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_entity_visual::ClientEntityTick;
 use mcrs_minecraft_entity_visual_frame::EntityLightSystems;
-use mcrs_minecraft_server_ticking::WorldTicks;
+use mcrs_minecraft_server_ticking::{WorldTicks, WorldTicksPlugin};
 
 use crate::figure_view::FigureView;
 use crate::main_world::{
@@ -22,6 +22,9 @@ pub struct EntityViewPlugin;
 
 impl Plugin for EntityViewPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<WorldTicksPlugin>() {
+            app.add_plugins(WorldTicksPlugin);
+        }
         app.init_resource::<SlotArena>()
             .init_resource::<EntityClock>()
             .init_resource::<EntityVm>()
