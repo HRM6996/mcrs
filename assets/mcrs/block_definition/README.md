@@ -105,6 +105,19 @@ records which ones remove the block. The field is written only when that set
 differs from the directions of the offsets that the predicate reads. A block
 that no shape update removes gets no component.
 
+Some blocks read more than one position, a fluid or the area of a face: the
+sea pickle, the cactus, sugar cane, the lily pad, seagrass, tall seagrass, the
+small dripleaf, the pale moss carpet and the spore blossom. The specification
+states the predicate of each (section 5.7). The dump builds the 27 cells
+around the block in a stand-in level and tests the predicate against the game
+in three sweeps. One position at a time holds each state of the registry, the
+others hold a state that makes the predicate true. Then the position of the
+block itself holds each state, as it does before a placement. A predicate is
+written for a state only when the game's survival test gives the result of the
+predicate in every case. A block tick that a shape update schedules counts as
+a removal. A state that no such predicate matches keeps the result of the
+candidate search above.
+
 A block tag below keeps the short form of Bedrock, one condition whose
 `allowed_faces` is `up` and whose `block_filter` is the tag. Every other
 predicate has the predicate form, a block predicate of the data pack under
@@ -165,6 +178,7 @@ block that the predicate reads, one entry for each state that differs:
 | `minecraft:bubble_coral_fan` | `has_sturdy_face` `full` | down | default |
 | `minecraft:bubble_coral_wall_fan` | `has_sturdy_face` `full` | east; north; south; west | default |
 | `minecraft:bush` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
+| `minecraft:cactus` | survival of SUP-CACTUS-001 | down, east, north, south, up, west | default |
 | `minecraft:cake` | `solid` | down | default |
 | `minecraft:candle_cake` | `solid` | down | default |
 | `minecraft:cherry_button` | `has_sturdy_face` `full` | down; east; north; south; up; west | default |
@@ -264,6 +278,7 @@ block that the predicate reads, one entry for each state that differs:
 | `minecraft:light_weighted_pressure_plate` | `has_sturdy_face` `ring` or `center` | down | default |
 | `minecraft:lilac` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
 | `minecraft:lily_of_the_valley` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
+| `minecraft:lily_pad` | survival of SUP-LILY-001 | down, self | all |
 | `minecraft:lime_banner` | `solid` | down | default |
 | `minecraft:lime_candle_cake` | `solid` | down | default |
 | `minecraft:lime_carpet` | `not` `matching_block_tag` `#minecraft:air` | down | all |
@@ -301,6 +316,7 @@ block that the predicate reads, one entry for each state that differs:
 | `minecraft:oxidized_copper_door` | `has_sturdy_face` `full` | down | down, up |
 | `minecraft:oxidized_copper_lantern` | `has_sturdy_face` `center` | down; up | default |
 | `minecraft:pale_moss_carpet` | `not` `matching_block_tag` `#minecraft:air` | down | all |
+| `minecraft:pale_moss_carpet` | survival of SUP-CARPET-003 | down | all |
 | `minecraft:pale_oak_button` | `has_sturdy_face` `full` | down; east; north; south; up; west | default |
 | `minecraft:pale_oak_door` | `has_sturdy_face` `full` | down | down, up |
 | `minecraft:pale_oak_hanging_sign` | `has_sturdy_face` `center` | up | default |
@@ -341,17 +357,19 @@ block that the predicate reads, one entry for each state that differs:
 | `minecraft:redstone_torch` | `has_sturdy_face` `center` | down | default |
 | `minecraft:redstone_wall_torch` | `has_sturdy_face` `full` | east; north; south; west | default |
 | `minecraft:rose_bush` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
+| `minecraft:sea_pickle` | survival of SUP-PICKLE-001 | down | all |
+| `minecraft:seagrass` | survival of SUP-SEAGRASS-001 | down | all |
 | `minecraft:shelf_mushroom` | `has_sturdy_face` `full` | east; north; south; west | default |
 | `minecraft:short_dry_grass` | `matching_block_tag` `#minecraft:supports_dry_vegetation` | down | all |
 | `minecraft:short_grass` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
 | `minecraft:small_amethyst_bud` | `has_sturdy_face` `full` | down; east; north; south; up; west | default |
-| `minecraft:small_dripleaf` | `matching_block_tag` `#minecraft:supports_small_dripleaf` | down | all |
+| `minecraft:small_dripleaf` | survival of SUP-DRIPLEAF-001 | down, self | all |
 | `minecraft:snow` | snow layer (SUP-SNOW-001) `#minecraft:cannot_support_snow_layer`, `#minecraft:support_override_snow_layer` | down | all |
 | `minecraft:soul_fire` | `matching_block_tag` `#minecraft:soul_fire_base_blocks` | down | all |
 | `minecraft:soul_lantern` | `has_sturdy_face` `center` | down; up | default |
 | `minecraft:soul_torch` | `has_sturdy_face` `center` | down | default |
 | `minecraft:soul_wall_torch` | `has_sturdy_face` `full` | east; north; south; west | default |
-| `minecraft:spore_blossom` | `has_sturdy_face` `center` | up | default |
+| `minecraft:spore_blossom` | survival of SUP-SPORE-001 | self, up | default |
 | `minecraft:spruce_button` | `has_sturdy_face` `full` | down; east; north; south; up; west | default |
 | `minecraft:spruce_door` | `has_sturdy_face` `full` | down | down, up |
 | `minecraft:spruce_hanging_sign` | `has_sturdy_face` `center` | up | default |
@@ -361,10 +379,12 @@ block that the predicate reads, one entry for each state that differs:
 | `minecraft:spruce_wall_sign` | `solid` | east; north; south; west | default |
 | `minecraft:stone_button` | `has_sturdy_face` `full` | down; east; north; south; up; west | default |
 | `minecraft:stone_pressure_plate` | `has_sturdy_face` `ring` or `center` | down | default |
+| `minecraft:sugar_cane` | survival of SUP-CANE-001 | [-1,-1,0], [0,-1,-1], [0,-1,1], [1,-1,0], down | default |
 | `minecraft:sunflower` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
 | `minecraft:sweet_berry_bush` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
 | `minecraft:tall_dry_grass` | `matching_block_tag` `#minecraft:supports_dry_vegetation` | down | all |
 | `minecraft:tall_grass` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
+| `minecraft:tall_seagrass` | survival of SUP-SEAGRASS-002 | down, self | all |
 | `minecraft:torch` | `has_sturdy_face` `center` | down | default |
 | `minecraft:torchflower` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
 | `minecraft:tripwire_hook` | `has_sturdy_face` `full` | east; north; south; west | default |

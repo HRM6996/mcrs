@@ -32,10 +32,31 @@
       "minecraft:loot": "minecraft:blocks/spore_blossom",
       "minecraft:placement_filter": {
         "predicate": {
-          "type": "minecraft:has_sturdy_face",
-          "offset": [0, 1, 0],
-          "direction": "down",
-          "face_test": "center"
+          "type": "minecraft:all_of",
+          "predicates": [
+            {
+              "type": "minecraft:has_sturdy_face",
+              "offset": [0, 1, 0],
+              "direction": "down",
+              "face_test": "center"
+            },
+            {
+              "type": "minecraft:not",
+              "predicate": {
+                "type": "minecraft:matching_block_tag",
+                "offset": [0, 1, 0],
+                "tag": "minecraft:unstable_bottom_center"
+              }
+            },
+            {
+              "type": "minecraft:not",
+              "predicate": {
+                "type": "minecraft:matching_fluids",
+                "offset": [0, 0, 0],
+                "fluids": "#minecraft:water"
+              }
+            }
+          ]
         }
       },
       "mcrs:use_shape_for_light_occlusion": false,

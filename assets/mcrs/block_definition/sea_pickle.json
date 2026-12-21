@@ -36,6 +36,26 @@
       },
       "minecraft:destructible_by_mining": true,
       "minecraft:loot": "minecraft:blocks/sea_pickle",
+      "minecraft:placement_filter": {
+        "predicate": {
+          "type": "minecraft:any_of",
+          "predicates": [
+            {
+              "type": "minecraft:has_sturdy_face",
+              "offset": [0, -1, 0],
+              "direction": "up",
+              "face_test": "not_empty",
+              "shape": "collision"
+            },
+            {
+              "type": "minecraft:has_sturdy_face",
+              "offset": [0, -1, 0],
+              "direction": "up"
+            }
+          ]
+        },
+        "tested_directions": "all"
+      },
       "mcrs:use_shape_for_light_occlusion": false,
       "mcrs:occlusion_shape": [],
       "mcrs:emissive_rendering": false,

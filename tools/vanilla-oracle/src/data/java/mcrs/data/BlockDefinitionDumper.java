@@ -710,6 +710,19 @@ public final class BlockDefinitionDumper {
             differs from the directions of the offsets that the predicate reads. A block
             that no shape update removes gets no component.
 
+            Some blocks read more than one position, a fluid or the area of a face: the
+            sea pickle, the cactus, sugar cane, the lily pad, seagrass, tall seagrass, the
+            small dripleaf, the pale moss carpet and the spore blossom. The specification
+            states the predicate of each (section 5.7). The dump builds the 27 cells
+            around the block in a stand-in level and tests the predicate against the game
+            in three sweeps. One position at a time holds each state of the registry, the
+            others hold a state that makes the predicate true. Then the position of the
+            block itself holds each state, as it does before a placement. A predicate is
+            written for a state only when the game's survival test gives the result of the
+            predicate in every case. A block tick that a shape update schedules counts as
+            a removal. A state that no such predicate matches keeps the result of the
+            candidate search above.
+
             A block tag below keeps the short form of Bedrock, one condition whose
             `allowed_faces` is `up` and whose `block_filter` is the tag. Every other
             predicate has the predicate form, a block predicate of the data pack under
