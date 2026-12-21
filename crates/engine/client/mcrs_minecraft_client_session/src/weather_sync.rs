@@ -17,13 +17,17 @@ fn on_game_event(event: On<Received<ClientboundGameEvent>>, mut weather: ResMut<
         return;
     };
     let mut next = *weather;
-    match packet.game_event {
-        GameEventKind::BeginRaining => next.set_rain(1.0),
-        GameEventKind::EndRaining => next.set_rain(0.0),
-        GameEventKind::RainLevelChange(value) => next.set_rain(value),
-        GameEventKind::ThunderLevelChange(value) => next.set_thunder(value),
+    let (level, value) = match packet.game_event {
+        GameEventKind::BeginRaining => (&mut next.rain, 1.0),
+        GameEventKind::EndRaining => (&mut next.rain, 0.0),
+        GameEventKind::RainLevelChange(value) => (&mut next.rain, value),
+        GameEventKind::ThunderLevelChange(value) => (&mut next.thunder, value),
         _ => return,
+    };
+    if value.is_nan() {
+        return;
     }
+    *level = value.clamp(0.0, 1.0);
     weather.set_if_neq(next);
 }
 
@@ -100,6 +104,34 @@ mod tests {
                 thunder: 0.5,
             }
         );
+    }
+
+    #[test]
+    fn weather_levels_clamp_to_the_unit_range_and_ignore_nan() {
+        let (mut app, connection) = test_app();
+        for (input, rain) in [
+            (1.8, 1.0),
+            (-0.5, 0.0),
+            (f32::INFINITY, 1.0),
+            (f32::NEG_INFINITY, 0.0),
+            (0.4, 0.4),
+            (f32::NAN, 0.4),
+        ] {
+            game_event(&mut app, connection, GameEventKind::RainLevelChange(input));
+            game_event(
+                &mut app,
+                connection,
+                GameEventKind::ThunderLevelChange(input),
+            );
+            assert_eq!(
+                *app.world().resource::<WeatherLevel>(),
+                WeatherLevel {
+                    rain,
+                    thunder: rain,
+                },
+                "{input}"
+            );
+        }
     }
 
     #[test]

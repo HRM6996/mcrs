@@ -8,12 +8,12 @@ use mcrs_minecraft_client_column::{Column, Columns, Dimension};
 use mcrs_minecraft_client_column_cache::{ColumnCachePlugin, ColumnStore};
 use mcrs_minecraft_client_player::ClientPlayerPlugin;
 use mcrs_minecraft_client_session::{ClientGameTime, CurrentDimension, Player};
-use mcrs_minecraft_client_session_fixtures::receive;
+use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::{Dimension as DimensionKey, DimensionType};
-use mcrs_minecraft_environment::{ClockTime, ClockTimeMarkers, WorldClock, WorldClocks};
+use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClock, WorldClocks};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_registries::jukebox_song::JukeboxSong;
 use mcrs_minecraft_item::Items;
@@ -23,15 +23,12 @@ use mcrs_minecraft_item_shape::{EntryRef, NameLookup, NameTable, ValueView, Valu
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::ConnectionState;
-use mcrs_minecraft_protocol::{VarInt, VarLong};
-use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundGameEvent, ClientboundRespawn, ClientboundSetTime, ClockUpdate,
-};
+use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundGameEvent, ClientboundRespawn};
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_receive::Received;
-use mcrs_minecraft_resource::{RegistryValue, ResourceKeyBuf, ResourceLocationBuf, rl};
+use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, rl};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_volume::ColumnLayout;
 
@@ -138,14 +135,6 @@ fn receive_respawn(
     };
     receive(app, connection, &packet).unwrap();
     app.update();
-}
-
-fn receive_set_time(app: &mut App, connection: Entity, game_time: i64, clocks: Vec<ClockUpdate>) {
-    receive(app, connection, &ClientboundSetTime { game_time, clocks }).unwrap();
-}
-
-fn clock_state(app: &App, clock: Id<<WorldClock as RegistryValue>::Registry>) -> ClockTime {
-    *app.world().resource::<WorldClocks>().get(clock).unwrap()
 }
 
 fn column(extent: ColumnLayout) -> Column {
@@ -265,17 +254,13 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         ..
     } = in_play();
     let overworld_clock = received_id::<WorldClock>(&app, "minecraft:overworld");
-    receive_set_time(
+    set_time(
         &mut app,
         connection,
         500,
-        vec![ClockUpdate {
-            clock: VarInt(i32::from(overworld_clock.number())),
-            total_ticks: VarLong(6000),
-            partial_tick: 0.25,
-            rate: 1.0,
-        }],
-    );
+        &[(i32::from(overworld_clock.number()), 6000, 0.25, 1.0)],
+    )
+    .unwrap();
 
     let nether = dimension_type(&app, "minecraft:the_nether");
     let overworld_sky = sky_key(&app).unwrap();
@@ -287,7 +272,7 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         .insert(current("minecraft:the_nether", nether));
     app.update();
 
-    let clock_after = clock_state(&app, overworld_clock);
+    let clock_after = clock_time(&app, overworld_clock).unwrap();
     assert_eq!(clock_after.total_ticks, 6000);
     assert_eq!(clock_after.partial_tick, 0.25);
     assert_eq!(clock_after.rate, 1.0);
@@ -329,14 +314,14 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         *app.world().resource::<ClientGameTime>(),
         ClientGameTime(Some(503))
     );
-    assert_eq!(clock_state(&app, overworld_clock).total_ticks, 6003);
+    assert_eq!(clock_time(&app, overworld_clock).unwrap().total_ticks, 6003);
 
-    receive_set_time(&mut app, connection, 505, vec![]);
+    set_time(&mut app, connection, 505, &[]).unwrap();
     assert_eq!(
         *app.world().resource::<ClientGameTime>(),
         ClientGameTime(Some(505))
     );
-    let after = clock_state(&app, overworld_clock);
+    let after = clock_time(&app, overworld_clock).unwrap();
     assert_eq!(after.total_ticks, 6005);
     assert_eq!(after.partial_tick, 0.25);
 }
@@ -425,15 +410,8 @@ fn a_respawn_resets_weather_only_on_a_dimension_change() {
     let overworld = dimension_type(&app, "minecraft:overworld");
     let nether = dimension_type(&app, "minecraft:the_nether");
     let weather = |app: &App| *app.world().resource::<WeatherLevel>();
-    let rain = |app: &mut App, level| {
-        receive(
-            app,
-            connection,
-            &ClientboundGameEvent {
-                game_event: GameEventKind::RainLevelChange(level),
-            },
-        )
-        .unwrap();
+    let game_event = |app: &mut App, game_event| {
+        receive(app, connection, &ClientboundGameEvent { game_event }).unwrap();
     };
 
     let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
@@ -443,15 +421,8 @@ fn a_respawn_resets_weather_only_on_a_dimension_change() {
         GameMode::Survival,
     );
     receive(&mut app, connection, &login).unwrap();
-    rain(&mut app, 0.7);
-    receive(
-        &mut app,
-        connection,
-        &ClientboundGameEvent {
-            game_event: GameEventKind::ThunderLevelChange(0.4),
-        },
-    )
-    .unwrap();
+    game_event(&mut app, GameEventKind::RainLevelChange(0.7));
+    game_event(&mut app, GameEventKind::ThunderLevelChange(0.4));
 
     receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
     assert_eq!(
@@ -470,7 +441,7 @@ fn a_respawn_resets_weather_only_on_a_dimension_change() {
         Some(&current("minecraft:the_nether", nether))
     );
 
-    rain(&mut app, 0.8);
+    game_event(&mut app, GameEventKind::RainLevelChange(0.8));
     receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
     assert_eq!(
         weather(&app),

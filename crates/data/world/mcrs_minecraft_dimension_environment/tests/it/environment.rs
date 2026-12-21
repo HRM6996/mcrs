@@ -326,3 +326,18 @@ fn a_dimension_type_outside_the_games_bounds_fails() {
         }
     }
 }
+
+#[test]
+fn weather_needs_skylight_no_ceiling_and_a_dimension_other_than_the_end() {
+    for (key, file, expected) in [
+        ("minecraft:overworld", "overworld.json", true),
+        ("minecraft:the_nether", "the_nether.json", false),
+        ("minecraft:the_end", "the_end.json", false),
+        ("minecraft:the_end", "overworld.json", false),
+    ] {
+        let (dimension_type, environment) = dimension_type(file);
+        let shape = DimensionEnvironment::of(&dimension_key(key), &dimension_type, &environment);
+        let attributes = DimensionAttributes::build(&shape, &[], 0).unwrap();
+        assert_eq!(attributes.can_have_weather(), expected, "{key} {file}");
+    }
+}

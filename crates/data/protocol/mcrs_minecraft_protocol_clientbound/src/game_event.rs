@@ -2,7 +2,7 @@ use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_protocol::{Decode, Encode, Result};
 use std::io::Write;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameEventKind {
     NoRespawnBlockAvailable,
     BeginRaining,
@@ -138,29 +138,4 @@ pub enum DemoMessage {
 pub enum EnterCredits {
     SeenBefore,
     FirstTime,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rain_event_ids_match_wire_values() {
-        let cases = [
-            (1i8, GameEventKind::BeginRaining),
-            (2i8, GameEventKind::EndRaining),
-        ];
-        for (expected_id, kind) in cases {
-            let mut bytes = Vec::new();
-            kind.encode(&mut bytes).unwrap();
-            assert_eq!(bytes[0] as i8, expected_id);
-            let mut slice = bytes.as_slice();
-            let decoded = GameEventKind::decode(&mut slice).unwrap();
-            assert_eq!(
-                std::mem::discriminant(&decoded),
-                std::mem::discriminant(&kind)
-            );
-            assert!(slice.is_empty());
-        }
-    }
 }

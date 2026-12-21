@@ -64,8 +64,9 @@ mod tests {
     use mcrs_minecraft_client_player::{
         ClientPlayerPlugin, FoodLevel, GameModePlugin, RespawnScreen, player_at,
     };
-    use mcrs_minecraft_client_session_fixtures::receive;
-    use mcrs_minecraft_client_session_fixtures::{Joined, OWN_PLAYER, TestSession, joined, login};
+    use mcrs_minecraft_client_session_fixtures::{
+        Joined, OWN_PLAYER, TestSession, joined, login, receive,
+    };
 
     fn session() -> TestSession {
         let mut session = TestSession::new(

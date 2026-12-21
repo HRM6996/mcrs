@@ -63,13 +63,11 @@ fn on_set_time(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_client_session_fixtures::receive;
+    use mcrs_minecraft_client_session_fixtures::{clock_time, set_time};
     use mcrs_minecraft_engine_registries::WorldClockPlugin;
     use mcrs_minecraft_environment::AdvanceTime;
     use mcrs_minecraft_environment::ClockTime;
     use mcrs_minecraft_environment_key::registry_keys::WorldClock;
-    use mcrs_minecraft_protocol::{VarInt, VarLong};
-    use mcrs_minecraft_protocol_clientbound::clientbound::ClockUpdate;
 
     fn test_app() -> (App, Entity, Id<WorldClock>) {
         let (app, connection) = app_with_clocks(1);
@@ -87,52 +85,30 @@ mod tests {
         (app, connection)
     }
 
-    fn clock_state(app: &App, clock: Id<WorldClock>) -> ClockTime {
-        *app.world().resource::<WorldClocks>().get(clock).unwrap()
-    }
-
-    fn set_time(
-        app: &mut App,
-        connection: Entity,
-        game_time: i64,
-        clock: Option<(i32, i64, f32, f32)>,
-    ) {
-        let clocks = clock
-            .into_iter()
-            .map(|(id, total_ticks, partial_tick, rate)| ClockUpdate {
-                clock: VarInt(id),
-                total_ticks: VarLong(total_ticks),
-                partial_tick,
-                rate,
-            })
-            .collect();
-        receive(app, connection, &ClientboundSetTime { game_time, clocks }).unwrap();
-    }
-
     #[test]
     fn set_time_advances_clocks_for_stopped_fractional_and_negative_rates() {
         let (mut app, connection, clock) = test_app();
-        set_time(&mut app, connection, 100, Some((0, 6000, 0.5, 0.0)));
+        set_time(&mut app, connection, 100, &[(0, 6000, 0.5, 0.0)]).unwrap();
         for _ in 0..20 {
             app.world_mut().run_schedule(FixedUpdate);
         }
-        let state = clock_state(&app, clock);
+        let state = clock_time(&app, clock).unwrap();
         assert_eq!(state.total_ticks, 6000);
         assert_eq!(state.partial_tick, 0.5);
 
-        set_time(&mut app, connection, 120, Some((0, 100, 0.0, 0.25)));
+        set_time(&mut app, connection, 120, &[(0, 100, 0.0, 0.25)]).unwrap();
         for _ in 0..10 {
             app.world_mut().run_schedule(FixedUpdate);
         }
-        let state = clock_state(&app, clock);
+        let state = clock_time(&app, clock).unwrap();
         assert_eq!(state.total_ticks, 102);
         assert_eq!(state.partial_tick, 0.5);
 
-        set_time(&mut app, connection, 130, Some((0, 100, 0.0, -1.0)));
+        set_time(&mut app, connection, 130, &[(0, 100, 0.0, -1.0)]).unwrap();
         for _ in 0..5 {
             app.world_mut().run_schedule(FixedUpdate);
         }
-        let state = clock_state(&app, clock);
+        let state = clock_time(&app, clock).unwrap();
         assert_eq!(state.total_ticks, 95);
         assert_eq!(state.partial_tick, 0.0);
     }
@@ -141,9 +117,9 @@ mod tests {
     fn set_time_with_empty_entries_advances_existing_clocks_in_f64() {
         let (mut app, connection, clock) = test_app();
         let past_f32_exact = 16_777_217_i64;
-        set_time(&mut app, connection, 100, Some((0, 0, 0.0, 1.0)));
-        set_time(&mut app, connection, 100 + past_f32_exact, None);
-        let state = clock_state(&app, clock);
+        set_time(&mut app, connection, 100, &[(0, 0, 0.0, 1.0)]).unwrap();
+        set_time(&mut app, connection, 100 + past_f32_exact, &[]).unwrap();
+        let state = clock_time(&app, clock).unwrap();
         assert_eq!(state.total_ticks, past_f32_exact);
         assert_eq!(state.partial_tick, 0.0);
         assert_eq!(
@@ -151,16 +127,16 @@ mod tests {
             ClientGameTime(Some(100 + past_f32_exact))
         );
 
-        set_time(&mut app, connection, 115, Some((0, 100, 0.0, -1.0)));
-        set_time(&mut app, connection, 120, None);
-        let state = clock_state(&app, clock);
+        set_time(&mut app, connection, 115, &[(0, 100, 0.0, -1.0)]).unwrap();
+        set_time(&mut app, connection, 120, &[]).unwrap();
+        let state = clock_time(&app, clock).unwrap();
         assert_eq!(state.total_ticks, 95);
     }
 
     #[test]
     fn frozen_ticks_do_not_advance_game_time_or_rewind_clocks() {
         let (mut app, connection, clock) = test_app();
-        set_time(&mut app, connection, 500, Some((0, 6000, 0.25, 1.0)));
+        set_time(&mut app, connection, 500, &[(0, 6000, 0.25, 1.0)]).unwrap();
 
         app.insert_resource(AdvanceTime(false));
         for _ in 0..10 {
@@ -170,9 +146,9 @@ mod tests {
             *app.world().resource::<ClientGameTime>(),
             ClientGameTime(Some(500))
         );
-        set_time(&mut app, connection, 500, None);
+        set_time(&mut app, connection, 500, &[]).unwrap();
         assert_eq!(
-            clock_state(&app, clock),
+            clock_time(&app, clock).unwrap(),
             ClockTime {
                 total_ticks: 6000,
                 partial_tick: 0.25,
@@ -188,27 +164,12 @@ mod tests {
         let first = Id::<WorldClock>::checked(0, 2).unwrap();
         let second = Id::<WorldClock>::checked(1, 2).unwrap();
 
-        set_time(&mut app, connection, 100, Some((0, 1000, 0.25, 1.0)));
-        receive(
+        set_time(&mut app, connection, 100, &[(0, 1000, 0.25, 1.0)]).unwrap();
+        set_time(
             &mut app,
             connection,
-            &ClientboundSetTime {
-                game_time: 100,
-                clocks: vec![
-                    ClockUpdate {
-                        clock: VarInt(0),
-                        total_ticks: VarLong(9999),
-                        partial_tick: f32::NAN,
-                        rate: 1.0,
-                    },
-                    ClockUpdate {
-                        clock: VarInt(1),
-                        total_ticks: VarLong(2000),
-                        partial_tick: 0.5,
-                        rate: 2.0,
-                    },
-                ],
-            },
+            100,
+            &[(0, 9999, f32::NAN, 1.0), (1, 2000, 0.5, 2.0)],
         )
         .unwrap();
         let clocks = app.world().resource::<WorldClocks>();

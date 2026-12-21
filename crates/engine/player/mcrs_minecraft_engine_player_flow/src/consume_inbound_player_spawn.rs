@@ -370,7 +370,11 @@ mod tests {
                     thundering: false,
                     ..Weather::default()
                 }),
-                vec![(1, 0.0), (7, 1.0), (8, 0.0)],
+                vec![
+                    GameEventKind::BeginRaining,
+                    GameEventKind::RainLevelChange(1.0),
+                    GameEventKind::ThunderLevelChange(0.0),
+                ],
             ),
             (
                 true,
@@ -379,7 +383,11 @@ mod tests {
                     thundering: true,
                     ..Weather::default()
                 }),
-                vec![(1, 0.0), (7, 1.0), (8, 1.0)],
+                vec![
+                    GameEventKind::BeginRaining,
+                    GameEventKind::RainLevelChange(1.0),
+                    GameEventKind::ThunderLevelChange(1.0),
+                ],
             ),
         ];
         for (has_weather, weather, expected) in cases {
@@ -390,19 +398,12 @@ mod tests {
                     push_initial_weather(PlayerSession(1), has_weather, weather, &mut writer);
                 })
                 .unwrap();
-            let actual: Vec<(u8, f32)> = app
+            let actual: Vec<GameEventKind> = app
                 .world_mut()
                 .resource_mut::<Messages<OutboundPlayerPacket>>()
                 .drain()
                 .map(|packet| match packet.data {
-                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => {
-                        match game_event {
-                            GameEventKind::BeginRaining => (1, 0.0),
-                            GameEventKind::RainLevelChange(value) => (7, value),
-                            GameEventKind::ThunderLevelChange(value) => (8, value),
-                            other => panic!("unexpected game event: {other:?}"),
-                        }
-                    }
+                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => game_event,
                     other => panic!("unexpected payload: {other:?}"),
                 })
                 .collect();

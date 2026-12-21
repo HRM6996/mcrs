@@ -300,7 +300,6 @@ mod tests {
 
     use super::*;
     use super::{test_clock_count, test_dimension, test_resolved};
-    use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
     use mcrs_minecraft_registries::Named;
     use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 
@@ -345,12 +344,9 @@ mod tests {
     }
 
     fn build(name: &str, timelines: &[Timeline]) -> DimensionAttributes {
-        let registries = mcrs_minecraft_registry_fixtures::test_registries();
-        let types = registries.registry::<DimensionTypeFile>().unwrap();
-        let loc = ResourceLocationBuf::read(name).unwrap();
-        let (dimension_type, environment) =
-            types.get(types.by_name(&loc).unwrap()).unwrap().split();
-        let key = ResourceKeyBuf::from_location(loc);
+        let (_, file) = test_dimension(name);
+        let (dimension_type, environment) = file.split();
+        let key = ResourceKeyBuf::from_location(ResourceLocationBuf::read(name).unwrap());
         let borrowed: Vec<&Timeline> = timelines.iter().collect();
         DimensionAttributes::build(
             &DimensionEnvironment::of(&key, &dimension_type, &environment),

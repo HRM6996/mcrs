@@ -195,3 +195,19 @@ fn abilities_and_look_at_follow_their_field_layouts() {
     assert_eq!(encoded(&at_point)[0], 1);
     assert_eq!(encoded(&at_point).last(), Some(&0));
 }
+
+#[test]
+fn rain_game_events_carry_their_wire_ids_and_decode_back() {
+    use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
+
+    for (id, kind) in [
+        (1, GameEventKind::BeginRaining),
+        (2, GameEventKind::EndRaining),
+    ] {
+        let bytes = encoded(&kind);
+        assert_eq!(bytes.first(), Some(&id));
+        let mut rest = bytes.as_slice();
+        assert_eq!(GameEventKind::decode(&mut rest).unwrap(), kind);
+        assert!(rest.is_empty());
+    }
+}
