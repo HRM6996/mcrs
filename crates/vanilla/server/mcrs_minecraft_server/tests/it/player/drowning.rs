@@ -1,13 +1,17 @@
 use bevy_ecs::entity::Entity;
 use bevy_math::DVec3;
+use mcrs_minecraft_attribute_key::ModifierOperation;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
 use mcrs_minecraft_engine_player_state::{PlayerFileState, player_network_id};
 use mcrs_minecraft_engine_section::WorldViewMut;
 use mcrs_minecraft_engine_tick::{PaceEdit, TickPace};
+use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -296,4 +300,43 @@ fn tick_freeze_pauses_player_air_drain() {
     arena.server.app.insert_resource(pace);
     let _ = arena.tick_packets(10);
     assert_eq!(arena.air(), 295);
+}
+
+#[test]
+fn oxygen_bonus_reduces_air_drain_probability_and_keeps_refill() {
+    let mut arena = Arena::start();
+    let entity_id = player_network_id(arena.session);
+    arena.server.world().write_message(AttributeEdit::instance(
+        arena.player,
+        Attribute::OxygenBonus,
+        InstanceEdit::Put(InstanceModifier::new(
+            "test:respiration".parse().unwrap(),
+            3.0,
+            ModifierOperation::AddValue,
+            ModifierKind::Transient,
+        )),
+    ));
+    let _ = arena.tick_packets(1);
+    assert_eq!(
+        arena
+            .server
+            .world()
+            .get::<Attributes>(arena.player)
+            .and_then(|attributes| attributes.instances().value(Attribute::OxygenBonus)),
+        Some(3.0)
+    );
+
+    arena.submerge_eyes(Block::Water);
+    let packets = arena.tick_packets(320);
+    let remaining = arena.air();
+    assert!(
+        remaining > 150 && remaining < 300,
+        "oxygen_bonus=3.0 should slow drain, remaining={remaining}"
+    );
+    assert!(health_updates(&packets).is_empty());
+    assert!(!has_drown_event(&packets, entity_id));
+
+    arena.submerge_eyes(Block::Air);
+    let _ = arena.tick_packets(1);
+    assert_eq!(arena.air(), (remaining + 4).min(300));
 }
