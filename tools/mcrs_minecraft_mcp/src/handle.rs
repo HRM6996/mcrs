@@ -133,14 +133,7 @@ impl Handle {
     }
 
     pub fn alive(&self) -> bool {
-        if !signal(self.pid, 0) {
-            return false;
-        }
-        #[cfg(target_os = "linux")]
-        if is_zombie(self.pid) {
-            return false;
-        }
-        true
+        signal(self.pid, 0) && !is_zombie(self.pid)
     }
 
     pub fn send(&self, line: &str) -> Result<(), McpError> {
@@ -221,6 +214,11 @@ fn is_zombie(pid: u32) -> bool {
         Ok(stat) => proc_stat_is_dead(&stat),
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_zombie(_pid: u32) -> bool {
+    false
 }
 
 #[cfg(any(target_os = "linux", test))]
