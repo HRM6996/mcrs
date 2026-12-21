@@ -9,7 +9,7 @@ use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
 use mcrs_minecraft_engine_damage::{Health, HealthRequest, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_dimension::RunningDimensions;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
+use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause, Player};
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player::HiddenPlayer;
 use mcrs_minecraft_engine_player_state::{
@@ -113,6 +113,7 @@ pub(crate) fn respawn_players(
                 player,
                 to: dimension.key.clone(),
                 transform: request.transform,
+                cause: DimensionChangeCause::Respawn,
             });
             continue;
         }

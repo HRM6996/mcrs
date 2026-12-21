@@ -6,7 +6,9 @@ use mcrs_minecraft_core::Look;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PacketTarget, to};
 use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_edge::{Answers, MuxerPlacement, deliver_answers};
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Rotation, Transform};
+use mcrs_minecraft_engine_entity::{
+    ChangeDimensionRequest, DimensionChangeCause, Rotation, Transform,
+};
 use mcrs_minecraft_engine_registries::WorldClockPlugin;
 use mcrs_minecraft_engine_server::take_dim_outputs;
 use mcrs_minecraft_engine_session::{Place, SessionPlacement};
@@ -114,6 +116,7 @@ fn request_in_a_dimension_moves_player_with_change_packets() {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     let left = server.ticks(anchor, 1);
@@ -204,6 +207,7 @@ fn old_dimension_packets_leave_before_respawn_under_old_epoch() {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     server.app.update();
@@ -280,6 +284,7 @@ fn muxer_bytes_precede_the_respawn(muxer: Placement) {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     server.app.update();
@@ -351,6 +356,7 @@ fn a_change_the_player_cannot_complete_leaves_it_where_it_is() {
                 player,
                 to: the_end(),
                 transform,
+                cause: DimensionChangeCause::Travel,
             });
 
         let sent = server.ticks(anchor, 2);
@@ -392,6 +398,7 @@ fn new_dimension_observer_sees_mover_with_network_id_no_list_update() {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     let packets = server.ticks_all(3);
@@ -439,6 +446,7 @@ fn request_the_end(server: &mut PlayServer, overworld: Entity, anchor: Entity) {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 }
 

@@ -17,7 +17,9 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_entity::{ContainerData, GeneratedBlockEntity};
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, InDimension, WorldSave};
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
+use mcrs_minecraft_engine_entity::{
+    ChangeDimensionRequest, DimensionChangeCause, Player, Transform,
+};
 use mcrs_minecraft_engine_login::ShutdownRequest;
 use mcrs_minecraft_engine_registries::install_item_table;
 use mcrs_minecraft_engine_section::{BlockEntity, BlockEntityPos, SectionIndex, SectionStage};
@@ -358,6 +360,7 @@ fn an_inventory_crosses_a_dimension_change() {
             player,
             to: "minecraft:the_end".parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     server.ticks_all(3);
 
@@ -429,6 +432,7 @@ fn a_dimension_change_and_a_leave_capture_the_player_with_their_cause() {
             player,
             to: "minecraft:the_end".parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     server.ticks_all(3);
     assert!(server.player_in(end, anchor).is_some());

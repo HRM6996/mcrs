@@ -5,10 +5,10 @@ use mcrs_minecraft_engine_entity::{Rotation, Transform};
 use mcrs_minecraft_motion_state::{BodyState, OrientationState};
 use mcrs_minecraft_player_motion_state::{Relative, Teleport};
 use mcrs_minecraft_protocol::VarInt;
-use mcrs_minecraft_protocol_clientbound::PositionFlags;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundPlayerLookAt, ClientboundPlayerPosition,
 };
+use mcrs_minecraft_protocol_clientbound::{KeptPlayerData, PositionFlags};
 
 use crate::saved_transform;
 use mcrs_minecraft_engine_bus::GameTime;
@@ -37,6 +37,7 @@ pub struct Arrival {
     pub flags: PositionFlags,
     pub look_at: Option<ClientboundPlayerLookAt>,
     pub level_load: LevelLoad,
+    pub kept: KeptPlayerData,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,6 +56,9 @@ impl Arrival {
             flags: PositionFlags::default(),
             look_at: None,
             level_load: LevelLoad::Kept,
+            kept: KeptPlayerData::new()
+                .with_attribute_modifiers(true)
+                .with_entity_data(true),
         }
     }
 

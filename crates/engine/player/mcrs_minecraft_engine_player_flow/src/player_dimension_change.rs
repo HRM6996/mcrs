@@ -6,8 +6,11 @@ use bevy_ecs::world::{EntityRef, World};
 use mcrs_engine_tile_delta::EntityEvent;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
 use mcrs_minecraft_engine_dimension::{Dimension, InDimension};
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
+use mcrs_minecraft_engine_entity::{
+    ChangeDimensionRequest, DimensionChangeCause, Player, Transform,
+};
 use mcrs_minecraft_engine_session::{Owner, PlayerSession, SentChunkView};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_replication::PlayerData;
 use mcrs_minecraft_resource::ResourceKeyBuf;
 
@@ -41,10 +44,14 @@ pub fn depart_players(world: &mut World, departures: &mut Vec<Departure>) {
                 tracing::error!(to = %request.to, "a dimension change names its own dimension");
                 return None;
             }
+            let mut arrival = Arrival::absolute(request.transform);
+            if request.cause == DimensionChangeCause::Respawn {
+                arrival.kept = KeptPlayerData::new();
+            }
             Some(DepartureRequest {
                 player: request.player,
                 to: request.to,
-                arrival: Arrival::absolute(request.transform),
+                arrival,
             })
         })
         .collect();

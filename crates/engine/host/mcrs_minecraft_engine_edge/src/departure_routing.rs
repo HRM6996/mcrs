@@ -12,7 +12,6 @@ use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionAnchors, Sessio
 use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
-use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
 
 fn placed_anchor(host: &World, session: PlayerSession, source: Entity) -> Option<Entity> {
@@ -88,9 +87,7 @@ fn announce(host: &mut World, anchor: Entity, destination: Destination, departur
                 destination.dimension_type,
                 destination.key,
                 carried.game_mode(),
-                KeptPlayerData::new()
-                    .with_attribute_modifiers(true)
-                    .with_entity_data(true),
+                departure.arrival.kept,
             ),
         ),
     );
