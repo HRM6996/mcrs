@@ -11,6 +11,7 @@ use mcrs_minecraft_command_effects::{
     Call, CommandOutput, CommandRegistrar, EffectQueue, Feedback, Worlds,
 };
 use mcrs_minecraft_engine_mob_effect::{EffectAction, EffectEdit};
+use mcrs_minecraft_entity::Life;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_mob_effect::{
     ActiveEffects, Effect, EffectChange, EffectDuration, EffectFlags, EffectOutcome,
@@ -190,7 +191,7 @@ fn living(view: EntityView<'_>) -> Option<Living> {
             entity,
             entity_type: EntityType::Player,
         }),
-        EntityView::Body { view, .. } => (view.is_living() && view.mob.is_some()).then(|| Living {
+        EntityView::Body { view, .. } => (view.kind.life != Life::Lifeless).then(|| Living {
             entity: view.entity,
             entity_type: view.entity_type(),
         }),
