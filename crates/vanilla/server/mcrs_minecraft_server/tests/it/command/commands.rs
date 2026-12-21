@@ -32,7 +32,7 @@ use mcrs_minecraft_server::VanillaChatPlugin;
 use mcrs_minecraft_vanilla_access::AccessCommandsPlugin;
 use mcrs_minecraft_vanilla_command::{Teleport, TeleportPlayer, VanillaCommandsPlugin};
 use mcrs_minecraft_vanilla_command_set::{VanillaCommands, VanillaContext};
-use mcrs_minecraft_vanilla_server_state::ServerStateCommandsPlugin;
+use mcrs_minecraft_vanilla_server_state::{ServerStateCommandsPlugin, ServerStatePlugin};
 use mcrs_minecraft_vanilla_worldgen_noise::LocateCommandPlugin;
 
 use mcrs_minecraft_block_entity::GeneratedBlockEntity;
@@ -42,8 +42,10 @@ use mcrs_minecraft_engine_section::BlockEntity;
 use mcrs_minecraft_environment::AdvanceTime;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::{Decode, Packet};
+use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundCommands, ClientboundPlayerInfoRemove, ClientboundPlayerInfoUpdate,
+    ClientboundCommands, ClientboundGameEvent, ClientboundPlayerInfoRemove,
+    ClientboundPlayerInfoUpdate,
 };
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_text::{IntoText, TextContent, TranslateArg};
@@ -687,6 +689,65 @@ fn execute_predicate_sees_the_rain_of_the_host() {
     ];
     for (line, expected) in cases {
         assert_eq!(chats(&command(&mut server, op, line)), [expected], "{line}");
+    }
+}
+
+#[test]
+fn weather_clear_in_rain_lowers_the_rain_strength_of_the_dimension_with_one_stop() {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(Weather {
+        raining: true,
+        ..Weather::default()
+    });
+    app.add_plugins(ServerStatePlugin);
+    let mut server = PlayServer::start_in(
+        app,
+        &[("minecraft:overworld", "minecraft:overworld")],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    let (op, _) = server.join(OPERATOR, "Op");
+    server.queue(
+        op,
+        &ServerboundChatCommand {
+            command: Bounded("weather clear"),
+        },
+    );
+    let overworld = server.dim;
+    let mut ticks: Vec<Vec<GameEventKind>> = Vec::new();
+    for _ in 0..120 {
+        let events: Vec<GameEventKind> = host_app::tick(&mut server.app)
+            .into_iter()
+            .filter(
+                |packet| matches!(packet.target, PacketTarget::AllInDim(dim) if dim == overworld),
+            )
+            .filter_map(|packet| match packet.data {
+                PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => Some(game_event),
+                _ => None,
+            })
+            .collect();
+        if !events.is_empty() {
+            ticks.push(events);
+        }
+    }
+
+    let stop = 0.190_000_68;
+    assert_eq!(ticks.len(), 101);
+    assert_eq!(
+        ticks[80],
+        [
+            GameEventKind::RainLevelChange(stop),
+            GameEventKind::EndRaining,
+            GameEventKind::RainLevelChange(stop),
+            GameEventKind::ThunderLevelChange(0.0),
+        ]
+    );
+    assert_eq!(ticks[100], [GameEventKind::RainLevelChange(0.0)]);
+    for (index, events) in ticks.iter().enumerate().filter(|&(index, _)| index != 80) {
+        assert!(
+            matches!(events[..], [GameEventKind::RainLevelChange(_)]),
+            "tick {index}: {events:?}"
+        );
     }
 }
 

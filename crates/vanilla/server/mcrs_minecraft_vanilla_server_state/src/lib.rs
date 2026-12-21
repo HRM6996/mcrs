@@ -6,5 +6,6 @@ mod plugin;
 mod tick;
 mod time;
 mod weather;
+mod weather_level;
 
 pub use plugin::{ServerStateCommandsPlugin, ServerStatePlugin};

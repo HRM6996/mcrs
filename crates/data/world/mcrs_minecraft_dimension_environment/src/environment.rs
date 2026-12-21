@@ -1,5 +1,5 @@
 #[cfg(feature = "bevy")]
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Component, Resource};
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource_id::Id;
@@ -19,16 +19,46 @@ use mcrs_minecraft_environment_key::registry_keys::{
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-#[cfg_attr(feature = "bevy", derive(Resource))]
+#[cfg_attr(feature = "bevy", derive(Component))]
 pub struct WeatherLevel {
     pub rain: f32,
     pub thunder: f32,
 }
 
 impl WeatherLevel {
+    const STEP: f32 = 0.01;
+
     #[must_use]
     pub fn effective_thunder(self) -> f32 {
         self.thunder * self.rain
+    }
+
+    #[must_use]
+    pub fn rains(self) -> bool {
+        f64::from(self.rain) > 0.2
+    }
+
+    #[must_use]
+    pub fn thunders(self) -> bool {
+        f64::from(self.effective_thunder()) > 0.9
+    }
+
+    #[must_use]
+    pub fn step_toward(self, target: Self) -> Self {
+        Self {
+            rain: approach(self.rain, target.rain),
+            thunder: approach(self.thunder, target.thunder),
+        }
+    }
+}
+
+fn approach(value: f32, target: f32) -> f32 {
+    if value < target {
+        (value + WeatherLevel::STEP).min(target)
+    } else if value > target {
+        (value - WeatherLevel::STEP).max(target)
+    } else {
+        value
     }
 }
 

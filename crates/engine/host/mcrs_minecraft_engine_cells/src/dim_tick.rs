@@ -2,12 +2,14 @@ use bevy_app::SubApp;
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::component::ComponentId;
 use bevy_ecs::message::{Message, Messages};
+use bevy_ecs::query::{Changed, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{ScheduleLabel, SystemSet};
-use bevy_ecs::system::{Res, ResMut};
+use bevy_ecs::system::{Res, ResMut, Single};
 use bevy_ecs::world::World;
 use mcrs_engine_cell::{SubAppWorld, Tick};
 use mcrs_minecraft_core::Versioned;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_column_lifecycle::{ColumnTraceLog, TraceEvent};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_registries::RegistrySnapshot;
@@ -26,7 +28,7 @@ use mcrs_minecraft_engine_columns::{
     ColumnProduction, ColumnStoreInput, ColumnStoreLink, ColumnStoreOutput, GenerationWant,
 };
 use mcrs_minecraft_engine_dimension::RunningDimensions;
-use mcrs_minecraft_engine_dimension::{CellEntityIds, EntityIdRange, GameRules};
+use mcrs_minecraft_engine_dimension::{CellEntityIds, Dimension, EntityIdRange, GameRules};
 use mcrs_minecraft_engine_player_flow::OrderedPlayer;
 use mcrs_minecraft_engine_player_flow::{Departure, PlayerTransfer};
 use mcrs_minecraft_engine_player_flow::{PersistedSnapshotExt, PlayerSaveQueue};
@@ -87,6 +89,7 @@ pub struct DimOutput {
     pub(crate) store_inputs: Vec<ColumnStoreInput>,
     pub(crate) generation_asks: Vec<GenerationWant>,
     pub(crate) player_save_failed: bool,
+    pub(crate) weather: Option<WeatherLevel>,
 }
 
 impl DimOutput {
@@ -100,6 +103,16 @@ impl DimOutput {
         self.server_edits.extend(other.server_edits);
         self.player_save_failed |= other.player_save_failed;
     }
+}
+
+#[derive(Resource, Default, PartialEq)]
+pub(crate) struct WeatherExport(Option<WeatherLevel>);
+
+pub(crate) fn export_weather_level(
+    level: Single<&WeatherLevel, (With<Dimension>, Changed<WeatherLevel>)>,
+    mut export: ResMut<WeatherExport>,
+) {
+    export.set_if_neq(WeatherExport(Some(**level)));
 }
 
 #[derive(Resource, Default)]
@@ -260,6 +273,9 @@ fn take_output(world: &mut World) -> DimOutput {
     if let Some(mut events) = world.get_resource_mut::<TileEvents>() {
         output.client.tiles = events.take();
     }
+    output.weather = world
+        .get_resource_mut::<WeatherExport>()
+        .and_then(|mut export| export.0.take());
     output.wants_entity_ids = world
         .get_resource::<CellEntityIds>()
         .is_some_and(CellEntityIds::wants_range);

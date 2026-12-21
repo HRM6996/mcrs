@@ -1,5 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_END, THE_NETHER};
 use mcrs_minecraft_dimension_key::registry_keys::{Dimension as DimensionKey, DimensionType};
 use mcrs_minecraft_resource::ResourceKeyBuf;
@@ -13,7 +14,7 @@ pub struct RunningDimension {
     pub label: Entity,
     pub key: ResourceKeyBuf<DimensionKey>,
     pub dimension_type: Id<DimensionType>,
-    pub has_weather: bool,
+    pub weather: Option<WeatherLevel>,
 }
 
 impl RunningDimensions {
@@ -24,6 +25,12 @@ impl RunningDimensions {
     pub fn insert(&mut self, dimension: RunningDimension) {
         self.0.push(dimension);
         self.0.sort_by(|a, b| rank(&a.key).cmp(&rank(&b.key)));
+    }
+
+    pub fn set_weather(&mut self, label: Entity, weather: WeatherLevel) {
+        if let Some(dimension) = self.0.iter_mut().find(|dimension| dimension.label == label) {
+            dimension.weather = Some(weather);
+        }
     }
 
     pub fn remove(&mut self, label: Entity) {

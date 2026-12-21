@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::*;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_tick::{PaceEdit, TickPace, TickState};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol::VarInt;
@@ -24,6 +25,28 @@ pub struct Weather {
     pub thunder_ticks: u32,
     pub raining: bool,
     pub thundering: bool,
+}
+
+impl Weather {
+    #[must_use]
+    pub fn initial_level(&self) -> WeatherLevel {
+        WeatherLevel {
+            rain: strength(self.raining),
+            thunder: strength(self.raining && self.thundering),
+        }
+    }
+
+    #[must_use]
+    pub fn target_level(&self) -> WeatherLevel {
+        WeatherLevel {
+            rain: strength(self.raining),
+            thunder: strength(self.thundering),
+        }
+    }
+}
+
+fn strength(on: bool) -> f32 {
+    if on { 1.0 } else { 0.0 }
 }
 
 pub fn apply_edit(world: &mut World, edit: ServerEdit) {

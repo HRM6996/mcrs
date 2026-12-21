@@ -505,7 +505,7 @@ fn a_respawn_starts_a_level_only_for_another_dimension_key() {
     receive_registries(&mut app, connection, |_| {});
     let overworld = dimension_type(&app, "minecraft:overworld");
     let nether = dimension_type(&app, "minecraft:the_nether");
-    let weather = |app: &App| *app.world().resource::<WeatherLevel>();
+    let weather = |app: &App| app.world().get::<WeatherLevel>(connection).copied();
     let game_event = |app: &mut App, game_event| {
         receive(app, connection, &ClientboundGameEvent { game_event }).unwrap();
     };
@@ -523,15 +523,15 @@ fn a_respawn_starts_a_level_only_for_another_dimension_key() {
     receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
     assert_eq!(
         weather(&app),
-        WeatherLevel {
+        Some(WeatherLevel {
             rain: 0.7,
             thunder: 0.4,
-        },
+        }),
         "a respawn into the same dimension keeps the weather"
     );
 
     receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
-    assert_eq!(weather(&app), WeatherLevel::default());
+    assert_eq!(weather(&app), Some(WeatherLevel::default()));
     assert_eq!(
         app.world().get::<CurrentDimension>(connection),
         Some(&current("minecraft:the_nether", nether))
@@ -541,10 +541,10 @@ fn a_respawn_starts_a_level_only_for_another_dimension_key() {
     receive_respawn(&mut app, connection, "minecraft:the_nether", overworld);
     assert_eq!(
         weather(&app),
-        WeatherLevel {
+        Some(WeatherLevel {
             rain: 0.8,
             thunder: 0.0,
-        }
+        })
     );
     assert_eq!(
         app.world().get::<CurrentDimension>(connection),

@@ -12,10 +12,6 @@ pub struct Dimension;
 #[component(storage = "SparseSet")]
 pub struct HasSkyLight;
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct HasWeather;
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DimensionTypeId(pub Id<DimensionType>);
 

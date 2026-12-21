@@ -92,13 +92,11 @@ impl EnvironmentView for CommandLootHost<'_, '_, '_> {
 
 impl WeatherView for CommandLootHost<'_, '_, '_> {
     fn rain_strength(&self) -> Option<f32> {
-        let weather = self.world.weather()?;
-        Some(if weather.raining { 1.0 } else { 0.0 })
+        Some(self.world.weather()?.rain)
     }
 
     fn thunder_strength(&self) -> Option<f32> {
-        let weather = self.world.weather()?;
-        Some(if weather.thundering { 1.0 } else { 0.0 })
+        Some(self.world.weather()?.thunder)
     }
 }
 

@@ -34,6 +34,11 @@ fn count_server_ticks(server: &mut App) {
     });
 }
 
+fn weather(app: &mut App) -> Option<WeatherLevel> {
+    let world = app.world_mut();
+    world.query::<&WeatherLevel>().iter(world).next().copied()
+}
+
 fn resources_and_entities(app: &mut App) -> (BTreeSet<String>, usize) {
     let world = app.world_mut();
     let resources = world
@@ -195,20 +200,12 @@ fn reopening_a_rainy_local_world_syncs_weather_from_server_packets() {
     let mut app = client();
     open(&mut app, &folder);
     update_until(&mut app, joined);
-    update_until(&mut app, |app| {
-        app.world().get_resource::<WeatherLevel>().copied()
-            == Some(WeatherLevel {
-                rain: 1.0,
-                thunder: 1.0,
-            })
-    });
-    assert_eq!(
-        app.world().resource::<WeatherLevel>(),
-        &WeatherLevel {
-            rain: 1.0,
-            thunder: 1.0,
-        }
-    );
+    let full = WeatherLevel {
+        rain: 1.0,
+        thunder: 1.0,
+    };
+    update_until(&mut app, |app| weather(app) == Some(full));
+    assert_eq!(weather(&mut app), Some(full));
     app.world_mut().write_message(AppExit::Success);
     app.update();
     let lock = SaveLock::take(&folder).expect("the server released the world");

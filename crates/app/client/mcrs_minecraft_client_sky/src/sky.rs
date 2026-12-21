@@ -342,7 +342,7 @@ struct FrameClocks<'w> {
 fn evaluate_sky(
     environment: Res<SkyEnvironment>,
     frame_clocks: FrameClocks,
-    weather: Res<WeatherLevel>,
+    weather: Option<Single<&WeatherLevel, With<CurrentDimension>>>,
     render_distance: Res<RenderDistance>,
     camera: Single<&GlobalTransform, With<PlayerCamera>>,
     mut frame: ResMut<SkyFrame>,
@@ -358,7 +358,8 @@ fn evaluate_sky(
         });
     history.follow(tick, &environment, &frame_clocks.clocks);
     let values = environment.stacks.evaluate(&history.time(partial));
-    let weather = environment.weather(*weather);
+    let weather =
+        environment.weather(weather.map_or_else(WeatherLevel::default, |weather| **weather));
     let fog = FogParameters::from_inputs(&fog_inputs(
         &values,
         weather,

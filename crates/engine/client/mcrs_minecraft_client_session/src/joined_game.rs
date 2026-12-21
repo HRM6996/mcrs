@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_connection::{ConnectionEnd, close_connection_later};
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol::Packet;
@@ -74,6 +75,7 @@ fn on_login(
                     dimensions: login.dimensions,
                 },
                 CurrentDimension::of(&login.player_spawn_info),
+                WeatherLevel::default(),
             ));
         }
         Err(error) => refuse(commands, event.entity, ClientboundLogin::NAME, &error),
@@ -98,7 +100,9 @@ fn on_respawn(
             {
                 return;
             }
-            commands.entity(event.entity).insert(target);
+            commands
+                .entity(event.entity)
+                .insert((target, WeatherLevel::default()));
         }
         Err(error) => refuse(commands, event.entity, ClientboundRespawn::NAME, &error),
     }

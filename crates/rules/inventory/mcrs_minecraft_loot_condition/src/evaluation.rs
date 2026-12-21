@@ -484,8 +484,8 @@ fn weather_check<W: WeatherView>(
 ) -> bool {
     let rain = world.rain_strength().unwrap_or(0.0);
     let thunder = world.thunder_strength().unwrap_or(0.0);
-    let rains = rain > 0.2;
-    let thunders = thunder * rain > 0.9;
+    let rains = f64::from(rain) > 0.2;
+    let thunders = f64::from(thunder * rain) > 0.9;
     raining.is_none_or(|raining| raining == rains)
         && thundering.is_none_or(|thundering| thundering == thunders)
 }

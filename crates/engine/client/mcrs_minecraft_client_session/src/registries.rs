@@ -15,6 +15,7 @@ use mcrs_minecraft_client_connection::{
     close_connection_later, finish_configuration,
 };
 use mcrs_minecraft_datapack::{DirectoryPacks, PackSource, read_vanilla};
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_registries::{
     BlockLoadError, WorldClockPlugin, load_block_definitions, load_item_definitions, load_items,
@@ -351,7 +352,9 @@ fn clear_derived_tables(
         *clocks = WorldClocks::default();
     }
     for connection in &dimensions {
-        commands.entity(connection).remove::<CurrentDimension>();
+        commands
+            .entity(connection)
+            .remove::<(CurrentDimension, WeatherLevel)>();
     }
 }
 
