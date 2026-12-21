@@ -16,12 +16,12 @@ use crate::side_height::SideHeight;
 use crate::state_condition::{ConditionError, StateCondition, StateInputs};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
-use mcrs_minecraft_core::DirectionSet;
+use mcrs_minecraft_core::{Direction, DirectionSet};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation, ResourceLocationBuf};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_sound_key::registry_keys::BlockSoundSet;
 use mcrs_minecraft_value_provider::IntProvider;
-use mcrs_minecraft_voxel_shape::{Aabb, VoxelShape};
+use mcrs_minecraft_voxel_shape::{Aabb, is_full_face};
 use mcrs_molang_vm::ScalarVm;
 use mcrs_voxel::BlockStateId;
 
@@ -920,10 +920,19 @@ impl Builder {
     }
 
     fn bake_full_faces(&self) -> Vec<DirectionSet> {
+        let mut area = Vec::new();
         let by_shape: Vec<DirectionSet> = self
             .shapes
             .iter()
-            .map(|boxes| VoxelShape::from_boxes(boxes).full_faces())
+            .map(|boxes| {
+                let mut faces = DirectionSet::default();
+                for direction in Direction::ALL {
+                    if is_full_face(boxes, direction, &mut area) {
+                        faces.insert(direction);
+                    }
+                }
+                faces
+            })
             .collect();
         let faces_of = |shape: ShapeId| by_shape.get(shape.0 as usize).copied().unwrap_or_default();
         let mut faces: Vec<DirectionSet> = self

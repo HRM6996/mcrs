@@ -16,7 +16,9 @@ use mcrs_minecraft_core::{Direction, DirectionSet};
 use mcrs_minecraft_registries::{IdSet, KeySet, Named, Registries, Resolve, Tags};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, TagKey, TagKeyBuf};
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_voxel_shape::{FACE_RESOLUTION, FaceMask, VoxelShape};
+use mcrs_minecraft_voxel_shape::{
+    Aabb, FACE_RESOLUTION, FaceMask, FaceRect, VoxelShape, is_full_face,
+};
 use mcrs_minecraft_worldgen_feature::compile::{
     BlockResolver, FeatureCompileError, StateQuery, state_named, state_of as resolve_state,
     states_of,
@@ -366,10 +368,17 @@ struct ShapeFacts {
 }
 
 impl ShapeFacts {
-    fn new(voxels: &VoxelShape) -> Self {
+    fn new(boxes: &[Aabb], area: &mut Vec<FaceRect>) -> Self {
+        let voxels = VoxelShape::from_boxes(boxes);
+        let mut full_faces = DirectionSet::default();
+        for direction in Direction::ALL {
+            if is_full_face(boxes, direction, area) {
+                full_faces.insert(direction);
+            }
+        }
         ShapeFacts {
             full_block: voxels.occludes_full_block(),
-            full_faces: voxels.full_faces(),
+            full_faces,
             center_down: covers_center(voxels.face_mask(Direction::Down)),
         }
     }
@@ -378,10 +387,11 @@ impl ShapeFacts {
 impl ShapeMasks {
     fn new(blocks: &BlockDefinitions) -> Self {
         let mut facts: FxHashMap<u32, ShapeFacts> = FxHashMap::default();
+        let mut area = Vec::new();
         let mut fact = |shape: mcrs_minecraft_block::definition::ShapeId| {
             *facts
                 .entry(shape.0)
-                .or_insert_with(|| ShapeFacts::new(&VoxelShape::from_boxes(blocks.shape(shape))))
+                .or_insert_with(|| ShapeFacts::new(blocks.shape(shape), &mut area))
         };
         let count = blocks.state_count();
         let empty = || FixedBitSet::with_capacity(count);
