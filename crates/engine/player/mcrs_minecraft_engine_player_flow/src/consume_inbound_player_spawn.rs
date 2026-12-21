@@ -9,38 +9,30 @@ use bevy_ecs::bundle::Bundle;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
-use bevy_ecs::prelude::{Commands, Has, Query, Res, SystemSet, With};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Commands, Query, Res, SystemSet, With};
 use bevy_ecs::world::World;
 use bevy_math::DVec3;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
-use mcrs_minecraft_engine_bus::{
-    GameTime, OutboundPlayerPacket, PacketPayload, PlayerInfoEntry, set_time_payload, to,
-};
+use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PlayerInfoEntry, to};
 use mcrs_minecraft_engine_column_lifecycle::SimulationDistance;
-use mcrs_minecraft_engine_dimension::{
-    Dimension, DimensionTypeId, GameRules, HasWeather, InDimension,
-};
+use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeId, GameRules, InDimension};
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_player_state::Arrival;
 use mcrs_minecraft_engine_player_state::{
-    ListedGameMode, PlayerFileState, TeleportSync, player_network_id,
+    LevelState, ListedGameMode, PlayerFileState, TeleportSync, player_network_id,
 };
 use mcrs_minecraft_engine_session::{Owner, PlayerViewDistance, SentChunkView};
 use mcrs_minecraft_engine_shared::{
     DefaultGameMode, DefaultOpLevel, GameProfile, InboundPlayerSpawn, OpLevelAnnounced, OpList,
     OutboundPlayerAttached, PersistedSnapshot, PlayerFlying, PlayerOpLevel, SavedSpawn,
-    SpawnOverride, Weather,
+    SpawnOverride,
 };
-use mcrs_minecraft_engine_tick::TickState;
 use mcrs_minecraft_entity_key::EntityUuid;
-use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol::VarInt;
-use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundGameEvent, ClientboundLogin, ClientboundPlayerAbilities,
+    ClientboundLogin, ClientboundPlayerAbilities,
 };
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_resource::ResourceKeyBuf;
@@ -62,14 +54,6 @@ struct PlayerBundle {
     marker: Player,
 }
 
-#[derive(SystemParam)]
-pub(crate) struct WorldTime<'w> {
-    game_time: Res<'w, GameTime>,
-    clocks: Option<Res<'w, WorldClocks>>,
-    advance_time: Option<Res<'w, AdvanceTime>>,
-    weather: Option<Res<'w, Weather>>,
-}
-
 const VIEW_DISTANCE_FALLBACK: u8 = 2;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,15 +67,7 @@ pub(crate) fn consume_inbound_player_spawn(
     mut reader: MessageReader<InboundPlayerSpawn>,
     mut attached: MessageWriter<OutboundPlayerAttached>,
     mut packet_writer: MessageWriter<OutboundPlayerPacket>,
-    dims: Query<
-        (
-            Entity,
-            &ResourceKeyBuf<DimensionKey>,
-            &DimensionTypeId,
-            Has<HasWeather>,
-        ),
-        With<Dimension>,
-    >,
+    dims: Query<(Entity, &ResourceKeyBuf<DimensionKey>, &DimensionTypeId), With<Dimension>>,
     mut commands: Commands,
     simulation_distance: Res<SimulationDistance>,
     default_game_mode: Res<DefaultGameMode>,
@@ -99,13 +75,12 @@ pub(crate) fn consume_inbound_player_spawn(
     ops: Res<OpList>,
     default_op_level: Res<DefaultOpLevel>,
     mut announced_levels: MessageWriter<OpLevelAnnounced>,
-    world_time: WorldTime,
+    level: LevelState,
     game_rules: Option<Res<GameRules>>,
     saved_spawn: Option<Res<SavedSpawn>>,
-    tick_state: Option<Res<TickState>>,
 ) {
     for spawn in reader.read() {
-        let Some((dim, dim_key, dimension_type, has_weather)) = dims.iter().next() else {
+        let Some((dim, dim_key, dimension_type)) = dims.iter().next() else {
             continue;
         };
         let Some(profile) = spawn.snapshot.profile() else {
@@ -131,7 +106,7 @@ pub(crate) fn consume_inbound_player_spawn(
         let op_level = ops.level_of(&profile.id, *default_op_level);
         let arrival = Arrival::absolute(transform);
         let mut teleport_state = TeleportSync::default();
-        let login_teleport_id = teleport_state.sent(arrival.transform, *world_time.game_time);
+        let login_teleport_id = teleport_state.sent(arrival.transform, level.game_time());
         let new_entity = spawn_player_entity(
             commands.reborrow(),
             spawn,
@@ -200,57 +175,17 @@ pub(crate) fn consume_inbound_player_spawn(
                 &default_game_mode,
                 overridden,
             ),
-            set_time_payload(
-                *world_time.game_time,
-                world_time
-                    .clocks
-                    .as_deref()
-                    .unwrap_or(&WorldClocks::default()),
-                world_time
-                    .advance_time
-                    .as_deref()
-                    .is_none_or(|advance| advance.0),
-            ),
-            tick_state.as_deref().copied(),
+            level.level_info(),
             |packet| {
                 packet_writer.write(packet);
             },
         );
-        push_initial_weather(
-            session,
-            has_weather,
-            world_time.weather.as_deref().copied(),
-            &mut packet_writer,
-        );
-
         announced_levels.write(OpLevelAnnounced {
             player: new_entity,
             session,
             level: op_level,
         });
         attached.write(OutboundPlayerAttached { session });
-    }
-}
-
-fn push_initial_weather(
-    session: mcrs_minecraft_engine_session::PlayerSession,
-    has_weather: bool,
-    weather: Option<Weather>,
-    packet_writer: &mut MessageWriter<OutboundPlayerPacket>,
-) {
-    let Some(weather) = weather.filter(|weather| has_weather && weather.raining) else {
-        return;
-    };
-    let thunder = if weather.thundering { 1.0 } else { 0.0 };
-    for game_event in [
-        GameEventKind::BeginRaining,
-        GameEventKind::RainLevelChange(1.0),
-        GameEventKind::ThunderLevelChange(thunder),
-    ] {
-        packet_writer.write(to(
-            session,
-            PacketPayload::GameEvent(ClientboundGameEvent { game_event }),
-        ));
     }
 }
 
@@ -339,78 +274,4 @@ fn spawn_player_entity(
             profile,
         ))
         .id()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy_app::App;
-    use bevy_ecs::message::Messages;
-    use bevy_ecs::system::RunSystemOnce;
-    use mcrs_minecraft_engine_session::PlayerSession;
-
-    #[test]
-    fn initial_weather_packets_match_dimension_and_rain_state() {
-        let cases = [
-            (
-                false,
-                Some(Weather {
-                    raining: true,
-                    thundering: true,
-                    ..Weather::default()
-                }),
-                vec![],
-            ),
-            (true, None, vec![]),
-            (true, Some(Weather::default()), vec![]),
-            (
-                true,
-                Some(Weather {
-                    raining: true,
-                    thundering: false,
-                    ..Weather::default()
-                }),
-                vec![
-                    GameEventKind::BeginRaining,
-                    GameEventKind::RainLevelChange(1.0),
-                    GameEventKind::ThunderLevelChange(0.0),
-                ],
-            ),
-            (
-                true,
-                Some(Weather {
-                    raining: true,
-                    thundering: true,
-                    ..Weather::default()
-                }),
-                vec![
-                    GameEventKind::BeginRaining,
-                    GameEventKind::RainLevelChange(1.0),
-                    GameEventKind::ThunderLevelChange(1.0),
-                ],
-            ),
-        ];
-        for (has_weather, weather, expected) in cases {
-            let mut app = App::new();
-            app.add_message::<OutboundPlayerPacket>();
-            app.world_mut()
-                .run_system_once(move |mut writer: MessageWriter<OutboundPlayerPacket>| {
-                    push_initial_weather(PlayerSession(1), has_weather, weather, &mut writer);
-                })
-                .unwrap();
-            let actual: Vec<GameEventKind> = app
-                .world_mut()
-                .resource_mut::<Messages<OutboundPlayerPacket>>()
-                .drain()
-                .map(|packet| match packet.data {
-                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => game_event,
-                    other => panic!("unexpected payload: {other:?}"),
-                })
-                .collect();
-            assert_eq!(
-                actual, expected,
-                "has_weather={has_weather} weather={weather:?}"
-            );
-        }
-    }
 }

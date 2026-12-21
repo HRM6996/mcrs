@@ -110,14 +110,6 @@ pub(crate) fn inbound_held(sessions: Query<&PendingInbound>) -> bool {
     sessions.iter().any(|pending| !pending.0.is_empty())
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "allocates the wire entries only for a player list update, which a join or a leave sends"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(1))]
 pub fn bridge_outbound(
     mut messages: ResMut<Messages<OutboundPlayerPacket>>,
     anchors: Res<SessionAnchors>,

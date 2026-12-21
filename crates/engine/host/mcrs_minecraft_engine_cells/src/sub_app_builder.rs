@@ -107,6 +107,7 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
             label: label_entity,
             key: request.dimension.clone(),
             dimension_type: request.dimension_type,
+            has_weather,
         });
 
     let traces_columns = app.world().contains_resource::<ColumnTraceSender>();

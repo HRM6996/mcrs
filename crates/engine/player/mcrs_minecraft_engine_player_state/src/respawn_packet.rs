@@ -37,7 +37,7 @@ pub fn respawn_packet(
 }
 
 #[must_use]
-pub const fn level_load_start() -> PacketPayload {
+pub(crate) const fn level_load_start() -> PacketPayload {
     PacketPayload::GameEvent(ClientboundGameEvent {
         game_event: GameEventKind::LevelChunksLoadStart,
     })
