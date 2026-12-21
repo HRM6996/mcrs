@@ -281,18 +281,28 @@ difference from the game.
   sea pickle or a crystal.
 - **Behavior:** the feature `minecraft:simple_block` and the block predicate
   `minecraft:would_survive` use the survival rule of the block, as `block-support.md` states it.
-  The same states of the neighbours give the same result in a feature and in a shape update.
+  The same states at the positions that the rule reads give the same result in a feature and in a
+  shape update.
   - When the block of `minecraft:simple_block` cannot stay at the position, the feature puts
     nothing there and reports failure.
   - Each face test of a survival rule reads the shape that `block-support.md` names for that
-    block. Most rules read the support shape. The snow layer reads the collision shape
-    (SUP-SNOW-001). The sea pickle reads both shapes (SUP-PICKLE-001).
+    block. Most rules read the support shape. The center test also reads the support shape. The
+    snow layer reads the collision shape (SUP-SNOW-001). The sea pickle reads both shapes
+    (SUP-PICKLE-001).
+  - The rule of `minecraft:fire` is the survival of `block-simulation.md`, SIM-FIRE-003
+    (SUP-FIRE-001).
+  - A leaf of the rule at P reads the state at P before the placement, not the placed state
+    (`block-support.md`, SUP-PRED-004). This applies to `spore_blossom`, `tall_seagrass`,
+    `small_dripleaf` and `lily_pad`.
 - Thus a feature does not put `minecraft:ice_crystal` with `facing` `up` on leaves, because the
   support shape of leaves is empty. It puts it on a snow layer of 8 layers, because the support
   shape of that state is the full block.
+- Thus a feature does not put `spore_blossom` at a position that holds water. A feature can put
+  `small_dripleaf` with `waterlogged` false at a water source on `dirt`, by condition 2 of
+  SUP-DRIPLEAF-001. The plant then cannot stay, and the next shape update that reaches it removes it.
 
 Provenance: `source_suggested_black_box_confirmed` by FEA-E2, group C, and `block-support.md`,
-E11. Kind: semantic. Confidence: high.
+E11. `source_suggested` for the reads at P and for fire. Kind: semantic. Confidence: high.
 
 ### FEA-SRV-002: The block predicate `minecraft:has_sturdy_face`
 
@@ -314,6 +324,49 @@ E11. Kind: semantic. Confidence: high.
 
 Provenance: `source_suggested_black_box_confirmed` by FEA-E2, group B. Kind: semantic. Confidence:
 high.
+
+### FEA-SRV-003: A tall plant in the feature `minecraft:simple_block`
+
+- **Observer:** a player and a data pack.
+- **Behavior:** the block of `minecraft:simple_block` is a tall plant (`block-support.md`,
+  SUP-VEG-002), and its `lower` part can stay at P. Then the feature also tests P + U:
+  - When P + U holds air, or a replaceable state with the same fluid as the `lower` state, the
+    feature sets the `lower` part at P and the `upper` part at P + U.
+  - If not, the feature puts nothing and reports failure.
+- The feature does not test the survival rule of the `upper` part.
+- Thus `tall_seagrass` goes into water at P + U, because water is replaceable and has the fluid of
+  the plant. `small_dripleaf` with `waterlogged` false does not go below water at P + U.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
+
+### FEA-SRV-004: The feature `minecraft:block_column`
+
+- **Observer:** a player and a data pack.
+- **Behavior:** the feature `minecraft:block_column` does not test the survival rule of the blocks
+  that it places. A placement modifier can test the rule, for example
+  `minecraft:block_predicate_filter` with `minecraft:would_survive`. Such a modifier tests only the
+  position that it names.
+- Thus the placed features of `cactus` and `sugar_cane` test the survival rule only at the first
+  block of the column. A higher `cactus` of the column can be next to a solid block. It stays until
+  a shape update reaches it (`block-support.md`, SUP-CACTUS-001).
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
+
+### FEA-SRV-005: The feature `minecraft:block_pile`
+
+- **Observer:** a player and a data pack. The placed feature `minecraft:pile_snow` puts snow layers
+  with this feature.
+- **Behavior:** the feature `minecraft:block_pile` puts its state at a position P only when both of
+  these conditions are true:
+  1. P holds air.
+  2. The top face of the support shape at P + D passes the full test. Or the block at P + D is
+     `dirt_path`, and a random boolean draw gives true.
+- The feature does not test the survival rule of the block that it puts.
+- Thus a snow layer of this feature can stand on `dirt_path`, where it cannot stay by SUP-SNOW-001.
+  It does not stand on leaves, where it can stay by SUP-SNOW-001.
+- The draw of condition 2 occurs only when the block at P + D is `dirt_path`.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 ---
 

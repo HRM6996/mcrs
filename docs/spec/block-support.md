@@ -85,7 +85,9 @@ gives the states whose support shape is not the collision shape.
 **SUP-FACE-003** (`black_box_confirmed`, semantic, confidence high). Each face test of a
 survival rule of a vanilla block reads the support shape, unless the rule names another shape. The rules
 SUP-SNOW-001, SUP-PICKLE-001 and SUP-CARPET-002 also read the collision shape. No survival rule reads the
-outline shape. The fluid surface of `client-fog.md`, CFOG-TYPE-001, step 5, also reads the support shape.
+outline shape. The center test also reads the support shape, for example in SUP-VEG-003, SUP-TORCH-001 and
+SUP-SPORE-001. E11 shows it: the spore blossom goes under `oak_leaves`, although the collision shape of leaves
+passes the center test. The fluid surface of `client-fog.md`, CFOG-TYPE-001, step 5, also reads the support shape.
 The states of this table show the difference:
 
 | State | Support shape | Collision shape | Outline shape |
@@ -153,6 +155,16 @@ directions are the directions of the offsets of the leaves of the predicate. An 
 direction. A torch has the default, `D`. A plant has the value `"all"`, because it
 also tests the directions that its predicate does not read.
 
+**SUP-PRED-004** (`source_suggested`, semantic, confidence high). A leaf with the offset `[0, 0, 0]` reads
+the state at P at the time of the test:
+
+- At a shape update, P holds the subject. The leaf reads the subject and its fluid.
+- At a placement (SUP-RUN-002), and in a feature (`worldgen-feature.md`, FEA-SRV-001), P holds the state before
+  the placement, for example air or water. The leaf reads that state and its fluid.
+
+Thus a leaf at P can change the result of a placement, and have no effect at a shape update. SUP-SPORE-001,
+SUP-SEAGRASS-002, SUP-DRIPLEAF-001 and SUP-LILY-001 have such a leaf.
+
 ## 3. Data
 
 **SUP-DATA-001** (`design`, data, confidence high). The corpus component
@@ -216,6 +228,11 @@ of this section from the game, and never from a list that a person writes:
 3. It tests the tested directions as experiment E4 does. It writes `tested_directions` when the result is
    not the default of SUP-PRED-003.
 4. A block that no candidate matches gets no component. Its support is a behaviour.
+
+A rule of section 5 that reads more than one position other than P, for example SUP-CACTUS-001, has no
+accepted set with air at all other positions. For such a rule, step 1 varies one position at a time. Each
+other position holds a state that makes its own leaves true, for example `sand` at P + D of a cactus. A leaf
+at P reads the subject, as at a shape update (SUP-PRED-004).
 5. For each state, it asks the game for the support shape and the solid value. It writes
    `minecraft:support` and `mcrs:solid` as SUP-DATA-004 states.
 
@@ -245,7 +262,9 @@ document. The recapture that adds the components of this section also changes th
 
 The destroy is SIM-SET-004 with these results for an observer:
 
-- A subject with `waterlogged` true changes to a water source. All other subjects change to air.
+- A subject with a fluid changes to the block of that fluid. Thus a subject with `waterlogged` true,
+  `seagrass` and both parts of `tall_seagrass` change to a water source (`source_suggested` for `seagrass`
+  and `tall_seagrass`). All other subjects change to air.
 - The subject drops the items of its block table, with the context of the second row of LOOT-SRC-002:
   the empty stack as the tool, and no entity. The item entities appear in the same tick. The packet
   order to a player is BRK-DRP-005.
@@ -299,16 +318,18 @@ stay.
 
 **SUP-VEG-002** (`black_box_confirmed`, semantic, confidence high). A tall plant has two parts, with the
 property `half`. The parts are at P (`lower`) and P + U (`upper`). These blocks are tall plants of part 1:
-`tall_grass`, `large_fern`, `sunflower`, `lilac`, `rose_bush`, `peony` and `pitcher_plant`. The shape
-function of a tall plant runs only for a shape update from `U` or `D`:
+`tall_grass`, `large_fern`, `sunflower`, `lilac`, `rose_bush`, `peony` and `pitcher_plant`.
+`tall_seagrass` (SUP-SEAGRASS-002) and `small_dripleaf` (SUP-DRIPLEAF-001) are also tall plants. The shape
+function of a tall plant runs for a shape update from each direction:
 
 | Part | Shape update from | The removal for support of the part occurs when |
 |------|-------------------|--------------------|
-| `lower` | `D` | the `minecraft:placement_filter` of the block is false at P |
-| `lower` | `U` | P + U does not hold the `upper` part of the same block |
-| `upper` | `D` | P + D does not hold the `lower` part of the same block |
+| `lower` | each direction | the `minecraft:placement_filter` of the block is false at P |
+| `lower` | `U` | also when P + U does not hold the `upper` part of the same block |
+| `upper` | each direction | P + D does not hold the `lower` part of the same block |
 
-The tested directions are `source_suggested`. A tall plant is not a subject with a predicate, because the
+The tested directions are `source_suggested`. A shape update from a side changes the result only after a
+set with *keep-shape* (SUP-RUN-001). A tall plant is not a subject with a predicate, because the
 removal of one part is the cause of the removal of the other part. The removal of one part removes the
 other part in the same tick, through the chain of SUP-RUN-001 Each removed part drops the items of
 its own block table. LOOT-SRC-006 states the tables. For `sunflower`, one item drops when the base is removed and
@@ -394,7 +415,29 @@ conditions are true:
 4. The block at P + U is not `water`, `lava` or `bubble_column`. A waterlogged block at P + U does not
    stop the cactus.
 
-Conditions 2 to 4 are `source_suggested`.
+Conditions 2 to 4 are `source_suggested`. Condition 1 reads the solid value, not a face test. Thus a fence
+stops the cactus, although its collision shape is not the full block. Condition 2 reads the fluid tag
+`#minecraft:lava`. These three blocks of condition 4 are the liquid blocks of the game.
+
+This predicate gives the four conditions. The tested directions are `"all"`.
+
+```json
+{"type": "minecraft:all_of", "predicates": [
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:solid", "offset": [0, 0, -1]}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:solid", "offset": [1, 0, 0]}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:solid", "offset": [0, 0, 1]}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:solid", "offset": [-1, 0, 0]}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_fluids", "offset": [0, 0, -1], "fluids": "#minecraft:lava"}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_fluids", "offset": [1, 0, 0], "fluids": "#minecraft:lava"}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_fluids", "offset": [0, 0, 1], "fluids": "#minecraft:lava"}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_fluids", "offset": [-1, 0, 0], "fluids": "#minecraft:lava"}},
+  {"type": "minecraft:any_of", "predicates": [
+    {"type": "minecraft:matching_blocks", "offset": [0, -1, 0], "blocks": "minecraft:cactus"},
+    {"type": "minecraft:matching_block_tag", "offset": [0, -1, 0], "tag": "minecraft:supports_cactus"}
+  ]},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_blocks", "offset": [0, 1, 0], "blocks": ["minecraft:water", "minecraft:lava", "minecraft:bubble_column"]}}
+]}
+```
 
 The removal of a cactus is not SUP-RUN-001. The shape function of a cactus always gives the state of the
 cactus. When a shape update from any direction reaches a cactus that cannot stay, the server schedules a
@@ -452,19 +495,60 @@ Observed (E11): the sea pickle stays on `oak_leaves` by condition 1, and on `sno
 condition 2. It goes on `snow` with `layers` 7, because the collision shape of that state ends at 12
 sixteenths and its support shape ends at 14 sixteenths. It goes on `powder_snow`.
 
+Each shape update tests the predicate, so the tested directions are `"all"` (`source_suggested`).
+Condition 2 is a `has_sturdy_face` leaf with the default fields. The table of SUP-PRED-001 has no face test
+for condition 1 (U4).
+
 **SUP-SEAGRASS-001** (`black_box_confirmed`, semantic, confidence high). `seagrass` can
 stay when the top face of the support shape at P + D passes the full test, and the block at P + D is not
-in the block tag `#minecraft:cannot_support_seagrass`. The lower half of `tall_seagrass` uses the same
-face test (`source_suggested`).
+in the block tag `#minecraft:cannot_support_seagrass`. The tested directions are `"all"`
+(`source_suggested`). This predicate gives the rule:
+
+```json
+{"type": "minecraft:all_of", "predicates": [
+  {"type": "minecraft:has_sturdy_face", "offset": [0, -1, 0], "direction": "up"},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_block_tag", "offset": [0, -1, 0], "tag": "minecraft:cannot_support_seagrass"}}
+]}
+```
 
 Observed (E11): `seagrass` stays on `soul_sand` and goes on `oak_leaves`.
+
+**SUP-SEAGRASS-002** (`source_suggested`, semantic, confidence high). `tall_seagrass` is a tall plant
+(SUP-VEG-002). Its `lower` part can stay when both of these conditions are true:
+
+1. The conditions of SUP-SEAGRASS-001 are true.
+2. The fluid at P is water with the level 8. A water source and falling water have the level 8.
+
+The predicate of the `lower` part is the predicate of SUP-SEAGRASS-001 with one more leaf in `all_of`:
+
+```json
+{"type": "minecraft:matching_fluids", "offset": [0, 0, 0], "fluids": "#minecraft:water", "state": {"level": "8"}}
+```
+
+At a shape update, P holds the subject, and the fluid of each part is a water source (SUP-PRED-004). Thus
+condition 2 changes only the result of a placement and of a feature.
 
 **SUP-SPORE-001** (`black_box_confirmed`, semantic, confidence high). `spore_blossom` can
 stay when all of these conditions are true:
 
 1. The bottom face of the support shape at P + U passes the center test.
 2. The block at P + U is not in the block tag `#minecraft:unstable_bottom_center`.
-3. P holds no water (`source_suggested`).
+3. The fluid at P is not in the fluid tag `#minecraft:water` (`source_suggested`).
+
+The tested directions are the default of SUP-PRED-003, `U`. This predicate gives the rule:
+
+```json
+{"type": "minecraft:all_of", "predicates": [
+  {"type": "minecraft:has_sturdy_face", "offset": [0, 1, 0], "direction": "down", "face_test": "center"},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_block_tag", "offset": [0, 1, 0], "tag": "minecraft:unstable_bottom_center"}},
+  {"type": "minecraft:not", "predicate": {"type": "minecraft:matching_fluids", "offset": [0, 0, 0], "fluids": "#minecraft:water"}}
+]}
+```
+
+The vanilla members of `#minecraft:unstable_bottom_center` are the fence gates. Their support shape has an
+empty bottom face, so they fail condition 1 also. Condition 2 changes the result only for a data pack that
+adds a block to the tag. A spore blossom holds no fluid. Thus condition 3 changes only the result of a
+placement and of a feature (SUP-PRED-004).
 
 Observed (E11): the spore blossom stays under `soul_sand` and `cobblestone`. It goes under `oak_leaves`.
 
@@ -478,11 +562,124 @@ Observed (E11): a carpet with `bottom` true gets the west side `low` next to `oa
 collision shape), `snow` with `layers` 8 (by the support shape) and `cobblestone`. The west side stays
 `none` next to `powder_snow`.
 
+**SUP-CARPET-003** (`source_suggested`, semantic, confidence high). `pale_moss_carpet` can stay
+in these conditions:
+
+- With `bottom` true: the block at P + D is not air. This is the predicate of SUP-CARPET-001.
+- With `bottom` false: the block at P + D is `pale_moss_carpet` with `bottom` true.
+
+The tested directions are `"all"`. This predicate gives the rule for `bottom` false:
+
+```json
+{"type": "minecraft:matching_blocks", "offset": [0, -1, 0], "blocks": "minecraft:pale_moss_carpet", "state": {"bottom": "true"}}
+```
+
+A carpet with `bottom` false and the value `none` on each of its four sides changes to air at each shape
+update. This removal is a behaviour, not a predicate.
+
+**SUP-CANE-001** (`source_suggested`, semantic, confidence high). `sugar_cane` can stay when one
+of these conditions is true:
+
+1. The block at P + D is `sugar_cane`.
+2. The block at P + D is in the block tag `#minecraft:supports_sugar_cane`, and one of the four positions
+   P + D + N, P + D + E, P + D + S and P + D + W passes the adjacent test.
+
+A position passes the adjacent test when its block is in the block tag
+`#minecraft:supports_sugar_cane_adjacently`, or when its fluid is in the fluid tag
+`#minecraft:supports_sugar_cane_adjacently`. A waterlogged block holds water, so it passes the test.
+
+The removal of sugar cane is the removal of SUP-CACTUS-001. A shape update from each direction schedules a
+block tick with the delay 1 when the cane cannot stay. The tick destroys P when the cane still cannot stay.
+The four positions of condition 2 are not neighbours of P. A change at one of them sends no shape update to
+the cane, so the cane stays until a shape update reaches P. The data form of condition 2 is U5.
+
+**SUP-LILY-001** (`source_suggested`, semantic, confidence high). `lily_pad` can stay when both of
+these conditions are true:
+
+1. At P + D, the fluid is a source of a fluid in the fluid tag `#minecraft:supports_lily_pad`, or the block
+   is in the block tag `#minecraft:supports_lily_pad`. A waterlogged block holds a water source, so it
+   passes this condition.
+2. P holds no fluid.
+
+The tested directions are `"all"`. This predicate gives the rule:
+
+```json
+{"type": "minecraft:all_of", "predicates": [
+  {"type": "minecraft:any_of", "predicates": [
+    {"type": "minecraft:matching_fluids", "offset": [0, -1, 0], "fluids": "#minecraft:supports_lily_pad", "state": {"source": "true"}},
+    {"type": "minecraft:matching_block_tag", "offset": [0, -1, 0], "tag": "minecraft:supports_lily_pad"}
+  ]},
+  {"type": "minecraft:matching_fluids", "offset": [0, 0, 0], "fluids": "minecraft:empty"}
+]}
+```
+
+A lily pad holds no fluid. Thus condition 2 changes only the result of a placement and of a feature
+(SUP-PRED-004).
+
+**SUP-DRIPLEAF-001** (`source_suggested`, semantic, confidence high). `small_dripleaf` is a tall
+plant (SUP-VEG-002). Its `lower` part can stay when one of these conditions is true:
+
+1. The block at P + D is in the block tag `#minecraft:supports_small_dripleaf`.
+2. The fluid at P is a water source, and the block at P + D is in the block tag
+   `#minecraft:supports_vegetation`.
+
+This predicate gives the rule for each `lower` state:
+
+```json
+{"type": "minecraft:any_of", "predicates": [
+  {"type": "minecraft:matching_block_tag", "offset": [0, -1, 0], "tag": "minecraft:supports_small_dripleaf"},
+  {"type": "minecraft:all_of", "predicates": [
+    {"type": "minecraft:matching_fluids", "offset": [0, 0, 0], "fluids": "minecraft:water", "state": {"source": "true"}},
+    {"type": "minecraft:matching_block_tag", "offset": [0, -1, 0], "tag": "minecraft:supports_vegetation"}
+  ]}
+]}
+```
+
+At a shape update, P holds the subject (SUP-PRED-004). Thus a `lower` part with `waterlogged` true can stay
+on a block of either tag. A `lower` part with `waterlogged` false can stay only on a block of
+`#minecraft:supports_small_dripleaf`.
+
+**SUP-FIRE-001** (`source_suggested`, semantic, confidence high). The survival of `fire` is the
+survival of `block-simulation.md`, SIM-FIRE-003. Fire can stay when the top face of the support shape at
+P + D passes the full test, or when a neighbour of P is flammable (SIM-FIRE-008). Fire is not a subject with
+a predicate, because its shape function also changes its state. A feature uses the survival of SIM-FIRE-003.
+
+### 5.8 Summary of the blocks that features place
+
+"Data form" names the form of the rule in the corpus. The shape of each face test is the support shape,
+unless the column names another shape.
+
+| Block | Rule | Face test | Other conditions | Tested directions | Data form |
+|-------|------|-----------|------------------|-------------------|-----------|
+| `sea_pickle` | SUP-PICKLE-001 | P + D top: not empty on the collision shape, or full | none | all | predicate, with U4 |
+| `spore_blossom` | SUP-SPORE-001 | P + U bottom: center | not `#unstable_bottom_center` at P + U; no water at P | `U` | predicate |
+| `cactus` | SUP-CACTUS-001 | none | no solid state and no lava at the four sides; `cactus` or `#supports_cactus` at P + D; no liquid block at P + U | all, through a block tick | predicate |
+| `sugar_cane` | SUP-CANE-001 | none | `sugar_cane` at P + D, or `#supports_sugar_cane` at P + D with the adjacent test at one side of P + D | all, through a block tick | U5 |
+| `snow` | SUP-SNOW-001 | P + D top: full on the collision shape | not `#cannot_support_snow_layer`; or `#support_override_snow_layer`; or `snow` with `layers` 8 | all | predicate |
+| `small_dripleaf` | SUP-DRIPLEAF-001 | none | `#supports_small_dripleaf` at P + D; or a water source at P and `#supports_vegetation` at P + D | all | predicate, and SUP-VEG-002 |
+| `lily_pad` | SUP-LILY-001 | none | a source of `#supports_lily_pad` fluid or a `#supports_lily_pad` block at P + D; no fluid at P | all | predicate |
+| `seagrass` | SUP-SEAGRASS-001 | P + D top: full | not `#cannot_support_seagrass` at P + D | all | predicate |
+| `tall_seagrass` | SUP-SEAGRASS-002 | P + D top: full | as `seagrass`; water with the level 8 at P | all | predicate, and SUP-VEG-002 |
+| `brown_mushroom`, `red_mushroom` | SUP-VEG-003 | P + D top: center | none | all | predicate |
+| `ice_crystal` | SUP-CRYSTAL-001 | `facing` face at P minus `facing`: full | none | the attached side | predicate |
+| `fire` | SUP-FIRE-001 | P + D top: full | or a flammable neighbour | all | SIM-FIRE-003 |
+| `leaf_litter` | SUP-VEG-004 | P + D top: full | none | all | predicate |
+| `moss_carpet` | SUP-CARPET-001 | none | P + D is not air | all | predicate |
+| `pale_moss_carpet` | SUP-CARPET-003 | none | `bottom` true: P + D is not air; `bottom` false: `pale_moss_carpet` with `bottom` true at P + D | all | predicate |
+
+The tags in the table are in the namespace `minecraft`.
+
 ## 7. Unresolved
 
 Each item names the experiment that decides it.
 
 - **U3**: the placement test of the subjects other than the mushrooms (SUP-RUN-002). Experiment E9.
+- **U4**: the data form of SUP-PICKLE-001, condition 1. The smallest addition is a fourth value of the
+  field `face_test` of SUP-PRED-001, true when the face area is not empty. The owner decides the addition.
+  No experiment decides it.
+- **U5**: the data form of SUP-CANE-001, condition 2. It reads four positions that SUP-PRED-002 does not
+  allow: one step down and one step to a side. The smallest addition allows these four offsets. The other
+  choice keeps sugar cane as a behaviour, as SUP-VEG-002 does. The owner decides. No experiment decides it.
 
 ## 8. Experiments
 
