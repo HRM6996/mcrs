@@ -4,7 +4,7 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block::in_water;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
-use mcrs_minecraft_client_session::{LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{LocalPlayer, LocalPlayerSpawned};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_volume::BlockVolume;
@@ -74,7 +74,7 @@ pub(crate) fn tick_underwater_vision(
             &mut UnderwaterVisionTicks,
             &mut EyeInWater,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
 ) {
     let (physics, motion, game_mode, mut ticks, mut eye_in_water) = player.into_inner();

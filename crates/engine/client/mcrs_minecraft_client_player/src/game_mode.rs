@@ -1,6 +1,6 @@
 use crate::abilities;
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -113,7 +113,7 @@ mod tests {
     fn enter(app: &mut App, mode: GameMode, previous: Option<GameMode>) {
         let world = app.world_mut();
         let player = world
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<LocalPlayer>>()
             .single(world)
             .unwrap();
         world
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn login_game_events_and_respawn_set_the_mode() {
         let (mut app, connection) = app();
-        receive(&mut app, connection, change(GameMode::Creative)).unwrap();
+        receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
         assert_eq!(state(&mut app), (None, None, None));
 
         enter(&mut app, GameMode::Survival, None);
@@ -160,7 +160,7 @@ mod tests {
         );
 
         for _ in 0..2 {
-            receive(&mut app, connection, change(GameMode::Creative)).unwrap();
+            receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
             assert_eq!(
                 state(&mut app),
                 (

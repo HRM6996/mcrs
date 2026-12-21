@@ -7,7 +7,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index::{HEALTH, PLAYER_ABSORPTION};
 
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct FoodLevel {

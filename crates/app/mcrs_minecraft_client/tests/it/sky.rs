@@ -5,7 +5,7 @@ use mcrs_minecraft_client_session::CurrentDimension;
 use mcrs_minecraft_client_sky::SkyFrame;
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_environment::{ClockTime, WorldClock, WorldClocks};
-use mcrs_minecraft_fog::{CameraMedium, FogRamp};
+use mcrs_minecraft_fog::FogRamp;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
@@ -17,8 +17,8 @@ use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
 
 fn sky(app: &App) -> Option<(SkyUniform, String)> {
     let environment = app.world().get_resource::<SkyEnvironment>()?;
-    let uniform = environment.uniform(app.world().resource::<SkyFrame>(), CameraMedium::Air, 0.0);
-    Some((uniform, format!("{:?}", environment.key())))
+    let frame = app.world().get_resource::<SkyFrame>()?;
+    Some((frame.uniform, format!("{:?}", environment.key())))
 }
 
 fn join(app: &mut App, connection: Entity, dimension: &str, dimension_type: Id<DimensionType>) {

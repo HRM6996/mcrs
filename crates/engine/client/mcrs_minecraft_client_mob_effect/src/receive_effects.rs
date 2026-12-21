@@ -3,7 +3,7 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::system::{Commands, Local, Query, Res, SystemParam};
 use mcrs_minecraft_client_entity::NetworkEntities;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{ClientEntity, Living};
@@ -20,7 +20,7 @@ use mcrs_minecraft_registries::CurrentRegistries;
 #[derive(SystemParam)]
 pub(crate) struct Holders<'w, 's> {
     connections: Query<'w, 's, &'static JoinedGame>,
-    player: Query<'w, 's, Entity, With<Player>>,
+    player: Query<'w, 's, Entity, With<LocalPlayer>>,
     network: Option<Res<'w, NetworkEntities>>,
     living: Query<'w, 's, &'static ClientEntity, With<Living>>,
 }

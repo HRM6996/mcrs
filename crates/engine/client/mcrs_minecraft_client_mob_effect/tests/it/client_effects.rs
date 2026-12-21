@@ -1,7 +1,7 @@
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_client_mob_effect::ClientMobEffectPlugin;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive};
 use mcrs_minecraft_mob_effect::{ActiveEffects, DarknessBlend, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
@@ -41,7 +41,7 @@ impl Client {
                 },
             ))
             .id();
-        let player = app.world_mut().spawn(Player).id();
+        let player = app.world_mut().spawn(LocalPlayer).id();
         Self {
             app,
             connection,
@@ -50,7 +50,7 @@ impl Client {
     }
 
     fn deliver<P: Packet + Encode>(&mut self, packet: P) {
-        receive(&mut self.app, self.connection, packet).unwrap();
+        receive(&mut self.app, self.connection, &packet).unwrap();
     }
 
     fn update(&mut self, entity_id: i32, effect: MobEffect, duration: i32, blend: Blend) {

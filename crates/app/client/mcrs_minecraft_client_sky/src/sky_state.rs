@@ -4,14 +4,12 @@ use mcrs_minecraft_dimension::Skybox;
 use mcrs_minecraft_dimension_environment::environment::{
     DimensionAttributes, EnvironmentContext, PlainStack,
 };
-use mcrs_minecraft_environment_attribute::AttributeValue;
-use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
-use mcrs_minecraft_fog::{FogInputs, FogParameters};
+use mcrs_minecraft_environment_attribute::{PlainAttribute, PlainValue};
 
 use mcrs_minecraft_render::sky::SkyEffects;
 use mcrs_minecraft_render_layout::SkyUniform;
 
-const SKY_ATTRIBUTE_COUNT: usize = 19;
+const SKY_ATTRIBUTE_COUNT: usize = 22;
 
 const SKY_ATTRIBUTES: [PlainAttribute; SKY_ATTRIBUTE_COUNT] = [
     PlainAttribute::VisualSkyColor,
@@ -33,6 +31,9 @@ const SKY_ATTRIBUTES: [PlainAttribute; SKY_ATTRIBUTE_COUNT] = [
     PlainAttribute::VisualFogStartDistance,
     PlainAttribute::VisualSkyFogEndDistance,
     PlainAttribute::VisualHasSkyOccluder,
+    PlainAttribute::VisualWaterFogColor,
+    PlainAttribute::VisualWaterFogStartDistance,
+    PlainAttribute::VisualWaterFogEndDistance,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +57,9 @@ pub(crate) struct SkyValues {
     pub fog_start_distance: f32,
     pub sky_fog_end_distance: f32,
     pub has_sky_occluder: f32,
+    pub water_fog_color: [f32; 4],
+    pub water_fog_start_distance: f32,
+    pub water_fog_end_distance: f32,
 }
 
 impl SkyValues {
@@ -80,6 +84,9 @@ impl SkyValues {
             fog_start_distance,
             sky_fog_end_distance,
             has_sky_occluder,
+            water_fog_color,
+            water_fog_start_distance,
+            water_fog_end_distance,
         ] = table;
         SkyValues {
             sky_color: color(sky_color),
@@ -101,6 +108,9 @@ impl SkyValues {
             fog_start_distance: scalar(fog_start_distance),
             sky_fog_end_distance: scalar(sky_fog_end_distance),
             has_sky_occluder: scalar(has_sky_occluder),
+            water_fog_color: color(water_fog_color),
+            water_fog_start_distance: scalar(water_fog_start_distance),
+            water_fog_end_distance: scalar(water_fog_end_distance),
         }
     }
 }
@@ -197,51 +207,8 @@ fn effects(skybox: Skybox, attributes: &DimensionAttributes) -> SkyEffects {
 
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SkyFrame {
-    camera: [f32; 3],
-    pub rain: f32,
-    pub thunder: f32,
-    pub values: SkyValues,
-    pub fog: FogParameters,
-}
-
-impl Default for SkyFrame {
-    fn default() -> Self {
-        Self {
-            camera: [0.0; 3],
-            rain: 0.0,
-            thunder: 0.0,
-            values: [None; EnvironmentAttribute::ALL.len()],
-            fog: FogParameters::from_inputs(&FogInputs::default()),
-        }
-    }
-}
-
-impl SkyFrame {
-    pub fn get(&self, attribute: EnvironmentAttribute) -> Option<SkyValue> {
-        value_of(&self.values, attribute)
-    }
-
-    #[must_use]
-    pub(crate) fn camera_below(&self, y: f32) -> bool {
-        self.camera[1] < y
-    }
-
-    pub(crate) fn derive_fog(&mut self, inputs: &FogInputs) -> FogParameters {
-        self.fog = FogParameters::from_inputs(inputs);
-        self.fog
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SkyStatic {
-    pub key: SkyKey,
-    pub values: SkyValues,
-}
-
-impl SkyStatic {
-    pub fn get(&self, attribute: EnvironmentAttribute) -> Option<SkyValue> {
-        value_of(&self.values, attribute)
-    }
+    pub uniform: SkyUniform,
+    pub effects: SkyEffects,
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use mcrs_minecraft_engine_bus::{GameTime, PacketPayload, set_time_payload};
 use mcrs_minecraft_engine_channel::{Destination, RoutedDeparture, ToDim};
 use mcrs_minecraft_engine_player_flow::enter_level_packets;
 use mcrs_minecraft_engine_player_flow::{Departure, PlayerTransfer};
-use mcrs_minecraft_engine_player_state::respawn_packet;
+use mcrs_minecraft_engine_player_state::{LevelInfo, respawn_packet};
 use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionAnchors, SessionPlacement};
 use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_engine_tick::TickPace;

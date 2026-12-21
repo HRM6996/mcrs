@@ -76,7 +76,7 @@ pub(crate) fn consume_inbound_player_spawn(
     default_op_level: Res<DefaultOpLevel>,
     mut announced_levels: MessageWriter<OpLevelAnnounced>,
     mut entered: MessageWriter<PlayerEnteredWorld>,
-    world_time: WorldTime,
+    level: LevelState,
     game_rules: Option<Res<GameRules>>,
     saved_spawn: Option<Res<SavedSpawn>>,
 ) {

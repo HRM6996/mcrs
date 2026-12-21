@@ -2,7 +2,7 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::system::Query;
 use bevy_ecs::world::{Mut, Ref};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_engine_entity_motion_state::ticked;
 use mcrs_minecraft_entity_visual::ClientEntity;
 use mcrs_minecraft_mob_effect::{ActiveEffects, DarknessBlend, EffectDuration};
@@ -12,10 +12,10 @@ use mcrs_minecraft_motion_state::Age;
 type Holder<'a> = (Mut<'a, ActiveEffects>, Option<Mut<'a, DarknessBlend>>);
 
 pub(crate) fn tick_effects(
-    mut players: Query<(&mut ActiveEffects, Option<&mut DarknessBlend>), With<Player>>,
+    mut players: Query<(&mut ActiveEffects, Option<&mut DarknessBlend>), With<LocalPlayer>>,
     mut entities: Query<
         (&mut ActiveEffects, Option<&mut DarknessBlend>, Ref<Age>),
-        (With<ClientEntity>, Without<Player>),
+        (With<ClientEntity>, Without<LocalPlayer>),
     >,
 ) {
     for holder in &mut players {

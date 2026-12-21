@@ -24,9 +24,13 @@ use mcrs_minecraft_item_shape::{EntryRef, NameLookup, NameTable, ValueView, Valu
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_protocol::ConnectionState;
-use mcrs_minecraft_protocol::Encode;
+use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
-use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundRespawn;
+use mcrs_minecraft_protocol_clientbound::chunk::LightData;
+use mcrs_minecraft_protocol_clientbound::clientbound::{
+    ClientboundGameEvent, ClientboundLightUpdate, ClientboundRespawn,
+};
+use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_receive::Received;
@@ -363,7 +367,7 @@ fn the_new_level_enters_before_a_packet_that_follows_the_respawn_in_the_same_fra
             "minecraft:the_nether".parse().unwrap(),
             GameMode::Survival,
         ),
-        data_to_keep: 0,
+        data_to_keep: KeptPlayerData::new(),
     };
     receive(&mut app, connection, &respawn).unwrap();
     receive(
@@ -414,7 +418,7 @@ fn a_dimension_type_outside_the_session_registries_drops_the_connection() {
     receive_registries(&mut app, connection, |_| {});
     let respawn = ClientboundRespawn {
         player_spawn_info: spawn_past_the_types(&app),
-        data_to_keep: 0,
+        data_to_keep: KeptPlayerData::new(),
     };
     receive(&mut app, connection, &respawn).unwrap();
     app.update();
@@ -519,7 +523,7 @@ fn a_respawn_resets_the_underwater_vision_timer() {
     let player = app
         .world_mut()
         .spawn((
-            Player,
+            LocalPlayer,
             PhysicsTransform {
                 translation: DVec3::new(0.5, 0.0, 0.5),
                 ..default()
@@ -551,4 +555,61 @@ fn a_respawn_resets_the_underwater_vision_timer() {
         receive_respawn(&mut app, connection, dimension, kind);
         assert_eq!(ticks(&app), Some(UnderwaterVisionTicks(0)), "{dimension}");
     }
+}
+
+#[test]
+fn a_respawn_starts_a_level_only_for_another_dimension_key() {
+    let mut app = boot(|app| {
+        app.add_plugins(ClientPlayerPlugin);
+    });
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    receive_registries(&mut app, connection, |_| {});
+    let overworld = dimension_type(&app, "minecraft:overworld");
+    let nether = dimension_type(&app, "minecraft:the_nether");
+    let weather = |app: &App| app.world().get::<WeatherLevel>(connection).copied();
+    let game_event = |app: &mut App, game_event| {
+        receive(app, connection, &ClientboundGameEvent { game_event }).unwrap();
+    };
+
+    let mut login = mcrs_minecraft_client_session_fixtures::login(GameMode::Survival).unwrap();
+    login.player_spawn_info = PlayerSpawnInfo::new(
+        overworld,
+        "minecraft:overworld".parse().unwrap(),
+        GameMode::Survival,
+    );
+    receive(&mut app, connection, &login).unwrap();
+    game_event(&mut app, GameEventKind::RainLevelChange(0.7));
+    game_event(&mut app, GameEventKind::ThunderLevelChange(0.4));
+
+    receive_respawn(&mut app, connection, "minecraft:overworld", overworld);
+    assert_eq!(
+        weather(&app),
+        Some(WeatherLevel {
+            rain: 0.7,
+            thunder: 0.4,
+        }),
+        "a respawn into the same dimension keeps the weather"
+    );
+
+    receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
+    assert_eq!(weather(&app), Some(WeatherLevel::default()));
+    assert_eq!(
+        app.world().get::<CurrentDimension>(connection),
+        Some(&current("minecraft:the_nether", nether))
+    );
+
+    game_event(&mut app, GameEventKind::RainLevelChange(0.8));
+    receive_respawn(&mut app, connection, "minecraft:the_nether", overworld);
+    assert_eq!(
+        weather(&app),
+        Some(WeatherLevel {
+            rain: 0.8,
+            thunder: 0.0,
+        })
+    );
+    assert_eq!(
+        app.world().get::<CurrentDimension>(connection),
+        Some(&current("minecraft:the_nether", nether)),
+        "a respawn with the same dimension key keeps the level and its dimension type"
+    );
 }

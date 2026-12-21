@@ -9,19 +9,17 @@ use mcrs_minecraft_game_mode::{PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRespawn, ClientboundSetEntityData,
+    ClientboundRespawn, ClientboundSetEntityData,
 };
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
-use mcrs_minecraft_registries::{CurrentRegistries, Namer, Registries};
+use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::hardcore_mode::HardcoreMode;
 use crate::health_packets::{NEW_PLAYER_FOOD, NEW_PLAYER_HEALTH};
 use crate::player_at::player_at;
 use crate::player_load::{LoadProgress, PlayerLoad};
 use crate::respawn_screen::RespawnScreen;
-use mcrs_minecraft_client_session::{
-    CurrentDimension, InSession, JoinedGame, LocalPlayerSpawned, Player,
-};
+use mcrs_minecraft_client_session::{InSession, JoinSettings, LocalPlayer, LocalPlayerSpawned};
 use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_inventory_file::PlayerItems;
@@ -32,7 +30,9 @@ use mcrs_minecraft_player_holders::restore_holders;
 
 pub(crate) fn add_observers(app: &mut App) {
     app.world_mut().register_system_cached(restore_holders);
-    app.add_observer(on_joined).add_observer(on_set_entity_data);
+    app.add_observer(on_joined)
+        .add_observer(on_respawn)
+        .add_observer(on_set_entity_data);
 }
 
 fn refuse_packet(
@@ -51,16 +51,6 @@ fn refuse_packet(
     );
 }
 
-fn in_session(registries: Option<&Registries>, spawn: &PlayerSpawnInfo) -> anyhow::Result<()> {
-    let id = spawn.dimension_type_id;
-    anyhow::ensure!(
-        registries.is_some_and(|registries| Namer::name(registries, id).is_some()),
-        "dimension type {} is not an entry of the session registries",
-        id.number()
-    );
-    Ok(())
-}
-
 fn game_modes(spawn: &PlayerSpawnInfo) -> (PlayerGameMode, PreviousGameMode) {
     (
         PlayerGameMode(spawn.game_mode),
@@ -68,99 +58,64 @@ fn game_modes(spawn: &PlayerSpawnInfo) -> (PlayerGameMode, PreviousGameMode) {
     )
 }
 
-fn on_login(
-    event: On<Received<ClientboundLogin>>,
-    registries: Option<Res<CurrentRegistries>>,
-    players: Query<Entity, With<Player>>,
+fn on_joined(
+    event: On<Insert<JoinSettings>>,
+    settings: Query<&JoinSettings>,
+    players: Query<Entity, With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     let Ok(settings) = settings.get(event.entity) else {
         return;
     };
-    let respawn_screen = RespawnScreen::from_login(&login);
-    let hardcore_mode = HardcoreMode::from_login(&login);
-    let session = registries.as_deref().map(|registries| &**registries);
-    match in_session(session, &login.player_spawn_info) {
-        Ok(()) => {
-            commands.entity(event.entity).insert((
-                JoinedGame {
-                    player_id: login.player_id,
-                    dimensions: login.dimensions,
-                },
-                CurrentDimension::of(&login.player_spawn_info),
-            ));
-            let player = if let Ok(player) = players.single() {
-                commands
-                    .entity(player)
-                    .insert((respawn_screen, hardcore_mode));
-                player
-            } else if players.is_empty() {
-                let mut player = commands.spawn((
-                    player_at(DVec3::ZERO, 0.0, 0.0),
-                    respawn_screen,
-                    hardcore_mode,
-                    NEW_PLAYER_FOOD,
-                    InSession(event.entity),
-                    PlayerLoad::Loading(LoadProgress::default()),
-                ));
-                spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
-                if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
-                    spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
-                }
-                let player = player.id();
-                commands.run_system_cached_with(restore_holders, (player, PlayerItems::default()));
-                player
-            } else {
-                return;
-            };
-            commands
-                .entity(player)
-                .insert(game_modes(&login.player_spawn_info));
-            commands.trigger(LocalPlayerSpawned {
-                entity: player,
-                kept: KeptPlayerData::new(),
-            });
+    let respawn_screen = RespawnScreen::from_settings(settings);
+    let hardcore_mode = HardcoreMode::from_settings(settings);
+    let player = if let Ok(player) = players.single() {
+        commands
+            .entity(player)
+            .insert((respawn_screen, hardcore_mode));
+        player
+    } else if players.is_empty() {
+        let mut player = commands.spawn((
+            player_at(DVec3::ZERO, 0.0, 0.0),
+            respawn_screen,
+            hardcore_mode,
+            NEW_PLAYER_FOOD,
+            InSession(event.entity),
+            PlayerLoad::Loading(LoadProgress::default()),
+        ));
+        spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
+        if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
+            spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
         }
-        Err(error) => refuse_packet(
-            commands.reborrow(),
-            event.entity,
-            ClientboundLogin::NAME,
-            error,
-        ),
-    }
+        let player = player.id();
+        commands.run_system_cached_with(restore_holders, (player, PlayerItems::default()));
+        player
+    } else {
+        return;
+    };
+    commands.entity(player).insert(game_modes(&settings.spawn));
+    commands.trigger(LocalPlayerSpawned {
+        entity: player,
+        kept: KeptPlayerData::new(),
+    });
 }
 
 fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    registries: Option<Res<CurrentRegistries>>,
-    players: Query<Entity, With<Player>>,
+    players: Query<Entity, With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     let Some(respawn) = event.packet() else {
         return;
     };
-    let session = registries.as_deref().map(|registries| &**registries);
-    match in_session(session, &respawn.player_spawn_info) {
-        Ok(()) => {
-            commands
-                .entity(event.entity)
-                .insert(CurrentDimension::of(&respawn.player_spawn_info));
-            if let Ok(player) = players.single() {
-                commands
-                    .entity(player)
-                    .insert(game_modes(&respawn.player_spawn_info));
-                commands.trigger(LocalPlayerSpawned {
-                    entity: player,
-                    kept: respawn.data_to_keep,
-                });
-            }
-        }
-        Err(error) => refuse_packet(
-            commands.reborrow(),
-            event.entity,
-            ClientboundRespawn::NAME,
-            error,
-        ),
+    if let Ok(player) = players.single() {
+        commands
+            .entity(player)
+            .insert(game_modes(&respawn.player_spawn_info));
+        commands.trigger(LocalPlayerSpawned {
+            entity: player,
+            kept: respawn.data_to_keep,
+        });
     }
 }
 
@@ -254,18 +209,6 @@ mod tests {
                 OVERWORLD.into(),
                 GameMode::Survival,
             ),
-            online_mode: false,
-            enforces_secure_chat: false,
-        }
-    }
-
-    fn respawn(
-        dimension: ResourceKeyBuf<Dimension>,
-        dimension_type: Id<DimensionType>,
-    ) -> ClientboundRespawn {
-        ClientboundRespawn {
-            player_spawn_info: PlayerSpawnInfo::new(dimension_type, dimension, GameMode::Survival),
-            data_to_keep: KeptPlayerData::new(),
         }
     }
 

@@ -4,7 +4,7 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateAttributes;
 
 use mcrs_minecraft_client_player::Sprint;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 
 pub(crate) fn clear_modifiers(
     event: On<LocalPlayerSpawned>,

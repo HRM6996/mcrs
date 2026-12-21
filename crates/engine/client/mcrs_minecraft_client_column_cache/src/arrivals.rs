@@ -435,6 +435,7 @@ mod tests {
             CurrentDimension {
                 key: dimension,
                 dimension_type: Id::checked(id.number(), types.len()).unwrap(),
+                is_flat: false,
             }
         };
 
@@ -455,6 +456,7 @@ mod tests {
         let past = CurrentDimension {
             key: OVERWORLD.into(),
             dimension_type: Id::checked(types.len() as u16, types.len() + 1).unwrap(),
+            is_flat: false,
         };
         assert_eq!(reach(&past), None, "no such dimension type");
     }

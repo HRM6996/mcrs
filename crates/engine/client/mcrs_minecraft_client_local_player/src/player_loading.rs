@@ -13,7 +13,7 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 use mcrs_minecraft_client_column::Columns;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LoadProgress, PlayerLoad};
-use mcrs_minecraft_client_session::{LocalPlayerSpawned, Player};
+use mcrs_minecraft_client_session::{LocalPlayer, LocalPlayerSpawned};
 
 const TICK_ENDS_BEFORE_TIMEOUT: u8 = 60;
 

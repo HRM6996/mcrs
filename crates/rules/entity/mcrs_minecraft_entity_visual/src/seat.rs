@@ -140,7 +140,7 @@ impl Seat {
             (Own::Strider, _) => {
                 let walk = vehicle.walk.copied().unwrap_or_default();
                 let angle = Sine::Nearest.cos(f64::from(walk.position * walk.scale * 1.5));
-                let lift = 0.12 * angle * 2.0 * walk.speed.min(0.25);
+                let lift = 0.12 * angle * 2.0 * walk.speed.current.min(0.25);
                 Rule::Strider { lift: lift * sc }
             }
             (Own::Cube, BodyData::Size(size)) => Rule::Cube {
