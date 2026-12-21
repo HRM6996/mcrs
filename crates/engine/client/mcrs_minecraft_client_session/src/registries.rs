@@ -43,6 +43,7 @@ use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
 use crate::joined_game::CurrentDimension;
 use crate::receive_error::ReceiveError;
 use crate::received::{received, received_tags};
+use crate::server_ticking::WorldTickPlugin;
 use crate::session::session_boundary;
 
 const REPORTS: Reports<'static> = Reports {
@@ -92,6 +93,9 @@ impl Plugin for ClientRegistriesPlugin {
         }
         if !app.is_plugin_added::<InventoryClientPlugin>() {
             app.add_plugins(InventoryClientPlugin);
+        }
+        if !app.is_plugin_added::<WorldTickPlugin>() {
+            app.add_plugins(WorldTickPlugin);
         }
         app.add_plugins(WorldClockPlugin)
             .init_resource::<ItemTableCache>()

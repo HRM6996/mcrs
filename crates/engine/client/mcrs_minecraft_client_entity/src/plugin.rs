@@ -2,15 +2,14 @@ use bevy_app::{App, FixedUpdate, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
-use mcrs_minecraft_client_session::{SessionSet, session_boundary};
+use mcrs_minecraft_client_session::{SessionSet, WorldTickPlugin, WorldTicks, session_boundary};
 use mcrs_minecraft_engine_entity_motion::{Body, BodyRequestPlugin, ViewerMotionPlugin};
 use mcrs_minecraft_engine_entity_motion_state::BodySet;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
-use mcrs_minecraft_engine_entity_visual::{EntityTickPlugin, WorldTicks};
+use mcrs_minecraft_engine_entity_visual::EntityTickPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEditPlugin, AttributeEdits};
-use mcrs_minecraft_engine_registries::WorldClockSystems;
-use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion, ServerTicking};
+use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion};
 
 use crate::fuse::burn_fuses;
 use crate::network_entities::{NetworkEntities, clear_network_entities};
@@ -34,6 +33,9 @@ impl Plugin for ClientEntityPlugin {
         if !app.is_plugin_added::<AttributeEditPlugin>() {
             app.add_plugins(AttributeEditPlugin);
         }
+        if !app.is_plugin_added::<WorldTickPlugin>() {
+            app.add_plugins(WorldTickPlugin);
+        }
         app.add_message::<ConnectionEnded>()
             .init_resource::<NetworkEntities>()
             .add_message::<ColumnChange>()
@@ -41,7 +43,7 @@ impl Plugin for ClientEntityPlugin {
             .add_plugins(EntityTickPlugin::<ColumnStore>::default())
             .configure_sets(FixedUpdate, MotionPass.after(ClientEntityTick))
             .configure_sets(FixedUpdate, MotionSteps.in_set(WorldTicks))
-            .configure_sets(FixedUpdate, WorldClockSystems.in_set(WorldTicks))
+            .configure_sets(FixedUpdate, ClientEntityTick.in_set(WorldTicks))
             .add_systems(
                 FixedUpdate,
                 (
@@ -81,16 +83,12 @@ impl Plugin for ClientEntityPlugin {
             )
             .add_systems(
                 Update,
-                (clear_network_entities, reset_server_ticking)
+                clear_network_entities
                     .in_set(SessionSet::Clear)
                     .run_if(session_boundary),
             );
         receive::add_observers(app);
     }
-}
-
-fn reset_server_ticking(mut ticking: ResMut<ServerTicking>) {
-    ticking.set_if_neq(ServerTicking::default());
 }
 
 fn project_simulated_positions(mut entities: Populated<(&Body, &mut Motion), Changed<Body>>) {

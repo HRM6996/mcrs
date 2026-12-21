@@ -1,0 +1,126 @@
+use bevy::prelude::*;
+use mcrs_minecraft_client_connection::ConnectionEnded;
+use mcrs_minecraft_engine_packet_events::Received;
+use mcrs_minecraft_engine_registries::WorldClockSystems;
+use mcrs_minecraft_entity_visual::ServerTicking;
+use mcrs_minecraft_protocol_clientbound::clientbound::{
+    ClientboundTickingState, ClientboundTickingStep,
+};
+
+use crate::registries::SessionSet;
+use crate::session::session_boundary;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WorldTicks;
+
+pub struct WorldTickPlugin;
+
+impl Plugin for WorldTickPlugin {
+    fn build(&self, app: &mut App) {
+        add_systems(app);
+    }
+}
+
+fn add_systems(app: &mut App) {
+    app.init_resource::<ServerTicking>()
+        .add_message::<ConnectionEnded>()
+        .configure_sets(
+            FixedUpdate,
+            (
+                WorldTicks.run_if(world_runs),
+                WorldClockSystems.in_set(WorldTicks),
+            ),
+        )
+        .add_systems(
+            FixedUpdate,
+            consume_step.after(WorldTicks).run_if(world_runs),
+        )
+        .add_systems(
+            Update,
+            reset_server_ticking
+                .in_set(SessionSet::Clear)
+                .run_if(session_boundary),
+        )
+        .add_observer(on_ticking_state)
+        .add_observer(on_ticking_step);
+}
+
+fn world_runs(ticking: Res<ServerTicking>) -> bool {
+    ticking.runs()
+}
+
+fn consume_step(mut ticking: ResMut<ServerTicking>) {
+    if ticking.frozen && ticking.steps > 0 {
+        ticking.steps -= 1;
+    }
+}
+
+fn reset_server_ticking(mut ticking: ResMut<ServerTicking>) {
+    ticking.set_if_neq(ServerTicking::default());
+}
+
+fn on_ticking_state(
+    event: On<Received<ClientboundTickingState>>,
+    mut ticking: ResMut<ServerTicking>,
+) {
+    if let Some(packet) = event.packet()
+        && (ticking.tick_rate != packet.tick_rate || ticking.frozen != packet.frozen)
+    {
+        ticking.tick_rate = packet.tick_rate;
+        ticking.frozen = packet.frozen;
+    }
+}
+
+fn on_ticking_step(event: On<Received<ClientboundTickingStep>>, ticking: ResMut<ServerTicking>) {
+    if let Some(packet) = event.packet() {
+        ticking
+            .map_unchanged(|ticking| &mut ticking.steps)
+            .set_if_neq(u32::try_from(packet.steps.0).unwrap_or(0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mcrs_minecraft_client_session_fixtures::{clock_time, receive};
+    use mcrs_minecraft_engine_registries::WorldClockPlugin;
+    use mcrs_minecraft_environment::WorldClocks;
+    use mcrs_minecraft_environment_key::registry_keys::WorldClock;
+    use mcrs_minecraft_resource_id::Id;
+
+    fn ticking_state(app: &mut App, connection: Entity, frozen: bool) {
+        receive(
+            app,
+            connection,
+            &ClientboundTickingState {
+                tick_rate: 20.0,
+                frozen,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_frozen_world_stops_world_clocks() {
+        let mut app = App::new();
+        app.add_plugins((WorldClockPlugin, WorldTickPlugin));
+        app.world_mut().resource_mut::<WorldClocks>().reconcile(1);
+        let connection = app.world_mut().spawn_empty().id();
+        let clock = Id::<WorldClock>::checked(0, 1).unwrap();
+        let tick = |app: &mut App| app.world_mut().run_schedule(FixedUpdate);
+        let total_ticks = |app: &App| clock_time(app, clock).unwrap().total_ticks;
+
+        tick(&mut app);
+        assert_eq!(total_ticks(&app), 1);
+
+        ticking_state(&mut app, connection, true);
+        for _ in 0..5 {
+            tick(&mut app);
+        }
+        assert_eq!(total_ticks(&app), 1);
+
+        ticking_state(&mut app, connection, false);
+        tick(&mut app);
+        assert_eq!(total_ticks(&app), 2);
+    }
+}

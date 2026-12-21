@@ -14,10 +14,7 @@ use mcrs_minecraft_protocol_field::ByteAngle;
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_client_entity::{EntityDamaged, NetworkEntities};
 use mcrs_minecraft_client_session::{JoinedGame, Player};
-use mcrs_minecraft_client_session_fixtures::clock_time;
-use mcrs_minecraft_engine_registries::WorldClockPlugin;
 use mcrs_minecraft_entity_visual::{ClientEntity, ServerTicking};
-use mcrs_minecraft_environment::WorldClocks;
 
 use crate::{Client, add_entity};
 
@@ -141,45 +138,6 @@ fn a_frozen_world_ticks_only_its_steps() {
     client.tick();
     client.tick();
     assert_eq!(client.inputs(PIG, |inputs| inputs.age.get()), 2);
-}
-
-#[test]
-fn a_frozen_world_stops_world_clocks_without_sky_plugin() {
-    let mut client = Client::new();
-    client.app.add_plugins(WorldClockPlugin);
-    client
-        .app
-        .world_mut()
-        .resource_mut::<WorldClocks>()
-        .reconcile(1);
-    let clock = client
-        .app
-        .world()
-        .resource::<WorldClocks>()
-        .iter()
-        .next()
-        .unwrap()
-        .0;
-    let total_ticks = |client: &Client| clock_time(&client.app, clock).unwrap().total_ticks;
-
-    client.tick();
-    assert_eq!(total_ticks(&client), 1);
-
-    client.receive(ClientboundTickingState {
-        tick_rate: 20.0,
-        frozen: true,
-    });
-    for _ in 0..5 {
-        client.tick();
-    }
-    assert_eq!(total_ticks(&client), 1);
-
-    client.receive(ClientboundTickingState {
-        tick_rate: 20.0,
-        frozen: false,
-    });
-    client.tick();
-    assert_eq!(total_ticks(&client), 2);
 }
 
 #[test]

@@ -12,8 +12,7 @@ use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_key::{Cause, EntityUuid};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Equipment, Living, Motion, OrbTurn, Placement, PlayerPoseTicks, ServerTicking,
-    SyncedData,
+    ClientEntity, Equipment, Living, Motion, OrbTurn, Placement, PlayerPoseTicks, SyncedData,
 };
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_table::ItemTable;
@@ -21,8 +20,7 @@ use mcrs_minecraft_motion_state::{Age, BodyState};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntity, ClientboundDamageEvent, ClientboundEntityEvent, ClientboundHurtAnimation,
     ClientboundLogin, ClientboundRemoveEntities, ClientboundRespawn, ClientboundRotateHead,
-    ClientboundSetEntityData, ClientboundSetEquipment, ClientboundTickingState,
-    ClientboundTickingStep, ClientboundUpdateAttributes,
+    ClientboundSetEntityData, ClientboundSetEquipment, ClientboundUpdateAttributes,
 };
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index;
@@ -57,8 +55,6 @@ pub(crate) fn add_observers(app: &mut bevy_app::App) {
         .add_observer(on_damage_event)
         .add_observer(on_hurt_animation)
         .add_observer(on_entity_event)
-        .add_observer(on_ticking_state)
-        .add_observer(on_ticking_step)
         .add_observer(on_login)
         .add_observer(on_respawn);
     receive_movement::add_observers(app);
@@ -383,26 +379,6 @@ fn on_entity_event(
         && let Ok(mut data) = data.get_mut(entity)
     {
         data.health = 0.0;
-    }
-}
-
-fn on_ticking_state(
-    event: On<Received<ClientboundTickingState>>,
-    mut ticking: ResMut<ServerTicking>,
-) {
-    if let Some(packet) = event.packet()
-        && (ticking.tick_rate != packet.tick_rate || ticking.frozen != packet.frozen)
-    {
-        ticking.tick_rate = packet.tick_rate;
-        ticking.frozen = packet.frozen;
-    }
-}
-
-fn on_ticking_step(event: On<Received<ClientboundTickingStep>>, ticking: ResMut<ServerTicking>) {
-    if let Some(packet) = event.packet() {
-        ticking
-            .map_unchanged(|ticking| &mut ticking.steps)
-            .set_if_neq(u32::try_from(packet.steps.0).unwrap_or(0));
     }
 }
 

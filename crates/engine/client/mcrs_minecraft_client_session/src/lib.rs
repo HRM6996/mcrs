@@ -12,6 +12,7 @@ mod pong;
 mod receive_error;
 mod received;
 mod registries;
+mod server_ticking;
 mod session;
 mod weather_sync;
 
@@ -32,6 +33,7 @@ pub use receive_error::ReceiveError;
 pub use registries::{
     ClientRegistriesPlugin, LastConfiguration, LocalCorpus, SessionSet, load_registries,
 };
+pub use server_ticking::{WorldTickPlugin, WorldTicks};
 pub use session::{
     InSession, LevelChunksLoadStarted, SessionEntities, entered_configuration, session_boundary,
 };

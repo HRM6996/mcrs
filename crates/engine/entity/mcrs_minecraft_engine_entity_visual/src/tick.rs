@@ -20,7 +20,7 @@ pub fn in_ticking_area<A: TickingArea>(area: Option<&A>, position: DVec3) -> boo
 pub(crate) fn tick_entities<A: TickingArea>(
     area: Option<Res<A>>,
     ticking: Res<ServerTicking>,
-    mut entities: Query<(
+    mut entities: Populated<(
         &ClientEntity,
         &mut Motion,
         &mut Age,
@@ -46,15 +46,5 @@ pub(crate) fn tick_entities<A: TickingArea>(
         {
             pose_ticks.advance(data);
         }
-    }
-}
-
-pub(crate) fn run_world_ticks(ticking: Res<ServerTicking>) -> bool {
-    ticking.runs()
-}
-
-pub(crate) fn consume_step(mut ticking: ResMut<ServerTicking>) {
-    if ticking.frozen && ticking.steps > 0 {
-        ticking.steps -= 1;
     }
 }
