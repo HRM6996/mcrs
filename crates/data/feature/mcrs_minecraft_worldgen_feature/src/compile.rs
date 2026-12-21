@@ -50,8 +50,6 @@ pub enum FeatureCompileError {
     UnknownBlockSet(String),
     #[error("unknown biome: {0}")]
     UnknownBiome(String),
-    #[error("{0}")]
-    Support(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
     #[error("{0}: {1}")]

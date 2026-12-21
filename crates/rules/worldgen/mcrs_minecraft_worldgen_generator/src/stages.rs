@@ -53,6 +53,7 @@ impl DimensionWorldgen {
         generator: &ChunkGenerator,
         min_y: i32,
         section_count: u32,
+        support: &BlockSupport,
     ) -> Result<Self, DimensionWorldgenError> {
         let carvers = TerrainPlan::carvers(inputs.tables, dimension, generator)?;
         let decoration = FeatureDecoration::plan(
@@ -62,6 +63,7 @@ impl DimensionWorldgen {
             inputs.seed,
             dimension,
             &carvers.generator.biome_source,
+            support,
         )?;
         let climate = biome_climates(&tables.features.climate, inputs.registries)
             .map_err(PlanError::FeatureProgram)?;
@@ -153,6 +155,7 @@ pub struct FeatureDecoration {
     pub features: FeaturePlan,
     pub structures: Arc<DimensionStructureTables>,
     pub seed: u64,
+    pub support: BlockSupport,
 }
 
 impl FeatureDecoration {
@@ -163,6 +166,7 @@ impl FeatureDecoration {
         seed: u64,
         dimension: &ResourceLocationBuf,
         source: &BiomeSource,
+        support: &BlockSupport,
     ) -> Result<Self, PlanError> {
         let biome_order = possible_biomes(source, registries, &tables.parameter_lists)
             .ok_or(PlanError::UnknownBiomeSource)?;
@@ -180,6 +184,7 @@ impl FeatureDecoration {
             features,
             structures,
             seed,
+            support: support.clone(),
         })
     }
 
@@ -197,11 +202,6 @@ impl FeatureDecoration {
     #[must_use]
     pub fn world_states(&self) -> &WorldStates {
         &self.features.world
-    }
-
-    #[must_use]
-    pub fn support(&self) -> &BlockSupport {
-        self.features.program.support()
     }
 
     pub fn run(

@@ -8,7 +8,6 @@ use mcrs_minecraft_biome::DecorationStep;
 use mcrs_minecraft_biome::biome_climate::BiomeClimate;
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_predicate::provider::Holder;
-use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_structure_piece::piece::LiquidSettings;
@@ -96,7 +95,6 @@ pub struct FeatureProgram {
     token: Vec<Vec<usize>>,
     slots: Vec<SlotTables>,
     biome_slot: [Option<u16>; 256],
-    support: BlockSupport,
     moss_patch: Option<Box<Generator>>,
     elements: Vec<CompiledElement>,
     structures: Vec<Option<CompiledStructure>>,
@@ -185,10 +183,6 @@ impl FeatureProgram {
             &climate,
             &corpus.block_state_providers,
         )?;
-        let (support, issues) = BlockSupport::bake(blocks, registries);
-        if let Some(issue) = issues.into_iter().next() {
-            return Err(FeatureCompileError::Support(issue.to_string()));
-        }
         let trees = Arc::new(build_tree_tables(&resolver).map_err(|e| e.within("tree tables"))?);
         let mut steps = compile_steps(tables, &trees, &resolver, world, corpus)?;
         steps.resize_with(steps.len().max(DECORATION_STEPS), Vec::new);
@@ -251,7 +245,6 @@ impl FeatureProgram {
             moss_patch,
             elements,
             structures: compiled_structures,
-            support,
         })
     }
 
@@ -345,11 +338,6 @@ impl FeatureProgram {
             .nested
             .generator
             .as_ref()
-    }
-
-    #[must_use]
-    pub(crate) fn support(&self) -> &BlockSupport {
-        &self.support
     }
 }
 

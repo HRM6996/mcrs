@@ -430,7 +430,7 @@ fn run_writes(dim: &Dimension, wanted: &[ColumnPos]) -> (usize, usize) {
             let starts = starts_alone(ctx, col, rung);
             for (target, delta) in run_region(
                 &inputs,
-                ctx.decoration.support(),
+                &ctx.decoration.support,
                 &snapshots,
                 &mut column,
                 &mut place_buffers,

@@ -132,7 +132,7 @@ fn veins_of(
         &snapshots,
         &mut column,
         &inputs,
-        ctx.decoration.support(),
+        &ctx.decoration.support,
         &mut region_writes,
         &mut biome,
     );

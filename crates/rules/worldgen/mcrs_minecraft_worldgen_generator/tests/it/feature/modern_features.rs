@@ -133,7 +133,7 @@ fn run_tables(
         &snapshots,
         &mut column,
         &inputs,
-        decoration.support(),
+        &decoration.support,
         &mut region_writes,
         &mut biome,
     );
