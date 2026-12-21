@@ -12,6 +12,7 @@ use mcrs_minecraft_client_session::{ClientRegistriesPlugin, GAME_CLIENTBOUND};
 use mcrs_minecraft_client_world::GuiTickPlugin;
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_client_world::hotbar_sync::HotbarSyncPlugin;
+use mcrs_minecraft_client_world_time::WorldTimePlugin;
 use mcrs_minecraft_inventory_predict::InventoryPredictPlugin;
 
 pub struct ClientCorePlugins {
@@ -28,6 +29,7 @@ impl PluginGroup for ClientCorePlugins {
                 account: self.account,
             })
             .add(ClientRegistriesPlugin::default())
+            .add(WorldTimePlugin)
             .add(ClientPlayerPlugin)
             .add(InventoryPredictPlugin)
             .add(ColumnCachePlugin::default())

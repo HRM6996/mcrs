@@ -277,7 +277,6 @@ pub fn run() -> AppExit {
         profile_id: None,
         view_distance,
     });
-    app.add_plugins(mcrs_minecraft_client_world_time::WorldTimePlugin);
     app.add_plugins(
         ClientCorePlugins {
             join,

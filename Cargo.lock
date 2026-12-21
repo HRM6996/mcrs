@@ -5245,6 +5245,7 @@ dependencies = [
  "mcrs_minecraft_client_player",
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_client_world",
+ "mcrs_minecraft_client_world_time",
  "mcrs_minecraft_datapack",
  "mcrs_minecraft_inventory_predict",
 ]
