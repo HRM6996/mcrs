@@ -38,6 +38,7 @@ const FLYING_MODIFIER: f32 = 1.1;
 const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 1.5;
 const DEATH_ZOOM_TICKS: f32 = 20.0;
+const FLUID_ZOOM: f32 = 6.0 / 7.0;
 const BLOCKS_PER_CHUNK_OF_RENDER_DISTANCE: f32 = 64.0;
 const CLOUD_RANGE: u8 = 128;
 const BLOCKS_PER_CHUNK_OF_CLOUD_RANGE: f32 = 16.0;
@@ -193,6 +194,7 @@ fn field_of_view(
     zoom: Ticked<f32>,
     partial_tick: f32,
     death_time: Option<u32>,
+    previous_medium: CameraMedium,
 ) -> f32 {
     let mut fov = f32::from(options.fov) * zoom.at(partial_tick);
     if let Some(death_time) = death_time {
@@ -200,6 +202,9 @@ fn field_of_view(
         let ticks = (f32::from(elapsed) + partial_tick).min(DEATH_ZOOM_TICKS);
         let zoom_out = (1.0 - 500.0 / (ticks + 500.0)) * 2.0 + 1.0;
         fov /= lerp(options.effect_scale, 1.0, zoom_out);
+    }
+    if matches!(previous_medium, CameraMedium::Water | CameraMedium::Lava) {
+        fov *= lerp(options.effect_scale, 1.0, FLUID_ZOOM);
     }
     fov
 }
@@ -353,14 +358,19 @@ fn place_camera(
     third_person: ThirdPerson,
     body: Query<(&Living, &SyncedData), With<LocalPlayerBody>>,
     camera: Single<
-        (&mut CameraFilters, &mut Transform, &mut Projection),
+        (
+            &mut CameraFilters,
+            &mut Transform,
+            &mut Projection,
+            &CameraMedium,
+        ),
         (With<PlayerCamera>, Without<LocalPlayer>),
     >,
     origin: Option<ResMut<CameraOrigin>>,
 ) {
     let (current, previous, motion, abilities, sprint, instances, mut body_transform) =
         player.into_inner();
-    let (mut filters, mut camera, mut projection) = camera.into_inner();
+    let (mut filters, mut camera, mut projection, &previous_medium) = camera.into_inner();
     let flight = Motion {
         flying: flies(motion),
         sprinting: sprint.active,
@@ -373,7 +383,13 @@ fn place_camera(
 
     let frame_position = previous.lerp(current.translation, time.overstep_fraction_f64());
     let eye = frame_position + DVec3::Y * f64::from(filters.eye.at(partial_tick));
-    let fov_degrees = field_of_view(*options, filters.zoom, partial_tick, death_time(&body));
+    let fov_degrees = field_of_view(
+        *options,
+        filters.zoom,
+        partial_tick,
+        death_time(&body),
+        previous_medium,
+    );
     let mode = third_person.mode();
     let (yaw, pitch) =
         camera_distance::view_angles(mode, current.rotation.yaw(), current.rotation.pitch());
@@ -469,7 +485,7 @@ mod tests {
             let fov = f32::from(options.fov) * filters.zoom.current;
             assert!((fov - expected).abs() < 1e-4, "{fov} != {expected}");
         }
-        let between = field_of_view(options, filters.zoom, 0.25, None);
+        let between = field_of_view(options, filters.zoom, 0.25, None, CameraMedium::Air);
         assert!(
             (between - 87.918_36).abs() < 1e-3,
             "a quarter of the way from 87.828125 to 88.18906 is {between}"
@@ -485,9 +501,12 @@ mod tests {
                 fov: 70,
                 effect_scale,
             };
-            let fov = field_of_view(options, zoom, 0.0, Some(20));
+            let fov = field_of_view(options, zoom, 0.0, Some(20), CameraMedium::Air);
             assert!((fov - expected).abs() < 0.1, "{effect_scale}: {fov}");
-            assert_eq!(field_of_view(options, zoom, 0.0, None), 70.0);
+            assert_eq!(
+                field_of_view(options, zoom, 0.0, None, CameraMedium::Air),
+                70.0
+            );
         }
     }
 
