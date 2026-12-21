@@ -30,6 +30,7 @@ use crate::add_entity_data::AddEntityData;
 use crate::fuse::{FUSE_INDEX, Fuse};
 use crate::item_entity_stack::{ITEM_STACK_INDEX, ItemEntityStack};
 use crate::network_entities::NetworkEntities;
+use crate::passengers::on_set_passengers;
 use crate::receive_movement;
 use crate::tracked_velocity::TrackedVelocity;
 use mcrs_minecraft_engine_entity_motion::{Body, LifelessStart, OrbTarget, spawn_body};
@@ -56,7 +57,8 @@ pub(crate) fn add_observers(app: &mut bevy_app::App) {
         .add_observer(on_hurt_animation)
         .add_observer(on_entity_event)
         .add_observer(on_login)
-        .add_observer(on_respawn);
+        .add_observer(on_respawn)
+        .add_observer(on_set_passengers);
     receive_movement::add_observers(app);
 }
 
