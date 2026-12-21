@@ -16,7 +16,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChangeGameMode;
 
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_player::PermissionLevel;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
@@ -162,7 +162,7 @@ fn switch_game_mode(
             Option<(&PlayerGameMode, &PreviousGameMode)>,
             Option<&PermissionLevel>,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
     mut switchers: Query<(Entity, &mut GameModeSwitcher)>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
@@ -360,7 +360,7 @@ mod tests {
         .init_resource::<GuiSize>()
         .init_resource::<Time<Real>>();
         app.world_mut().spawn((
-            ControlledPlayer,
+            LocalPlayer,
             PlayerGameMode(GameMode::Survival),
             PreviousGameMode(None),
             PermissionLevel(permission),

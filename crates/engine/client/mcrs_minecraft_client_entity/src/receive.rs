@@ -2,7 +2,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_player::apply_entity_data;
-use mcrs_minecraft_client_session::{ControlledPlayer, InSession, JoinedGame};
+use mcrs_minecraft_client_session::{InSession, JoinedGame, LocalPlayer};
 use mcrs_minecraft_engine_entity::Passengers;
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyWrite};
 use mcrs_minecraft_engine_mob_attributes::{
@@ -152,7 +152,7 @@ fn on_remove_entities(
     event: On<Received<ClientboundRemoveEntities>>,
     mut entities: ResMut<NetworkEntities>,
     vehicles: Query<&Passengers>,
-    own_player: Query<Entity, With<ControlledPlayer>>,
+    own_player: Query<Entity, With<LocalPlayer>>,
     mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
 ) {
@@ -302,7 +302,7 @@ fn on_update_attributes(
 
 pub(crate) fn sync_scale(
     mut changes: MessageReader<AttributeChanged>,
-    mut entities: Query<(&Attributes, &mut SyncedData), Without<ControlledPlayer>>,
+    mut entities: Query<(&Attributes, &mut SyncedData), Without<LocalPlayer>>,
 ) {
     for change in changes.read() {
         if change.attribute != Attribute::Scale {
@@ -321,7 +321,7 @@ fn on_damage_event(
     event: On<Received<ClientboundDamageEvent>>,
     entities: Res<NetworkEntities>,
     connections: Query<&JoinedGame>,
-    own_player: Query<Entity, With<ControlledPlayer>>,
+    own_player: Query<Entity, With<LocalPlayer>>,
     clients: Query<&ClientEntity>,
     mut living: Query<&mut Living>,
     mut damaged: MessageWriter<EntityDamaged>,

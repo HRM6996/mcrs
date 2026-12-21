@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_local_world::{ReadWorldList, WorldList};
 use mcrs_minecraft_client_options::ClientOptions;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_gui_fixtures::gui_test_app::menu_app;
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
 use mcrs_minecraft_gui_options::{AccessibilitySettingsScreen, OptionsPlugin, OptionsScreen};
@@ -49,7 +49,7 @@ pub(crate) fn game_app() -> App {
         },
     ))
     .init_resource::<ClientOptions>();
-    app.world_mut().spawn(ControlledPlayer);
+    app.world_mut().spawn(LocalPlayer);
     app.update();
     app
 }
@@ -58,7 +58,7 @@ pub(crate) fn title_app() -> App {
     let mut app = game_app();
     let player = app
         .world_mut()
-        .query_filtered::<Entity, With<ControlledPlayer>>()
+        .query_filtered::<Entity, With<LocalPlayer>>()
         .single(app.world())
         .unwrap();
     app.world_mut().despawn(player);

@@ -22,7 +22,7 @@ use mcrs_minecraft_resource::ResourceLocation;
 
 use crate::apply_entity_data::apply_entity_data;
 use crate::local_player::{LastSentInput, Sprint};
-use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct LocalMotion(pub PlayerState);
@@ -38,7 +38,7 @@ pub fn eye_height(motion: Option<&LocalMotion>) -> f32 {
 pub(crate) fn on_set_entity_data(
     event: On<Received<ClientboundSetEntityData<'static>>>,
     connections: Query<&JoinedGame>,
-    mut player: Query<(&mut LocalMotion, &mut SyncedData), With<ControlledPlayer>>,
+    mut player: Query<(&mut LocalMotion, &mut SyncedData), With<LocalPlayer>>,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -77,7 +77,7 @@ struct Speeds {
 
 pub(crate) fn on_login(
     event: On<Received<ClientboundLogin>>,
-    player: Query<(Entity, &PhysicsTransform), With<ControlledPlayer>>,
+    player: Query<(Entity, &PhysicsTransform), With<LocalPlayer>>,
     commands: Commands,
 ) {
     if let Some(login) = event.packet() {
@@ -87,7 +87,7 @@ pub(crate) fn on_login(
 
 pub(crate) fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    player: Query<(Entity, &PhysicsTransform), With<ControlledPlayer>>,
+    player: Query<(Entity, &PhysicsTransform), With<LocalPlayer>>,
     commands: Commands,
 ) {
     if let Some(respawn) = event.packet() {
@@ -97,7 +97,7 @@ pub(crate) fn on_respawn(
 
 fn spawned(
     mode: GameMode,
-    player: Query<(Entity, &PhysicsTransform), With<ControlledPlayer>>,
+    player: Query<(Entity, &PhysicsTransform), With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     if let Ok((player, transform)) = player.single() {
@@ -137,7 +137,7 @@ pub fn write_motion_inputs(
     mut players: Populated<
         (&mut LocalMotion, &Attributes, &Sprint, &Abilities),
         (
-            With<ControlledPlayer>,
+            With<LocalPlayer>,
             Or<(
                 Changed<Attributes>,
                 Changed<Sprint>,

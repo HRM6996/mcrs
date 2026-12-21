@@ -8,7 +8,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index::{HEALTH, PLAYER_ABSORPTION};
 
-use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct FoodLevel {
@@ -40,7 +40,7 @@ pub(crate) const NEW_PLAYER_FOOD: FoodLevel = FoodLevel {
 
 pub(crate) fn on_set_health(
     event: On<Received<ClientboundSetHealth>>,
-    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<ControlledPlayer>>,
+    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<LocalPlayer>>,
     mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(packet) = event.packet() else {
@@ -60,7 +60,7 @@ pub(crate) fn on_set_health(
 pub(crate) fn on_set_entity_data(
     event: On<Received<ClientboundSetEntityData<'static>>>,
     connections: Query<&JoinedGame>,
-    mut player: Query<(Entity, &mut HealthPackets), With<ControlledPlayer>>,
+    mut player: Query<(Entity, &mut HealthPackets), With<LocalPlayer>>,
     mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(packet) = event.packet() else {
@@ -103,7 +103,7 @@ pub(crate) fn on_set_entity_data(
 pub(crate) fn on_damage_event(
     event: On<Received<ClientboundDamageEvent>>,
     connections: Query<&JoinedGame>,
-    player: Query<Entity, With<ControlledPlayer>>,
+    player: Query<Entity, With<LocalPlayer>>,
     mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(packet) = event.packet() else {
@@ -131,7 +131,7 @@ fn new_local_player(
 
 pub(crate) fn on_login(
     event: On<Received<ClientboundLogin>>,
-    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<ControlledPlayer>>,
+    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<LocalPlayer>>,
     mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(_packet) = event.packet() else {
@@ -144,7 +144,7 @@ pub(crate) fn on_login(
 
 pub(crate) fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<ControlledPlayer>>,
+    mut player: Query<(Entity, &mut FoodLevel, &mut HealthPackets), With<LocalPlayer>>,
     mut requests: MessageWriter<HealthRequest>,
 ) {
     let Some(packet) = event.packet() else {

@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_player::LocalMotion;
-use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 use mcrs_minecraft_engine_entity::{Passengers, Riding, Rotation, Transform, Velocity};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -20,7 +20,7 @@ pub(crate) fn on_set_passengers(
     event: On<Received<ClientboundSetPassengers>>,
     entities: Res<NetworkEntities>,
     connections: Query<&JoinedGame>,
-    own_player: Query<Entity, With<ControlledPlayer>>,
+    own_player: Query<Entity, With<LocalPlayer>>,
     kinds: Query<&ClientEntity>,
     vehicles: Query<&Passengers>,
     riding: Query<&Riding>,
@@ -100,7 +100,7 @@ pub(crate) fn remember_carried_player(
     removed: Entity,
     network_id: i32,
     vehicles: &Query<&Passengers>,
-    own_player: &Query<Entity, With<ControlledPlayer>>,
+    own_player: &Query<Entity, With<LocalPlayer>>,
     remembered: &mut RememberedVehicle,
 ) {
     if let Ok(player) = own_player.single()
@@ -124,7 +124,7 @@ pub(crate) fn teleport_of(packet: &ClientboundTeleportEntity) -> Teleport {
 
 pub(crate) fn teleport_local_player(
     packet: &ClientboundTeleportEntity,
-    mut player: Query<(&mut Transform, &mut Velocity, &mut LocalMotion), With<ControlledPlayer>>,
+    mut player: Query<(&mut Transform, &mut Velocity, &mut LocalMotion), With<LocalPlayer>>,
 ) {
     let Ok((mut transform, mut velocity, mut motion)) = player.single_mut() else {
         return;

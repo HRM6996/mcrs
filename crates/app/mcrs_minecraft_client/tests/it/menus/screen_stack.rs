@@ -4,7 +4,7 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_options::ClientOptions;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_gui_fixtures::gui_test_app::{
@@ -48,7 +48,7 @@ fn install_screens(app: &mut App) {
         },
     ))
     .init_resource::<ClientOptions>();
-    app.world_mut().spawn(ControlledPlayer);
+    app.world_mut().spawn(LocalPlayer);
     app.update();
 }
 

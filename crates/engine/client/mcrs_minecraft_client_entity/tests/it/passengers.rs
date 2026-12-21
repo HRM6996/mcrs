@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::relationship::RelationshipTarget;
 use glam::DVec3;
 use mcrs_minecraft_client_player::LocalMotion;
-use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 use mcrs_minecraft_core::Look;
 use mcrs_minecraft_engine_entity::{Passengers, Riding, Transform, Velocity};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -204,7 +204,7 @@ fn local_player_client(vehicle: i32) -> (Client, Entity) {
         .app
         .world_mut()
         .spawn((
-            ControlledPlayer,
+            LocalPlayer,
             Transform::IDENTITY,
             Velocity(DVec3::ZERO),
             LocalMotion(PlayerState::default()),

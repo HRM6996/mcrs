@@ -45,7 +45,7 @@ use mcrs_minecraft_client_local_world::{WorldList, WorldStoreError};
 use mcrs_minecraft_client_player::{LookOverride, PositionOverride};
 #[cfg(feature = "scene")]
 use mcrs_minecraft_client_scene_capture::SceneCapturePlugin;
-use mcrs_minecraft_client_session::{ClientRegistriesPlugin, ControlledPlayer, asset_source};
+use mcrs_minecraft_client_session::{ClientRegistriesPlugin, LocalPlayer, asset_source};
 use mcrs_minecraft_client_sky::SkyPlugin;
 use mcrs_minecraft_environment::WorldClock;
 use mcrs_minecraft_gui_in_world::{DeathScreenPlugin, PausePlugin};
@@ -233,8 +233,7 @@ pub fn run() -> AppExit {
     .add_systems(
         First,
         show_world.run_if(
-            any_match_filter::<Added<ControlledPlayer>>
-                .or_else(any_component_removed::<ControlledPlayer>),
+            any_match_filter::<Added<LocalPlayer>>.or_else(any_component_removed::<LocalPlayer>),
         ),
     )
     .add_systems(
@@ -591,7 +590,7 @@ fn log_registry_counts(registries: Res<CurrentRegistries>) {
 }
 
 fn log_spawned_transforms(
-    player: Single<(&Transform, &PhysicsTransform), With<ControlledPlayer>>,
+    player: Single<(&Transform, &PhysicsTransform), With<LocalPlayer>>,
     camera: Single<&GlobalTransform, With<mcrs_minecraft_client_camera::PlayerCamera>>,
 ) {
     let (transform, physics) = player.into_inner();
@@ -610,7 +609,7 @@ fn open_start_pause(mut commands: Commands) {
 
 fn open_start_inventory(
     add: On<Add<Menus>>,
-    players: Query<(&Menus, Option<&Abilities>), With<ControlledPlayer>>,
+    players: Query<(&Menus, Option<&Abilities>), With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     let Ok((menus, abilities)) = players.get(add.entity) else {
@@ -635,7 +634,7 @@ fn decline_app_nap() {
     std::mem::forget(activity);
 }
 
-fn show_world(players: Query<(), With<ControlledPlayer>>, mut shown: ResMut<WorldShown>) {
+fn show_world(players: Query<(), With<LocalPlayer>>, mut shown: ResMut<WorldShown>) {
     shown.set_if_neq(if players.is_empty() {
         WorldShown::Hidden
     } else {

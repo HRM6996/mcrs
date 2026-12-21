@@ -2,7 +2,7 @@ use bevy::math::IVec2;
 use bevy::prelude::*;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_player::{FoodLevel, HardcoreMode, LocalPlayerTick};
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_engine_damage::{DamageSet, Health, HurtTimers, player_max_health};
 use mcrs_minecraft_engine_mob_attributes::Attributes;
@@ -133,7 +133,7 @@ impl Plugin for HealthHudPlugin {
                             .or_else(resource_exists_and_changed::<OldHealth>)
                             .or_else(
                                 any_match_filter::<(
-                                    With<ControlledPlayer>,
+                                    With<LocalPlayer>,
                                     Or<(
                                         Changed<PlayerGameMode>,
                                         Changed<Health>,
@@ -143,7 +143,7 @@ impl Plugin for HealthHudPlugin {
                                     )>,
                                 )>,
                             )
-                            .or_else(any_component_removed::<ControlledPlayer>)
+                            .or_else(any_component_removed::<LocalPlayer>)
                             .or_else(any_component_removed::<PlayerGameMode>)
                             .or_else(any_component_removed::<Health>)
                             .or_else(any_component_removed::<FoodLevel>)
@@ -370,17 +370,14 @@ const fn blink_phase(tick: u64, blink_end: u64) -> BlinkForm {
     }
 }
 
-fn health_hud_behind(
-    player: Query<&Health, With<ControlledPlayer>>,
-    ticked: Res<TickedHealth>,
-) -> bool {
+fn health_hud_behind(player: Query<&Health, With<LocalPlayer>>, ticked: Res<TickedHealth>) -> bool {
     player
         .single()
         .is_ok_and(|health| ceil_health(health.state().health) != ticked.0)
 }
 
 fn tick_health_hud(
-    player: Query<(&Health, &HurtTimers), With<ControlledPlayer>>,
+    player: Query<(&Health, &HurtTimers), With<LocalPlayer>>,
     ticks: Res<GuiTick>,
     mut blink_end: ResMut<BlinkEnd>,
     mut ticked: ResMut<TickedHealth>,
@@ -400,7 +397,7 @@ fn tick_health_hud(
 }
 
 fn heart_kind_changed(
-    player: Query<Option<&SyncedData>, With<ControlledPlayer>>,
+    player: Query<Option<&SyncedData>, With<LocalPlayer>>,
     drawn: Query<&LastDraw, With<HealthLayer>>,
 ) -> bool {
     player.single().is_ok_and(|synced| {
@@ -443,7 +440,7 @@ fn draw_health_hud(
             Option<&HardcoreMode>,
             Option<&SyncedData>,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
     hides_hud: Query<(), With<HidesHud>>,
     hud: Option<Res<HudVisibility>>,
@@ -602,7 +599,7 @@ fn food_shakes(food: FoodLevel, tick: u64) -> bool {
 }
 
 fn hearts_animating(
-    players: Query<(&Health, &FoodLevel), With<ControlledPlayer>>,
+    players: Query<(&Health, &FoodLevel), With<LocalPlayer>>,
     drawn: Query<&LastDraw, With<HealthLayer>>,
     blink_end: Res<BlinkEnd>,
     ticks: Res<GuiTick>,
@@ -747,7 +744,7 @@ mod tests {
         app.add_plugins(HealthHudPlugin);
         let player = app
             .world_mut()
-            .spawn((ControlledPlayer, PlayerGameMode(GameMode::Survival), food))
+            .spawn((LocalPlayer, PlayerGameMode(GameMode::Survival), food))
             .id();
         let world = app.world_mut();
         spawn_health(world.commands().entity(player), initial);

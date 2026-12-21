@@ -13,7 +13,7 @@ use crate::block_target::{EntityBox, Reach, Target, target};
 use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
-use mcrs_minecraft_client_session::{ControlledPlayer, look_direction};
+use mcrs_minecraft_client_session::{LocalPlayer, look_direction};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct FrameTarget(pub Option<Target>);
@@ -28,7 +28,7 @@ pub type Targets = (
     &'static SyncedData,
 );
 
-pub type Pickable = (Without<ControlledPlayer>, Without<HostEntity>);
+pub type Pickable = (Without<LocalPlayer>, Without<HostEntity>);
 
 #[must_use]
 pub fn pick(
@@ -79,7 +79,7 @@ pub(crate) fn aim_frame(
             Option<&Attributes>,
             &mut FrameTarget,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
@@ -126,10 +126,7 @@ mod tests {
             .init_resource::<ColumnStore>();
         let player = app
             .world_mut()
-            .spawn((
-                ControlledPlayer,
-                PhysicsTransform::from_translation(DVec3::ZERO),
-            ))
+            .spawn((LocalPlayer, PhysicsTransform::from_translation(DVec3::ZERO)))
             .id();
         spawn_attributes(
             app.world_mut().commands().entity(player),
@@ -156,10 +153,7 @@ mod tests {
             .init_resource::<ColumnStore>();
         let player = app
             .world_mut()
-            .spawn((
-                ControlledPlayer,
-                PhysicsTransform::from_translation(DVec3::ZERO),
-            ))
+            .spawn((LocalPlayer, PhysicsTransform::from_translation(DVec3::ZERO)))
             .id();
         spawn_attributes(
             app.world_mut().commands().entity(player),

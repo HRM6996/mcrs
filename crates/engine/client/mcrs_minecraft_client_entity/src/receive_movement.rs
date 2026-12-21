@@ -5,7 +5,7 @@ use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::LocalMotion;
-use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 use mcrs_minecraft_engine_entity::{Transform, Velocity};
 use mcrs_minecraft_engine_entity_motion::{Body, OrbTarget, PendingBodies};
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyTeleport, BodyWrite};
@@ -188,10 +188,7 @@ fn on_teleport_entity(
     event: On<Received<ClientboundTeleportEntity>>,
     entities: Res<NetworkEntities>,
     remembered: Res<RememberedVehicle>,
-    mut local_player: Query<
-        (&mut Transform, &mut Velocity, &mut LocalMotion),
-        With<ControlledPlayer>,
-    >,
+    mut local_player: Query<(&mut Transform, &mut Velocity, &mut LocalMotion), With<LocalPlayer>>,
     mut query: Query<MovedEntity>,
     mut bodies: BodyRequests,
 ) {

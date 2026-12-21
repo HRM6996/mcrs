@@ -1,7 +1,7 @@
 use bevy::math::IVec2;
 use bevy::prelude::*;
 use bevy::time::Real;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_gesture::DragPreview;
 use mcrs_minecraft_creative_geometry::{
     CreativeGeometry, CreativeHit, CreativeTab, CreativeTabKind, CreativeTabPicture,
@@ -50,7 +50,7 @@ const DESTROY_SLOT_KEY: &str = "inventory.binSlot";
 
 pub(crate) fn draw_creative_screen(
     screens: MenuScreens,
-    player: Query<(&PlayerHolders, &Menus), With<ControlledPlayer>>,
+    player: Query<(&PlayerHolders, &Menus), With<LocalPlayer>>,
     menus: Query<(&MenuLayout, &MenuParts, Option<&ShowsFigure>)>,
     holders: Query<&Slots>,
     (creative, content): (Res<CreativeScreenState>, Res<CreativeTabContent>),

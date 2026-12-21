@@ -18,7 +18,7 @@ use crate::local_player::LastSentInput;
 use crate::player_at::player_at;
 use crate::player_load::{LoadProgress, PlayerLoad};
 use crate::respawn_screen::RespawnScreen;
-use mcrs_minecraft_client_session::{ControlledPlayer, InSession, JoinSettings};
+use mcrs_minecraft_client_session::{InSession, JoinSettings, LocalPlayer};
 use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -52,7 +52,7 @@ fn refuse_packet(
 fn on_joined(
     event: On<Insert<JoinSettings>>,
     settings: Query<&JoinSettings>,
-    players: Query<Entity, With<ControlledPlayer>>,
+    players: Query<Entity, With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     let Ok(settings) = settings.get(event.entity) else {
@@ -223,7 +223,7 @@ mod tests {
         let mut players = client
             .app
             .world_mut()
-            .query_filtered::<&PlayerLoad, With<ControlledPlayer>>();
+            .query_filtered::<&PlayerLoad, With<LocalPlayer>>();
         assert_eq!(
             players.single(client.app.world()).ok(),
             Some(&PlayerLoad::Loading(LoadProgress::default())),

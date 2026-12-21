@@ -6,7 +6,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::text::{FontSize, LineBreak};
 use mcrs_minecraft_client_connection::ClientConnection;
-use mcrs_minecraft_client_session::{ControlledPlayer, CurrentDimension};
+use mcrs_minecraft_client_session::{CurrentDimension, LocalPlayer};
 use mcrs_minecraft_engine_column_lifecycle::{ColumnSample, ColumnStage, ColumnTraceBook};
 use mcrs_voxel::{BlockPos, ColumnPos};
 
@@ -207,7 +207,7 @@ fn render(
     mut root: Query<&mut Visibility, With<ChunkMapRoot>>,
     mut cells: Query<(&ChunkMapCell, &mut BackgroundColor)>,
     mut header: Query<&mut Text, With<ChunkMapHeader>>,
-    player: Query<&PhysicsTransform, With<ControlledPlayer>>,
+    player: Query<&PhysicsTransform, With<LocalPlayer>>,
     mut samples: Local<Vec<ColumnSample>>,
     mut stages: Local<HashMap<ColumnPos, ColumnStage>>,
     mut sent: Local<Vec<Duration>>,

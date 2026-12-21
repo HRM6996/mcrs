@@ -3,7 +3,7 @@ use bevy::ecs::system::SystemParamItem;
 use bevy::log::warn;
 use bevy::prelude::{Component, Query, With};
 use mcrs_minecraft_client_player::HardcoreMode;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_widget::{Overflow, Widget, WidgetKind};
 use mcrs_minecraft_gui_geometry::{BUTTON_HEIGHT, GuiExtent, GuiRect};
 use mcrs_minecraft_gui_layout::text_line_extent;
@@ -107,7 +107,7 @@ impl DeathScreen {
 }
 
 impl WidgetScreen for DeathScreen {
-    type Source = Query<'static, 'static, &'static HardcoreMode, With<ControlledPlayer>>;
+    type Source = Query<'static, 'static, &'static HardcoreMode, With<LocalPlayer>>;
 
     fn build_widgets(
         &self,

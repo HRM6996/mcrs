@@ -18,9 +18,7 @@ use crate::loader::Loader;
 use crate::section_drawn::SectionDrawn;
 use crate::stream_focus::StreamFocus;
 use crate::tint::{self, BiomeTints};
-use mcrs_minecraft_client_session::{
-    ControlledPlayer, CurrentDimension, SessionSet, session_boundary,
-};
+use mcrs_minecraft_client_session::{CurrentDimension, LocalPlayer, SessionSet, session_boundary};
 use mcrs_minecraft_core::CardinalLight;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_column_lifecycle::ColumnTracing;
@@ -310,7 +308,7 @@ fn project_camera_section_ready(
     loader: Res<Loader>,
     focus: Res<StreamFocus>,
     store: Res<ColumnStore>,
-    modes: Query<&PlayerGameMode, With<ControlledPlayer>>,
+    modes: Query<&PlayerGameMode, With<LocalPlayer>>,
     mut ready: ResMut<CameraSectionReady>,
 ) {
     let spectator = modes.iter().any(|mode| mode.0 == GameMode::Spectator);

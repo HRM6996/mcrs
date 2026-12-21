@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_local_server::test_support::{joined, open, update_until};
 use mcrs_minecraft_client_local_world::{LocalServer, LocalServerError, LocalServerStopped};
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_slots::Selected;
 use mcrs_minecraft_game_mode::{PlayerGameMode, PreviousGameMode};
@@ -79,7 +79,7 @@ fn leaving_a_local_world_restores_the_title_world() {
     update_until(&mut app, joined);
     let players = app
         .world_mut()
-        .query_filtered::<(), With<ControlledPlayer>>()
+        .query_filtered::<(), With<LocalPlayer>>()
         .iter(app.world())
         .count();
     assert_eq!(players, 1);
@@ -101,7 +101,7 @@ fn a_new_local_player_joins_with_the_server_default_mode_the_first_slot_and_an_e
     update_until(&mut app, |_| SERVER_TICKS.load(Ordering::SeqCst) >= settled);
     let player = app
         .world_mut()
-        .query_filtered::<Entity, With<ControlledPlayer>>()
+        .query_filtered::<Entity, With<LocalPlayer>>()
         .single(app.world())
         .expect("one local player");
     assert_eq!(app.world().get::<Selected>(player), Some(&Selected(0)));

@@ -5,13 +5,13 @@ use crate::frame_target::{FrameTarget, FrameTargetSystems, aim_frame};
 use crate::player_killed::{self, PlayerKilled};
 use crate::request_respawn::{self, RequestRespawn};
 use crate::send_chat::{SendChat, send_chat};
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 
 pub struct ClientWorldPlugin;
 
 impl Plugin for ClientWorldPlugin {
     fn build(&self, app: &mut App) {
-        app.register_required_components::<ControlledPlayer, FrameTarget>()
+        app.register_required_components::<LocalPlayer, FrameTarget>()
             .add_message::<PlayerKilled>()
             .add_message::<RequestRespawn>()
             .add_message::<SendChat>()

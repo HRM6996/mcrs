@@ -2,7 +2,7 @@ use bevy::input::InputPlugin;
 use bevy::math::{IRect, Rect};
 use bevy::prelude::*;
 use bevy::time::Real;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_gesture::DragPreview;
 use mcrs_minecraft_creative_geometry::CreativeTab;
 use mcrs_minecraft_engine_inventory_menu::Menus;
@@ -183,7 +183,7 @@ pub(crate) fn creative_app() -> App {
     world.flush();
     world
         .entity_mut(player)
-        .insert((ControlledPlayer, Abilities::new(GameMode::Creative)));
+        .insert((LocalPlayer, Abilities::new(GameMode::Creative)));
     for slot in [39, 9, 0, 40] {
         let stack = ItemStack::new(item("minecraft:stone"), Count::new(1).unwrap());
         world.commands().spawn_stack(stack).put_at(player, slot);
@@ -193,7 +193,7 @@ pub(crate) fn creative_app() -> App {
 }
 
 fn inventory_menu(world: &mut World) -> Entity {
-    let mut players = world.query_filtered::<&Menus, With<ControlledPlayer>>();
+    let mut players = world.query_filtered::<&Menus, With<LocalPlayer>>();
     players.single(world).unwrap().open().unwrap()
 }
 
@@ -504,7 +504,7 @@ fn a_drag_over_the_hotbar_previews_the_split_and_the_rest_of_the_carried_stack()
     let mut app = creative_app();
     let world = app.world_mut();
     let player = world
-        .query_filtered::<&PlayerHolders, With<ControlledPlayer>>()
+        .query_filtered::<&PlayerHolders, With<LocalPlayer>>()
         .single(world)
         .unwrap()
         .cursor;

@@ -10,7 +10,7 @@ use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_click::{Clicked, Gesture};
 use mcrs_minecraft_container_gesture::{
     DragPreview, GestureClick, GestureFrame, MenuGesture, Modifiers, PointerMotion,
@@ -183,7 +183,7 @@ pub struct LocalStacks<'w, 's> {
             &'static Menus,
             Option<&'static Abilities>,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
     menus: Query<'w, 's, (&'static MenuLayout, &'static MenuParts)>,
     holders: Query<'w, 's, &'static Slots>,

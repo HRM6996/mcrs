@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_creative_content::SearchQuery;
 use mcrs_minecraft_creative_geometry::{CreativeHit, CreativeTabKind};
 use mcrs_minecraft_engine_inventory_menu::{MenuParts, Menus};
@@ -37,7 +37,7 @@ enum AddedParts {
 
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(13))]
 pub(crate) fn request_creative_item_tooltip(
-    player: Query<(&PlayerHolders, &Menus, Option<&Attributes>), With<ControlledPlayer>>,
+    player: Query<(&PlayerHolders, &Menus, Option<&Attributes>), With<LocalPlayer>>,
     menus: Query<(&MenuLayout, &MenuParts)>,
     holders: Query<&Slots>,
     mut stacks: Stacks,

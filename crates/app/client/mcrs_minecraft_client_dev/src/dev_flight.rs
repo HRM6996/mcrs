@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_player::{LocalMotion, MovementInput, PlayerLoad};
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_engine_entity::{Rotation, Transform as PhysicsTransform};
 use mcrs_minecraft_game_mode::Abilities;
 
@@ -29,7 +29,7 @@ pub(crate) fn fly_scripted(
             &mut LocalMotion,
             &PlayerLoad,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
 ) {
     let (mut transform, mut abilities, motion, load) = player.into_inner();

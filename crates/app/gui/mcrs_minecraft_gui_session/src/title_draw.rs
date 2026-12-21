@@ -141,7 +141,7 @@ mod tests {
         use mcrs_minecraft_gui_screen::ScreenStack;
 
         use super::super::*;
-        use mcrs_minecraft_client_session::ControlledPlayer;
+        use mcrs_minecraft_client_session::LocalPlayer;
 
         use crate::session_test_app::{Stacked, session_app, stacked};
         use mcrs_minecraft_gui_fixtures::gui_test_app::advance;
@@ -156,7 +156,7 @@ mod tests {
             let atlas = app.world_mut().remove_resource::<GuiAtlasLayout>().unwrap();
             let player = app
                 .world_mut()
-                .query_filtered::<Entity, With<ControlledPlayer>>()
+                .query_filtered::<Entity, With<LocalPlayer>>()
                 .single(app.world())
                 .unwrap();
             app.world_mut().despawn(player);

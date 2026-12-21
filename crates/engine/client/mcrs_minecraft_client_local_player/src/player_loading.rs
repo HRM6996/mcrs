@@ -14,13 +14,13 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 use mcrs_minecraft_client_column::Columns;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LoadProgress, PlayerLoad};
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 
 const TICK_ENDS_BEFORE_TIMEOUT: u8 = 60;
 
 pub(crate) fn start_load<P: Row>(
     event: On<Received<P>>,
-    mut player: Query<&mut PlayerLoad, With<ControlledPlayer>>,
+    mut player: Query<&mut PlayerLoad, With<LocalPlayer>>,
 ) {
     if event.packet().is_none() {
         return;
@@ -32,7 +32,7 @@ pub(crate) fn start_load<P: Row>(
 
 pub(crate) fn on_game_event(
     event: On<Received<ClientboundGameEvent>>,
-    mut player: Query<&mut PlayerLoad, With<ControlledPlayer>>,
+    mut player: Query<&mut PlayerLoad, With<LocalPlayer>>,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -48,14 +48,14 @@ pub(crate) fn on_game_event(
     }
 }
 
-pub(crate) fn player_loading(player: Query<&PlayerLoad, With<ControlledPlayer>>) -> bool {
+pub(crate) fn player_loading(player: Query<&PlayerLoad, With<LocalPlayer>>) -> bool {
     player
         .single()
         .is_ok_and(|load| matches!(load, PlayerLoad::Loading(_)))
 }
 
 pub(crate) fn end_player_load(
-    player: Single<(&PhysicsTransform, &mut PlayerLoad), With<ControlledPlayer>>,
+    player: Single<(&PhysicsTransform, &mut PlayerLoad), With<LocalPlayer>>,
     columns: Option<Res<ColumnStore>>,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {

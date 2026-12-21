@@ -15,7 +15,7 @@ use bevy::time::Real;
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::PermissionLevel;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_geometry::CreativeGeometry;
 use mcrs_minecraft_creative_geometry::CreativeTabKind;
@@ -135,7 +135,7 @@ struct CreativeSession<'w, 's> {
         'w,
         's,
         (Option<&'static Abilities>, Option<&'static PermissionLevel>),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
 }
 

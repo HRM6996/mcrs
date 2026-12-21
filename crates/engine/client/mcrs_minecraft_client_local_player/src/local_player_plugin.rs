@@ -29,7 +29,7 @@ use mcrs_minecraft_client_player::{
     capture_previous_position, write_motion_inputs,
 };
 use mcrs_minecraft_client_session::{
-    ClientPhysicsTables, ControlledPlayer, PendingTeleports, PlayerViewPlugin, ServerTeleport,
+    ClientPhysicsTables, LocalPlayer, PendingTeleports, PlayerViewPlugin, ServerTeleport,
 };
 use mcrs_minecraft_client_world::hotbar_sync::SendSelectedSlot;
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
@@ -123,7 +123,7 @@ fn accept_teleports(
             &mut LocalMotion,
             &mut PreviousPosition,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
     connection: Option<Single<(&mut ClientConnection, &mut PendingTeleports)>>,
     look: Option<Res<LookOverride>>,
@@ -170,7 +170,7 @@ fn send_movement(
             &mut LastSentInput,
             &mut PlayerLoad,
         ),
-        With<ControlledPlayer>,
+        With<LocalPlayer>,
     >,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
@@ -224,10 +224,7 @@ fn input_flags(input: MovementInput) -> PlayerInputFlags {
 }
 
 fn give_sprint_modifier(
-    players: Populated<
-        (Entity, &Sprint),
-        (With<ControlledPlayer>, With<Attributes>, Changed<Sprint>),
-    >,
+    players: Populated<(Entity, &Sprint), (With<LocalPlayer>, With<Attributes>, Changed<Sprint>)>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
     for (player, sprint) in &players {
@@ -287,10 +284,7 @@ mod tests {
         app.add_systems(Update, give_sprint_modifier.before(AttributeEdits));
         let bases = mcrs_minecraft_entity::attribute_bases(EntityType::Player)
             .expect("a player has attributes");
-        let player = app
-            .world_mut()
-            .spawn((ControlledPlayer, Sprint::default()))
-            .id();
+        let player = app.world_mut().spawn((LocalPlayer, Sprint::default())).id();
         spawn_attributes(
             app.world_mut().commands().entity(player),
             AttributeInstances::new(bases),

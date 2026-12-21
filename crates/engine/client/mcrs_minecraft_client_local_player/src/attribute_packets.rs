@@ -6,11 +6,11 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 };
 
 use mcrs_minecraft_client_player::Sprint;
-use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 
 pub(crate) fn on_login(
     _event: On<Received<ClientboundLogin>>,
-    mut player: Query<(Entity, Option<&mut Sprint>), With<ControlledPlayer>>,
+    mut player: Query<(Entity, Option<&mut Sprint>), With<LocalPlayer>>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
     let Ok((player, sprint)) = player.single_mut() else {
@@ -27,7 +27,7 @@ pub(crate) fn on_login(
 
 pub(crate) fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    mut player: Query<(Entity, Option<&mut Sprint>), With<ControlledPlayer>>,
+    mut player: Query<(Entity, Option<&mut Sprint>), With<LocalPlayer>>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
     let Some(packet) = event.packet() else {
@@ -50,7 +50,7 @@ pub(crate) fn on_respawn(
 pub(crate) fn on_update_attributes(
     event: On<Received<ClientboundUpdateAttributes<'static>>>,
     connections: Query<&JoinedGame>,
-    player: Query<Entity, With<ControlledPlayer>>,
+    player: Query<Entity, With<LocalPlayer>>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
     let Some(packet) = event.packet() else {

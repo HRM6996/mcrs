@@ -5,7 +5,7 @@ use bevy::input::{ButtonState, InputPlugin};
 use bevy::prelude::*;
 use bevy::window::{CursorMoved, CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_local_server::test_support;
-use mcrs_minecraft_client_session::ControlledPlayer;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_click::{Click, ClickKind, Clicked};
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTab, VisibleTabs};
 use mcrs_minecraft_engine_packet_events::Received;
@@ -780,7 +780,7 @@ fn play(app: &mut App, frame: &[Event]) {
             }
             Event::Creative(flag) => {
                 let mut abilities = world
-                    .query_filtered::<&mut Abilities, With<ControlledPlayer>>()
+                    .query_filtered::<&mut Abilities, With<LocalPlayer>>()
                     .single_mut(world)
                     .unwrap();
                 abilities.instant_build = flag == CreativeFlag::On;

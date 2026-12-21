@@ -254,7 +254,7 @@ mod tests {
     mod jar {
         use bevy::window::CursorGrabMode;
         use mcrs_minecraft_client_local_world::LocalServerError;
-        use mcrs_minecraft_client_session::ControlledPlayer;
+        use mcrs_minecraft_client_session::LocalPlayer;
         use mcrs_minecraft_gui_geometry::GuiRect;
         use mcrs_minecraft_widget_kernel::WidgetId;
 
@@ -273,7 +273,7 @@ mod tests {
         use mcrs_minecraft_text::Text;
 
         fn join(app: &mut App) -> Entity {
-            app.world_mut().spawn(ControlledPlayer);
+            app.world_mut().spawn(LocalPlayer);
             app.world_mut()
                 .spawn((
                     JoinedGame {
@@ -289,7 +289,7 @@ mod tests {
             app.world_mut().despawn(session);
             let players: Vec<Entity> = app
                 .world_mut()
-                .query_filtered::<Entity, With<ControlledPlayer>>()
+                .query_filtered::<Entity, With<LocalPlayer>>()
                 .iter(app.world())
                 .collect();
             for player in players {
@@ -364,7 +364,7 @@ mod tests {
             let mut app = session_app();
             let player = app
                 .world_mut()
-                .query_filtered::<Entity, With<ControlledPlayer>>()
+                .query_filtered::<Entity, With<LocalPlayer>>()
                 .single(app.world())
                 .unwrap();
             app.world_mut().despawn(player);
