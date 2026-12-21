@@ -124,12 +124,19 @@ fn mossy_carpet_states(resolver: &Resolver<'_>) -> Compiled<Option<MossyCarpetSt
     }
 
     let [north, east, south, west] = Direction::HORIZONTAL;
-    let attaches = [
-        resolver.mask(StateQuery::SturdyFace(north.opposite()))?,
-        resolver.mask(StateQuery::SturdyFace(east.opposite()))?,
-        resolver.mask(StateQuery::SturdyFace(south.opposite()))?,
-        resolver.mask(StateQuery::SturdyFace(west.opposite()))?,
-    ];
+    let attach = |side: Direction| -> Compiled<StateMask> {
+        let mut mask = resolver
+            .mask(StateQuery::SturdyFace(side.opposite()))?
+            .as_ref()
+            .clone();
+        mask.union_with(
+            resolver
+                .mask(StateQuery::FullCollisionFace(side.opposite()))?
+                .as_ref(),
+        );
+        Ok(Arc::new(mask))
+    };
+    let attaches = [attach(north)?, attach(east)?, attach(south)?, attach(west)?];
 
     Ok(Some(MossyCarpetStates {
         by_shape,
@@ -374,12 +381,13 @@ impl ShapeMasks {
         for state_id in blocks.states() {
             let id = state_id.index();
             let state = blocks.state(state_id);
-            let (selection_full, selection_faces) = fact(state.selection_shape);
+            let (selection_full, _) = fact(state.selection_shape);
             let (_, collision_faces) = fact(state.collision_shape);
+            let support_faces = blocks.full_faces(state_id);
             full_outline.set(id, selection_full);
-            for face in 0..6 {
-                sturdy_face[face].set(id, selection_faces[face] || collision_faces[face]);
-                full_collision_face[face].set(id, collision_faces[face]);
+            for face in Direction::ALL {
+                sturdy_face[face as usize].set(id, support_faces.contains(face));
+                full_collision_face[face as usize].set(id, collision_faces[face as usize]);
             }
         }
         ShapeMasks {

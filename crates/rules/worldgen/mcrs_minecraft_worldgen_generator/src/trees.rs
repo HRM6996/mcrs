@@ -19,7 +19,6 @@ use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_noise::normal as normal_noise;
 use mcrs_minecraft_random::legacy::LegacyRandom;
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_voxel_shape::{FACE_MASK_FULL, VoxelShape};
 use mcrs_minecraft_worldgen_feature::compile::{
     FeatureCompileError, StateQuery, compile_predicate,
 };
@@ -268,6 +267,11 @@ fn rule_of(
         offset_y: -1,
         supports,
     };
+    let supported_up = || {
+        resolver
+            .mask(StateQuery::SturdyFace(Direction::Up))
+            .map(|mask| mask.as_ref().clone())
+    };
     Ok(match family {
         SurviveFamily::Mushroom => {
             let mut supports = tag(block_tag_keys::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT)?;
@@ -286,15 +290,15 @@ fn rule_of(
         }
         SurviveFamily::OnFacingFace => on_facing_face(resolver.blocks(), entry)?,
         SurviveFamily::OnAnythingBelow => below(not_air.clone()),
-        SurviveFamily::OnSturdyFaceBelow => below(faces.sturdy_up.clone()),
+        SurviveFamily::OnSturdyFaceBelow => below(supported_up()?),
         SurviveFamily::SeaPickle => below(faces.any_up.clone()),
         SurviveFamily::Seagrass => {
-            let mut supports = faces.sturdy_up.clone();
+            let mut supports = supported_up()?;
             supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SEAGRASS)?);
             below(supports)
         }
         SurviveFamily::TallSeagrass => {
-            let mut supports = faces.sturdy_up.clone();
+            let mut supports = supported_up()?;
             supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SEAGRASS)?);
             let full = fluid_state_is(FluidState::LEVEL, &FluidState::FULL.to_string());
             let mut not_full_water = not_air.clone();
@@ -383,15 +387,10 @@ fn on_facing_face(blocks: &BlockDefinitions, entry: &BlockEntry) -> Compiled<Sur
         })
         .collect::<Compiled<Vec<_>>>()?;
     let mut sturdy: [FixedBitSet; 6] = std::array::from_fn(|_| empty_mask(blocks));
-    let mut answers: HashMap<u32, [bool; 6]> = HashMap::default();
     for state in blocks.states() {
-        let shape = blocks.state(state).collision_shape;
-        let answer = *answers.entry(shape.0).or_insert_with(|| {
-            let voxels = VoxelShape::from_boxes(blocks.shape(shape));
-            Direction::ALL.map(|direction| *voxels.face_mask(direction) == FACE_MASK_FULL)
-        });
+        let faces = blocks.full_faces(state);
         for direction in Direction::ALL {
-            if answer.get(direction as usize).copied().unwrap_or(false)
+            if faces.contains(direction)
                 && let Some(mask) = sturdy.get_mut(direction as usize)
             {
                 mask.insert(state.index());
