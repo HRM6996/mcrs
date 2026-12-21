@@ -19,6 +19,7 @@ use mcrs_minecraft_engine_session::{Place, Session, SessionPlacement};
 use mcrs_minecraft_engine_shared::{
     GameProfile, InboundPlayerDespawn, OpList, OpListEntry, OutboundPlayerAttached,
 };
+use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_network::OutboundReceiver;
 use mcrs_minecraft_network::ReceivedPacket;
 use mcrs_minecraft_network_server::ForwardingSecret;
@@ -70,6 +71,11 @@ fn server(host: Option<SingleplayerProfile>) -> App {
         app.insert_resource(host);
     }
     app
+}
+
+fn server_tick(app: &mut App) {
+    app.world_mut().resource_mut::<BirthClock>().0 += 1;
+    app.update();
 }
 
 struct Client {
@@ -278,7 +284,7 @@ fn switch_login_timeout_after_login_finished_closes_without_packet() {
     client.received(&mut app);
 
     for _ in 0..=600 {
-        app.update();
+        server_tick(&mut app);
     }
     assert!(!connected(&app, &client));
     assert!(client.received(&mut app).is_empty());
@@ -432,11 +438,11 @@ fn a_connection_silent_in_login_is_disconnected_after_six_hundred_ticks() {
     let mut client = connect(&mut app);
 
     for _ in 0..600 {
-        app.update();
+        server_tick(&mut app);
     }
     assert!(connected(&app, &client));
 
-    app.update();
+    server_tick(&mut app);
     assert!(!connected(&app, &client));
     assert_eq!(
         login_disconnect_reason(&client.received(&mut app)),
@@ -488,12 +494,12 @@ fn a_login_held_for_a_save_that_never_comes_ends_after_six_hundred_ticks() {
     assert!(last_despawn(&app, dim).is_some());
 
     for _ in 0..600 {
-        app.update();
+        server_tick(&mut app);
     }
     assert!(connected(&app, &second));
     assert_eq!(ids(&second.received(&mut app)), [LoginCompression::ID]);
 
-    app.update();
+    server_tick(&mut app);
     assert!(!connected(&app, &second));
     assert_eq!(
         login_disconnect_reason(&second.received(&mut app)),
