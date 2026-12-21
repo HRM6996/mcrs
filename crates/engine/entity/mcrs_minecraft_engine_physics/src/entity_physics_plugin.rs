@@ -4,6 +4,7 @@ use bevy_app::Plugin;
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::SystemCondition;
+use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::schedule::common_conditions::resource_exists_and_changed;
 use mcrs_minecraft_engine_damage::DamagePlugin;
@@ -28,6 +29,9 @@ use crate::despawn_expired::has_expired;
 use crate::mob_spawn::WaitingSpawns;
 use crate::mob_spawn::has_waiting_spawns;
 use crate::mob_spawn::spawn_mob_entities;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CrowdHitsSet;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EntityPhysicsPlugin;
@@ -70,7 +74,10 @@ impl Plugin for EntityPhysicsPlugin {
                     .run_if(has_expired)
                     .in_set(MotionPass)
                     .after(MotionEffects),
-                hit_crowds.run_if(has_crowds).in_set(DamageSet::Collect),
+                hit_crowds
+                    .run_if(has_crowds)
+                    .in_set(DamageSet::Collect)
+                    .in_set(CrowdHitsSet),
             ),
         );
     }

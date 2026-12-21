@@ -7,5 +7,5 @@ mod first_looks;
 mod mob_spawn;
 
 pub use entity_motion_plugin::EntityMotionPlugin;
-pub use entity_physics_plugin::EntityPhysicsPlugin;
+pub use entity_physics_plugin::{CrowdHitsSet, EntityPhysicsPlugin};
 pub use mob_spawn::mob_body;
