@@ -32,6 +32,8 @@ pub(crate) fn tick_entities<A: TickingArea>(
     riders: Riders,
     roots: Query<Entity, (With<ClientEntity>, Without<Riding>)>,
     mut entities: Populated<Ticked>,
+    mut pending: Local<Vec<(Entity, Carrier)>>,
+    mut scan: Local<Vec<Entity>>,
 ) {
     let step = Step {
         area: area.as_deref(),
@@ -39,13 +41,15 @@ pub(crate) fn tick_entities<A: TickingArea>(
         game_time: game_time.map_or(0, |time| time.0),
         riders: &riders,
     };
+    let mut entities = entities.reborrow();
     for root in &roots {
-        step.visit(entities.reborrow(), root, Carrier::None);
+        pending.push((root, Carrier::None));
+        step.drain(&mut entities, &mut pending, &mut scan);
     }
 }
 
 #[derive(Clone, Copy)]
-enum Carrier {
+pub(crate) enum Carrier {
     None,
     Seat(Seat, SeatSlot),
     Idle,
@@ -72,12 +76,30 @@ struct Step<'a, A> {
 }
 
 impl<A: TickingArea> Step<'_, A> {
-    fn visit(&self, mut entities: Query<Ticked>, id: Entity, carrier: Carrier) {
+    fn drain(
+        &self,
+        entities: &mut Query<Ticked>,
+        pending: &mut Vec<(Entity, Carrier)>,
+        scan: &mut Vec<Entity>,
+    ) {
+        while let Some((id, carrier)) = pending.pop() {
+            self.visit(entities, id, carrier, pending, scan);
+        }
+    }
+
+    fn visit(
+        &self,
+        entities: &mut Query<Ticked>,
+        id: Entity,
+        carrier: Carrier,
+        pending: &mut Vec<(Entity, Carrier)>,
+        scan: &mut Vec<Entity>,
+    ) {
         let Ok(mut item) = entities.get_mut(id) else {
             return;
         };
         let is_player = item.client.kind == EntityType::Player;
-        let ticks = self.ticking.runs() || is_player || self.riders.carry_a_player(id);
+        let ticks = self.ticking.runs() || is_player || self.riders.carry_a_player(id, scan);
         item.run.set_if_neq(if ticks {
             TickRun::Ticks
         } else {
@@ -123,11 +145,15 @@ impl<A: TickingArea> Step<'_, A> {
             None
         };
         let count = self.riders.passengers_of(id).count();
+        let first = pending.len();
         for (index, passenger) in self.riders.passengers_of(id).enumerate() {
             let carrier = next.map_or(Carrier::Idle, |seat| {
                 Carrier::Seat(seat, SeatSlot { index, count })
             });
-            self.visit(entities.reborrow(), passenger, carrier);
+            pending.push((passenger, carrier));
+        }
+        if let Some(pushed) = pending.get_mut(first..) {
+            pushed.reverse();
         }
     }
 }
@@ -146,13 +172,18 @@ impl Riders<'_, '_> {
             .flat_map(RelationshipTarget::iter)
     }
 
-    fn carry_a_player(&self, vehicle: Entity) -> bool {
-        self.passengers.get(vehicle).is_ok_and(|passengers| {
-            passengers.iter().any(|passenger| {
-                self.kinds.get(passenger).is_ok_and(|(client, player)| {
-                    player || client.is_some_and(|client| client.kind == EntityType::Player)
-                }) || self.carry_a_player(passenger)
-            })
-        })
+    fn carry_a_player(&self, vehicle: Entity, scan: &mut Vec<Entity>) -> bool {
+        scan.clear();
+        scan.extend(self.passengers_of(vehicle));
+        while let Some(passenger) = scan.pop() {
+            let is_player = self.kinds.get(passenger).is_ok_and(|(client, player)| {
+                player || client.is_some_and(|client| client.kind == EntityType::Player)
+            });
+            if is_player {
+                return true;
+            }
+            scan.extend(self.passengers_of(passenger));
+        }
+        false
     }
 }
