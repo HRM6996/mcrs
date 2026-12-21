@@ -93,7 +93,7 @@ impl BodyData {
     }
 
     #[must_use]
-    pub fn interaction_point_height(self) -> Option<f32> {
+    pub(crate) fn interaction_point_height(self) -> Option<f32> {
         match self {
             Self::Interaction {
                 height,
