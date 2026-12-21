@@ -48,7 +48,7 @@ fn seat(
     passenger: &(EntityType, SyncedData),
     slot: SeatSlot,
     game_time: i64,
-) -> Option<DVec3> {
+) -> DVec3 {
     Seat::of(body(vehicle), &Placement::new(AT, yaw, 0.0), game_time)
         .position(body(passenger), slot)
 }
@@ -57,7 +57,7 @@ fn check<const N: usize>(cases: [Case; N]) {
     for (name, vehicle, yaw, passenger, slot, offset) in cases {
         let actual = seat(&vehicle, yaw, &passenger, slot, 100);
         assert!(
-            actual.is_some_and(|actual| actual.abs_diff_eq(AT + offset, 1e-12)),
+            actual.abs_diff_eq(AT + offset, 1e-12),
             "{name}: {actual:?} is not {:?}",
             AT + offset,
         );
@@ -283,7 +283,7 @@ fn a_camel_before_the_first_set_time_starts_the_stand_transition() {
         ONE,
         0,
     );
-    assert_eq!(actual, Some(AT + DVec3::new(0.0, f(anchor), f(0.5))));
+    assert_eq!(actual, AT + DVec3::new(0.0, f(anchor), f(0.5)));
 }
 
 #[test]

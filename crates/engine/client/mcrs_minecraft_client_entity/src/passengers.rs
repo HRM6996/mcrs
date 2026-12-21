@@ -212,9 +212,7 @@ pub(crate) fn seat_local_player(
         ticks: BodyTicks::default(),
         walk: None,
     };
-    let Some(seat) = seat.position(rider, slot) else {
-        return;
-    };
+    let seat = seat.position(rider, slot);
     if motion.0.body.position != seat {
         motion.0.body.position = seat;
     }

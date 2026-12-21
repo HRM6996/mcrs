@@ -112,11 +112,11 @@ impl<A: TickingArea> Step<'_, A> {
                 ticks,
                 walk: living.as_deref().map(|living| &living.walk),
             };
-            if let Carrier::Seat(seat, slot) = carrier
-                && let Some(position) = seat.position(body, slot)
-                && item.motion.current.position != position
-            {
-                item.motion.current.position = position;
+            if let Carrier::Seat(seat, slot) = carrier {
+                let position = seat.position(body, slot);
+                if item.motion.current.position != position {
+                    item.motion.current.position = position;
+                }
             }
             Some(Seat::of(body, &item.motion.current, self.game_time))
         } else {

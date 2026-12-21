@@ -157,7 +157,7 @@ impl Seat {
     }
 
     #[must_use]
-    pub fn position(&self, passenger: SeatBody<'_>, slot: SeatSlot) -> Option<DVec3> {
+    pub fn position(&self, passenger: SeatBody<'_>, slot: SeatSlot) -> DVec3 {
         let rider = ride(passenger.kind);
         let point = self.point(slot, rider);
         let below = match rider.spider {
@@ -171,7 +171,7 @@ impl Seat {
             }
             None => shape(passenger, rider).vehicle(),
         };
-        Some(self.position + turn(point, self.yaw) + self.stand_term() - below)
+        self.position + turn(point, self.yaw) + self.stand_term() - below
     }
 
     fn stand_term(&self) -> DVec3 {
