@@ -32,9 +32,7 @@ The agent files in `.claude/agents/` set the model and the effort of each role.
   of a step run in the agent that owns it. The orchestrator edits itself only to fold a
   review fix into its commit (skill `review-pr`) or to make a change smaller than a brief.
 
-The hook `.claude/hooks/agent-guard.sh` denies a call without `subagent_type`,
-and a `general-purpose` call without `model`. It runs `Explore` and
-`log-reader` on Haiku.
+The hook `.claude/hooks/agent-guard.sh` runs `Explore` and `log-reader` on Haiku.
 
 ## The shape of the work
 
