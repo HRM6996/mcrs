@@ -1,4 +1,4 @@
-use crate::camera_distance::{self, NEAR_PLANE, ThirdPerson, View, VisualShapes, block_or_air};
+use crate::camera_distance::{self, NEAR_PLANE, ThirdPerson, View, VisualShapes};
 use crate::medium::{self, NearPlaneFrame};
 use crate::underwater_vision::{
     EyeInWater, UnderwaterVisionTicks, reset_ticks_on, tick_underwater_vision,
@@ -459,7 +459,7 @@ fn detect_camera_medium(
         option_fov_degrees: options.fov,
         aspect_ratio,
     };
-    let detected = medium::detect_medium(&blocks, frame, |pos| block_or_air(&store, pos));
+    let detected = medium::detect_medium(&blocks, frame, |pos| store.block_or_air(pos));
     medium.set_if_neq(detected);
 }
 

@@ -1,7 +1,7 @@
 use crate::camera_distance::{NEAR_PLANE, near_plane_half_height};
 use bevy::math::{DVec3, IVec3};
 use mcrs_minecraft_block::definition::BlockDefinitions;
-use mcrs_minecraft_block::{fluid_height, in_fluid};
+use mcrs_minecraft_block::{fluid_height, in_water};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_fog::CameraMedium;
@@ -17,20 +17,12 @@ pub(crate) struct NearPlaneFrame {
     pub(crate) aspect_ratio: f32,
 }
 
-pub(crate) fn is_in_water(
-    blocks: &BlockDefinitions,
-    point: DVec3,
-    read: impl Fn(BlockPos) -> BlockStateId,
-) -> bool {
-    in_fluid(blocks, Fluid::Water.id(), point, |pos| Some(read(pos)))
-}
-
 pub(crate) fn detect_medium(
     blocks: &BlockDefinitions,
     frame: NearPlaneFrame,
     read: impl Fn(BlockPos) -> BlockStateId,
 ) -> CameraMedium {
-    if is_in_water(blocks, frame.position, &read) {
+    if in_water(blocks, frame.position, |pos| Some(read(pos))) {
         return CameraMedium::Water;
     }
     let h = f64::from(near_plane_half_height(f32::from(frame.option_fov_degrees)));
@@ -49,9 +41,9 @@ pub(crate) fn detect_medium(
         let lava = blocks
             .state(state)
             .fluid
-            .is_some_and(|fluid| fluid.fluid == Fluid::Lava.id());
-        if lava {
-            let height = fluid_height(blocks, state, read(cell + IVec3::Y)).unwrap_or(0.0);
+            .filter(|fluid| fluid.fluid == Fluid::Lava.id());
+        if let Some(lava) = lava {
+            let height = fluid_height(blocks, lava, read(cell + IVec3::Y));
             if point.y <= f64::from(cell.y) + height {
                 return CameraMedium::Lava;
             }

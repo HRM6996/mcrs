@@ -7,10 +7,8 @@ use mcrs_minecraft_engine_entity_visual::HostEntity;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
-use mcrs_minecraft_volume::{BlockVolume, Unavailable};
 
 use crate::block_target::{EntityBox, Reach, Target, target};
-use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
 use mcrs_minecraft_client_session::{LocalPlayer, look_direction};
@@ -61,10 +59,7 @@ pub fn pick(
         direction,
         reach,
         |pos| {
-            let state = match store.block(pos) {
-                Ok(state) => state,
-                Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => AIR,
-            };
+            let state = store.block_or_air(pos);
             blocks.shape(blocks.state(state).selection_shape)
         },
         boxes,

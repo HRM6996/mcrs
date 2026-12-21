@@ -19,8 +19,7 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{ClientEntity, Living, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
-use mcrs_minecraft_volume::{BlockVolume, Unavailable};
-use mcrs_voxel::{BlockPos, BlockStateId};
+use mcrs_voxel::BlockPos;
 
 use mcrs_minecraft_gui_scene::DebugOverlay;
 use mcrs_minecraft_gui_scene::GuiBand;
@@ -170,12 +169,7 @@ fn aim_crosshair(
         && match (target, entity) {
             (Some(Target::Entity(_)), Some((client, ..))) => carries_chest(client.kind),
             (Some(Target::Block(hit)), _) => blocks.zip(store).is_some_and(|(blocks, store)| {
-                let block_at = |pos| match store.block(pos) {
-                    Ok(state) => state,
-                    Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => {
-                        BlockStateId::AIR
-                    }
-                };
+                let block_at = |pos| store.block_or_air(pos);
                 let sitting_cat_above = |pos: BlockPos| sitting_cat_in_box_above(&cats, pos);
                 table.is_target(&blocks.0, hit.pos, block_at, sitting_cat_above)
             }),

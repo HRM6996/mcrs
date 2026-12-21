@@ -142,7 +142,7 @@ fn send_selected_slot(
 mod tests {
     use super::*;
     use bevy::math::DVec3;
-    use mcrs_minecraft_client_player::{ClientPlayerPlugin, GameModePlugin, player_at};
+    use mcrs_minecraft_client_player::{ClientPlayerPlugin, player_at};
     use mcrs_minecraft_client_session_fixtures::{TestSession, login};
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::VarInt;
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn set_held_slot_selects_a_hotbar_slot_and_a_login_resets_both_slots() {
         let mut session = TestSession::new(
-            (GameModePlugin, ClientPlayerPlugin, HotbarSyncPlugin),
+            (ClientPlayerPlugin, HotbarSyncPlugin),
             player_at(DVec3::ZERO, 0.0, 0.0),
         );
         session.receive(login(GameMode::Survival).unwrap()).unwrap();

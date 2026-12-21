@@ -8,7 +8,7 @@ use mcrs_minecraft_client_connection::ClientNetworkPlugin;
 use mcrs_minecraft_client_entity::ClientEntityPlugin;
 use mcrs_minecraft_client_local_server::LocalServerPlugin;
 use mcrs_minecraft_client_local_server::test_support::{self, ServerAnswers};
-use mcrs_minecraft_client_player::{ClientPlayerPlugin, GameModePlugin};
+use mcrs_minecraft_client_player::ClientPlayerPlugin;
 use mcrs_minecraft_client_session::{GAME_CLIENTBOUND, RequestedViewDistance};
 use mcrs_minecraft_client_world::GuiTickPlugin;
 use mcrs_minecraft_engine_inventory_menu::Menus;
@@ -40,7 +40,6 @@ pub(crate) fn local_client(extend_server: fn(&mut App), extra: impl FnOnce(&mut 
             },
             ColumnCachePlugin::default(),
             ClientPlayerPlugin,
-            GameModePlugin,
             ClientEntityPlugin,
             GuiTickPlugin,
             ClientChatPlugin {

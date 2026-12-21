@@ -10,10 +10,10 @@ use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, LocalPos, SectionPos};
 use crate::column_change::ColumnChange;
 use crate::neighbourhood::Neighbourhood;
 use mcrs_minecraft_client_column::{
-    Column, Columns, Dimension, SectionLight, SectionLightChange, SectionSlot, UnlitColumnLight,
-    column_volume,
+    AIR, Column, Columns, Dimension, SectionLight, SectionLightChange, SectionSlot,
+    UnlitColumnLight, column_volume,
 };
-use mcrs_minecraft_volume::ColumnLayout;
+use mcrs_minecraft_volume::{BlockVolume, ColumnLayout, Unavailable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LightCheck {
@@ -236,6 +236,14 @@ impl ColumnStore {
 
     pub fn get(&self, pos: ColumnPos) -> Option<&Arc<Column>> {
         self.columns.get(&pos)
+    }
+
+    #[must_use]
+    pub fn block_or_air(&self, pos: BlockPos) -> BlockStateId {
+        match self.block(pos) {
+            Ok(state) => state,
+            Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => AIR,
+        }
     }
 
     pub fn holds(&self, pos: ColumnPos) -> bool {

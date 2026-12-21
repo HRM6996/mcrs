@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+use crate::game_mode::GameModePlugin;
 use crate::health_packets::{self, HealthPackets};
 use crate::joined_game_packets;
 use crate::local_motion;
@@ -18,6 +19,9 @@ impl Plugin for ClientPlayerPlugin {
         app.register_required_components::<LocalPlayer, PlayerLoad>()
             .register_required_components::<LocalPlayer, HealthPackets>();
         joined_game_packets::add_observers(app);
+        if !app.is_plugin_added::<GameModePlugin>() {
+            app.add_plugins(GameModePlugin);
+        }
         if !app.is_plugin_added::<HealthRequestPlugin>() {
             app.add_plugins(HealthRequestPlugin);
         }

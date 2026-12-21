@@ -80,10 +80,9 @@ fn on_entity_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+    use mcrs_minecraft_client_session_fixtures::receive;
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::ConnectionState;
-    use mcrs_minecraft_protocol::{Encode, Packet};
     use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 
     const PLAYER_ID: i32 = 7;
@@ -122,7 +121,7 @@ mod tests {
             .insert((PlayerGameMode(mode), PreviousGameMode(previous)));
         world.trigger(LocalPlayerSpawned {
             entity: player,
-            kept: KeptPlayerData::Nothing,
+            kept: KeptPlayerData::new(),
         });
         world.flush();
     }
@@ -147,7 +146,7 @@ mod tests {
     #[test]
     fn login_game_events_and_respawn_set_the_mode() {
         let (mut app, connection) = app();
-        receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
+        receive(&mut app, connection, change(GameMode::Creative)).unwrap();
         assert_eq!(state(&mut app), (None, None, None));
 
         enter(&mut app, GameMode::Survival, None);
@@ -161,7 +160,7 @@ mod tests {
         );
 
         for _ in 0..2 {
-            receive(&mut app, connection, &change(GameMode::Creative)).unwrap();
+            receive(&mut app, connection, change(GameMode::Creative)).unwrap();
             assert_eq!(
                 state(&mut app),
                 (

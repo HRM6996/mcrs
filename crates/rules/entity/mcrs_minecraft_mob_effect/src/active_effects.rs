@@ -32,11 +32,12 @@ impl SortValue<Effect> for ByKind {
 impl ActiveEffects {
     #[must_use]
     pub fn get(&self, kind: MobEffect) -> Option<&Effect> {
-        let index = self
-            .effects
+        self.effects.get(self.position(kind).ok()?)
+    }
+
+    fn position(&self, kind: MobEffect) -> Result<usize, usize> {
+        self.effects
             .binary_search_by_key(&kind, |effect| effect.kind)
-            .ok()?;
-        self.effects.get(index)
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &Effect> {
@@ -57,10 +58,7 @@ impl ActiveEffects {
         if !admits(effect.kind) {
             return EffectOutcome::Unchanged;
         }
-        let found = self
-            .effects
-            .binary_search_by_key(&effect.kind, |present| present.kind);
-        let Ok(index) = found else {
+        let Ok(index) = self.position(effect.kind) else {
             changes.push(EffectChange::Added(effect.snapshot()));
             self.effects.insert(effect, OnEqual::Keep);
             return EffectOutcome::Changed;

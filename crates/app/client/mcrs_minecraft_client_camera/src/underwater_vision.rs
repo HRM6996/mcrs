@@ -1,13 +1,13 @@
-use crate::camera_distance::block_or_air;
-use crate::medium;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::Blocks;
+use mcrs_minecraft_block::in_water;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
 use mcrs_minecraft_client_session::{LocalPlayerSpawned, Player};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_volume::BlockVolume;
 
 const MAX_TICKS: u16 = 600;
 const QUICK_TICKS: u16 = 100;
@@ -77,12 +77,10 @@ pub(crate) fn tick_underwater_vision(
         With<Player>,
     >,
 ) {
-    let (physics, motion, game_mode, mut ticks, mut in_water) = player.into_inner();
+    let (physics, motion, game_mode, mut ticks, mut eye_in_water) = player.into_inner();
     let eye = physics.translation + DVec3::Y * f64::from(eye_height(motion));
-    let now = EyeInWater(medium::is_in_water(&blocks, eye, |pos| {
-        block_or_air(&store, pos)
-    }));
-    in_water.set_if_neq(now);
+    let now = EyeInWater(in_water(&blocks, eye, |pos| store.block(pos).ok()));
+    eye_in_water.set_if_neq(now);
     let next = next_vision_ticks(ticks.0, now, watcher_of(game_mode));
     ticks.set_if_neq(UnderwaterVisionTicks(next));
 }

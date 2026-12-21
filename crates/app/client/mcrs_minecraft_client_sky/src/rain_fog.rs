@@ -72,6 +72,10 @@ impl CameraCell<'_> {
     }
 }
 
+pub(crate) fn rain_fog_moves(weather: Res<WeatherLevel>, factor: Res<RainFogFactor>) -> bool {
+    weather.rain != 0.0 || factor.0 != 0.0
+}
+
 pub(crate) fn smooth_rain_fog(
     time: Option<Res<Time>>,
     fixed: Option<Res<Time<Fixed>>>,
@@ -86,9 +90,6 @@ pub(crate) fn smooth_rain_fog(
         }
         _ => 0.0,
     };
-    if weather.rain == 0.0 && factor.0 == 0.0 {
-        return;
-    }
     let at = BlockPos::from(origin.eye());
     let target = rain_fog_target(weather.rain, cell.sky_light(at), cell.precipitation(at));
     factor.set_if_neq(RainFogFactor(step_rain_fog(factor.0, target, delta_ticks)));

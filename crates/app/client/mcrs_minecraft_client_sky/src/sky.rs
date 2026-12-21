@@ -21,7 +21,7 @@ use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 use mcrs_minecraft_environment_attribute::MoonPhase;
 use mcrs_minecraft_environment_key::registry_keys::WorldClock as WorldClockKey;
 
-use crate::rain_fog::{RainFogFactor, smooth_rain_fog};
+use crate::rain_fog::{RainFogFactor, rain_fog_moves, smooth_rain_fog};
 use mcrs_minecraft_client_camera::{
     EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
 };
@@ -118,7 +118,8 @@ impl<S: States> Plugin for SkyPlugin<S> {
                     smooth_rain_fog.run_if(
                         resource_exists::<SkyEnvironment>
                             .and_then(resource_exists::<CameraOrigin>)
-                            .and_then(any_with_component::<PlayerCamera>),
+                            .and_then(any_with_component::<PlayerCamera>)
+                            .and_then(rain_fog_moves),
                     ),
                     evaluate_sky.run_if(resource_exists::<SkyEnvironment>),
                 )

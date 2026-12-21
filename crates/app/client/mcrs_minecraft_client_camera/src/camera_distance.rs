@@ -3,14 +3,12 @@ use bevy::math::{DVec3, Vec3};
 use bevy::prelude::*;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
-use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_world::block_target::{Reach, Target, target};
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
-use mcrs_minecraft_volume::{BlockVolume, Unavailable};
 use mcrs_minecraft_voxel_shape::Aabb;
-use mcrs_voxel::{BlockPos, BlockStateId};
+use mcrs_voxel::BlockPos;
 
 const MIN_CORNER_OFFSET: f32 = 0.1;
 pub(crate) const NEAR_PLANE: f32 = 0.05;
@@ -103,13 +101,6 @@ impl ThirdPerson<'_> {
     }
 }
 
-pub(crate) fn block_or_air(store: &ColumnStore, pos: BlockPos) -> BlockStateId {
-    match store.block(pos) {
-        Ok(state) => state,
-        Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => AIR,
-    }
-}
-
 pub(crate) fn near_plane_half_height(field_of_view: f32) -> f32 {
     NEAR_PLANE * (field_of_view.to_radians() / 2.0).tan()
 }
@@ -120,7 +111,7 @@ fn visual_shape_at<'s>(
     store: &ColumnStore,
     pos: BlockPos,
 ) -> &'s [Aabb] {
-    let state = block_or_air(store, pos);
+    let state = store.block_or_air(pos);
     let data = blocks.state(state);
     let visual = blocks
         .block_index(state)
