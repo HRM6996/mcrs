@@ -8,3 +8,4 @@ mod full_state;
 mod hand;
 mod input_order;
 mod menu;
+mod set_slot;

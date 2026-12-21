@@ -24,7 +24,7 @@ use mcrs_minecraft_gui_screen::GuiFade;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::TopScreen;
 use mcrs_minecraft_gui_screen::WorldShown;
-use mcrs_minecraft_item_icon::IconMeshes;
+use mcrs_minecraft_item_icon::{IconLayer, IconMeshes, ItemIcon, models_over_caps};
 use mcrs_minecraft_item_model::item_model_bake::ItemModels;
 use mcrs_minecraft_render_panorama::PanoramaView;
 
@@ -96,7 +96,23 @@ impl Plugin for GuiRenderPlugin {
     }
 }
 
+fn report_models_over_caps(models: &ItemModels, mut report: impl FnMut(&str)) {
+    let mut over: Vec<_> = models_over_caps(models).collect();
+    over.sort_by_key(|id| id.as_str());
+    for id in over {
+        report(id.as_str());
+    }
+}
+
 fn build_icon_meshes(models: Res<ItemModels>, mut commands: Commands) {
+    report_models_over_caps(&models, |id| {
+        warn!(
+            model = id,
+            max_layers = ItemIcon::MAX_LAYERS,
+            max_tints = IconLayer::MAX_TINTS,
+            "item model exceeds item icon caps and will not be held whole"
+        );
+    });
     commands.insert_resource(IconMeshes::build(&models));
 }
 
@@ -126,5 +142,84 @@ impl ExtractResource<RenderApp, GuiRenderPlugin> for GuiImages {
 
     fn extract_resource(source: &Self::Source) -> Self {
         *source
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mcrs_minecraft_gui_primitives::gui_test_assets::MODELS;
+    use mcrs_minecraft_item_model::item_model_asset::TintSource;
+    use mcrs_minecraft_item_model::item_model_bake::BakedNode;
+    use mcrs_minecraft_resource::ResourceLocationBuf;
+
+    fn models_with(entries: Vec<(&str, &str, BakedNode)>) -> ItemModels {
+        let mut models = MODELS.clone();
+        models.by_id.clear();
+        for (namespace, name, node) in entries {
+            models
+                .by_id
+                .insert(ResourceLocationBuf::new(namespace, name).unwrap(), node);
+        }
+        models
+    }
+
+    fn sample_nodes() -> Vec<(&'static str, &'static str, BakedNode)> {
+        let BakedNode::Model { model, .. } = MODELS.missing else {
+            panic!("the missing item model is one model");
+        };
+        let tinted = |count: usize| BakedNode::Model {
+            model,
+            tints: vec![
+                TintSource::Grass {
+                    temperature: 0.5,
+                    downfall: 0.5,
+                };
+                count
+            ],
+        };
+        let layers = |count: usize| BakedNode::Composite(vec![tinted(0); count]);
+        vec![
+            ("zeta", "b", tinted(IconLayer::MAX_TINTS + 1)),
+            ("beta", "c", layers(ItemIcon::MAX_LAYERS + 1)),
+            ("alpha", "z", tinted(IconLayer::MAX_TINTS + 1)),
+            ("pack", "middle_ok", tinted(1)),
+            ("alpha", "a", layers(ItemIcon::MAX_LAYERS + 1)),
+            ("beta", "a", tinted(IconLayer::MAX_TINTS + 1)),
+            ("alpha", "m", layers(ItemIcon::MAX_LAYERS + 1)),
+        ]
+    }
+
+    #[test]
+    fn report_models_over_caps_returns_only_over_cap_keys_in_sorted_order() {
+        let models = models_with(sample_nodes());
+        let mut logged = Vec::new();
+        report_models_over_caps(&models, |id| logged.push(id.to_owned()));
+        assert_eq!(
+            logged,
+            [
+                "alpha:a", "alpha:m", "alpha:z", "beta:a", "beta:c", "zeta:b",
+            ]
+        );
+    }
+
+    #[test]
+    fn build_icon_meshes_runs_once_per_item_models_change() {
+        let mut app = App::new();
+        app.add_systems(
+            Update,
+            build_icon_meshes.run_if(resource_exists_and_changed::<ItemModels>),
+        );
+        app.insert_resource(models_with(sample_nodes()));
+        app.update();
+        let first_change = app.world().resource_ref::<IconMeshes>().last_changed();
+        app.update();
+        let idle_change = app.world().resource_ref::<IconMeshes>().last_changed();
+        assert_eq!(first_change, idle_change);
+
+        app.insert_resource(models_with(sample_nodes()));
+        app.update();
+        let second_change = app.world().resource_ref::<IconMeshes>().last_changed();
+        assert_ne!(second_change, idle_change);
     }
 }

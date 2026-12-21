@@ -646,28 +646,29 @@ mod tests {
         }
     }
 
-    fn press_f1(app: &mut App) {
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.clear();
-        keys.release(KeyCode::F1);
-        keys.press(KeyCode::F1);
-        app.update();
-    }
-
     #[test]
     fn chr_show_001_the_key_f1_hides_the_crosshair_and_shows_it_again() {
         let (mut app, _) = crosshair_app();
-        app.add_plugins(HudVisibilityPlugin)
-            .init_resource::<ButtonInput<KeyCode>>();
+        app.add_plugins((bevy::input::InputPlugin, HudVisibilityPlugin));
         app.world_mut().resource_mut::<GuiTick>().0 = 13;
         app.update();
         let shown_crosshair = drawn(480, 270, Indicator::Hidden);
         assert_eq!(shown(&mut app), shown_crosshair);
 
-        press_f1(&mut app);
+        mcrs_minecraft_gui_fixtures::gui_test_app::press(
+            &mut app,
+            KeyCode::F1,
+            bevy::input::keyboard::Key::F1,
+            None,
+        );
         assert_eq!(shown(&mut app), []);
 
-        press_f1(&mut app);
+        mcrs_minecraft_gui_fixtures::gui_test_app::press(
+            &mut app,
+            KeyCode::F1,
+            bevy::input::keyboard::Key::F1,
+            None,
+        );
         assert_eq!(shown(&mut app), shown_crosshair);
     }
 

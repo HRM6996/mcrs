@@ -34,6 +34,12 @@ pub struct ChatMessage {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugFeedback(pub &'static str);
 
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClearChat;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ChatLogSystems;
+
 impl DebugFeedback {
     #[must_use]
     pub fn text(self) -> Text<Named> {
@@ -252,19 +258,25 @@ pub(crate) fn clear_session_chat(
 pub(crate) fn chat_arrived(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
+    mut clears: MessageReader<ClearChat>,
 ) -> bool {
     let messages = messages.read().count() > 0;
     let feedback = feedback.read().count() > 0;
-    messages || feedback
+    let clears = clears.read().count() > 0;
+    messages || feedback || clears
 }
 
-pub fn log_messages(
+pub(crate) fn log_messages(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
+    mut clears: MessageReader<ClearChat>,
     mut chat: ResMut<Chat>,
     tick: Res<GuiTick>,
 ) {
     let chat = &mut *chat;
+    if clears.read().count() > 0 {
+        chat.log.clear();
+    }
     for message in messages.read() {
         let allowed = match message.origin {
             MessageOrigin::Player => chat.abilities.receive_player_messages,

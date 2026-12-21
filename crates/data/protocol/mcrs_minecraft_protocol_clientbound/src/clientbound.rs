@@ -19,6 +19,7 @@ use mcrs_minecraft_item_stack_wire::WireStack;
 use mcrs_minecraft_menu_key::menu_keys::MenuType;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_particle::ParticleOptions;
+use mcrs_minecraft_protocol::common::ClientboundPayload;
 use mcrs_minecraft_protocol::{Bounded, Result, VarInt, VarLong};
 use mcrs_minecraft_protocol_field::entity::Metadata;
 use mcrs_minecraft_protocol_field::player::*;
@@ -137,6 +138,9 @@ pub struct ClientboundContainerSetSlot {
     pub slot: i16,
     pub item: WireStack,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct ClientboundCustomPayload<'a>(pub ClientboundPayload<'a>);
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct ClientboundDamageEvent {

@@ -17,7 +17,7 @@ use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
-use mcrs_minecraft_gui_scene::DEBUG_MODIFIER;
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys};
 use mcrs_minecraft_gui_screen::ScreenStack;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
@@ -70,23 +70,30 @@ impl Plugin for ClientInputPlugin {
 fn read_movement_keys(
     keys: Res<ButtonInput<KeyCode>>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
+    chord_keys: Option<Res<DebugChordKeys>>,
     mut input: ResMut<MovementInput>,
 ) {
-    input.set_if_neq(pressed(&keys, &cursor));
+    input.set_if_neq(pressed(&keys, &cursor, chord_keys.as_deref()));
 }
 
-fn pressed(keys: &ButtonInput<KeyCode>, cursor: &CursorOptions) -> MovementInput {
+fn pressed(
+    keys: &ButtonInput<KeyCode>,
+    cursor: &CursorOptions,
+    chord_keys: Option<&DebugChordKeys>,
+) -> MovementInput {
     if cursor.grab_mode == CursorGrabMode::None {
         return MovementInput::EMPTY;
     }
+    let active =
+        |key| keys.pressed(key) && !chord_keys.is_some_and(|chords| chords.is_suppressed(key));
     MovementInput {
-        forward: keys.pressed(KeyCode::KeyW),
-        backward: keys.pressed(KeyCode::KeyS),
-        left: keys.pressed(KeyCode::KeyA),
-        right: keys.pressed(KeyCode::KeyD),
-        jump: keys.pressed(KeyCode::Space),
-        shift: keys.pressed(KeyCode::ShiftLeft),
-        sprint: keys.pressed(KeyCode::ControlLeft),
+        forward: active(KeyCode::KeyW),
+        backward: active(KeyCode::KeyS),
+        left: active(KeyCode::KeyA),
+        right: active(KeyCode::KeyD),
+        jump: active(KeyCode::Space),
+        shift: active(KeyCode::ShiftLeft),
+        sprint: active(KeyCode::ControlLeft),
     }
 }
 

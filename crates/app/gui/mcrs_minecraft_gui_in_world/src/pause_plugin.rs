@@ -2,9 +2,11 @@ use crate::pause_overlay::PauseOverlay;
 use crate::pause_screen::{self, PauseScreen};
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
-use bevy::window::{CursorOptions, PrimaryWindow};
+use bevy::window::{CursorOptions, PrimaryWindow, WindowFocused};
+use core::time::Duration;
 use mcrs_minecraft_client_connection::{ClientConnection, LeaveRequest};
 use mcrs_minecraft_client_local_world::LocalServer;
+use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_session::Player;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -29,7 +31,12 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAction;
 use mcrs_minecraft_widget_kernel::WidgetEvent;
 use mcrs_voxel::BlockPos;
 
+const FOCUS_LOSS_GRACE: Duration = Duration::from_millis(500);
+
 pub struct PausePlugin;
+
+#[derive(Resource, Default, PartialEq, Eq)]
+struct FocusLossSince(Option<Duration>);
 
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
@@ -37,6 +44,8 @@ impl Plugin for PausePlugin {
             app.add_plugins(DebugChordPlugin);
         }
         app.add_message::<LeaveRequest>()
+            .add_message::<WindowFocused>()
+            .init_resource::<FocusLossSince>()
             .add_observer(despawn_without_entry::<PauseScreen>)
             .add_observer(despawn_without_entry::<PauseOverlay>)
             .add_systems(
@@ -66,9 +75,17 @@ impl Plugin for PausePlugin {
             )
             .add_systems(
                 Update,
+                track_focus_loss
+                    .run_if(focus_or_options_changed)
+                    .before(open_pause_screen),
+            )
+            .add_systems(
+                Update,
                 open_pause_screen
                     .run_if(
-                        input_just_pressed(KeyCode::Escape).and_then(any_with_component::<Player>),
+                        any_with_component::<Player>.and_then(
+                            input_just_pressed(KeyCode::Escape).or_else(focus_loss_armed),
+                        ),
                     )
                     .after_ignore_deferred(close_top_screen)
                     .before_ignore_deferred(InventoryClickSystems)
@@ -133,16 +150,33 @@ pub(crate) fn follow_pause_overlay(
     }
 }
 
-pub(crate) fn open_pause_screen(
+fn open_pause_screen(
+    keys: Res<ButtonInput<KeyCode>>,
     stack: Res<ScreenStack>,
     mut chord: DebugChord,
     local_server: Option<Res<LocalServer>>,
     player: Query<&SyncedData, With<Player>>,
     connection: Option<Single<&mut ClientConnection>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
+    focus_loss: Res<FocusLossSince>,
+    time: Res<Time<Real>>,
     mut commands: Commands,
 ) {
     if !stack.is_empty() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        if chord.claim() && local_server.is_some() {
+            commands.spawn(PauseOverlay);
+        } else {
+            commands.spawn(PauseScreen);
+        }
+    } else if focus_loss
+        .0
+        .is_some_and(|since| time.elapsed().saturating_sub(since) > FOCUS_LOSS_GRACE)
+    {
+        commands.spawn(PauseScreen);
+    } else {
         return;
     }
     if player.iter().any(SyncedData::is_using_item)
@@ -155,12 +189,36 @@ pub(crate) fn open_pause_screen(
             sequence: VarInt(0),
         });
     }
-    if chord.claim() && local_server.is_some() {
-        commands.spawn(PauseOverlay);
-    } else {
-        commands.spawn(PauseScreen);
-    }
     grab(&mut cursor, CursorGrab::Free);
+}
+
+#[cfg_attr(mcrs_lint, mcrs::event_condition)]
+fn focus_or_options_changed(
+    mut focused: MessageReader<WindowFocused>,
+    options: Option<Res<ClientOptions>>,
+    since: Res<FocusLossSince>,
+) -> bool {
+    let focused = focused.read().count() > 0;
+    let options = options.is_some_and(|options| options.is_changed());
+    focused || options || since.is_added()
+}
+
+fn track_focus_loss(
+    window: Single<&Window, With<PrimaryWindow>>,
+    options: Option<Res<ClientOptions>>,
+    time: Res<Time<Real>>,
+    mut since: ResMut<FocusLossSince>,
+) {
+    let armed = !window.focused
+        && options
+            .as_deref()
+            .is_none_or(|options| options.pause_on_lost_focus);
+    let next = armed.then(|| since.0.unwrap_or(time.elapsed()));
+    since.set_if_neq(FocusLossSince(next));
+}
+
+fn focus_loss_armed(since: Res<FocusLossSince>) -> bool {
+    since.0.is_some()
 }
 
 #[cfg(test)]

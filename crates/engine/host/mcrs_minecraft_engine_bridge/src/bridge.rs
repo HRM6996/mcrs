@@ -58,10 +58,13 @@ use mcrs_minecraft_network::{
 };
 use mcrs_minecraft_network_server::{PingLimits, PlayPings};
 use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_protocol::common::{
+    ClientboundPayload, ClientboundRawPayload, MAX_CLIENTBOUND_PAYLOAD,
+};
 use mcrs_minecraft_protocol::game::ClientboundDisconnect;
-use mcrs_minecraft_protocol::{Encode, Packet, WritePacket, anyhow};
+use mcrs_minecraft_protocol::{Bounded, Encode, Packet, RawBytes, WritePacket, anyhow};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundPing, ClientboundPlayerInfoUpdate,
+    ClientboundCustomPayload, ClientboundPing, ClientboundPlayerInfoUpdate,
 };
 use mcrs_minecraft_protocol_clientbound::player_list::{PlayerListActions, PlayerListEntry};
 use mcrs_minecraft_protocol_translation::Transform;
@@ -676,6 +679,18 @@ fn write_payload<W: WritePacket>(sink: &mut W, data: PacketPayload) -> anyhow::R
         PacketPayload::SetCursorItem(p) => sink.write_packet_fallible(&p),
         PacketPayload::OpenScreen(p) => sink.write_packet_fallible(&p),
         PacketPayload::ContainerClose(p) => sink.write_packet_fallible(&p),
+        PacketPayload::CustomPayload { channel, data } => {
+            if data.len() > MAX_CLIENTBOUND_PAYLOAD {
+                anyhow::bail!("a custom payload exceeded the maximum length");
+            }
+            let raw = RawBytes(data.as_ref());
+            sink.write_packet_fallible(&ClientboundCustomPayload(ClientboundPayload::Raw(
+                ClientboundRawPayload {
+                    channel: channel.as_location(),
+                    data: Bounded(Cow::Borrowed(&raw)),
+                },
+            )))
+        }
     }
 }
 

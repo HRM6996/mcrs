@@ -590,26 +590,30 @@ mod tests {
                 rows.push(text_spans(text, corpus_language(), WHITE));
             });
             let mut app = App::new();
-            app.add_plugins((ChatDrawPlugin, HudVisibilityPlugin))
-                .init_resource::<ButtonInput<KeyCode>>()
-                .init_resource::<Time<Real>>()
-                .init_resource::<GuiPointer>()
-                .init_resource::<ClientLanguage>()
-                .insert_resource(GuiConfig {
-                    scale: 1,
-                    ..GuiConfig::default()
-                })
-                .insert_resource(GuiSize {
-                    width: 400,
-                    height: 240,
-                    scale: 1,
-                    framebuffer: UVec2::new(400, 240),
-                })
-                .insert_resource(GuiTick(1))
-                .insert_resource(chat)
-                .insert_resource(lines);
+            app.add_plugins((
+                bevy::input::InputPlugin,
+                ChatDrawPlugin,
+                HudVisibilityPlugin,
+            ))
+            .init_resource::<Time<Real>>()
+            .init_resource::<GuiPointer>()
+            .init_resource::<ClientLanguage>()
+            .insert_resource(GuiConfig {
+                scale: 1,
+                ..GuiConfig::default()
+            })
+            .insert_resource(GuiSize {
+                width: 400,
+                height: 240,
+                scale: 1,
+                framebuffer: UVec2::new(400, 240),
+            })
+            .insert_resource(GuiTick(1))
+            .insert_resource(chat)
+            .insert_resource(lines);
             app.insert_resource(ATLAS.layout.clone())
                 .insert_resource(corpus_font().clone());
+            app.world_mut().spawn(mcrs_minecraft_client_session::Player);
             let drawn = |app: &mut App| {
                 app.update();
                 let mut layer = app
@@ -617,16 +621,20 @@ mod tests {
                     .query_filtered::<&GuiLayer, With<ChatLayer>>();
                 layer.single(app.world()).unwrap().quads().len()
             };
-            let press_f1 = |app: &mut App| {
-                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-                keys.clear();
-                keys.release(KeyCode::F1);
-                keys.press(KeyCode::F1);
-            };
             assert_ne!(drawn(&mut app), 0, "the line and the overlay show");
-            press_f1(&mut app);
+            mcrs_minecraft_gui_fixtures::gui_test_app::press(
+                &mut app,
+                KeyCode::F1,
+                bevy::input::keyboard::Key::F1,
+                None,
+            );
             assert_eq!(drawn(&mut app), 0, "the hidden HUD hides both");
-            press_f1(&mut app);
+            mcrs_minecraft_gui_fixtures::gui_test_app::press(
+                &mut app,
+                KeyCode::F1,
+                bevy::input::keyboard::Key::F1,
+                None,
+            );
             assert_ne!(drawn(&mut app), 0, "both show again");
         }
 

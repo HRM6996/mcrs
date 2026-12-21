@@ -149,6 +149,7 @@ Worktree and branch: <path>, <branch>. Base commit: <sha>.
 Files: <paths with the line ranges you already know>.
 Read first: <at most two documents, with section names>.
 Sources: <implementer: the specification only, never the reference; a gap is a question to me.>
+Tests: none, unless this brief names the test to write.
 Check: cargo nextest run -p <crate>, once at the end; cargo run -p xtask -- lint when the step changes crates, modules or public items.
 Done when: <the result that someone can observe>.
 Report: commit, files changed, the tail of the check output, open points.

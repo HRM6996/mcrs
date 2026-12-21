@@ -28,6 +28,9 @@ except where this file or `AGENTS.md` says otherwise. `AGENTS.md` wins on a conf
   dependency that needs `std`. A crate under `crates/{base,wire,network,data,rules}` is in
   the no-Bevy check without an edit. A crate elsewhere that must stay free of Bevy goes in
   `NO_BEVY_OUTSIDE_LAYERS` in `xtask/src/checks.rs`.
+- A system function is never `pub` only so that another crate can order against it. Export a
+  `SystemSet` and put the system in it. A public system is a promise that a caller can add it
+  without the plugin, with every resource and message it reads.
 
 ## Types and names
 

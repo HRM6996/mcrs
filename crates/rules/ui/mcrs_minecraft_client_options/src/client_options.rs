@@ -39,6 +39,7 @@ pub struct ClientOptions {
     pub save_unsent_chats: bool,
     pub auto_suggest_commands: bool,
     pub text_background_opacity: f32,
+    pub pause_on_lost_focus: bool,
 }
 
 impl Default for ClientOptions {
@@ -64,6 +65,7 @@ impl Default for ClientOptions {
             save_unsent_chats: false,
             auto_suggest_commands: true,
             text_background_opacity: 0.5,
+            pause_on_lost_focus: true,
         }
     }
 }
@@ -128,6 +130,7 @@ impl ClientOptions {
             save_unsent_chats,
             auto_suggest_commands,
             text_background_opacity,
+            pause_on_lost_focus,
         } = *after;
         let kept = *self;
         take_change(&mut self.fov, before.fov, fov);
@@ -185,6 +188,11 @@ impl ClientOptions {
             &mut self.text_background_opacity,
             before.text_background_opacity,
             text_background_opacity,
+        );
+        take_change(
+            &mut self.pause_on_lost_focus,
+            before.pause_on_lost_focus,
+            pause_on_lost_focus,
         );
         *self != kept
     }
