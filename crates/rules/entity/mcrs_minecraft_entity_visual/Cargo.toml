@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_entity_visual"
-description = "The state of an entity that a client tracks: placement and interpolation, age, head and body yaw, walk, hurt and death, entity data, equipment and pose ticks, the tick state of the server, and the tick that advances them"
+description = "The state of an entity that a client tracks: placement and interpolation, age, head and body yaw, walk, hurt and death, entity data, equipment and pose ticks, and the tick that advances them"
 version.workspace = true
 edition.workspace = true
 

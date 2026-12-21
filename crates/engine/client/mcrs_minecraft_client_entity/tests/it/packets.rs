@@ -14,7 +14,8 @@ use mcrs_minecraft_protocol_field::ByteAngle;
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_client_entity::{EntityDamaged, NetworkEntities};
 use mcrs_minecraft_client_session::{JoinedGame, Player};
-use mcrs_minecraft_entity_visual::{ClientEntity, ServerTicking};
+use mcrs_minecraft_entity_visual::ClientEntity;
+use mcrs_minecraft_server_ticking::ServerTicking;
 
 use crate::{Client, add_entity};
 

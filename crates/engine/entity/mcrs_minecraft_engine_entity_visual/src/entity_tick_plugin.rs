@@ -2,7 +2,8 @@ use core::marker::PhantomData;
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
-use mcrs_minecraft_entity_visual::{ClientEntityTick, ServerTicking};
+use mcrs_minecraft_entity_visual::ClientEntityTick;
+use mcrs_minecraft_server_ticking::ServerTicking;
 
 use crate::tick::tick_entities;
 use crate::ticking_area::TickingArea;

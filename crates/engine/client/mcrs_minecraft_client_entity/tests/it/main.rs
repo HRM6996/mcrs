@@ -14,12 +14,12 @@ use mcrs_minecraft_client_entity::{ClientEntityPlugin, NetworkEntities};
 use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_client_session_fixtures::receive;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_entity_visual::ServerTicking;
 use mcrs_minecraft_entity_visual_frame::{RenderInputs, RenderInputsQuery};
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::{Encode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundAddEntity;
 use mcrs_minecraft_protocol_field::{ByteAngle, LpVec3};
+use mcrs_minecraft_server_ticking::ServerTicking;
 use uuid::Uuid;
 
 pub struct Client {

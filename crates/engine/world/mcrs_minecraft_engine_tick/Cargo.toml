@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 bevy_ecs.workspace = true
+mcrs_minecraft_server_ticking.workspace = true

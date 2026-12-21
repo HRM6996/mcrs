@@ -1,9 +1,10 @@
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Living, Motion, PlayerPoseTicks, ServerTicking, SyncedData, tick_entity,
+    ClientEntity, Living, Motion, PlayerPoseTicks, SyncedData, tick_entity,
 };
 use mcrs_minecraft_motion_state::Age;
+use mcrs_minecraft_server_ticking::ServerTicking;
 use mcrs_voxel::ColumnPos;
 
 use crate::ticking_area::TickingArea;

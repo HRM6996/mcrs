@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_entity_animation::{EntityAnimation, EntityQuery};
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, ServerTicking, SyncedData,
+    ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, SyncedData,
 };
 use mcrs_minecraft_entity_visual_frame::{EntityLight, RenderInputs, RenderInputsQuery};
 use mcrs_minecraft_item_equipment::EquipmentSlot;
@@ -11,6 +11,7 @@ use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_motion_state::Age;
 use mcrs_minecraft_render_controller::{RenderQuery, TextureChoice};
+use mcrs_minecraft_server_ticking::ServerTicking;
 use mcrs_molang::{Value, string_hash};
 use mcrs_molang_vm::ScalarVm;
 
@@ -53,10 +54,6 @@ pub(crate) struct EntityVm(ScalarVm);
 
 const MOVEMENT_MARGIN: f32 = 0.25;
 const NEVER_HURT: f32 = -1.0e9;
-
-pub(crate) fn server_ticks(ticking: Option<Res<ServerTicking>>) -> bool {
-    ticking.is_none_or(|ticking| ticking.runs())
-}
 
 pub(crate) fn advance_clock(mut clock: ResMut<EntityClock>) {
     clock.tick = clock.tick.wrapping_add(1);

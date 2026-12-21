@@ -481,6 +481,7 @@ mcrs_minecraft_scheduled_tick = { path = "crates/data/storage/mcrs_minecraft_sch
 mcrs_minecraft_random_tick = { path = "crates/rules/world/mcrs_minecraft_random_tick" }
 mcrs_minecraft_simulation = { path = "crates/rules/world/mcrs_minecraft_simulation" }
 mcrs_minecraft_simulation_queue = { path = "crates/rules/world/mcrs_minecraft_simulation_queue" }
+mcrs_minecraft_server_ticking = { path = "crates/rules/world/mcrs_minecraft_server_ticking" }
 mcrs_minecraft_client_ticks = { path = "tools/mcrs_minecraft_client_ticks" }
 mcrs_minecraft_fixtures = { path = "crates/wire/core/mcrs_minecraft_fixtures" }
 mcrs_minecraft_mob_fixtures = { path = "tools/fixtures/mcrs_minecraft_mob_fixtures" }

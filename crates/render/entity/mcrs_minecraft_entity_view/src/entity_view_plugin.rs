@@ -1,11 +1,12 @@
 use bevy::prelude::*;
 use mcrs_minecraft_entity_visual::ClientEntityTick;
 use mcrs_minecraft_entity_visual_frame::EntityLightSystems;
+use mcrs_minecraft_server_ticking::{WorldTicks, world_runs};
 
 use crate::figure_view::FigureView;
 use crate::main_world::{
-    EntityClock, EntityVm, advance_clock, assign_slots, frame_clock, release_slot, server_ticks,
-    write_inputs, write_layers, write_ticks,
+    EntityClock, EntityVm, advance_clock, assign_slots, frame_clock, release_slot, write_inputs,
+    write_layers, write_ticks,
 };
 use crate::player_skin::{SkinSlots, assign_skins, release_skin};
 use crate::slot_upload::{EntitySlotSystems, SlotArena};
@@ -26,9 +27,10 @@ impl Plugin for EntityViewPlugin {
             .init_resource::<EntityVm>()
             .init_resource::<SkinSlots>()
             .init_resource::<FigureView>()
+            .configure_sets(FixedUpdate, WorldTicks.run_if(world_runs))
             .add_systems(
                 FixedUpdate,
-                advance_clock.before(ClientEntityTick).run_if(server_ticks),
+                advance_clock.before(ClientEntityTick).in_set(WorldTicks),
             )
             .add_systems(
                 PostUpdate,

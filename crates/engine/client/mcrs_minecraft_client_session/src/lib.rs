@@ -33,7 +33,7 @@ pub use receive_error::ReceiveError;
 pub use registries::{
     ClientRegistriesPlugin, LastConfiguration, LocalCorpus, SessionSet, load_registries,
 };
-pub use server_ticking::{WorldTickPlugin, WorldTicks};
+pub use server_ticking::WorldTickPlugin;
 pub use session::{
     InSession, LevelChunksLoadStarted, SessionEntities, entered_configuration, session_boundary,
 };

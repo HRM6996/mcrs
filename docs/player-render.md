@@ -65,7 +65,7 @@ Each input has one writer for one entity. The renderer reads and never writes.
 | pose, baby, scale, variant, flags | `SyncedData` | `entity_visual` | the packet side, or a host |
 | equipment | `Equipment` | `entity_visual` | the packet side, or a host |
 | light at the eye | `EntityLight` | `entity_visual` | the client, from its columns, for each entity; an application with no column store sets the value |
-| tick rate | `ServerTicking` | `entity_visual` | the packet side, or a host |
+| tick rate | `ServerTicking` | `server_ticking` | the packet side, or a host |
 | arm model | `PlayerModel` | `entity_view` | the client, from the profile; or a host |
 | skin image | `PlayerSkin` | `entity_view` | the client, from the download; or a host |
 | client tick and partial tick | `EntityClock` | `entity_view` | the renderer |

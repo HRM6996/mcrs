@@ -123,6 +123,7 @@ fn a_replay_of_the_scene_ticks_and_turns_the_pig_as_the_record() {
         }
         client.receive(ClientboundTickingStep { steps: VarInt(1) });
         client.tick();
+        client.tick();
         let partial_tick = client.ticking().partial_tick(0.0);
         frames.push(client.inputs(PIG, |inputs| inputs.frame(partial_tick)));
     }

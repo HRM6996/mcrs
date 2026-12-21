@@ -2,16 +2,13 @@ use bevy::prelude::*;
 use mcrs_minecraft_client_connection::ConnectionEnded;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_registries::WorldClockSystems;
-use mcrs_minecraft_entity_visual::ServerTicking;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundTickingState, ClientboundTickingStep,
 };
+use mcrs_minecraft_server_ticking::{ServerTicking, WorldTicks, world_runs};
 
 use crate::registries::SessionSet;
 use crate::session::session_boundary;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct WorldTicks;
 
 pub struct WorldTickPlugin;
 
@@ -47,16 +44,14 @@ fn add_systems(app: &mut App) {
         .add_observer(on_ticking_step);
 }
 
-fn world_runs(ticking: Res<ServerTicking>) -> bool {
-    ticking.runs()
-}
-
 fn decision_pending(ticking: Res<ServerTicking>) -> bool {
-    ticking.decision_pending()
+    ticking.frozen || ticking.steps > 0 || !ticking.runs()
 }
 
 fn decide_world_tick(mut ticking: ResMut<ServerTicking>) {
-    ticking.decide();
+    let mut decided = *ticking;
+    decided.decide();
+    ticking.set_if_neq(decided);
 }
 
 fn reset_server_ticking(mut ticking: ResMut<ServerTicking>) {
@@ -79,7 +74,7 @@ fn on_ticking_step(event: On<Received<ClientboundTickingStep>>, ticking: ResMut<
     if let Some(packet) = event.packet() {
         ticking
             .map_unchanged(|ticking| &mut ticking.steps)
-            .set_if_neq(u32::try_from(packet.steps.0).unwrap_or(0));
+            .set_if_neq(u64::try_from(packet.steps.0).unwrap_or(0));
     }
 }
 

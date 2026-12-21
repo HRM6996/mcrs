@@ -116,8 +116,8 @@ impl TickPace {
             | PaceEdit::Freeze
             | PaceEdit::Unfreeze => true,
         };
-        if self.state.steps != before.steps || matches!(edit, PaceEdit::Step { .. }) {
-            self.announced_steps = Some(self.state.steps);
+        if self.state.steps() != before.steps() || matches!(edit, PaceEdit::Step { .. }) {
+            self.announced_steps = Some(self.state.steps());
         }
     }
 
@@ -150,8 +150,7 @@ impl TickPace {
             }
             None => {}
         }
-        self.state.runs_normally = !self.state.frozen || self.state.steps > 0;
-        self.state.steps = self.state.steps.saturating_sub(1);
+        self.state.ticking.decide();
     }
 
     pub fn end_tick(&mut self, nanos: u64) -> bool {

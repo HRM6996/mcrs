@@ -2,7 +2,7 @@ use bevy_app::{App, FixedUpdate, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
-use mcrs_minecraft_client_session::{SessionSet, WorldTickPlugin, WorldTicks, session_boundary};
+use mcrs_minecraft_client_session::{SessionSet, WorldTickPlugin, session_boundary};
 use mcrs_minecraft_engine_entity_motion::{Body, BodyRequestPlugin, ViewerMotionPlugin};
 use mcrs_minecraft_engine_entity_motion_state::BodySet;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
@@ -10,6 +10,7 @@ use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
 use mcrs_minecraft_engine_entity_visual::EntityTickPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEditPlugin, AttributeEdits};
 use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion};
+use mcrs_minecraft_server_ticking::WorldTicks;
 
 use crate::fuse::burn_fuses;
 use crate::network_entities::{NetworkEntities, clear_network_entities};
