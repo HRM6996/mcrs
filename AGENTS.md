@@ -258,6 +258,10 @@ Do not write tests by default.
   re-implements the formula under test, or repeats another test. A system under
   test is the production system.
 - **Cases that differ only in data are one test over a table.**
+- **A test compares whole values.** A type that a test compares derives
+  `PartialEq`; do not map it to a tuple or compare discriminants.
+- **A test about game data reads the shipped data** through the fixtures, not
+  through a literal that states every field.
 - **Share expensive fixtures** through a `LazyLock`.
 
 ## Agents and context
