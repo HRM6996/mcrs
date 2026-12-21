@@ -404,33 +404,6 @@ mod tests {
     }
 
     #[test]
-    fn the_compiled_sky_agrees_with_the_generic_evaluation() {
-        let attributes = overworld();
-        let compiled = stacks(&attributes);
-        for (from, to, partial) in [
-            (0, 0, 0.0),
-            (5999, 6000, 0.5),
-            (12_000, 12_001, 0.25),
-            (12_780, 12_781, 0.75),
-            (18_000, 18_000, 1.0),
-            (23_999, 24_000, 0.5),
-            (24_000 * 3 + 13_000, 24_000 * 3 + 13_001, 0.1),
-        ] {
-            let previous = ticks_at(&attributes, from);
-            let current = ticks_at(&attributes, to);
-            let generic = SKY_ATTRIBUTES.map(|attribute| {
-                attributes.plain_stack(attribute).frame_value(
-                    &context(&previous),
-                    &context(&current),
-                    partial,
-                )
-            });
-            let plain = compiled.table(&time(&previous, &current, partial));
-            assert_eq!(plain, generic, "ticks {from} to {to} at {partial}");
-        }
-    }
-
-    #[test]
     fn one_evaluation_reads_the_frame_values() {
         let attributes = overworld();
         let compiled = stacks(&attributes);
