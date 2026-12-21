@@ -99,14 +99,13 @@ fn carries(vehicle: Entity, passenger: Entity, riding: &Query<&Riding>) -> bool 
 pub(crate) fn remember_carried_player(
     removed: Entity,
     network_id: i32,
-    vehicles: &Query<&Passengers>,
+    riding: &Query<&Riding>,
     own_player: &Query<Entity, With<LocalPlayer>>,
     remembered: &mut RememberedVehicle,
 ) {
     if let Ok(player) = own_player.single()
-        && vehicles
-            .get(removed)
-            .is_ok_and(|passengers| passengers.iter().any(|passenger| passenger == player))
+        && player != removed
+        && carries(player, removed, riding)
     {
         remembered.remember(network_id);
     }

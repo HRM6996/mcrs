@@ -3,7 +3,7 @@ use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_player::apply_entity_data;
 use mcrs_minecraft_client_session::{InSession, JoinedGame, LocalPlayer};
-use mcrs_minecraft_engine_entity::Passengers;
+use mcrs_minecraft_engine_entity::Riding;
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyWrite};
 use mcrs_minecraft_engine_mob_attributes::{
     AttributeChanged, AttributeEdit, Attributes, spawn_attributes,
@@ -151,7 +151,7 @@ fn on_add_entity(
 fn on_remove_entities(
     event: On<Received<ClientboundRemoveEntities>>,
     mut entities: ResMut<NetworkEntities>,
-    vehicles: Query<&Passengers>,
+    riding: Query<&Riding>,
     own_player: Query<Entity, With<LocalPlayer>>,
     mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
@@ -161,7 +161,7 @@ fn on_remove_entities(
     };
     for id in packet.entity_ids {
         if let Some(entity) = entities.remove(id.0) {
-            remember_carried_player(entity, id.0, &vehicles, &own_player, &mut remembered);
+            remember_carried_player(entity, id.0, &riding, &own_player, &mut remembered);
             commands.entity(entity).despawn();
         }
     }
