@@ -194,13 +194,24 @@ protocol does not change.
 - Key `EntityAssets` and `assign_slots` by client entity identifier through one uniform lookup
   path (no `if vanilla else custom` branch).
 - Vanilla entities resolve via `EntityType -> identifier`; host entities attach their client entity
-  identifier component directly (how the host chooses or replicates that identifier stays outside
-  `mcrs` and leaves the Minecraft protocol unchanged).
+  identifier component directly alongside `Motion`, `Age`, `SyncedData`, and optional `Living` /
+  `Equipment` / properties (how the host chooses or replicates that identifier stays outside `mcrs`
+  and leaves the Minecraft protocol unchanged).
+- Make `ClientEntity` optional (`Option<&ClientEntity>`) across the render-record consumers — not
+  only `assign_slots`, but also `write_ticks`, `write_layers`, `write_inputs`, and
+  `RenderInputsQuery` / `RenderInputs` — so entities without a vanilla `EntityType` populate
+  `TickRecord`, `CullRecord`, `StateRecord`, and `InputRecord` cleanly. When `ClientEntity` is
+  absent, skip `EntityType` variant lookup, treat `on_fire` without vanilla type fire-immunity
+  overrides, and use a fallback eye height; when `ClientEntity` is present, preserve the existing
+  vanilla path unchanged.
 - Migrate or scope `EntityAssets.variants` and `box_size` so custom identifiers work cleanly
   without requiring an `EntityType` entry (baked rest bounds already serve as `box_size`'s
   fallback).
-- When a requested identifier is missing or truncated by `MAX_DEFINITIONS`, log once and skip slot
-  assignment (never silently substitute another model).
+- While `MAX_DEFINITIONS` remains in force in Step 2 (until Step 3 lifts the cap), order vanilla
+  (`minecraft:`) definitions before non-vanilla definitions before applying `MAX_DEFINITIONS` in
+  `EntityLibrary::build`, protecting `minecraft:pig`, `minecraft:frog`, and `minecraft:player`
+  from eviction by custom packs. When a requested identifier is missing or truncated by
+  `MAX_DEFINITIONS`, log once and skip slot assignment (never silently substitute another model).
 
 ### 3. Host input via Bedrock entity properties (`query.property`), not `variable.*`
 
@@ -231,8 +242,11 @@ protocol does not change.
     render controllers read the exact same query value.
   - On the entity, property values live in a dedicated ECS component storing a dense column indexed
     by the load-resolved `PropertySlot` (no string lookup per frame). Bevy's own change detection —
-    or a work queue when few entities change inside a large population — selects which
-    `InputRecord`s upload.
+    or a work queue when few entities change inside a large population — triggers both
+    `write_inputs` (`InputRecord` upload for animation queries) and `write_layers` (`StateRecord`
+    re-evaluation for render controllers selecting textures, geometries, or part visibility from
+    `query.property('ns:name')`), including when no `SyncedData`, `Equipment`, or skin component
+    changed.
 - Reconcile the `InputRecord` size drift in `docs/molang.md` and `docs/entity-render.md` (16 slots /
   96 B vs actual `INPUT_VALUES = 32` / 160 B in `records.rs`) as part of Track A.1, and verify total
   slot headroom across `State` channels, `cpu_queries` (including properties), and script-owned
@@ -370,8 +384,11 @@ this RFD.
    Open question 2.
 3. **Step 2 (after both Step 1 and #1300 merge):** unify resource-pack loading for entity packs,
    remove `EntityPack::repository()` / `build.rs` embed, key `EntityAssets` by client entity
-   identifier, and add Bedrock entity properties (`query.property('ns:name')`) backed by an ECS
-   component with Bevy change detection (or a work queue).
+   identifier (making `ClientEntity` optional across `assign_slots`, `write_ticks`, `write_layers`,
+   `write_inputs`, and `RenderInputsQuery` / `RenderInputs`), order vanilla definitions ahead of
+   custom ones under `MAX_DEFINITIONS`, and add Bedrock entity properties
+   (`query.property('ns:name')`) backed by an ECS component whose change detection (or work queue)
+   triggers both `write_inputs` and `write_layers`.
 4. **Step 3 (after #1109 Steps 3 & 6 + budget measurements):** Track B static-table packing, sparse
    cutout, per-definition sizing (#1234), lifted caps, and the extra-view API.
 
