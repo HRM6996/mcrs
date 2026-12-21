@@ -28,3 +28,19 @@ from this directory.
 
 Run it after CMD-W-E1, with the same `OUT`. The script starts the server again on the world
 that part 5 of CMD-W-E1 saved. `Bot` joins, and its packets are in `OUT/restart.cap`.
+
+## CMD-W-E3
+
+    MINECRAFT_EULA=true BOT_PORT=25877 BOT_SECONDS=80 DATAPACK=$PWD/pack-sky \
+        ../translation-776/run.sh 26.4 commands-sky.txt OUT
+    MINECRAFT_EULA=true BOT_PORT=25878 BOT_SECONDS=80 \
+        ../translation-776/run.sh 26.4 commands-sky.txt OUT2
+
+The data pack `pack-sky` adds the dimension `test:sky` of the type `minecraft:overworld`. The
+second run has no data pack, so its move to `test:sky` fails. `commands-sky.txt` has two parts:
+
+1. The rain starts while `test:sky` has no player. Two seconds later, the bot `Bot` moves to
+   `test:sky`.
+2. `Bot` moves back to the Overworld, and `weather clear 600` runs.
+
+The packets of `Bot` are in `OUT/session.cap` and `OUT2/session.cap`. List them as for CMD-W-E1.

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Starts the vanilla server again on the world that commands.txt left in OUT/server, and joins
-# the bot "Bot" for SECONDS_TO_STAY seconds. The packets are in OUT/restart.cap.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)

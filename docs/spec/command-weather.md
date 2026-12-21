@@ -71,14 +71,16 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: ru
 
 ### CMD-W-003: The weather in each tick
 
-- **Behavior:** in each tick that runs normally, each weather dimension does these steps:
-  1. If the game rule `advance_weather` is true, advance the weather state. While the clear time is
-     more than 0, decrease it by 1, and keep the rain flag and the thunder flag false. After it
-     reaches 0, the cycle of rain and thunder runs again. That cycle is out of scope.
+- **Behavior:** in each tick that runs normally, the server does these steps:
+  1. If the game rule `advance_weather` is true and at least one weather dimension exists, advance
+     the weather state one time. While the clear time is more than 0, decrease it by 1, and keep
+     the rain flag and the thunder flag false. After it reaches 0, the cycle of rain and thunder
+     runs again. That cycle is out of scope.
   2. If `advance_weather` is false, the weather state does not change.
-  3. Move the rain strength by one step toward 1 when the rain flag is true, and toward 0 when it is
-     false. Do the same for the thunder strength with the thunder flag.
-  4. Send the weather packets of the tick (CMD-W-005).
+  3. In each weather dimension, move the rain strength by one step toward 1 when the rain flag is
+     true, and toward 0 when it is false. Do the same for the thunder strength with the thunder
+     flag.
+  4. Each weather dimension sends the weather packets of the tick (CMD-W-005).
 - **Step:** the step adds or subtracts the binary32 value nearest to 0.01. The sum is rounded to
   binary32. Then the step clamps the result to the range from 0 to 1.
 - **Postconditions:**
@@ -91,12 +93,19 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: ru
     (`command-tick.md`, CMD-TICK-010) and of a sprint runs normally, so it does all steps.
   - A dimension that is not a weather dimension never does these steps. Its strengths stay 0
     (CMD-W-004).
+  - Step 3 reads the flags that step 1 of the same tick wrote.
+  - The weather state advances one time in a tick, also when two or more weather dimensions exist
+    (CMD-W-DEV-002). Thus the clear time of `weather clear 600` reaches 0 after 600 ticks that run
+    normally, for each count of weather dimensions.
+  - A weather dimension does steps 3 and 4 also when it holds no player (CMD-W-006).
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic; wire for the values of the
-step, because the packets of CMD-W-005 carry them. Confidence: high. Experiment CMD-W-E1: the
+step, because the packets of CMD-W-005 carry them; deviation for the count of advances in step 1
+(CMD-W-DEV-002). Confidence: high. Experiment CMD-W-E1: the
 rain strength in the events 7 of step 2 is 0.0099999998 after the first step and 1.0 after 101
 steps. Step 5 gives no event 7 while the game is frozen. The step of 30 ticks gives 30 events 7,
 from 0.0099999998 to 0.29999998. The next event 7 comes after `tick unfreeze`.
+Experiment CMD-W-E3 shows the count of advances in the reference.
 
 ### CMD-W-004: The strengths of a new dimension
 
@@ -162,6 +171,49 @@ gives only event 7. In step 3, each tick gives only event 8. In step 4, each tic
 then event 8. The tick with 0.19000068 adds event 2, event 7 and event 8 with that value. Step 5
 repeats step 2 inside the step of 30 ticks.
 
+### CMD-W-006: A weather dimension with no player
+
+- **Inputs:** a weather dimension that holds no player.
+- **Behavior:** the dimension does steps 3 and 4 of CMD-W-003 in each tick that runs normally, as
+  a dimension with players does. No count of ticks without a player, no game rule and no ticket
+  stops these steps.
+- **Postconditions:**
+  - The empty-dimension counter (`block-simulation.md`, SIM-TICK-002) stops only the entities and
+    the block entities of the dimension. It does not stop the steps of CMD-W-003.
+  - A player that arrives in the dimension receives the current strengths of the dimension in
+    the level packets (`dimension-change.md`, DIM-CHG-010). Then it receives the packets of
+    CMD-W-005 from the next tick.
+  - In a tick with no player in the dimension, step 4 sends no packet.
+  - While the server pauses because it has no player (`block-simulation.md`, SIM-TICK-001), no
+    dimension does a dimension tick. The weather state and the strengths of each dimension keep
+    their values. The first tick after the pause continues from these values.
+
+Provenance: `source_suggested_black_box_confirmed` for the steps in a dimension with no player
+(CMD-W-E3); `source_suggested` for the pause, as SIM-TICK-001 states it. Kind: semantic.
+Confidence: high for the steps; medium for the pause.
+
+### CMD-W-007: The dimensions that hold strengths
+
+- **Behavior:**
+  1. When the server loads the world, it creates one dimension for each entry of the registry
+     `minecraft:dimension`. It creates them before its first tick.
+  2. While the server runs, it does not add a dimension and does not remove a dimension. A reload
+     of the data packs does not change the dimensions, because the registry `minecraft:dimension`
+     is not reloadable (`registry.md`, REG-SET-002).
+- **Postconditions:**
+  - CMD-W-004 sets the strengths of each dimension at the load of the world. Thus all weather
+    dimensions start with the same strengths.
+  - Each weather dimension then does the same steps from the same flags in each tick (CMD-W-003,
+    CMD-W-006). Thus between two ticks, all weather dimensions have the same strengths.
+  - The Nether and the End of the vanilla data pack are not weather dimensions. Their strengths
+    stay 0 also while they exist with no player.
+  - A server that adds a weather dimension while it runs sets its strengths with CMD-W-004 at
+    that time. CMD-W-004 then states how long its strengths can differ.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. CMD-W-E3
+shows the equal strengths of a dimension of a data pack. `assets/mcrs/reports/datapack.json`
+gives `stable` false for the registry `minecraft:dimension`.
+
 ---
 
 ## 1. Intentional deviations
@@ -180,6 +232,23 @@ repeats step 2 inside the step of 30 ticks.
 - **Bug reference:** `none`.
 - **Test:** a differential test with a player in another dimension does not compare the events 1,
   2, 7 and 8 that a rain crossing in a different dimension sends.
+
+### CMD-W-DEV-002: One advance of the weather state in each tick
+
+- **Rule:** CMD-W-003, step 1.
+- **Reference:** each weather dimension advances the weather state in its own dimension tick. With
+  `n` weather dimensions, the clear time, the rain time and the thunder time decrease by `n` in
+  each tick. The cycle of rain and thunder also draws its random durations up to `n` times. The
+  vanilla data pack has one weather dimension, so the difference occurs only with a data pack
+  that adds a weather dimension.
+- **Reason:** the server has one weather state. A data pack that adds a dimension must not change
+  the durations of `weather clear`, `weather rain` and `weather thunder`, or the length of the
+  natural weather.
+- **Visible to the client:** yes. With the reference and one added weather dimension, the rain
+  starts about 300 ticks after `weather clear 600` (CMD-W-E3).
+- **Bug reference:** `none`.
+- **Test:** a differential test with two or more weather dimensions does not compare the ticks at
+  which the weather state changes.
 
 ---
 
@@ -215,6 +284,30 @@ in step 4.
 Result: the level packets of the join carry event 1, event 7 with 1.0 and event 8 with 1.0. No
 event 7 or event 8 follows in the next 8 seconds. Thus both strengths are 1 after the load, and
 the strengths before the stop do not come back.
+
+### CMD-W-E3: A weather dimension with no player
+
+1. Run `commands-sky.txt` with the script of `tools/vanilla-server/experiments/translation-776`,
+   and with the data pack `pack-sky`. The data pack adds the dimension `test:sky` of the type
+   `minecraft:overworld`. The bot `Bot` joins in the Overworld and stays there for 20 seconds.
+2. Run `weather rain`. Wait 2 seconds. Move `Bot` to `test:sky`, and wait 3 seconds.
+3. Move `Bot` back to the Overworld. Run `weather clear 600`, and wait 40 seconds.
+4. Do the steps 1 to 3 again without the data pack.
+5. List the `game_event` packets of the bot in each run.
+
+Result with the data pack:
+
+- Before step 2, `test:sky` has no player for more than 400 ticks after the start of the server.
+- In step 2, the bot receives event 1, event 7 with 0.20000002 and event 8 with 0 two times in
+  one tick. One group comes from each weather dimension, because the reference sends them to each
+  player (CMD-W-DEV-001). Thus `test:sky` moves its strength with no player in it.
+- The level packets of `test:sky` carry event 1 and event 7 with 0.42999986. This value is the
+  value of the last event 7 of the Overworld before the move. Then the rise continues from it.
+- In step 3, the rain starts again about 15 seconds after `weather clear 600`: event 1 comes with
+  the rain strength 0.20000002, and the thunder strength rises with the rain strength.
+
+Result without the data pack: in step 3, the rain starts again about 30 seconds after
+`weather clear 600`. Thus the added weather dimension halves the clear time (CMD-W-DEV-002).
 
 ---
 
