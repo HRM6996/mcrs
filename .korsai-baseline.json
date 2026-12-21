@@ -4338,11 +4338,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_worldgen_generator::feature_program::FeatureProgram::survive_rules",
-      "fingerprint": "c47fb3554bded894"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_worldgen_generator::feature_program::biome_climates",
       "fingerprint": "f38da3886534db5d"
     },
@@ -4383,11 +4378,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_worldgen_generator::resolver::Resolver::fluid_tag_mask",
-      "fingerprint": "5589c638f6b28bff"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_worldgen_generator::resolver::Resolver::freezing_biomes",
       "fingerprint": "d9fabee227865041"
     },
@@ -4405,11 +4395,6 @@
       "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_worldgen_generator::resolver::Resolver::tag_mask",
       "fingerprint": "a41a79e1d27bc5ae"
-    },
-    {
-      "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_worldgen_generator::resolver::Resolver::without_survive_rule",
-      "fingerprint": "661ae62fd1148acb"
     },
     {
       "rule": "pub-without-workspace-user",
@@ -7220,11 +7205,6 @@
       "rule": "unwired-code",
       "key": "mcrs_minecraft_numeric::divisor::Divisor<NonZero<usize>>::get",
       "fingerprint": "946288d7ad479ad9"
-    },
-    {
-      "rule": "unwired-code",
-      "key": "mcrs_minecraft_numeric::sorted::SortedVec::extract_if",
-      "fingerprint": "ee6b738f9dfd27d7"
     },
     {
       "rule": "unwired-code",
