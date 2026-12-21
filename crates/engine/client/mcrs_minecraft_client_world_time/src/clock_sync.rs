@@ -8,21 +8,22 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetTime;
 use mcrs_minecraft_resource_id::Id;
 
 pub(crate) fn add_systems(app: &mut App) {
-    app.add_systems(
-        FixedUpdate,
-        (
-            count_game_tick.run_if(resource_exists::<GameTime>),
-            advance_clocks,
+    app.init_resource::<WorldClocks>()
+        .add_systems(
+            FixedUpdate,
+            (
+                count_game_tick.run_if(resource_exists::<GameTime>),
+                advance_clocks,
+            )
+                .in_set(WorldClockSystems),
         )
-            .in_set(WorldClockSystems),
-    )
-    .add_systems(
-        Update,
-        reset_game_time
-            .in_set(SessionSet::Clear)
-            .run_if(session_boundary),
-    )
-    .add_observer(on_set_time);
+        .add_systems(
+            Update,
+            reset_game_time
+                .in_set(SessionSet::Clear)
+                .run_if(session_boundary),
+        )
+        .add_observer(on_set_time);
 }
 
 fn reset_game_time(mut commands: Commands) {
