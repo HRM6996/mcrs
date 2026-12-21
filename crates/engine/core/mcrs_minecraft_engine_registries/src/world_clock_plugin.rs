@@ -1,8 +1,8 @@
-use bevy_app::{App, FixedUpdate, Plugin, PreUpdate};
+use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_registries::CurrentRegistries;
 
-use mcrs_minecraft_environment::{AdvanceTime, WorldClock, WorldClocks};
+use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 
 pub struct WorldClockPlugin;
 
@@ -11,16 +11,10 @@ pub struct WorldClockSystems;
 
 impl Plugin for WorldClockPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<WorldClocks>()
-            .init_resource::<AdvanceTime>()
-            .add_systems(
-                PreUpdate,
-                seed_clocks.run_if(resource_exists_and_changed::<CurrentRegistries>),
-            )
-            .configure_sets(
-                FixedUpdate,
-                WorldClockSystems.run_if(resource_equals(AdvanceTime(true))),
-            );
+        app.init_resource::<WorldClocks>().add_systems(
+            PreUpdate,
+            seed_clocks.run_if(resource_exists_and_changed::<CurrentRegistries>),
+        );
     }
 }
 

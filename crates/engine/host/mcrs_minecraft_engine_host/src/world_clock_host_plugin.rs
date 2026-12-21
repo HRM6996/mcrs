@@ -14,7 +14,8 @@ pub struct WorldClockHostPlugin;
 
 impl Plugin for WorldClockHostPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GameTime>();
+        app.init_resource::<GameTime>()
+            .init_resource::<AdvanceTime>();
         app.add_systems(
             FixedUpdate,
             advance_game_time
@@ -25,6 +26,7 @@ impl Plugin for WorldClockHostPlugin {
             FixedUpdate,
             WorldClockSystems
                 .run_if(tick_runs_normally)
+                .run_if(resource_equals(AdvanceTime(true)))
                 .in_set(GameTickSystems),
         );
         app.add_systems(FixedUpdate, advance_clocks.in_set(WorldClockSystems));

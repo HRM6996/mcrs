@@ -73,11 +73,12 @@ fn on_set_time(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_client_session_fixtures::{clock_time, set_time};
+    use crate::server_ticking::WorldTickPlugin;
+    use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
     use mcrs_minecraft_engine_registries::WorldClockPlugin;
-    use mcrs_minecraft_environment::AdvanceTime;
     use mcrs_minecraft_environment::ClockTime;
     use mcrs_minecraft_environment_key::registry_keys::WorldClock;
+    use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundTickingState;
 
     fn test_app() -> (App, Entity, Id<WorldClock>) {
         let (app, connection) = app_with_clocks(1);
@@ -177,9 +178,18 @@ mod tests {
     #[test]
     fn frozen_ticks_do_not_advance_game_time_or_rewind_clocks() {
         let (mut app, connection, clock) = test_app();
+        app.add_plugins(WorldTickPlugin);
         set_time(&mut app, connection, 500, &[(0, 6000, 0.25, 1.0)]).unwrap();
 
-        app.insert_resource(AdvanceTime(false));
+        receive(
+            &mut app,
+            connection,
+            &ClientboundTickingState {
+                tick_rate: 20.0,
+                frozen: true,
+            },
+        )
+        .unwrap();
         for _ in 0..10 {
             app.world_mut().run_schedule(FixedUpdate);
         }
