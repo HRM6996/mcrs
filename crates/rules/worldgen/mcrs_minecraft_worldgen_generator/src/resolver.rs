@@ -564,6 +564,7 @@ impl<'a> Resolver<'a> {
             solid: self.shape_masks.solid.clone(),
             solid_render: self.flag_mask(BlockStateFlags::IS_SOLID_RENDER),
             sturdy_up: self.flag_mask(BlockStateFlags::IS_COLLISION_SHAPE_FULL_BLOCK),
+            support_up: self.shape_masks.sturdy_face[Direction::Up as usize].clone(),
             center_down: self.shape_masks.center_down.clone(),
             empty_collision: self
                 .state_mask(|state| self.blocks.shape(state.collision_shape).is_empty()),
