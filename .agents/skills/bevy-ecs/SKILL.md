@@ -64,6 +64,10 @@ Run it on every field, component, resource, cache or event, in order.
   per-recipient work is only what differs.
 - **D6. Extract by re-insert.** Keep a version beside the value and copy on a
   version change. A sub-app never advances its own copy of global state.
+- **D7. The time of the last event as the start of a state.** A clock that
+  restarts on each change event of a resource moves when an unrelated field
+  changes. Store the start of the state as `Option<moment>`: set it when the
+  state begins, keep it while the state holds, clear it when the state ends.
 
 ## Dimension sub-apps
 
