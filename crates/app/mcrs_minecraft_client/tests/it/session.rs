@@ -401,7 +401,7 @@ fn the_clock_markers_follow_the_session_set() {
 }
 
 #[test]
-fn a_respawn_resets_weather_only_on_a_dimension_change() {
+fn a_respawn_starts_a_level_only_for_another_dimension_key() {
     let mut app = boot(|app| {
         app.add_plugins(ClientPlayerPlugin);
     });
@@ -442,12 +442,17 @@ fn a_respawn_resets_weather_only_on_a_dimension_change() {
     );
 
     game_event(&mut app, GameEventKind::RainLevelChange(0.8));
-    receive_respawn(&mut app, connection, "minecraft:the_nether", nether);
+    receive_respawn(&mut app, connection, "minecraft:the_nether", overworld);
     assert_eq!(
         weather(&app),
         WeatherLevel {
             rain: 0.8,
             thunder: 0.0,
         }
+    );
+    assert_eq!(
+        app.world().get::<CurrentDimension>(connection),
+        Some(&current("minecraft:the_nether", nether)),
+        "a respawn with the same dimension key keeps the level and its dimension type"
     );
 }

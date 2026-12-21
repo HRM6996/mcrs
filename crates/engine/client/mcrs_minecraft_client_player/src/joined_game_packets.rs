@@ -138,9 +138,13 @@ fn on_respawn(
     match in_session(session, &respawn.player_spawn_info) {
         Ok(()) => {
             let target = CurrentDimension::of(&respawn.player_spawn_info);
-            if current.get(event.entity).ok() != Some(&target) {
-                commands.entity(event.entity).insert(target);
+            if current
+                .get(event.entity)
+                .is_ok_and(|current| current.key == target.key)
+            {
+                return;
             }
+            commands.entity(event.entity).insert(target);
         }
         Err(error) => refuse_packet(
             commands.reborrow(),
