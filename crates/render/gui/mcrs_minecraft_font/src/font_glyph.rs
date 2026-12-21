@@ -116,35 +116,33 @@ mod tests {
             weight: Weight::Regular,
             slant: Slant::Italic,
         };
-        let standard = GlyphImage {
-            source: ImageSource::Missing,
-            left: 0.0,
-            right: 5.0,
-            top: 0.0,
-            bottom: 8.0,
-        };
-        assert_eq!(
-            standard.corners(Vec2::ZERO, italic),
-            [
-                Vec2::new(1.0, 0.0),
-                Vec2::new(6.0, 0.0),
-                Vec2::new(4.0, 8.0),
-                Vec2::new(-1.0, 8.0),
-            ]
-        );
-        let accented = GlyphImage {
-            top: -3.0,
-            bottom: 9.0,
-            ..standard
-        };
-        assert_eq!(
-            accented.corners(Vec2::ZERO, italic),
-            [
-                Vec2::new(1.75, -3.0),
-                Vec2::new(6.75, -3.0),
-                Vec2::new(3.75, 9.0),
-                Vec2::new(-1.25, 9.0),
-            ]
-        );
+        let cases = [
+            (
+                "standard",
+                0.0,
+                8.0,
+                [(1.0, 0.0), (6.0, 0.0), (4.0, 8.0), (-1.0, 8.0)],
+            ),
+            (
+                "accented",
+                -3.0,
+                9.0,
+                [(1.75, -3.0), (6.75, -3.0), (3.75, 9.0), (-1.25, 9.0)],
+            ),
+        ];
+        for (name, top, bottom, corners) in cases {
+            let image = GlyphImage {
+                source: ImageSource::Missing,
+                left: 0.0,
+                right: 5.0,
+                top,
+                bottom,
+            };
+            assert_eq!(
+                image.corners(Vec2::ZERO, italic),
+                corners.map(|(x, y)| Vec2::new(x, y)),
+                "{name}"
+            );
+        }
     }
 }

@@ -122,7 +122,8 @@ impl Font {
     }
 }
 
-pub fn styled(text: &str, mut style: GlyphStyle) -> impl Iterator<Item = (char, GlyphStyle)> + '_ {
+pub fn styled(text: &str, base: GlyphStyle) -> impl Iterator<Item = (char, GlyphStyle)> + '_ {
+    let mut style = base;
     let mut chars = text.chars().peekable();
     std::iter::from_fn(move || {
         loop {
@@ -134,7 +135,8 @@ pub fn styled(text: &str, mut style: GlyphStyle) -> impl Iterator<Item = (char, 
                 match format {
                     Format::Bold => style.weight = Weight::Bold,
                     Format::Italic => style.slant = Slant::Italic,
-                    Format::Reset => style = GlyphStyle::default(),
+                    Format::Color => style = GlyphStyle::default(),
+                    Format::Reset => style = base,
                     Format::Keep => {}
                 }
                 continue;
@@ -147,6 +149,7 @@ pub fn styled(text: &str, mut style: GlyphStyle) -> impl Iterator<Item = (char, 
 enum Format {
     Bold,
     Italic,
+    Color,
     Reset,
     Keep,
 }
@@ -155,7 +158,8 @@ fn formatting(code: char) -> Option<Format> {
     match code.to_ascii_lowercase() {
         'l' => Some(Format::Bold),
         'o' => Some(Format::Italic),
-        '0'..='9' | 'a'..='f' | 'r' => Some(Format::Reset),
+        '0'..='9' | 'a'..='f' => Some(Format::Color),
+        'r' => Some(Format::Reset),
         'k' | 'm' | 'n' => Some(Format::Keep),
         _ => None,
     }
@@ -243,20 +247,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn styled_tracks_italic_with_bold_and_reset_codes() {
+    fn styled_tracks_italic_with_bold_colour_and_reset_codes() {
         let style = |weight, slant| GlyphStyle { weight, slant };
-        let parsed: Vec<_> = styled("§oA§lB§nC§cD§OE§rF", GlyphStyle::default()).collect();
-        assert_eq!(
-            parsed,
-            [
-                ('A', style(Weight::Regular, Slant::Italic)),
-                ('B', style(Weight::Bold, Slant::Italic)),
-                ('C', style(Weight::Bold, Slant::Italic)),
-                ('D', style(Weight::Regular, Slant::Upright)),
-                ('E', style(Weight::Regular, Slant::Italic)),
-                ('F', style(Weight::Regular, Slant::Upright)),
-            ]
-        );
+        let upright = GlyphStyle::default();
+        let italic = style(Weight::Regular, Slant::Italic);
+        let cases: [(GlyphStyle, &str, &[(char, GlyphStyle)]); 2] = [
+            (
+                upright,
+                "§oA§lB§nC§cD§OE§rF",
+                &[
+                    ('A', italic),
+                    ('B', style(Weight::Bold, Slant::Italic)),
+                    ('C', style(Weight::Bold, Slant::Italic)),
+                    ('D', upright),
+                    ('E', italic),
+                    ('F', upright),
+                ],
+            ),
+            (
+                italic,
+                "A§lB§cC§rD",
+                &[
+                    ('A', italic),
+                    ('B', style(Weight::Bold, Slant::Italic)),
+                    ('C', upright),
+                    ('D', italic),
+                ],
+            ),
+        ];
+        for (base, text, expected) in cases {
+            let parsed: Vec<_> = styled(text, base).collect();
+            assert_eq!(parsed, expected, "{text}");
+        }
         let font = Font::default();
         assert_eq!(
             font.exact_str_width("§oHello"),

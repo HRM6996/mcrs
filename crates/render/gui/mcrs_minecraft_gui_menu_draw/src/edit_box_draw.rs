@@ -21,7 +21,7 @@ const UNDERSCORE: &str = "_";
 pub struct EditBoxRun {
     pub range: Range<usize>,
     pub color: u32,
-    pub style: GlyphStyle,
+    pub slant: Slant,
 }
 
 impl EditBoxRun {
@@ -30,14 +30,16 @@ impl EditBoxRun {
         Self {
             range,
             color,
-            style: GlyphStyle::default(),
+            slant: Slant::Upright,
         }
     }
 
     #[must_use]
-    pub fn italic(mut self) -> Self {
-        self.style.slant = Slant::Italic;
-        self
+    pub fn italic(self) -> Self {
+        Self {
+            slant: Slant::Italic,
+            ..self
+        }
     }
 }
 
@@ -107,7 +109,7 @@ pub fn draw_edit_box_part(
             color,
         } => draw_runs(font, at, text, start, color, runs, out),
         EditBoxPart::Suggestion { at, text, color } => {
-            draw_run(font, at, text, color, GlyphStyle::default(), out);
+            draw_run(font, at, text, color, Slant::Upright, out);
         }
         EditBoxPart::Hint { at, hint } => draw_text(font, at.ivec2(), hint, Shadow::Drawn, out),
         EditBoxPart::Selection { rect, invert } => out.push(GuiQuad::Highlight {
@@ -119,7 +121,7 @@ pub fn draw_edit_box_part(
             color,
         }),
         EditBoxPart::CaretUnderscore { at, color } => {
-            draw_run(font, at, UNDERSCORE, color, GlyphStyle::default(), out);
+            draw_run(font, at, UNDERSCORE, color, Slant::Upright, out);
         }
         _ => {}
     }
@@ -135,7 +137,7 @@ fn draw_runs(
     out: &mut impl QuadSink,
 ) {
     if runs.is_empty() {
-        draw_run(font, at, text, color, GlyphStyle::default(), out);
+        draw_run(font, at, text, color, Slant::Upright, out);
         return;
     }
     let end = start.saturating_add(text.len());
@@ -152,7 +154,7 @@ fn draw_runs(
             GuiPoint::new(x, at.y),
             part,
             run.color,
-            run.style,
+            run.slant,
             out,
         );
     }
@@ -163,7 +165,7 @@ fn draw_run(
     at: GuiPoint,
     text: &str,
     color: u32,
-    style: GlyphStyle,
+    slant: Slant,
     out: &mut impl QuadSink,
 ) {
     draw_str(
@@ -171,7 +173,10 @@ fn draw_run(
         at.ivec2().as_vec2(),
         text,
         color,
-        style,
+        GlyphStyle {
+            slant,
+            ..GlyphStyle::default()
+        },
         Shadow::Drawn,
         out,
     );
@@ -184,50 +189,59 @@ mod tests {
 
     #[test]
     fn runs_split_the_visible_text_and_clip_to_it() {
+        use Slant::{Italic, Upright};
         let font = corpus_font();
-        let italic = GlyphStyle {
-            slant: Slant::Italic,
-            ..GlyphStyle::default()
-        };
-        let upright = GlyphStyle::default();
         let cases = [
             (
                 "no runs",
                 "hello",
                 0,
                 vec![],
-                vec![(0, "hello", 7, upright)],
+                vec![(10, "hello", 7, Upright)],
             ),
             (
                 "two runs",
                 "hello world",
                 0,
                 vec![EditBoxRun::new(0..5, 1), EditBoxRun::new(5..11, 2)],
-                vec![(0, "hello", 1, upright), (5, " world", 2, upright)],
+                vec![(10, "hello", 1, Upright), (34, " world", 2, Upright)],
             ),
             (
                 "a gap draws nothing",
                 "hello world",
                 0,
                 vec![EditBoxRun::new(6..11, 2)],
-                vec![(6, "world", 2, upright)],
+                vec![(38, "world", 2, Upright)],
             ),
             (
-                "runs clip to the visible part and keep their style",
+                "runs clip to the start of the view and keep their slant",
                 "world",
                 6,
                 vec![EditBoxRun::new(0..8, 1).italic(), EditBoxRun::new(8..11, 2)],
-                vec![(0, "wo", 1, italic), (2, "rld", 2, upright)],
+                vec![(10, "wo", 1, Italic), (22, "rld", 2, Upright)],
+            ),
+            (
+                "runs clip to the end of the view",
+                "wor",
+                6,
+                vec![EditBoxRun::new(6..11, 1)],
+                vec![(10, "wor", 1, Upright)],
             ),
         ];
-        let at = GuiPoint::new(10, 20);
         for (name, text, start, runs, expected) in cases {
             let mut drawn = Vec::new();
-            draw_runs(font, at, text, start, 7, &runs, &mut drawn);
+            draw_runs(
+                font,
+                GuiPoint::new(10, 20),
+                text,
+                start,
+                7,
+                &runs,
+                &mut drawn,
+            );
             let mut want = Vec::new();
-            for (offset, piece, color, style) in expected {
-                let x = at.x + font.str_width(&text[..offset]);
-                draw_run(font, GuiPoint::new(x, at.y), piece, color, style, &mut want);
+            for (x, piece, color, slant) in expected {
+                draw_run(font, GuiPoint::new(x, 20), piece, color, slant, &mut want);
             }
             assert_eq!(drawn, want, "{name}");
         }
