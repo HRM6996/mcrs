@@ -10,8 +10,8 @@ mod probes;
 mod session;
 
 pub use bridge::{
-    MAX_HELD_SERVERBOUND, OutboundFlush, PendingConnections, attach_outbound_queue, bridge_inbound,
-    bridge_inbound_to_channel, bridge_outbound, bridge_player_attach, dispatch_encode,
+    MAX_HELD_SERVERBOUND, OutboundFlush, PendingConnections, attach_outbound_queue, attach_players,
+    bridge_inbound, bridge_inbound_to_channel, bridge_outbound, dispatch_encode,
     forward_pending_inbound, run_pending_flush,
 };
 pub use bridge_plugin::BridgePlugin;

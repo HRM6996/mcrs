@@ -53,7 +53,6 @@ impl Plugin for BridgePlugin {
             Update,
             (
                 bridge::bridge_inbound_to_channel.run_if(messages_pending::<InboundPlayerPacket>),
-                bridge::bridge_player_attach.run_if(messages_pending::<OutboundPlayerAttached>),
                 bridge::forward_pending_inbound.run_if(bridge::inbound_held),
                 online_count::send_online_count
                     .run_if(

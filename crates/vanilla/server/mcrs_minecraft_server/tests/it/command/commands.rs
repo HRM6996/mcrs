@@ -16,7 +16,7 @@ use mcrs_minecraft_command_tree::CommandNodeKind;
 use mcrs_minecraft_core::LookAnchor;
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_entity::Transform;
-use mcrs_minecraft_engine_session::PlayerSession;
+use mcrs_minecraft_engine_session::{PlayerSession, SessionAnchors};
 use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_item::{ItemHoverMap, Text};
@@ -53,6 +53,13 @@ use mcrs_minecraft_text::{IntoText, TextContent, TranslateArg};
 
 use crate::host_app::{self, PlayServer};
 use crate::support::chats;
+use mcrs_minecraft_engine_bridge::{
+    OutboundQueue, PendingConnections, QueuedPacket, SessionConnection, bridge_outbound,
+};
+use mcrs_minecraft_engine_connection::BridgeTelemetry;
+use mcrs_minecraft_engine_edge::{Answers, deliver_answers};
+use mcrs_minecraft_engine_server::runner::between_ticks;
+use mcrs_minecraft_protocol::ConnectionState;
 
 #[derive(Clone, Copy)]
 struct Echo {
@@ -824,6 +831,90 @@ fn with_no_weather_dimension_the_weather_command_writes_a_state_that_does_not_ad
             ..Weather::default()
         }
     );
+}
+
+fn bridged_tick(server: &mut PlayServer) -> f32 {
+    server.app.update();
+    let rain = server.app.world().resource::<Weather>().level.rain;
+    between_ticks(&mut server.app);
+    deliver_answers(server.app.world_mut(), Answers::All);
+    server
+        .app
+        .world_mut()
+        .run_system_cached(bridge_outbound)
+        .unwrap();
+    rain
+}
+
+#[test]
+fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(Weather {
+        raining: true,
+        ..Weather::default()
+    });
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    app.init_resource::<BridgeTelemetry>();
+    app.init_resource::<PendingConnections>();
+    app.init_resource::<SessionAnchors>();
+    let mut server = PlayServer::start_in(
+        app,
+        &[("minecraft:overworld", "minecraft:overworld")],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    server.app.world_mut().resource_mut::<Weather>().level.rain = 0.5;
+    bridged_tick(&mut server);
+
+    let dim = server.dim;
+    let anchor = server.admit(dim, OPERATOR, "Op");
+    let connection = server
+        .app
+        .world()
+        .get::<SessionConnection>(anchor)
+        .unwrap()
+        .entity();
+    server
+        .app
+        .world_mut()
+        .entity_mut(connection)
+        .insert((OutboundQueue::default(), ConnectionState::Game));
+    let rains: Vec<f32> = (0..10).map(|_| bridged_tick(&mut server)).collect();
+
+    let received: Vec<PacketPayload> = server
+        .app
+        .world_mut()
+        .get_mut::<OutboundQueue>(connection)
+        .unwrap()
+        .drain()
+        .filter_map(|packet| match packet {
+            QueuedPacket::Payload(payload) => Some(payload),
+            _ => None,
+        })
+        .collect();
+    let login = received
+        .iter()
+        .position(|payload| matches!(payload, PacketPayload::PlayerLogin(_)))
+        .expect("a login is sent");
+    let rain_events = |payloads: &[PacketPayload]| -> Vec<f32> {
+        payloads
+            .iter()
+            .filter_map(|payload| match payload {
+                PacketPayload::GameEvent(ClientboundGameEvent {
+                    game_event: GameEventKind::RainLevelChange(rain),
+                }) => Some(*rain),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(rain_events(&received[..login]), Vec::<f32>::new());
+    let after_login = rain_events(&received[login..]);
+    let first = rains
+        .iter()
+        .position(|&rain| Some(&rain) == after_login.first())
+        .expect("the level packets carry a rain strength of a tick");
+    assert_eq!(after_login, rains[first..]);
 }
 
 #[test]

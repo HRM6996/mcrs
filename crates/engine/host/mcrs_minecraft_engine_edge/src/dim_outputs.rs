@@ -7,7 +7,7 @@ use crate::column_views::DimColumns;
 use crate::departure_routing;
 use crate::muxer_link::{self, Answers};
 use crate::packet_delivery;
-use mcrs_minecraft_engine_bridge::{Departing, DimInputs};
+use mcrs_minecraft_engine_bridge::{Departing, DimInputs, attach_players};
 use mcrs_minecraft_engine_channel::{ClientOutput, DimDelivered, ToDim};
 use mcrs_minecraft_engine_player_flow::OrderedPlayer;
 use mcrs_minecraft_engine_shared::OutboundPlayerAttached;
@@ -74,6 +74,7 @@ pub fn receive_dim_outputs(world: &mut World) {
             && let Some(mut messages) = world.get_resource_mut::<Messages<OutboundPlayerAttached>>()
         {
             messages.write_batch(attached);
+            attach_players(world);
         }
         muxer_link::publish(world, dim, tiles);
         for departure in departures {

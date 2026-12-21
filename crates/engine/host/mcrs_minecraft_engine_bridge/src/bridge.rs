@@ -195,7 +195,7 @@ fn resolve_recipients(
         }
         PacketTarget::AllInDim(dim_entity) => {
             for (_, placement, connection) in sessions {
-                if placement.place().dim() == Some(*dim_entity) && in_play(connection) {
+                if placement.place().attached() == Some(*dim_entity) && in_play(connection) {
                     add(connection);
                 }
             }
@@ -736,7 +736,18 @@ fn route_serverbound(
     true
 }
 
-pub fn bridge_player_attach(
+pub fn attach_players(world: &mut World) {
+    if world.contains_resource::<PendingConnections>()
+        && let Err(error) = world.run_system_cached(bridge_outbound)
+    {
+        warn!("the outbound packets before an attach were not bridged: {error}");
+    }
+    if let Err(error) = world.run_system_cached(bridge_player_attach) {
+        warn!("the joined players were not attached: {error}");
+    }
+}
+
+pub(crate) fn bridge_player_attach(
     mut attach_msgs: ResMut<Messages<OutboundPlayerAttached>>,
     anchors: Res<SessionAnchors>,
     mut placements: Query<&mut SessionPlacement>,

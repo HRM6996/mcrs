@@ -7,9 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, Vec2};
 use bevy_state::prelude::NextState;
 use mcrs_minecraft_assets::AppState;
-use mcrs_minecraft_engine_bridge::{
-    DimInputs, HostAnchorRef, bridge_inbound_to_channel, bridge_player_attach,
-};
+use mcrs_minecraft_engine_bridge::{DimInputs, HostAnchorRef, bridge_inbound_to_channel};
 use mcrs_minecraft_engine_cells::{DimCells, DimSubAppHandle, TickDimensions, TickDimensionsSet};
 use mcrs_minecraft_engine_channel::{RoutedInput, ToDim};
 use mcrs_minecraft_engine_dimension::{DimSpawnQueue, DimSpawnRequest};
@@ -37,7 +35,7 @@ fn build_host_app() -> App {
     app.init_resource::<PlayerSessionCounter>();
     app.init_resource::<mcrs_minecraft_engine_session::SessionAnchors>();
     app.add_message::<InboundPlayerSpawn>();
-    app.add_systems(Update, (bridge_inbound_to_channel, bridge_player_attach));
+    app.add_systems(Update, bridge_inbound_to_channel);
     app.init_resource::<RoutedControl>();
     app.add_systems(
         TickDimensions,
