@@ -10,6 +10,7 @@ use mcrs_minecraft_client_player::ClientPlayerPlugin;
 use mcrs_minecraft_client_session::{CurrentDimension, LocalPlayer};
 use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
+use mcrs_minecraft_client_world_time::WorldTimePlugin;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
@@ -44,6 +45,7 @@ fn play_app() -> App {
     boot(|app| {
         app.add_plugins((
             ColumnCachePlugin::default(),
+            WorldTimePlugin,
             SkyPlugin {
                 ready: VanillaAssets::Ready,
             },
@@ -87,10 +89,11 @@ fn dimension_type(app: &App, name: &str) -> Id<DimensionType> {
 }
 
 fn current(name: &str, dimension_type: Id<DimensionType>) -> CurrentDimension {
+    let sent = PlayerSpawnInfo::new(dimension_type, name.parse().unwrap(), GameMode::Survival);
     CurrentDimension {
-        key: name.parse().unwrap(),
+        key: sent.dimension,
         dimension_type,
-        is_flat: false,
+        is_flat: sent.is_flat,
     }
 }
 
@@ -511,7 +514,11 @@ fn a_respawn_resets_the_underwater_vision_timer() {
     let mut app = boot(|app| {
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Time<Fixed>>()
-            .add_plugins((ColumnCachePlugin::default(), CameraPlugin));
+            .add_plugins((
+                ColumnCachePlugin::default(),
+                ClientPlayerPlugin,
+                CameraPlugin,
+            ));
     });
     let connection = app.world_mut().spawn(ConnectionState::Game).id();
     receive_registries(&mut app, connection, |_| {});
@@ -560,7 +567,7 @@ fn a_respawn_resets_the_underwater_vision_timer() {
 #[test]
 fn a_respawn_starts_a_level_only_for_another_dimension_key() {
     let mut app = boot(|app| {
-        app.add_plugins(ClientPlayerPlugin);
+        app.add_plugins((ClientPlayerPlugin, WorldTimePlugin));
     });
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
     receive_registries(&mut app, connection, |_| {});
