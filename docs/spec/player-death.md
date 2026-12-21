@@ -886,7 +886,7 @@ the packets that other players receive.
 | 5 | `set_experience` | the experience progress, the total experience and the level, as PLD-RST-003 states them |
 | 6 | `update_mob_effect` | none, because the respawned player has no effect |
 | 7 | `post_effects` | the post effects of the player |
-| 8 | the packets of DIM-CHG-003 steps 8 to 14 | the border, the time, the world spawn again, the rain events, event 13 of `game_event`, the ticking state and the ticking step |
+| 8 | the level packets of DIM-CHG-010 | for the respawn dimension: the border, the time, the world spawn again, the rain events, event 13 of `game_event`, the ticking state and the ticking step. The server sends them also when the respawn dimension is the dimension of the death |
 | 9 | `entity_event` and `commands` | the permission level of the player, as DIM-CHG-003 steps 3 and 4 |
 | 10 | `container_set_content` | the inventory menu with the carried item, as PLD-RST-003 states it |
 | 11 | `sound` | `block.respawn_anchor.deplete` (PLD-NET-003), only in that case |

@@ -148,9 +148,9 @@ has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
   2. The client then ticks each client entity one time (CENTS-TICK-001).
   3. When the client draws a frame, `pt` is the part of the current tick interval that has
      passed.
-  4. When the tick rate of the server freezes the world (CENTS-TIME-003), the frame uses
-     `pt` = 1 for each entity that is not a player. Thus the frame shows the current values of
-     that entity. A step of the tick rate does not change this rule.
+  4. When the world does not run normally (CENTS-TIME-003), the frame uses `pt` = 1 for each
+     entity that does not tick (CENTS-TIME-003, item 3). Thus the frame shows the current values
+     of that entity. During a step, the world runs normally, and this item does not apply.
 - **Postconditions:** each value that a frame reads is a function of the previous value, the
   current value and `pt` (CENTS-FRAME-001).
 
@@ -177,17 +177,22 @@ The wing animation of a new bat starts from the same phase each time.
 - **Behavior:**
   1. `minecraft:ticking_state` is an `f32` tick rate, then a Boolean `frozen`.
   2. `minecraft:ticking_step` is a `VarInt` count of steps.
-  3. While the world is frozen, an entity that is not a player does not tick.
+  3. The world runs normally in a client tick when it is not frozen, or when a step remains
+     (`client-weather-time.md`, CWT-TIM-004). In a tick in which the world does not run
+     normally, an entity ticks only when it is a player, or when a player rides it directly or
+     through other passengers. The same decision gates the level time and the clocks.
   4. A count of steps lets the client run that number of ticks for all entities while the world
-     is frozen. A new count replaces the count that remains.
+     is frozen. A new count replaces the count that remains. Singleplayer pause does not use a
+     step.
   5. The tick speed `s` of CENTS-INTERP-002 is the tick rate divided by 20 when the tick rate
      is more than 20. Otherwise, `s` is 1.
 - **Postconditions:** in `pig_walk`, each step of 1 tick gives one row of
   `pig_walk.entity_ticks.json`.
 
 Provenance: `source_suggested_black_box_confirmed`, artefacts `pig_walk.packets.json` and
-`pig_walk.entity_ticks.json` (section 0.2). Kind: wire for items 1 and 2, semantic for the rest.
-Confidence: high.
+`pig_walk.entity_ticks.json` (section 0.2). `source_suggested` for the player and passenger
+exception of item 3 and for the pause in item 4. Kind: wire for items 1 and 2, semantic for the
+rest. Confidence: high.
 
 ---
 

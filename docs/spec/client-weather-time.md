@@ -18,7 +18,9 @@ This document states how the client stores, updates, interpolates, and resets we
 - **Previous thunder level** (`prev_thunder`) and **thunder level** (`curr_thunder`): two binary32 values in `[0, 1]` stored on the client level.
 - **Rain strength** (`R`): the interpolated rain value for a partial tick `pt` (CWT-INT-001).
 - **Thunder strength** (`T`): the interpolated effective thunder value for a partial tick `pt`, multiplied by `R` (CWT-INT-001).
-- **Normal tick**: a client world tick that runs when the tick rate is not frozen and singleplayer pause is not active.
+- **Tick rate state**: the tick rate, the frozen flag, and the steps that remain, which the client receives in `ticking_state` and `ticking_step` (`client-entities.md`, CENTS-TIME-003).
+- **Runs normally**: the decision of one client tick that the world runs. The world runs normally when the frozen flag is false, or when a step remains (CWT-TIM-004).
+- **Normal tick**: a client tick without singleplayer pause in which the world runs normally.
 - **Singleplayer pause**: the pause state active when the client hosts an unpublished integrated server and a pausing GUI screen is open.
 - **Play session**: the lifetime of a client connection in the play phase, from `finish_configuration` until `start_configuration` or disconnect.
 - `lerp(t, a, b)`: `a + t · (b − a)` in IEEE 754 binary32 arithmetic.
@@ -57,7 +59,8 @@ Out of scope, one line for each:
 - `docs/spec/command-time.md` (CMD-TIME-009 for the `set_time` packet layout).
 - `docs/spec/command-weather.md` (CMD-W-003 for server-side weather stepping).
 - `docs/spec/environment-attributes.md` (ENVA-CLK-001 to ENVA-CLK-003, ENVA-LAYER-005, ENVA-LAYER-007, ENVA-TL-005).
-- `docs/spec/dimension-change.md` (order of packets on dimension change).
+- `docs/spec/dimension-change.md` (DIM-CHG-003 for the order of packets on dimension change; DIM-CHG-010 for the level packets on join, dimension change, and respawn).
+- `docs/spec/client-entities.md` (CENTS-TIME-003 for the tick rate packets and the entity ticks).
 
 ---
 
@@ -180,22 +183,26 @@ Provenance: `source_suggested_black_box_confirmed` (`environment-attributes.md`,
 - **Postconditions:**
   - Clocks that were not yet read and did not yet appear in `set_time` are not in the clock table. When first read, they start with `total_ticks = 0`, `partial_tick = 0.0`, and `rate = 1.0`.
   - With `rate = 0.0` and `partial_tick = 0.7`, the clock keeps `partial_tick = 0.7` and the same `total_ticks` across any number of ticks.
-  - Note (mcrs implementation): the shared `WorldClockPlugin` single-tick advance uses `ClockTime::advance()` (`f32`) for pinned server parity, while multi-tick catch-up in `set_time` uses `f64`.
 
 Provenance: `source_suggested_black_box_confirmed` (`environment-attributes.md`, ENVA-CLK-001 and ENVA-CLK-002; live 26.4 proxy run, 2026-12-20: `rate=0.0` held `sky_top (122.3, 102.7, 118.0)`, `rate=1.0` darkened to `(119.1, 96.2, 110.2)`, `rate=0.25` darkened ~1/4 to `(121.6, 101.1, 116.0)`, `rate=-1.0` brightened symmetrically to `(125.2, 109.6, 126.9)`). Kind: semantic. Confidence: high. Experiment: CWT-EXP-05.
 
-### CWT-TIM-004: Singleplayer pause and frozen tick rate
+### CWT-TIM-004: Singleplayer pause, frozen tick rate, and steps
 
-- **Observer:** a player: whether sky time advances while paused or frozen.
+- **Observer:** a player: whether the sky time and the entities advance while paused, frozen, or during a step.
 - **Behavior:**
-  1. When singleplayer pause is active, the client must not run client world ticks. Level game time and clocks must not advance.
-  2. When singleplayer pause becomes active, the client saves the current tick residual. While paused, the frame partial tick equals that saved residual.
-  3. When singleplayer pause ends, the client restores that saved residual before tick accumulation resumes.
-  4. When the tick rate is frozen, the client must not run the level time advance step. Level game time and clocks must not advance.
-  5. While the tick rate is frozen and the caller does not ignore frozen state, the frame partial tick is `1.0`.
-- **Edge cases:** in multiplayer play (or on a published integrated server), an open escape menu does not activate singleplayer pause. Time continues to advance unless the server freezes the tick rate.
+  1. A new play session starts with the tick rate state `20.0`, frozen flag `false`, and `0` steps that remain.
+  2. At the start of each client tick without singleplayer pause, the client makes the decision "runs normally" one time. Then, if a step remains, the client decreases the steps that remain by `1`.
+  3. One decision gates the level time advance (CWT-TIM-003, step 1) and the entity ticks (`client-entities.md`, CENTS-TIME-003). Thus a step of `n` ticks advances the game time, the clocks, and the entities by `n` ticks each.
+  4. In a client tick in which the world does not run normally, level game time and clocks must not advance.
+  5. When singleplayer pause is active, the client must not run client world ticks. The client does not make the decision of step 2, and the steps that remain do not decrease. Level game time, clocks, and entities must not advance.
+  6. When singleplayer pause becomes active, the client saves the current tick residual. While paused, the frame partial tick equals that saved residual.
+  7. When singleplayer pause ends, the client restores that saved residual before tick accumulation resumes.
+  8. While the world does not run normally and the caller does not ignore frozen state, the frame partial tick is `1.0`. This rule has priority over step 6. During a step, the world runs normally, and the frame partial tick is the tick residual.
+- **Edge cases:**
+  - In multiplayer play (or on a published integrated server), an open escape menu does not activate singleplayer pause. Time continues to advance unless the server freezes the tick rate.
+  - The server sends `ticking_state` and `ticking_step` in the level packets after each `respawn` (`dimension-change.md`, DIM-CHG-010). Thus the tick rate state between `respawn` and these packets has no observer. Whether a `respawn` resets the tick rate state is unspecified.
 
-Provenance: `source_suggested_black_box_confirmed` for `/tick freeze` (live 26.4 run, 2026-12-20: dusk `sky_top (121.0, 100.1, 114.8)` unchanged over 60 ticks) and singleplayer Escape pause (live 26.4 run, `wave2-weather-rem-26-4.txt`, 2026-12-20: `03_sp_paused_t0` `sky_top=(65.70,78.60,102.60)` and `04_sp_paused_t5` `sky_top=(65.70,78.60,102.60)` unchanged over 5 s, then `05_sp_unpaused_t5` advanced to `(61.60,73.60,95.90)`). `source_suggested` for the exact saved/restored partial-tick residual value itself (not directly observable from static sky RGB). Kind: semantic. Confidence: high. Experiment: CWT-EXP-06.
+Provenance: `source_suggested_black_box_confirmed` for `/tick freeze` (live 26.4 run, 2026-12-20: dusk sky unchanged over 60 ticks) and singleplayer Escape pause (live 26.4 run, 2026-12-20: sky unchanged over 5 s while paused, then advanced after unpause). `source_suggested` for steps 1 to 3, for the steps that remain during pause, for the partial tick during a step, and for the exact saved and restored residual. Kind: semantic; unspecified for the reset on `respawn`. Confidence: high. Experiment: CWT-EXP-06.
 
 ---
 
@@ -234,7 +241,7 @@ Provenance: `source_suggested_black_box_confirmed` (live 26.4 proxy run, 2026-12
   2. The derived boolean `is_raining` is `true` if and only if the dimension is a weather dimension and `rain_strength(1.0) > 0.2`.
   3. The derived boolean `is_thundering` is `true` if and only if the dimension is a weather dimension and `thunder_strength(1.0) > 0.9`.
   4. The weather layer of environment attributes (`environment-attributes.md`, ENVA-LAYER-005) applies only in a weather dimension.
-  5. In a non-weather dimension, the client does not clear `prev_rain`, `curr_rain`, `prev_thunder`, or `curr_thunder` on receipt of `game_event`. It retains them in storage (`WeatherLevel` retains stored values), and `rain_strength(pt)` and `thunder_strength(pt)` still return the stored values. In mcrs, `SkyFrame.weather` gates sky and fog weather effects on `can_have_weather()`.
+  5. In a non-weather dimension, the client does not clear `prev_rain`, `curr_rain`, `prev_thunder`, or `curr_thunder` on receipt of `game_event`. It keeps the stored values, and `rain_strength(pt)` and `thunder_strength(pt)` still return them. The sky and fog weather effects apply only in a weather dimension.
 - **Postconditions:** in `minecraft:the_nether` (`has_ceiling: true`) and `minecraft:the_end` (id `minecraft:the_end`), `is_raining` and `is_thundering` are always `false`, even if the client receives `game_event` type `7` or `8` with `param = 1.0`.
 
 Provenance: `source_suggested_black_box_confirmed` (live 26.4 proxy run, 2026-12-20: Nether sky unchanged `(23.3, 36.7, 33.3)` and End sky unchanged `(19.0, 15.0, 19.0)` with no rain streaks under `event=7 1.0, 8 1.0`; note End terrain surface darkened `(70.8, 78.8, 52.8) -> (49.9, 53.1, 39.2)` because stored strengths remain `1.0`). Kind: semantic. Confidence: high. Experiment: CWT-EXP-04.
@@ -251,7 +258,7 @@ Provenance: `source_suggested_black_box_confirmed` (live 26.4 proxy run, 2026-12
   1. The client starts the play session with an empty clock table and `last_tick_game_time = 0`.
   2. Any clock queried before a `set_time` packet populates it initializes with `total_ticks = 0`, `partial_tick = 0.0`, and `rate = 1.0`.
   3. The new client level starts with `game_time = 0`, `prev_rain = 0.0`, `curr_rain = 0.0`, `prev_thunder = 0.0`, and `curr_thunder = 0.0`.
-- **Postconditions:** if no weather `game_event` arrives after `login`, the client stays in clear weather. The server normally sends `set_time` and (when raining) `game_event` types `1`, `7`, and `8` after `login`.
+- **Postconditions:** if no weather `game_event` arrives after `login`, the client stays in clear weather. A vanilla server sends the level packets after `login` (`dimension-change.md`, DIM-CHG-010): `set_time`, and in the rain case `game_event` types `1`, `7`, and `8` before event `13`.
 
 Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet ids `3` and `51`, and live 26.4 wire capture showing `respawn`, `set_time`, `event=1`, `event=7`, `event=8`, `event=13` on rainy return, 2026-12-20). Kind: semantic. Confidence: high. Experiment: CWT-EXP-07.
 
@@ -260,16 +267,19 @@ Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet
 - **Observer:** a player who respawns or travels through a portal.
 - **Trigger:** the client receives `respawn` (play, clientbound, id `85`).
 - **Behavior:**
-  1. If the target dimension id differs from the current dimension id:
+  1. The client compares only the dimension id of `respawn` with the current dimension id. The dimension type field of `respawn` does not take part in this decision.
+  2. If the target dimension id differs from the current dimension id:
      - The client creates a new client level.
      - `prev_rain`, `curr_rain`, `prev_thunder`, and `curr_thunder` reset to `0`.
      - `game_time`, the clock table, and `last_tick_game_time` stay as they were. They do not reset (CWT-DEV-003).
-  2. If the target dimension id equals the current dimension id:
-     - The client keeps the current client level.
+  3. If the target dimension id equals the current dimension id:
+     - The client keeps the current client level, with its dimension type, also when the dimension type field of `respawn` names another dimension type.
      - `prev_rain`, `curr_rain`, `prev_thunder`, `curr_thunder`, `game_time`, the clock table, and `last_tick_game_time` all stay as they were.
-- **Edge cases:** because `game_time` stays at its session value across cross-dimension `respawn`, ticks running before the next `set_time` advance clocks forward normally from `last_tick_game_time` with no backward jump and no double-advance (CWT-DEV-003).
+- **Edge cases:**
+  - A vanilla server does not change the dimension type of a dimension during a play session. A `respawn` with the same dimension id and another dimension type comes only from another server.
+  - Because `game_time` stays at its session value across cross-dimension `respawn`, ticks running before the next `set_time` advance clocks forward normally from `last_tick_game_time` with no backward jump and no double-advance (CWT-DEV-003).
 
-Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet id `85`); `source_suggested_black_box_confirmed` for reset and retention rules (live 26.4 proxy run, `wave2-weather-rst-26-4.txt`, 2026-12-20, server `set_time` dropped after noon setup: `01_clear_noon` `sky_top=(136.40,178.10,255.00)`, `02_rain_noon` `sky_top=(96.10,108.20,138.70)`, `03_after_same_dim_respawn` `sky_top=(96.00,108.10,138.70)` rain preserved, `04_in_nether` `sky_top=(44.80,14.70,11.00)`, `05_after_cross_dim_return` `sky_top=(136.40,178.10,255.00)` rain reset to clear and noon Overworld clock preserved). Kind: semantic for steps 1 and 2; deviation for retaining `game_time` in step 1 and the edge case (CWT-DEV-003). Confidence: high. Experiment: CWT-EXP-07.
+Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet id `85`); `source_suggested_black_box_confirmed` for reset and retention rules (live 26.4 proxy run, `wave2-weather-rst-26-4.txt`, 2026-12-20, server `set_time` dropped after noon setup: `01_clear_noon` `sky_top=(136.40,178.10,255.00)`, `02_rain_noon` `sky_top=(96.10,108.20,138.70)`, `03_after_same_dim_respawn` `sky_top=(96.00,108.10,138.70)` rain preserved, `04_in_nether` `sky_top=(44.80,14.70,11.00)`, `05_after_cross_dim_return` `sky_top=(136.40,178.10,255.00)` rain reset to clear and noon Overworld clock preserved); `source_suggested` for step 1 and for the dimension type in step 3. Kind: semantic for steps 1 to 3; deviation for retaining `game_time` in step 2 and the edge case (CWT-DEV-003). Confidence: high. Experiment: CWT-EXP-07.
 
 ### CWT-RST-003: Session boundary on `start_configuration` and disconnect
 
@@ -306,7 +316,7 @@ Provenance: `black_box_confirmed` (`assets/mcrs/reports/packets.json` for packet
 
 ### CWT-DEV-003: Retain `game_time` across cross-dimension `respawn`
 
-- **Rule:** CWT-RST-002, step 1 and edge case.
+- **Rule:** CWT-RST-002, step 2 and the last edge case.
 - **Reference:** on a cross-dimension `respawn`, the reference client resets the new client level's `game_time` to `0`, while `last_tick_game_time` keeps the old session value. If a client tick runs before `set_time` arrives, the advance computes `d = 1 − last_tick_game_time` and moves every clock backward.
 - **Reason:** keeping the single session `game_time` across cross-dimension `respawn` avoids a transient backward clock jump between `respawn` and the following `set_time` without duplicating game time state or suppressing ticks.
 - **Visible to the client:** only if a client tick runs after a cross-dimension `respawn` and before the server's `set_time` packet arrives (on a vanilla server, `set_time` arrives immediately after `respawn`).

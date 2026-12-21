@@ -18,8 +18,10 @@ prescribe an architecture.
   the rain flag and the thunder flag. The server has one weather state for all dimensions.
 - **Rain strength**, **thunder strength**: two f32 values from 0 to 1 of a dimension. The sky
   darkness reads them (`environment-attributes.md`).
-- **Weather dimension**: a dimension whose type has sky light and no ceiling, for example the
-  overworld. Only a weather dimension has rain.
+- **Weather dimension**: a dimension whose type has `has_skylight` true and `has_ceiling` false,
+  and whose id is not `minecraft:the_end`, for example the overworld. Only a weather dimension
+  has rain. The type of `minecraft:the_end` has sky light and no ceiling, so the id check is
+  necessary. The client uses the same definition (`client-weather-time.md`, CWT-INT-003).
 - Provenance labels: `registry.md`, section 0.3. ID prefix: `CMD-W`.
 
 ---
