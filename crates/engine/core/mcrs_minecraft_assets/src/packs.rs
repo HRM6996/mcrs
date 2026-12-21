@@ -1,6 +1,7 @@
 use crate::asset::read_whole;
 use bevy_app::App;
 use bevy_asset::AssetApp;
+use bevy_asset::io::memory::Dir;
 use bevy_asset::io::{
     AssetReader, AssetReaderError, AssetSource, AssetSourceBuilder, AssetSourceId,
     ErasedAssetReader, PathStream, Reader, VecReader,
@@ -51,6 +52,9 @@ pub struct PackRoots {
     pub assets: String,
     pub vanilla: PathBuf,
 }
+
+#[derive(Resource, Default, Clone)]
+pub struct OverlayPacks(pub Vec<Dir>);
 
 pub struct VanillaRoot {
     assets: Box<dyn ErasedAssetReader>,
@@ -444,7 +448,7 @@ impl AssetReader for PackLayers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_asset::io::memory::{Dir, MemoryAssetReader};
+    use bevy_asset::io::memory::MemoryAssetReader;
 
     fn layered(files: &[(&str, &str)]) -> PackLayers {
         let root = Dir::default();

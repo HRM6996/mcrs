@@ -10,7 +10,7 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use mcrs_engine_link::{Stage, Step, TaskEnd, TaskId, TaskOutcome};
-use mcrs_minecraft_assets::packs::PackLayers;
+use mcrs_minecraft_assets::packs::{OverlayPacks, PackLayers};
 use mcrs_minecraft_client_jar::{self as client_jar, Files, IndexLayer, Stepped};
 
 use mcrs_minecraft_font::{Font, FontOptions, ImageSource, Span};
@@ -102,9 +102,6 @@ impl Fetcher {
         self.end.step(&mut self.stage)
     }
 }
-
-#[derive(Resource, Default, Clone)]
-pub struct OverlayPacks(pub Vec<Dir>);
 
 pub fn register(app: &mut App) {
     let objects = app.world().get_resource::<AssetObjects>().cloned();
