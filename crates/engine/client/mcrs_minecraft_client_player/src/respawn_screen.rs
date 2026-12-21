@@ -14,7 +14,7 @@ pub enum RespawnScreen {
 
 impl RespawnScreen {
     #[must_use]
-    pub fn from_settings(settings: &JoinSettings) -> Self {
+    pub(crate) fn from_settings(settings: &JoinSettings) -> Self {
         if settings.show_death_screen {
             Self::Shown
         } else {

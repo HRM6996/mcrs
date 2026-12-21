@@ -30,7 +30,7 @@ pub struct JoinSettings {
 }
 
 impl CurrentDimension {
-    pub fn of(spawn: &PlayerSpawnInfo) -> Self {
+    pub(crate) fn of(spawn: &PlayerSpawnInfo) -> Self {
         CurrentDimension {
             key: spawn.dimension.clone(),
             dimension_type: spawn.dimension_type_id,

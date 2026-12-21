@@ -1,4 +1,4 @@
-pub const NORMAL_TICK_RATE: f32 = 20.0;
+const NORMAL_TICK_RATE: f32 = 20.0;
 
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 #[derive(Clone, Copy, Debug, PartialEq)]
