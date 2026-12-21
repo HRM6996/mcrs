@@ -19,6 +19,7 @@ use mcrs_minecraft_client_player::{
 use mcrs_minecraft_client_session::ClientRegistriesPlugin;
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_client_world::hotbar_sync::HotbarSyncPlugin;
+use mcrs_minecraft_client_world_time::WorldTimePlugin;
 use mcrs_minecraft_inventory_predict::InventoryPredictPlugin;
 
 pub const CANVAS: &str = "#mcrs";
@@ -114,6 +115,7 @@ pub fn run() {
         BlockBreakingPlugin,
         HotbarSyncPlugin,
         ClientRegistriesPlugin::default(),
+        WorldTimePlugin,
         InventoryPredictPlugin,
     ))
     .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND));

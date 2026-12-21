@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use mcrs_minecraft_client_session::{SessionSet, session_boundary};
 use mcrs_minecraft_engine_bus::{GameTime, count_game_tick};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_registries::WorldClockSystems;
@@ -15,10 +16,16 @@ pub(crate) fn add_systems(app: &mut App) {
         )
             .in_set(WorldClockSystems),
     )
+    .add_systems(
+        Update,
+        reset_game_time
+            .in_set(SessionSet::Clear)
+            .run_if(session_boundary),
+    )
     .add_observer(on_set_time);
 }
 
-pub(crate) fn reset_game_time(mut commands: Commands) {
+fn reset_game_time(mut commands: Commands) {
     commands.remove_resource::<GameTime>();
 }
 
@@ -69,7 +76,7 @@ fn on_set_time(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server_ticking::WorldTickPlugin;
+    use crate::server_ticking;
     use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
     use mcrs_minecraft_engine_registries::WorldClockPlugin;
     use mcrs_minecraft_environment::ClockTime;
@@ -174,7 +181,7 @@ mod tests {
     #[test]
     fn frozen_ticks_do_not_advance_game_time_or_rewind_clocks() {
         let (mut app, connection, clock) = test_app();
-        app.add_plugins(WorldTickPlugin);
+        server_ticking::add_systems(&mut app);
         set_time(&mut app, connection, 500, &[(0, 6000, 0.25, 1.0)]).unwrap();
 
         receive(

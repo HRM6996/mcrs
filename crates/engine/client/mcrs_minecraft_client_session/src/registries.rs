@@ -38,12 +38,10 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateTags;
 use mcrs_minecraft_registries::{CurrentRegistries, Diagnostics, Registries, RegistriesBuilder};
 use mcrs_minecraft_registry_receive::{Received, receive};
 
-use crate::clock_sync;
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
 use crate::joined_game::CurrentDimension;
 use crate::receive_error::ReceiveError;
 use crate::received::{received, received_tags};
-use crate::server_ticking::WorldTickPlugin;
 use crate::session::session_boundary;
 
 const REPORTS: Reports<'static> = Reports {
@@ -94,9 +92,6 @@ impl Plugin for ClientRegistriesPlugin {
         if !app.is_plugin_added::<InventoryClientPlugin>() {
             app.add_plugins(InventoryClientPlugin);
         }
-        if !app.is_plugin_added::<WorldTickPlugin>() {
-            app.add_plugins(WorldTickPlugin);
-        }
         app.add_plugins(WorldClockPlugin)
             .init_resource::<ItemTableCache>()
             .add_message::<ConnectionEnded>()
@@ -110,7 +105,7 @@ impl Plugin for ClientRegistriesPlugin {
             .add_systems(
                 Update,
                 (
-                    (clear_derived_tables, clock_sync::reset_game_time)
+                    clear_derived_tables
                         .in_set(SessionSet::Clear)
                         .run_if(session_boundary),
                     (derive_clock_markers, build_collision_tables)
@@ -130,8 +125,6 @@ impl Plugin for ClientRegistriesPlugin {
             );
         crate::session::add_observers(app);
         crate::joined_game::add_observers(app);
-        crate::clock_sync::add_systems(app);
-        crate::weather_sync::add_systems(app);
         crate::pong::add_observers(app);
     }
 

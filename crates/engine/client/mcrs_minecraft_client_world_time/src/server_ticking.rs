@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_connection::ConnectionEnded;
+use mcrs_minecraft_client_session::{SessionSet, session_boundary};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_registries::WorldClockSystems;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -9,18 +10,7 @@ use mcrs_minecraft_server_ticking::{
     ServerTicking, WorldTickDecision, WorldTicks, WorldTicksPlugin,
 };
 
-use crate::registries::SessionSet;
-use crate::session::session_boundary;
-
-pub struct WorldTickPlugin;
-
-impl Plugin for WorldTickPlugin {
-    fn build(&self, app: &mut App) {
-        add_systems(app);
-    }
-}
-
-fn add_systems(app: &mut App) {
+pub(crate) fn add_systems(app: &mut App) {
     if !app.is_plugin_added::<WorldTicksPlugin>() {
         app.add_plugins(WorldTicksPlugin);
     }
@@ -80,6 +70,7 @@ fn on_ticking_step(event: On<Received<ClientboundTickingStep>>, ticking: ResMut<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::WorldTimePlugin;
     use mcrs_minecraft_client_session_fixtures::{clock_time, receive};
     use mcrs_minecraft_engine_registries::WorldClockPlugin;
     use mcrs_minecraft_environment::WorldClocks;
@@ -101,8 +92,7 @@ mod tests {
     #[test]
     fn a_frozen_world_stops_world_clocks_and_a_step_runs_them() {
         let mut app = App::new();
-        app.add_plugins((WorldClockPlugin, WorldTickPlugin));
-        crate::clock_sync::add_systems(&mut app);
+        app.add_plugins((WorldClockPlugin, WorldTimePlugin));
         app.world_mut().resource_mut::<WorldClocks>().reconcile(1);
         let connection = app.world_mut().spawn_empty().id();
         let clock = Id::<WorldClock>::checked(0, 1).unwrap();

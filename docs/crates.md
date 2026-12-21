@@ -392,8 +392,9 @@ Use the crate that owns the item. Do not write a second copy.
 - `mcrs_minecraft_client_local_player`: The systems that drive the local player of a Minecraft client: the walk, the block breaking, the load of a level and the attributes
 - `mcrs_minecraft_client_local_world`: The world list and the state of the local server of a Minecraft client
 - `mcrs_minecraft_client_player`: The state of the local player of a Minecraft client that the packets of the server write, and the login that spawns the player
-- `mcrs_minecraft_client_session`: The session of a Minecraft client with a server: the registries and the tables built from them, the clock, the dimension of the player, the view that the server sets, and the marker of the local player
+- `mcrs_minecraft_client_session`: The session of a Minecraft client with a server: the registries and the tables built from them, the dimension of the player, the view that the server sets, and the marker of the local player
 - `mcrs_minecraft_client_world`: The world state of a Minecraft client without a window or a renderer: session registries, columns, the local player, game mode and chat
+- `mcrs_minecraft_client_world_time`: The time of the world on a Minecraft client: the world clocks and the game time that the server sets, the weather levels, the ticking state of the server, and the pause of a local world
 
 ### command
 

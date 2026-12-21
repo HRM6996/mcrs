@@ -3,7 +3,8 @@ use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
 use mcrs_minecraft_client_player::LocalPlayerTick;
-use mcrs_minecraft_client_session::{SessionSet, WorldTickPlugin, session_boundary};
+use mcrs_minecraft_client_session::{SessionSet, session_boundary};
+use mcrs_minecraft_client_world_time::WorldTimePlugin;
 use mcrs_minecraft_engine_entity::Riding;
 use mcrs_minecraft_engine_entity_motion::{Body, BodyRequestPlugin, ViewerMotionPlugin};
 use mcrs_minecraft_engine_entity_motion_state::BodySet;
@@ -38,8 +39,8 @@ impl Plugin for ClientEntityPlugin {
         if !app.is_plugin_added::<AttributeEditPlugin>() {
             app.add_plugins(AttributeEditPlugin);
         }
-        if !app.is_plugin_added::<WorldTickPlugin>() {
-            app.add_plugins(WorldTickPlugin);
+        if !app.is_plugin_added::<WorldTimePlugin>() {
+            app.add_plugins(WorldTimePlugin);
         }
         app.add_message::<ConnectionEnded>()
             .init_resource::<NetworkEntities>()

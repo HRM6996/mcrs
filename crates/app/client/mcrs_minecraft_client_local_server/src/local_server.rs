@@ -12,9 +12,8 @@ use mcrs_minecraft_client_local_world::{
     OpenLocalWorld, WorldStoreError,
 };
 use mcrs_minecraft_client_options::VIEW_DISTANCE_DEFAULT;
-use mcrs_minecraft_client_session::{
-    JoinedGame, LocalWorldPause, RequestedViewDistance, world_ticks_run,
-};
+use mcrs_minecraft_client_session::{JoinedGame, RequestedViewDistance};
+use mcrs_minecraft_client_world_time::{LocalWorldPause, world_ticks_run};
 use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_engine_column_lifecycle::{
     ColumnTraceSender, ColumnTracing, column_trace_channel,
