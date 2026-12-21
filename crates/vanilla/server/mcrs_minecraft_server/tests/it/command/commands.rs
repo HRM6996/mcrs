@@ -783,6 +783,50 @@ fn a_weather_dimension_with_no_player_steps_its_strengths_with_the_overworld() {
 }
 
 #[test]
+fn with_no_weather_dimension_the_weather_command_writes_a_state_that_does_not_advance() {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(raining());
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    let mut server = PlayServer::start_in(
+        app,
+        &[("minecraft:the_nether", "minecraft:the_nether")],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    let (op, _) = server.join(OPERATOR, "Op");
+    server.queue(
+        op,
+        &ServerboundChatCommand {
+            command: Bounded("weather clear 600"),
+        },
+    );
+    let mut events = Vec::new();
+    for _ in 0..30 {
+        events.extend(
+            host_app::tick(&mut server.app)
+                .into_iter()
+                .filter_map(|packet| match packet.data {
+                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => {
+                        Some(game_event)
+                    }
+                    _ => None,
+                }),
+        );
+    }
+
+    assert_eq!(events, []);
+    assert_eq!(
+        server.app.world().resource::<Weather>(),
+        &Weather {
+            clear_ticks: 600,
+            level: raining().level,
+            ..Weather::default()
+        }
+    );
+}
+
+#[test]
 fn execute_modifies_the_source_of_each_later_stage() {
     let mut server = start();
     let (op, _) = server.join(OPERATOR, "Op");

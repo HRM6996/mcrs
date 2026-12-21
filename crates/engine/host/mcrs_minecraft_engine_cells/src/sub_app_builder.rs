@@ -1,5 +1,6 @@
 use bevy_app::{App, FixedPreUpdate, FixedUpdate, Last, PluginsState, SubApp};
 use bevy_asset::AssetPlugin;
+use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
@@ -25,7 +26,7 @@ use mcrs_minecraft_engine_dimension::{
 };
 use mcrs_minecraft_engine_dimension::{RunningDimension, RunningDimensions};
 use mcrs_minecraft_engine_player_flow::{DepartureRequests, OrderedPlayer};
-use mcrs_minecraft_engine_shared::{DimInboxDrain, InboundPlayerSpawn};
+use mcrs_minecraft_engine_shared::{DimInboxDrain, InboundPlayerSpawn, Weather};
 
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
@@ -101,6 +102,17 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
 
     app.world_mut()
         .write_message(DimOpened { dim: label_entity });
+    let first_weather_dimension = has_weather
+        && !app
+            .world()
+            .get_resource::<RunningDimensions>()
+            .is_some_and(|running| running.iter().any(|dimension| dimension.has_weather));
+    if first_weather_dimension
+        && let Some(mut weather) = app.world_mut().get_resource_mut::<Weather>()
+    {
+        let level = weather.initial_level();
+        weather.set_if_neq(Weather { level, ..*weather });
+    }
     app.world_mut()
         .get_resource_or_init::<RunningDimensions>()
         .insert(RunningDimension {
