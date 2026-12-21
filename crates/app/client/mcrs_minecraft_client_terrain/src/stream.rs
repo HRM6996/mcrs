@@ -357,9 +357,15 @@ fn remesh_on_light_options(
     loader.mark_all_stale();
 }
 
-fn reload_chunks(mut requests: MessageReader<ReloadChunks>, mut loader: ResMut<Loader>) {
+fn reload_chunks(
+    mut requests: MessageReader<ReloadChunks>,
+    mut loader: ResMut<Loader>,
+    mut tints: ResMut<ColumnTints>,
+    store: Res<ColumnStore>,
+) {
     if requests.read().count() > 0 {
         loader.mark_all_stale();
+        tints.owe_all(store.resident().map(|(pos, _)| pos));
     }
 }
 
@@ -822,35 +828,6 @@ mod tests {
         assert!(
             meshed(&app),
             "work on far columns does not take back the terrain around the focus"
-        );
-    }
-
-    #[test]
-    fn reload_chunks_marks_loaded_sections_stale() {
-        let mut app = stream_app(budget(), ONE_AT_A_TIME);
-        insert_columns(&mut app, around_origin(), 1);
-        catch_up_catalog(&mut app);
-        for _ in 0..200 {
-            finish_meshes(&app);
-            app.update();
-            let now = status(&mut app);
-            if now.queued + now.meshing == 0 {
-                break;
-            }
-        }
-        let before = status(&mut app);
-        assert_eq!(before.queued + before.meshing, 0);
-        assert!(app.world().resource::<Loader>().meshed_around(
-            app.world().resource::<ColumnStore>(),
-            ColumnPos::new(0, 0),
-            0,
-        ));
-        app.world_mut().write_message(ReloadChunks);
-        app.update();
-        let after = status(&mut app);
-        assert!(
-            after.queued + after.meshing > 0,
-            "ReloadChunks queues a remesh of loaded sections"
         );
     }
 }

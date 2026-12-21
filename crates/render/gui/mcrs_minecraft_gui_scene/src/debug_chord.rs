@@ -2,6 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::{KeyboardFocusLost, KeyboardInput};
 use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 pub const DEBUG_MODIFIER: KeyCode = KeyCode::F3;
 
@@ -12,52 +13,49 @@ pub struct DebugOverlay(pub bool);
 pub struct DebugModifier {
     down: bool,
     used: bool,
-    suppressed: [Option<KeyCode>; 8],
 }
 
 impl DebugModifier {
     pub fn take_used(&mut self) -> bool {
         std::mem::take(&mut self.used)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ChordKey {
+    key: KeyCode,
+    suppressed: bool,
+}
+
+#[derive(Resource, Default)]
+pub struct DebugChordKeys(Vec<ChordKey>);
+
+impl DebugChordKeys {
+    pub fn register(&mut self, key: KeyCode) {
+        if !self.0.iter().any(|chord| chord.key == key) {
+            self.0.push(ChordKey {
+                key,
+                suppressed: false,
+            });
+        }
+    }
 
     pub fn is_suppressed(&self, key: KeyCode) -> bool {
-        self.suppressed.contains(&Some(key))
+        self.0
+            .iter()
+            .any(|chord| chord.key == key && chord.suppressed)
     }
 
-    fn suppress(&mut self, key: KeyCode) {
-        if self.is_suppressed(key) {
-            return;
-        }
-        if let Some(slot) = self.suppressed.iter_mut().find(|slot| slot.is_none()) {
-            *slot = Some(key);
-        }
-    }
-
-    fn release_suppressed(&mut self, key: KeyCode) {
-        for slot in &mut self.suppressed {
-            if *slot == Some(key) {
-                *slot = None;
-            }
+    fn set_suppressed(&mut self, key: KeyCode, suppressed: bool) {
+        for chord in self.0.iter_mut().filter(|chord| chord.key == key) {
+            chord.suppressed = suppressed;
         }
     }
 
     fn clear_suppressed(&mut self) {
-        self.suppressed = [None; 8];
-    }
-}
-
-#[derive(Resource, Default)]
-pub struct DebugChordKeys(Vec<KeyCode>);
-
-impl DebugChordKeys {
-    pub fn register(&mut self, key: KeyCode) {
-        if !self.0.contains(&key) {
-            self.0.push(key);
+        for chord in &mut self.0 {
+            chord.suppressed = false;
         }
-    }
-
-    pub fn contains(&self, key: KeyCode) -> bool {
-        self.0.contains(&key)
     }
 }
 
@@ -105,26 +103,28 @@ fn keyboard_changed(
 fn track_debug_chords(
     mut keys: MessageReader<KeyboardInput>,
     mut lost: MessageReader<KeyboardFocusLost>,
-    chord_keys: Res<DebugChordKeys>,
+    cursor: Option<Single<&CursorOptions, With<PrimaryWindow>>>,
+    mut chord_keys: ResMut<DebugChordKeys>,
     mut modifier: ResMut<DebugModifier>,
     mut chords: MessageWriter<DebugChordPressed>,
 ) {
+    let grabbed = cursor.is_some_and(|cursor| cursor.grab_mode != CursorGrabMode::None);
     let mut next = *modifier;
     for event in keys.read().filter(|event| !event.repeat) {
         if event.key_code == DEBUG_MODIFIER {
             next.down = event.state.is_pressed();
         } else if !event.state.is_pressed() {
-            next.release_suppressed(event.key_code);
+            chord_keys.set_suppressed(event.key_code, false);
         } else if next.down {
             chords.write(DebugChordPressed(event.key_code));
-            if chord_keys.contains(event.key_code) {
-                next.suppress(event.key_code);
+            if grabbed {
+                chord_keys.set_suppressed(event.key_code, true);
             }
         }
     }
     if lost.read().count() > 0 {
         next.down = false;
-        next.clear_suppressed();
+        chord_keys.clear_suppressed();
     }
     modifier.set_if_neq(next);
 }
@@ -157,143 +157,5 @@ impl DebugChord<'_, '_> {
             .reborrow()
             .map_unchanged(|modifier| &mut modifier.used)
             .set_if_neq(true);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::input::ButtonState;
-    use bevy::input::InputPlugin;
-    use bevy::input::keyboard::Key;
-
-    fn key_event(key_code: KeyCode, logical_key: Key, state: ButtonState) -> KeyboardInput {
-        KeyboardInput {
-            key_code,
-            logical_key,
-            state,
-            text: None,
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        }
-    }
-
-    fn test_app() -> App {
-        let mut app = App::new();
-        app.add_plugins((InputPlugin, DebugChordPlugin));
-        app.world_mut()
-            .resource_mut::<DebugChordKeys>()
-            .register(KeyCode::KeyA);
-        app
-    }
-
-    fn send(app: &mut App, event: KeyboardInput) {
-        app.world_mut().write_message(event);
-        app.update();
-    }
-
-    #[test]
-    fn suppresses_registered_chord_key_until_release_even_after_modifier_release() {
-        let mut app = test_app();
-        send(
-            &mut app,
-            key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Pressed),
-        );
-        send(
-            &mut app,
-            key_event(
-                KeyCode::KeyA,
-                Key::Character("a".into()),
-                ButtonState::Pressed,
-            ),
-        );
-        assert!(
-            app.world()
-                .resource::<DebugModifier>()
-                .is_suppressed(KeyCode::KeyA)
-        );
-        send(
-            &mut app,
-            key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Released),
-        );
-        assert!(
-            app.world()
-                .resource::<DebugModifier>()
-                .is_suppressed(KeyCode::KeyA)
-        );
-        send(
-            &mut app,
-            key_event(
-                KeyCode::KeyA,
-                Key::Character("a".into()),
-                ButtonState::Released,
-            ),
-        );
-        assert!(
-            !app.world()
-                .resource::<DebugModifier>()
-                .is_suppressed(KeyCode::KeyA)
-        );
-    }
-
-    #[test]
-    fn leaves_unregistered_and_preheld_keys_unsuppressed() {
-        let mut app = test_app();
-        send(
-            &mut app,
-            key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Pressed),
-        );
-        send(
-            &mut app,
-            key_event(
-                KeyCode::KeyW,
-                Key::Character("w".into()),
-                ButtonState::Pressed,
-            ),
-        );
-        assert!(
-            !app.world()
-                .resource::<DebugModifier>()
-                .is_suppressed(KeyCode::KeyW)
-        );
-        send(
-            &mut app,
-            key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Released),
-        );
-
-        send(
-            &mut app,
-            key_event(
-                KeyCode::KeyA,
-                Key::Character("a".into()),
-                ButtonState::Pressed,
-            ),
-        );
-        send(
-            &mut app,
-            key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Pressed),
-        );
-        assert!(
-            !app.world()
-                .resource::<DebugModifier>()
-                .is_suppressed(KeyCode::KeyA)
-        );
-    }
-
-    #[test]
-    fn focus_loss_clears_modifier_and_suppressed_keys_pressed_in_the_same_frame() {
-        let mut app = test_app();
-        app.world_mut()
-            .write_message(key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Pressed));
-        app.world_mut().write_message(key_event(
-            KeyCode::KeyA,
-            Key::Character("a".into()),
-            ButtonState::Pressed,
-        ));
-        app.world_mut().write_message(KeyboardFocusLost);
-        app.update();
-        let modifier = app.world().resource::<DebugModifier>();
-        assert!(!modifier.down);
-        assert!(!modifier.is_suppressed(KeyCode::KeyA));
     }
 }

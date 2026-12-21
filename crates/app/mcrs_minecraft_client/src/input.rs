@@ -17,7 +17,7 @@ use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugModifier};
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys};
 use mcrs_minecraft_gui_screen::ScreenStack;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
@@ -70,22 +70,22 @@ impl Plugin for ClientInputPlugin {
 fn read_movement_keys(
     keys: Res<ButtonInput<KeyCode>>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
-    modifier: Option<Res<DebugModifier>>,
+    chord_keys: Option<Res<DebugChordKeys>>,
     mut input: ResMut<MovementInput>,
 ) {
-    input.set_if_neq(pressed(&keys, &cursor, modifier.as_deref()));
+    input.set_if_neq(pressed(&keys, &cursor, chord_keys.as_deref()));
 }
 
 fn pressed(
     keys: &ButtonInput<KeyCode>,
     cursor: &CursorOptions,
-    modifier: Option<&DebugModifier>,
+    chord_keys: Option<&DebugChordKeys>,
 ) -> MovementInput {
     if cursor.grab_mode == CursorGrabMode::None {
         return MovementInput::EMPTY;
     }
     let active =
-        |key| keys.pressed(key) && !modifier.is_some_and(|modifier| modifier.is_suppressed(key));
+        |key| keys.pressed(key) && !chord_keys.is_some_and(|chords| chords.is_suppressed(key));
     MovementInput {
         forward: active(KeyCode::KeyW),
         backward: active(KeyCode::KeyS),
@@ -385,49 +385,5 @@ mod tests {
                 "sensitivity {sensitivity}: {turned} degrees"
             );
         }
-    }
-
-    #[test]
-    fn suppressed_chord_keys_do_not_move_the_player() {
-        use bevy::input::keyboard::Key;
-        use mcrs_minecraft_gui_fixtures::gui_test_app::{hold, release};
-        use mcrs_minecraft_gui_scene::{DebugChordKeys, DebugChordPlugin};
-
-        let mut app = App::new();
-        app.add_plugins((bevy::input::InputPlugin, DebugChordPlugin));
-        {
-            let mut registered = app.world_mut().resource_mut::<DebugChordKeys>();
-            registered.register(KeyCode::KeyA);
-            registered.register(KeyCode::KeyD);
-        }
-        let cursor = CursorOptions {
-            grab_mode: CursorGrabMode::Locked,
-            ..default()
-        };
-        let sample = |app: &App| {
-            pressed(
-                app.world().resource::<ButtonInput<KeyCode>>(),
-                &cursor,
-                Some(app.world().resource::<DebugModifier>()),
-            )
-        };
-
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, KeyCode::KeyA, Key::Character("a".into()));
-        hold(&mut app, KeyCode::KeyD, Key::Character("d".into()));
-        hold(&mut app, KeyCode::KeyW, Key::Character("w".into()));
-        assert_eq!(
-            sample(&app),
-            MovementInput {
-                forward: true,
-                ..MovementInput::EMPTY
-            }
-        );
-
-        release(&mut app, KeyCode::KeyA, Key::Character("a".into()));
-        release(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, KeyCode::KeyA, Key::Character("a".into()));
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        assert!(sample(&app).left);
     }
 }

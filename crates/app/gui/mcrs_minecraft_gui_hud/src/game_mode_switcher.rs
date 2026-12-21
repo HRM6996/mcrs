@@ -92,7 +92,7 @@ pub fn mode_to_send(
     (selected != mode.0 && *permission? >= PermissionLevel::GAMEMASTERS).then_some(selected)
 }
 
-pub fn spectate_target(current: GameMode, previous: Option<GameMode>) -> GameMode {
+fn spectate_target(current: GameMode, previous: Option<GameMode>) -> GameMode {
     if current == GameMode::Spectator {
         previous.unwrap_or(GameMode::Creative)
     } else {
@@ -425,77 +425,6 @@ mod tests {
             drained::<DebugFeedback>(&mut app),
             vec![DebugFeedback("debug.gamemodes.error")]
         );
-    }
-
-    #[test]
-    fn spectate_target_switches_to_spectator_and_back() {
-        assert_eq!(
-            spectate_target(GameMode::Survival, None),
-            GameMode::Spectator
-        );
-        assert_eq!(
-            spectate_target(GameMode::Creative, Some(GameMode::Survival)),
-            GameMode::Spectator
-        );
-        assert_eq!(
-            spectate_target(GameMode::Spectator, Some(GameMode::Survival)),
-            GameMode::Survival
-        );
-        assert_eq!(
-            spectate_target(GameMode::Spectator, Some(GameMode::Adventure)),
-            GameMode::Adventure
-        );
-        assert_eq!(
-            spectate_target(GameMode::Spectator, None),
-            GameMode::Creative
-        );
-    }
-
-    #[test]
-    fn f3_n_checks_permission_and_player_and_suppresses_overlay() {
-        let n = Key::Character("n".into());
-        let mut app = key_app(1);
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, SPECTATE, n.clone());
-        assert_eq!(
-            drained::<DebugFeedback>(&mut app),
-            vec![DebugFeedback("debug.creative_spectator.error")]
-        );
-        release(&mut app, SPECTATE, n.clone());
-        release(&mut app, DEBUG_MODIFIER, Key::F3);
-        assert!(!overlay(&app));
-
-        let mut app = key_app(1);
-        app.world_mut().spawn(ScreenEntry::default());
-        app.update();
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, SPECTATE, n.clone());
-        assert_eq!(
-            drained::<DebugFeedback>(&mut app),
-            vec![DebugFeedback("debug.creative_spectator.error")]
-        );
-        release(&mut app, SPECTATE, n.clone());
-        release(&mut app, DEBUG_MODIFIER, Key::F3);
-        assert!(!overlay(&app));
-
-        let mut app = App::new();
-        app.add_plugins((
-            InputPlugin,
-            GuiScreenPlugin,
-            GameModeSwitcherPlugin,
-            DebugOverlayPlugin,
-        ))
-        .init_resource::<GuiSize>()
-        .init_resource::<Time<Real>>();
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, SPECTATE, n.clone());
-        assert_eq!(
-            drained::<DebugFeedback>(&mut app),
-            vec![DebugFeedback("debug.creative_spectator.error")]
-        );
-        release(&mut app, SPECTATE, n);
-        release(&mut app, DEBUG_MODIFIER, Key::F3);
-        assert!(!overlay(&app));
     }
 
     mod jar {

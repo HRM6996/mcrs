@@ -56,8 +56,8 @@ changes, and the debug messages that the chords add to the chat log. It also sta
   `all`.
 - **Previous game mode**: a game mode that the client keeps, or none. The `login` packet and the
   `respawn` packet set it to their field of the previous game mode (`dimension-change.md`). After
-  that, a `game_event` with the event 3 that gives another mode than the HUD game mode sets it
-  to the HUD game mode before the event.
+  that, the client can get a `game_event` with the event 3. When that event gives another mode
+  than the HUD game mode, the previous game mode becomes the HUD game mode before the event.
 - **Pause on Lost Focus**: the option of `client-menu.md`, MENU-PAUSE-013.
 
 ### 0.2 Provenance, kind and observer
@@ -629,9 +629,12 @@ F3 + P changes Pause on Lost Focus at each repeat. mcrs acts one time for each p
     screen. The client then reads each held key again.
 - **Reason:** in the reference, the result depends on the repeat delay and the repeat rate of the
   system. A player who holds the chord key for the chord does not ask for a move.
-- **Visible to the client:** yes, only when the player releases the debug modifier before the
-  chord key and holds the chord key past the repeat delay. The player then moves in the
-  reference. In mcrs, the player moves only after a new press of the key.
+- **Visible to the client:** yes, in two cases:
+  - The player releases the debug modifier before the chord key and holds the chord key past
+    the repeat delay. The player then moves in the reference.
+  - After a chord in a world with no screen open, the player holds the chord key, opens a
+    screen, and closes it. The player then moves in the reference.
+  In mcrs, the player moves only after a new press of the key in both cases.
 - **Bug reference:** none.
 - **Test:** a differential test releases the chord key before the debug modifier, or it does not
   compare the movement while the chord key stays down.

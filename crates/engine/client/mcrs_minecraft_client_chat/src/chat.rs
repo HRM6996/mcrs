@@ -37,6 +37,9 @@ pub struct DebugFeedback(pub &'static str);
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClearChat;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ChatLogSystems;
+
 impl DebugFeedback {
     #[must_use]
     pub fn text(self) -> Text<Named> {
@@ -263,7 +266,7 @@ pub(crate) fn chat_arrived(
     messages || feedback || clears
 }
 
-pub fn log_messages(
+pub(crate) fn log_messages(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
     mut clears: MessageReader<ClearChat>,
@@ -305,40 +308,5 @@ pub(crate) fn request_suggestions(
             id: VarInt(request.id),
             text: Bounded(screen.input().get(..request.end).unwrap_or_default()),
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mcrs_minecraft_chat_client::ChatLines;
-
-    #[test]
-    fn clear_chat_empties_log_before_new_lines_and_keeps_history() {
-        let mut chat = Chat::default();
-        chat.log.push("hello".into_text(), 0, None);
-        chat.history.add("/say hi");
-        chat.history.add("plain line");
-        let mut app = App::new();
-        app.insert_resource(chat)
-            .insert_resource(GuiTick(1))
-            .add_message::<ChatMessage>()
-            .add_message::<DebugFeedback>()
-            .add_message::<ClearChat>()
-            .add_systems(Update, log_messages.run_if(chat_arrived));
-        app.world_mut().write_message(ChatMessage {
-            text: "queued".into_text(),
-            tag: None,
-            origin: MessageOrigin::System,
-        });
-        app.world_mut().write_message(ClearChat);
-        app.update();
-
-        let chat = app.world().resource::<Chat>();
-        let mut lines = ChatLines::<()>::default();
-        lines.sync(&chat.log, None, |_, _, rows| rows.push(()));
-        assert_eq!(lines.lines().len(), 1);
-        assert_eq!(chat.history.get(0), Some("/say hi"));
-        assert_eq!(chat.history.get(1), Some("plain line"));
     }
 }

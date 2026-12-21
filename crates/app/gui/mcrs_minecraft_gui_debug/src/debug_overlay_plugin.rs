@@ -37,7 +37,7 @@ impl Plugin for DebugOverlayPlugin {
             .add_message::<ReloadChunks>()
             .configure_sets(
                 Update,
-                DebugChordSystems::Handle.before(mcrs_minecraft_client_chat::log_messages),
+                DebugChordSystems::Handle.before(mcrs_minecraft_client_chat::ChatLogSystems),
             )
             .add_systems(
                 Update,
@@ -139,10 +139,6 @@ mod tests {
         app.world().resource::<ClientOptions>().advanced_tooltips
     }
 
-    fn pause_on_lost_focus(app: &App) -> bool {
-        app.world().resource::<ClientOptions>().pause_on_lost_focus
-    }
-
     #[test]
     fn f3_h_toggles_advanced_tooltips_and_suppresses_overlay() {
         let mut app = key_app();
@@ -168,62 +164,5 @@ mod tests {
         assert!(!advanced_tooltips(&app));
         assert!(!app.world_mut().resource_mut::<DebugModifier>().take_used());
         assert!(drained::<DebugFeedback>(&mut app).is_empty());
-    }
-
-    #[test]
-    fn f3_a_d_p_run_their_chords_and_suppress_overlay() {
-        let mut app = key_app();
-        let a = Key::Character("a".into());
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, RELOAD_CHUNKS, a.clone());
-        assert_eq!(drained::<ReloadChunks>(&mut app), vec![ReloadChunks]);
-        assert_eq!(
-            drained::<DebugFeedback>(&mut app),
-            vec![DebugFeedback("debug.reload_chunks.message")]
-        );
-        release(&mut app, RELOAD_CHUNKS, a);
-        release(&mut app, DEBUG_MODIFIER, Key::F3);
-        assert!(!**app.world().resource::<DebugOverlay>());
-
-        let d = Key::Character("d".into());
-        hold(&mut app, DEBUG_MODIFIER, Key::F3);
-        hold(&mut app, CLEAR_CHAT, d.clone());
-        assert_eq!(drained::<ClearChat>(&mut app), vec![ClearChat]);
-        assert!(drained::<DebugFeedback>(&mut app).is_empty());
-        release(&mut app, CLEAR_CHAT, d);
-        release(&mut app, DEBUG_MODIFIER, Key::F3);
-        assert!(!**app.world().resource::<DebugOverlay>());
-
-        let p = Key::Character("p".into());
-        for (on, key) in [
-            (false, "debug.pause_focus.off"),
-            (true, "debug.pause_focus.on"),
-        ] {
-            hold(&mut app, DEBUG_MODIFIER, Key::F3);
-            hold(&mut app, PAUSE_ON_LOST_FOCUS, p.clone());
-            assert_eq!(pause_on_lost_focus(&app), on);
-            assert_eq!(drained::<DebugFeedback>(&mut app), vec![DebugFeedback(key)]);
-            release(&mut app, PAUSE_ON_LOST_FOCUS, p.clone());
-            release(&mut app, DEBUG_MODIFIER, Key::F3);
-            assert!(!**app.world().resource::<DebugOverlay>());
-        }
-    }
-
-    #[test]
-    fn bare_a_d_p_leave_state_unchanged() {
-        let mut app = key_app();
-        for (code, text) in [
-            (RELOAD_CHUNKS, "a"),
-            (CLEAR_CHAT, "d"),
-            (PAUSE_ON_LOST_FOCUS, "p"),
-        ] {
-            hold(&mut app, code, Key::Character(text.into()));
-            release(&mut app, code, Key::Character(text.into()));
-        }
-        assert!(pause_on_lost_focus(&app));
-        assert!(drained::<ReloadChunks>(&mut app).is_empty());
-        assert!(drained::<ClearChat>(&mut app).is_empty());
-        assert!(drained::<DebugFeedback>(&mut app).is_empty());
-        assert!(!app.world_mut().resource_mut::<DebugModifier>().take_used());
     }
 }

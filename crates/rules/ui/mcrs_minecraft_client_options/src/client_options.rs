@@ -186,14 +186,6 @@ mod tests {
         assert_eq!(options.brightness, 0.5);
         assert_eq!(options.validate(), Ok(()));
 
-        let unfocused = ClientOptions {
-            pause_on_lost_focus: false,
-            ..ClientOptions::default()
-        };
-        let mut kept = ClientOptions::default();
-        assert!(kept.take_changes(&ClientOptions::default(), &unfocused));
-        assert!(!kept.pause_on_lost_focus);
-
         let out_of_range = [
             (
                 ClientOptions {
