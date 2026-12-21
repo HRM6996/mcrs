@@ -12,7 +12,7 @@ use mcrs_minecraft_engine_cells::{
 
 pub struct BirthClockPlugin;
 
-#[derive(Resource, Debug)]
+#[derive(Resource, Debug, PartialEq, Eq)]
 struct BirthClockWritable(bool);
 
 impl Default for BirthClockWritable {
@@ -58,7 +58,7 @@ fn load_birth_clock(
             .map(|level| u64::try_from(level.time).unwrap_or_default()),
         Err(err) => {
             error!("birth clock unreadable, starting from the game time: {err}");
-            writable.0 = false;
+            writable.set_if_neq(BirthClockWritable(false));
             None
         }
     };
