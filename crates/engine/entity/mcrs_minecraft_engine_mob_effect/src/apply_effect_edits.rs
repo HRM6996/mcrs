@@ -1,8 +1,8 @@
 use alloc::vec::Vec;
 use bevy_ecs::entity::{Entity, EntityHashMap};
-use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageWriter, Messages};
 use bevy_ecs::query::{Or, With};
-use bevy_ecs::system::{Commands, Local, Query, Res};
+use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_mob::Mob;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -31,7 +31,7 @@ pub(crate) struct EditScratch {
 }
 
 pub(crate) fn apply_effect_edits(
-    mut edits: MessageReader<EffectEdit>,
+    mut edits: ResMut<Messages<EffectEdit>>,
     mut changed: MessageWriter<EffectChanged>,
     mut targets: Targets,
     registries: Option<Res<CurrentRegistries>>,
@@ -43,7 +43,7 @@ pub(crate) fn apply_effect_edits(
         touched,
         fresh,
     } = &mut *scratch;
-    for edit in edits.read() {
+    for edit in edits.drain() {
         let Ok((entity_type, effects)) = targets.get_mut(edit.target) else {
             continue;
         };
