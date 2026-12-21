@@ -93,9 +93,13 @@ CMD-EFF-E1 and CMD-EFF-E5.
 - A target that is not a living entity, for example a `marker`, stays a target. The command does
   not change it, and its count is 0. It counts in the number of targets of CMD-EFF-005 and
   CMD-EFF-008.
+- When a target is a player in another dimension than the source dimension, the command fails
+  with `command.failed` and changes no target. The result of the command depends on the effects
+  of the target (`command-execute.md`, CMD-EX-073).
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiments:
-CMD-EFF-E2, CMD-EFF-E3 and CMD-EFF-E5.
+CMD-EFF-E2, CMD-EFF-E3 and CMD-EFF-E5. The target in another dimension: `design`, kind deviation
+(`command-execute.md`, CMD-EX-DEV-004).
 
 ### CMD-EFF-003: An empty kind list
 

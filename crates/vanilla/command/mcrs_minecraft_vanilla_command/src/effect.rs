@@ -184,15 +184,12 @@ struct Living {
     entity_type: EntityType,
 }
 
-fn living(view: EntityView<'_>, here: usize) -> Option<Living> {
+fn living(view: EntityView<'_>) -> Option<Living> {
     match view {
-        EntityView::Player(player) => (player.dimension == here)
-            .then_some(player.entity)
-            .flatten()
-            .map(|entity| Living {
-                entity,
-                entity_type: EntityType::Player,
-            }),
+        EntityView::Player(player) => player.entity.map(|entity| Living {
+            entity,
+            entity_type: EntityType::Player,
+        }),
         EntityView::Body { view, .. } => (view.is_living() && view.mob.is_some()).then(|| Living {
             entity: view.entity,
             entity_type: view.entity_type(),
@@ -324,11 +321,6 @@ pub(crate) fn run(
 ) -> CommandResult {
     let command = call.command;
     let registries = registries.as_deref();
-    let here = context
-        .targets()
-        .dimensions
-        .index_of(call.invocation.source.dimension)
-        .unwrap_or_default();
     let (targets_handle, op) = match call.branch {
         Branch::Clear => (command.clear_targets, Op::ClearAll),
         Branch::ClearSpecific => {
@@ -351,10 +343,13 @@ pub(crate) fn run(
             DeadPlayers::Select,
             targets,
         )?;
+        if targets.iter().any(|view| view.entity().is_none()) {
+            return Err(CommandFailure::failed());
+        }
         let mut tally = Tally::default();
         for view in targets.iter() {
             tally.visit(view);
-            let Some(living) = living(view, here) else {
+            let Some(living) = living(view) else {
                 continue;
             };
             let active = held.get(living.entity).ok();
