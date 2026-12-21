@@ -117,9 +117,9 @@ Two capture artefacts exist for each scene of `tools/scenes/`. They are in
 | `on_ground` | the on-ground flag |
 | `path_before_update`, `path_after_update` | `true` when the path is not empty before and after the update |
 
-The rules of sections 11, 15, 16 and 17 cite the experiments of section 20 (`CENTS-E1` and the next
+The rules of sections 11, 15, 16 and 17 cite the experiments of section 21 (`CENTS-E1` and the next
 ones). These experiments use the same two artefacts. Their scenes are not in
-`tools/scenes/`: section 20 gives the steps of each scene. An entity row of a simulated entity
+`tools/scenes/`: section 21 gives the steps of each scene. An entity row of a simulated entity
 has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
 `path_before_update` and `path_after_update`. No row has the velocity.
 
@@ -145,6 +145,7 @@ has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
 | `CENTS-SIM` | the step and the position updates of a simulated entity |
 | `CENTS-RIDE` | vehicles, passengers and `minecraft:set_passengers` |
 | `CENTS-DEV` | intentional deviations |
+| `CENTS-QRK` | known vanilla quirks |
 
 ## 1. Time
 
@@ -372,7 +373,7 @@ movement between the two places.
   axis.
 
 Provenance: `source_suggested`; item 2 for absolute axes `source_suggested_black_box_confirmed`
-by CENTS-E2 (section 20), with an item and an orb. Kind: semantic. Confidence:
+by CENTS-E2 (section 21), with an item and an orb. Kind: semantic. Confidence:
 medium. Experiment: teleport a pig by 2 blocks. The pig moves over 3 ticks.
 
 ---
@@ -843,7 +844,8 @@ items 2 to 4. Confidence: high. CENTS-E14 shows the value 1 for `Small:1b` and t
 
 ### CENTS-DATA-006: Size of an interaction
 
-- **Inputs:** the entity data of a `minecraft:interaction`.
+- **Inputs:** the entity data of a `minecraft:interaction`; each `minecraft:set_entity_data` for
+  the entity since its add.
 - **Behavior:**
   1. Indices 0 to 7 are the base entries of each entity (`entity-tracking.md`, TRK-DATA-002). The
      interaction adds these entries:
@@ -854,18 +856,45 @@ items 2 to 4. Confidence: high. CENTS-E14 shows the value 1 for `Small:1b` and t
 | 9 | f32 (3) | 1.0 | height |
 | 10 | Boolean (8) | false | response |
 
-  2. The box of the interaction has the width of entry 8 and the height of entry 9. The size
-     `0 × 0` of the type in `entity_types.json` does not apply.
-  3. The client uses the values of the entries from the add (CENTS-DATA-007). Before the first
-     entry 8 or 9, the box is thus `1 × 1`.
-  4. The passenger point is `(0, h, 0)`, with `h` the value of entry 9. The vehicle point is
-     `(0, 0, 0)`. An interaction is not a living entity, so no scale applies.
-- **Postconditions:** an interaction with the entry 9 set to 3.0 carries its passenger 3 blocks
-  above its position. An interaction with no entry 8 or 9 carries it 1 block above its position.
+  2. The entity box of the interaction (section 0.1) has the width of entry 8 and the height of
+     entry 9 at each time. The size `0 × 0` of the type in `entity_types.json` does not apply to
+     the entity box. Thus an interaction with no entry 8 or 9 has the entity box `1 × 1`.
+  3. The client keeps a second size for each interaction: the point size. The points of the
+     interaction (CENTS-RIDE-009) and its eye height use the point size, not the entity box.
+  4. The client also keeps one flag for each interaction: the size flag. The add of the entity
+     (CENTS-LIFE-001) sets the flag to false. A `minecraft:set_entity_data` for the entity that
+     contains the entry 6, 8 or 9 sets the flag to true. An entry with a value equal to the
+     current value also sets the flag. Only a new add of the entity id sets the flag to false
+     again.
+  5. While the size flag is false, the point size is `0 × 0`. While the size flag is true, the
+     point size has the current width of entry 8 and the current height of entry 9. An entry that
+     did not arrive keeps its default 1.0 (CENTS-DATA-007).
+  6. The passenger point is `(0, h, 0)`, with `h` the height of the point size. The vehicle point
+     is `(0, 0, 0)`. The eye height is 0 while the size flag is false. While the size flag is true,
+     the eye height is the `binary32` product `0.85f · h`. An interaction is not a living entity,
+     so no scale applies.
+- **Postconditions:**
+  - An interaction with no entry 6, 8 or 9 since its add carries its passenger at its own
+    position. Its entity box is `1 × 1`.
+  - A vanilla server does not send an entry with the value 1.0 (CENTS-DATA-007, item 2). Thus an
+    interaction with the width 1.0 and the height 1.0 also carries its passenger at its own
+    position.
+  - An interaction with the entry `(9, 3.0)` alone has the point size `1 × 3`. It carries its
+    passenger 3 blocks above its position.
+  - An interaction with the entry `(8, 2.0)` alone has the point size `2 × 1`. It carries its
+    passenger 1 block above its position.
+  - A server that sends `(8, 1.0)` or `(9, 1.0)` for an interaction with no other size entry
+    makes the point size `1 × 1`. The interaction then carries its passenger 1 block above its
+    position.
 
-Provenance: `source_suggested_black_box_confirmed` for items 1, 2 and 4 (CENTS-E14 shows the
-entries 8 and 9, and CENTS-E13 shows the seat on an interaction with the height 2.0). Kind: wire
-for item 1; semantic for items 2 and 4; deviation for item 3 (CENTS-DEV-004). Confidence: high.
+Provenance: `source_suggested_black_box_confirmed` for item 1 (CENTS-E14 shows the entries 8 and
+9) and for the passenger point with no entry and with an entry 9 alone (CENTS-E13 shows the seat on
+an interaction with no size, with the height 2.0, and with the width 1.0 and the height 1.0);
+`source_suggested` for item 2, for the eye height, for the entry 6, for an entry 8 alone and for an
+entry with the value 1.0. Kind: wire for item 1; semantic for item 2; quirk for items 3 to 6
+(CENTS-QRK-001). Confidence: high. Experiment for an entry 8 alone: summon an `interaction` with
+the width 2.0 and no height, with an armor stand as its passenger, as CENTS-E13 does. The
+passenger is 1.0 above the interaction on the server and on the vanilla client.
 
 ### CENTS-DATA-007: Defaults of the entries that change a box
 
@@ -876,12 +905,14 @@ for item 1; semantic for items 2 and 4; deviation for item 3 (CENTS-DEV-004). Co
   2. A vanilla server does not send an entry that has the default value at the add (TRK-DATA-003).
      Thus an entity can keep a default for its full life on the client.
   3. The box and the points of CENTS-RIDE-009 to CENTS-RIDE-011 use the current values from the
-     add. Before the first entry, they use the defaults.
+     add. Before the first entry, they use the defaults. The points and the eye height of an
+     interaction are the exception: they use the point size of CENTS-DATA-006, which is `0 × 0`
+     until the first entry 6, 8 or 9.
 
 | Types | Index | Type (serializer) | Default | Meaning |
 |-------|-------|-------------------|---------|---------|
 | `armor_stand` | 15 | byte (0) | 0 | flags (CENTS-DATA-005) |
-| `interaction` | 8 and 9 | f32 (3) | 1.0 | width and height (CENTS-DATA-006) |
+| `interaction` | 8 and 9 | f32 (3) | 1.0 | width and height of the entity box (CENTS-DATA-006) |
 | `phantom` | 16 | VarInt (1) | 0 | size |
 | `slime`, `magma_cube`, `sulfur_cube` | 18 | VarInt (1) | 1 | size |
 | `camel`, `camel_husk` | 20 | VarLong (2) | 0 | last pose tick |
@@ -1054,7 +1085,7 @@ known speed. Compare the ground speed with the distance per second.
   reads the velocity of each non-local entity after each packet and each tick.
 
 Provenance: `source_suggested`; item 5 `source_suggested_black_box_confirmed` for an item by
-CENTS-E3 (section 20). Kind: semantic. Confidence: high.
+CENTS-E3 (section 21). Kind: semantic. Confidence: high.
 
 ### CENTS-VEL-002: Decay of the velocity of a living entity
 
@@ -1076,7 +1107,7 @@ CENTS-E3 (section 20). Kind: semantic. Confidence: high.
 | cutoff of one axis | `0.003` (strict: a value equal to the cutoff stays) |
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E5
-(section 20).
+(section 21).
 
 ### CENTS-VEL-003: Velocity of another player
 
@@ -1091,7 +1122,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   the velocity at once (CENTS-MOVE-004). The count that remains then continues to the target `u`.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: low. Experiment: CENTS-E7
-(section 20).
+(section 21).
 
 ---
 
@@ -1115,7 +1146,7 @@ the predicted position after each tick.
   accumulator, no hurt time and no death time. CENTS-INTERP-001 to CENTS-INTERP-004 and
   CENTS-TICK-001 do not apply to it. The frame position is the position of CENTS-FRAME-001.
 
-Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 (section 20). Kind: semantic.
+Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 (section 21). Kind: semantic.
 Confidence: high.
 
 ### CENTS-SIM-002: Step of the type
@@ -1165,7 +1196,7 @@ Confidence: high.
 
 Provenance: `source_suggested`; the move through air of the four types, item 4 and the removal of
 the TNT `source_suggested_black_box_confirmed` by CENTS-E1, the removal below the world by
-CENTS-E4 (section 20). Kind: semantic. Confidence: medium.
+CENTS-E4 (section 21). Kind: semantic. Confidence: medium.
 
 ### CENTS-SIM-003: Position update of an item, a falling block and a primed TNT
 
@@ -1182,7 +1213,7 @@ CENTS-E4 (section 20). Kind: semantic. Confidence: medium.
   interpolates from the old previous position to the new position.
 
 Provenance: `source_suggested_black_box_confirmed` by CENTS-E1, CENTS-E2 and CENTS-E3 (section
-20). Kind: semantic. Confidence: high.
+21). Kind: semantic. Confidence: high.
 
 ### CENTS-SIM-004: Interpolation of an orb
 
@@ -1223,7 +1254,7 @@ Provenance: `source_suggested_black_box_confirmed` by CENTS-E1, CENTS-E2 and CEN
 | interpolation steps | 3 |
 | threshold of item 5.1 | `|Δ|²` > `1e-5` (CENTS-INTERP-004) |
 
-Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 and CENTS-E2 (section 20); the
+Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 and CENTS-E2 (section 21); the
 types of item 5.2 and the point `A` of item 6 `source_suggested`. Kind: semantic. Confidence:
 high.
 
@@ -1240,7 +1271,7 @@ high.
   the server has a block. The next update of the server corrects the position.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E6
-(section 20).
+(section 21).
 
 ---
 
@@ -1264,7 +1295,7 @@ the control of a vehicle or the camera of a passenger (`client-camera.md`).
 - **Postconditions:** one packet states the whole passenger list of one vehicle. It does not
   state the passengers of a passenger.
 
-Provenance: `source_suggested`. Kind: wire. Confidence: high. Experiment: CENTS-E9 (section 20).
+Provenance: `source_suggested`. Kind: wire. Confidence: high. Experiment: CENTS-E9 (section 21).
 
 ### CENTS-RIDE-002: Apply a passenger list
 
@@ -1296,7 +1327,7 @@ Provenance: `source_suggested`. Kind: wire. Confidence: high. Experiment: CENTS-
   - A user of the library reads the vehicle and the passenger list of each client entity after
     each packet.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: CENTS-E9 (section 20).
+Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: CENTS-E9 (section 21).
 
 ### CENTS-RIDE-003: Rotation of a new passenger of a horse type
 
@@ -1317,7 +1348,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: CE
   in the next frame, with no turn over several frames.
 
 Provenance: `source_suggested`; `design` for item 1. Kind: semantic; deviation for item 1.
-Confidence: medium. Experiment: CENTS-E10 (section 20).
+Confidence: medium. Experiment: CENTS-E10 (section 21).
 
 ### CENTS-RIDE-004: The local player becomes a passenger
 
@@ -1350,7 +1381,7 @@ Confidence: medium. Experiment: CENTS-E10 (section 20).
   show the message again. The message and the alignment to a boat occur one time for each ride.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E10 (section
-20).
+21).
 
 ### CENTS-RIDE-005: Removal of a vehicle or a passenger
 
@@ -1380,7 +1411,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   the removed vehicle of the local player with a teleport, the local player moves to that place.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E11
-(section 20).
+(section 21).
 
 ### CENTS-RIDE-006: Order with other entity packets
 
@@ -1404,7 +1435,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   entities arrives, in each order of the two `minecraft:add_entity` packets.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
-20).
+21).
 
 ### CENTS-RIDE-007: Tick of a passenger
 
@@ -1432,7 +1463,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   position, also when its own movement in the tick moved it.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
-20).
+21).
 
 ### CENTS-RIDE-008: Seat position
 
@@ -1464,7 +1495,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   - The seat position does not depend on the yaw of `E`.
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiment
-CENTS-E12 (section 20) confirms the turn at yaw 30 and yaw 90, and the subtraction of the
+CENTS-E12 (section 21) confirms the turn at yaw 30 and yaw 90, and the subtraction of the
 vehicle point of a zombie and of a mannequin.
 
 ### CENTS-RIDE-009: Points of a type
@@ -1822,7 +1853,7 @@ Provenance: `design`. Reason: the client has no block collision shapes yet.
   `minecraft:remove_entities` and the removal below the world remove it.
 - **Reference**: the vanilla client removes an orb when the age of its own step reaches 6000.
   That age counts only the ticks of the client since the add. The server removes the orb at its
-  own age 6000 and sends `minecraft:remove_entities`. CENTS-E4 (section 20) shows the reference
+  own age 6000 and sends `minecraft:remove_entities`. CENTS-E4 (section 21) shows the reference
   behaviour.
 - **Visible to the client**: yes. When the client ticks an orb that the server keeps, for
   example an orb that the server does not tick, the vanilla client shows the orb disappear. The
@@ -1849,29 +1880,27 @@ Provenance: `design`. Reason: decision of the owner.
 
 Provenance: `design`. Reason: the default kind for an accident of the reference.
 
-### CENTS-DEV-004: Box of an interaction from its default size
+---
 
-- **Rule**: CENTS-DATA-006, item 3.
-- **Reference**: the box of an interaction keeps the size `0 × 0` of the type until its width or
-  its height changes. On the vanilla client, a change is an entry 8 or 9 in
-  `minecraft:set_entity_data`. A vanilla server does not send an entry with the value 1.0. Thus an
-  interaction of the size `1 × 1` carries its passenger at its own position on the server and on
-  the vanilla client. CENTS-E13 shows this on the server for an interaction with no size and for
-  an interaction with the width 1.0 and the height 1.0.
-- **Reason**: the box must follow the entity data. The seat must not depend on whether the server
-  sent an entry with its default value.
-- **Visible to the client**: yes. The passenger of an interaction of the size `1 × 1` is 1 block
-  higher on the client of mcrs than on the vanilla client. Only a command or a data pack puts a
-  passenger on an interaction.
+## 19. Known vanilla quirks
+
+### CENTS-QRK-001: Point size of an interaction from the size flag
+
+- **Rule**: CENTS-DATA-006, items 3 to 6.
+- **Observer**: the server and the vanilla client. The vanilla server puts the passenger of an
+  interaction at the passenger point of its own point size. That point size also stays `0 × 0`
+  until the server changes the width, the height or the pose. A vanilla server does not send an
+  entry with the value 1.0. Thus an interaction of the size `1 × 1` carries its passenger at its
+  own position on the server and on the vanilla client (CENTS-E13). Without the quirk, the client
+  of mcrs shows the passenger 1 block higher than the server puts it. The camera of a local player
+  that rides the interaction is then also 1 block higher.
+- **Decision**: the owner decided that the client follows the reference, so that the seat on the
+  client agrees with the seat on the server.
 - **Bug reference**: none.
-- **Test**: a differential test ignores the seat on an interaction that did not receive an entry 8
-  or 9.
-
-Provenance: `design`. Reason: the default kind for an accident of the reference.
 
 ---
 
-## 19. Unresolved
+## 20. Unresolved
 
 - The rotation that a vehicle gives to its passenger in each tick. A boat turns a passenger by
   the change of its own yaw and limits the yaw of that passenger. A horse type and a chicken set
@@ -1880,7 +1909,7 @@ Provenance: `design`. Reason: the default kind for an accident of the reference.
 
 ---
 
-## 20. Experiments
+## 21. Experiments
 
 Each experiment uses a scene of `tools/scenes/` in the format of
 `pig_idle.json`: a flat world and the scene commands below. The command
@@ -2066,7 +2095,8 @@ Result: the height of the passenger above its vehicle is:
 | `shulker` | 1.0 |
 | `phantom` of the size 4 | `0.3375f · 1.6f` |
 
-The interaction rows show the reference behaviour of CENTS-DEV-004.
+The interaction rows confirm the seat of CENTS-DATA-006 with no entry 8 or 9 and with an entry 9
+alone.
 
 ### CENTS-E14: Entity data at the add
 
@@ -2084,7 +2114,7 @@ and these data:
 
 Steps:
 
-1. Run the scene with the command of section 20. Set `-PsceneDir` to the directory of the scene.
+1. Run the scene with the command of section 21. Set `-PsceneDir` to the directory of the scene.
 2. Record the `minecraft:set_entity_data` that follows each `minecraft:add_entity`.
 
 Result:
