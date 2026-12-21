@@ -116,37 +116,35 @@ impl Seat {
         } else {
             data.scale as f32
         };
-        let rule = match (ride.own, data.body, shape.height) {
-            (Own::Boat { chest }, _, _) => Rule::Boat {
+        let rule = match (ride.own, data.body) {
+            (Own::Boat { chest }, _) => Rule::Boat {
                 seat: EntitySize::of(vehicle.kind).height / 3.0,
                 chest,
             },
-            (Own::Raft { chest }, _, _) => Rule::Boat {
+            (Own::Raft { chest }, _) => Rule::Boat {
                 seat: EntitySize::of(vehicle.kind).height * RAFT_SEAT,
                 chest,
             },
-            (Own::Minecart, _, _) => Rule::Minecart,
-            (Own::Camel, BodyData::LastPoseTick(last_pose_tick), Some(height)) => {
-                Rule::Camel(Camel {
-                    sc,
-                    height,
-                    baby: data.baby,
-                    last_pose_tick,
-                    game_time,
-                })
-            }
-            (Own::Horse, _, _) => Rule::Horse {
+            (Own::Minecart, _) => Rule::Minecart,
+            (Own::Camel, BodyData::LastPoseTick(last_pose_tick)) => Rule::Camel(Camel {
+                sc,
+                height: shape.height,
+                baby: data.baby,
+                last_pose_tick,
+                game_time,
+            }),
+            (Own::Horse, _) => Rule::Horse {
                 stand: vehicle.ticks.previous_stand,
                 sc,
             },
-            (Own::Strider, _, _) => {
+            (Own::Strider, _) => {
                 let walk = vehicle.walk.copied().unwrap_or_default();
                 let angle = Sine::Nearest.cos(f64::from(walk.position * walk.scale * 1.5));
                 let lift = 0.12 * angle * 2.0 * walk.speed.min(0.25);
                 Rule::Strider { lift: lift * sc }
             }
-            (Own::Cube, BodyData::Size(size), Some(height)) => Rule::Cube {
-                seat: f64::from(height) - CUBE_SEAT_DROP * f64::from(size) * f64::from(sc),
+            (Own::Cube, BodyData::Size(size)) => Rule::Cube {
+                seat: f64::from(shape.height) - CUBE_SEAT_DROP * f64::from(size) * f64::from(sc),
             },
             _ => Rule::Points,
         };
@@ -165,7 +163,7 @@ impl Seat {
         let below = match rider.spider {
             Some(lift) => {
                 let own = shape(passenger, rider);
-                if self.shape.width? <= own.width? {
+                if self.shape.width <= own.width {
                     DVec3::new(0.0, lift * f64::from(passenger.data.scale as f32), 0.0)
                 } else {
                     own.vehicle()
@@ -173,7 +171,18 @@ impl Seat {
             }
             None => shape(passenger, rider).vehicle(),
         };
-        Some(self.position + turn(point, self.yaw) - below)
+        Some(self.position + turn(point, self.yaw) + self.stand_term() - below)
+    }
+
+    fn stand_term(&self) -> DVec3 {
+        match self.rule {
+            Rule::Horse { stand, sc } => {
+                let u = f64::from(stand);
+                let sc = f64::from(sc);
+                turn(DVec3::new(0.0, 0.15 * u * sc, -0.7 * u * sc), self.yaw)
+            }
+            _ => DVec3::ZERO,
+        }
     }
 
     fn point(&self, slot: SeatSlot, rider: Ride) -> DVec3 {
@@ -195,11 +204,7 @@ impl Seat {
             Rule::Minecart if rider.sits_low => DVec3::ZERO,
             Rule::Minecart => DVec3::new(0.0, f64::from(MINECART_SEAT), 0.0),
             Rule::Camel(camel) => camel.point(slot, rider.animal),
-            Rule::Horse { stand, sc } => {
-                let u = f64::from(stand);
-                let sc = f64::from(sc);
-                self.shape.passenger(slot.index) + DVec3::new(0.0, 0.15 * u * sc, -0.7 * u * sc)
-            }
+            Rule::Horse { .. } => self.shape.passenger(slot.index),
             Rule::Strider { lift } => {
                 self.shape.passenger(slot.index) + DVec3::new(0.0, f64::from(lift), 0.0)
             }
@@ -333,25 +338,17 @@ enum Points {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shape {
-    width: Option<f32>,
-    height: Option<f32>,
+    width: f32,
+    height: f32,
     passengers: Points,
     vehicle: DVec3,
     factors: [Factor; 3],
 }
 
 impl Shape {
-    fn new(
-        size: (Option<f32>, Option<f32>),
-        passengers: Points,
-        vehicle: f64,
-        factors: [Factor; 3],
-    ) -> Self {
+    fn new(size: (f32, f32), passengers: Points, vehicle: f64, factors: [Factor; 3]) -> Self {
         let (width, height) = factors.iter().fold(size, |(width, height), factor| {
-            (
-                width.map(|width| width * factor.width),
-                height.map(|height| height * factor.height),
-            )
+            (width * factor.width, height * factor.height)
         });
         Self {
             width,
@@ -364,7 +361,7 @@ impl Shape {
 
     fn fixed(width: f32, height: f32, passenger: f64) -> Self {
         Self::new(
-            (Some(width), Some(height)),
+            (width, height),
             Points::One(DVec3::new(0.0, passenger, 0.0)),
             0.0,
             [Factor::ONE; 3],
@@ -421,7 +418,7 @@ fn shape(body: SeatBody<'_>, ride: Ride) -> Shape {
                 _ => HUMANOID_VEHICLE,
             };
             return Shape::new(
-                (Some(dimensions.width), Some(dimensions.height)),
+                (dimensions.width, dimensions.height),
                 Points::One(DVec3::new(0.0, f64::from(dimensions.height), 0.0)),
                 vehicle,
                 factors,
@@ -443,7 +440,7 @@ fn shape(body: SeatBody<'_>, ride: Ride) -> Shape {
                 (true, true) => (CAMEL_BABY_WIDTH, CAMEL_BABY_SITTING_HEIGHT),
             };
             return Shape::new(
-                (Some(size.0), Some(size.1)),
+                size,
                 Points::One(DVec3::ZERO),
                 0.0,
                 [Factor::ONE, Factor::ONE, scale],
@@ -451,7 +448,7 @@ fn shape(body: SeatBody<'_>, ride: Ride) -> Shape {
         }
         (EntityType::Sniffer, BodyData::Digging(true)) => {
             return Shape::new(
-                (Some(type_size.width), Some(SNIFFER_DIGGING_HEIGHT)),
+                (type_size.width, SNIFFER_DIGGING_HEIGHT),
                 Points::One(DVec3::new(0.0, f64::from(SNIFFER_DIGGING_HEIGHT), 0.0)),
                 0.0,
                 [age, Factor::ONE, scale],
@@ -462,7 +459,7 @@ fn shape(body: SeatBody<'_>, ride: Ride) -> Shape {
     let state = state_factor(body);
     match ride.baby {
         Some(baby) if data.baby => Shape::new(
-            (baby.width, None),
+            baby.size.of(type_size),
             Points::One(baby.passenger),
             baby.vehicle,
             [Factor::ONE, state, scale],
@@ -474,7 +471,7 @@ fn shape(body: SeatBody<'_>, ride: Ride) -> Shape {
                 Points::List(ride.passengers)
             };
             Shape::new(
-                (Some(type_size.width), Some(type_size.height)),
+                (type_size.width, type_size.height),
                 passengers,
                 ride.vehicle,
                 [age, state, scale],
@@ -492,7 +489,7 @@ fn state_factor(body: SeatBody<'_>) -> Factor {
             1 => 0.7,
             _ => 1.0,
         }),
-        (EntityType::Salmon, BodyData::SizeType(size)) => Factor::both(match size {
+        (EntityType::Salmon, BodyData::SizeType(size)) => Factor::both(match size.clamp(0, 2) {
             0 => 0.5,
             2 => 1.5,
             _ => 1.0,
@@ -513,7 +510,7 @@ fn state_factor(body: SeatBody<'_>) -> Factor {
         },
         (EntityType::PolarBear, _) => Factor {
             width: 1.0,
-            height: 1.0 + f32::from(body.ticks.previous_stand_ticks) / 6.0,
+            height: 1.0 + f32::from(body.ticks.stand_ticks) / 6.0,
         },
         _ => Factor::ONE,
     }
@@ -532,10 +529,25 @@ enum Own {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+enum BabySize {
+    Box { width: f32, height: f32 },
+    Scaled(f32),
+}
+
+impl BabySize {
+    fn of(self, adult: EntitySize) -> (f32, f32) {
+        match self {
+            Self::Box { width, height } => (width, height),
+            Self::Scaled(k) => (adult.width * k, adult.height * k),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct BabyBox {
     passenger: DVec3,
     vehicle: f64,
-    width: Option<f32>,
+    size: BabySize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -603,11 +615,19 @@ const fn up(y: f64) -> DVec3 {
     DVec3::new(0.0, y, 0.0)
 }
 
-const fn baby(passenger: DVec3) -> Edit {
+const fn baby(width: f32, height: f32, passenger: DVec3) -> Edit {
     Edit::Baby(BabyBox {
         passenger,
         vehicle: 0.0,
-        width: None,
+        size: BabySize::Box { width, height },
+    })
+}
+
+const fn scaled(k: f32, passenger: DVec3) -> Edit {
+    Edit::Baby(BabyBox {
+        passenger,
+        vehicle: 0.0,
+        size: BabySize::Scaled(k),
     })
 }
 
@@ -615,7 +635,10 @@ const fn zombie_baby(vehicle: f32) -> Edit {
     Edit::Baby(BabyBox {
         passenger: up(f(0.98)),
         vehicle: f(vehicle),
-        width: Some(0.49),
+        size: BabySize::Box {
+            width: 0.49,
+            height: 0.98,
+        },
     })
 }
 
@@ -842,22 +865,24 @@ const EDITS: &[(&[EntityType], Edit)] = &[
     (&[T::HappyGhast], Edit::AgeScale(0.2375)),
     (&[T::Armadillo], Edit::AgeScale(0.6)),
     (&[T::ArmorStand], Edit::AgeScale(0.5)),
-    (
-        &[T::Pig, T::Nautilus, T::Squid, T::GlowSquid],
-        baby(up(f(0.5))),
-    ),
-    (&[T::Cow, T::Mooshroom], baby(up(f(0.75)))),
-    (&[T::Sheep, T::Panda], baby(up(f(0.5625)))),
-    (&[T::Chicken, T::Fox], baby(up(f(0.375)))),
-    (&[T::Goat], baby(up(f(0.531_25)))),
-    (&[T::Wolf], baby(up(f(0.4375)))),
-    (&[T::Ocelot, T::Cat, T::Dolphin], baby(up(f(0.3125)))),
-    (&[T::PolarBear], baby(up(f(0.625)))),
-    (&[T::Axolotl], baby(up(f(0.1875)))),
-    (&[T::Hoglin, T::Zoglin], baby(up(f(0.875)))),
-    (&[T::Strider], baby(up(f(0.656_25)))),
-    (&[T::Rabbit], baby(up(f(0.4)))),
-    (&[T::Villager], baby(up(f(0.98)))),
+    (&[T::Pig], baby(0.45, 0.45, up(f(0.5)))),
+    (&[T::Nautilus], scaled(0.5, up(f(0.5)))),
+    (&[T::Squid, T::GlowSquid], baby(0.5, 0.5, up(f(0.5)))),
+    (&[T::Cow, T::Mooshroom], baby(0.45, 0.7, up(f(0.75)))),
+    (&[T::Sheep], baby(0.45, 0.65, up(f(0.5625)))),
+    (&[T::Panda], scaled(0.5, up(f(0.5625)))),
+    (&[T::Chicken], baby(0.3, 0.4, up(f(0.375)))),
+    (&[T::Fox], scaled(0.6, up(f(0.375)))),
+    (&[T::Goat], baby(0.45, 0.65, up(f(0.531_25)))),
+    (&[T::Wolf], baby(0.3, 0.425, up(f(0.4375)))),
+    (&[T::Ocelot, T::Cat], baby(0.3, 0.35, up(f(0.3125)))),
+    (&[T::Dolphin], scaled(0.65, up(f(0.3125)))),
+    (&[T::PolarBear], baby(0.7, 0.7, up(f(0.625)))),
+    (&[T::Axolotl], baby(0.375, 0.21, up(f(0.1875)))),
+    (&[T::Hoglin, T::Zoglin], baby(0.75, 0.85, up(f(0.875)))),
+    (&[T::Strider], baby(0.45, 0.85, up(f(0.656_25)))),
+    (&[T::Rabbit], baby(0.24, 0.4, up(f(0.4)))),
+    (&[T::Villager], baby(0.49, 0.98, up(f(0.98)))),
     (
         &[
             T::Zombie,
@@ -872,24 +897,27 @@ const EDITS: &[(&[EntityType], Edit)] = &[
     (&[T::ZombieVillager], zombie_baby(0.125)),
     (
         &[T::Turtle],
-        baby(times(DVec3::new(0.0, f(0.4), f(-0.25)), 0.3)),
+        scaled(0.3, times(DVec3::new(0.0, f(0.4), f(-0.25)), 0.3)),
     ),
-    (&[T::Horse], baby(times(up(f(1.6 - 0.125)), 0.7))),
+    (&[T::Horse], scaled(0.7, times(up(f(1.6 - 0.125)), 0.7))),
     (
         &[T::ZombieHorse, T::SkeletonHorse],
-        baby(times(up(f(1.6 - 0.25)), 0.7)),
+        scaled(0.7, times(up(f(1.6 - 0.25)), 0.7)),
     ),
     (
         &[T::Llama, T::TraderLlama],
-        baby(times(DVec3::new(0.0, f(1.87 - 0.25), f(-0.3)), 0.5)),
+        scaled(0.5, times(DVec3::new(0.0, f(1.87 - 0.25), f(-0.3)), 0.5)),
     ),
     (
         &[T::Donkey],
-        baby(times(DVec3::new(0.0, f(1.531_25), f(-0.3125)), 0.5)),
+        scaled(0.5, times(DVec3::new(0.0, f(1.531_25), f(-0.3125)), 0.5)),
     ),
     (
         &[T::Mule],
-        baby(times(DVec3::new(0.0, f(1.6 + 0.031_25), f(-0.3125)), 0.5)),
+        scaled(
+            0.5,
+            times(DVec3::new(0.0, f(1.6 + 0.031_25), f(-0.3125)), 0.5),
+        ),
     ),
     (BOATS, Edit::Own(Own::Boat { chest: false })),
     (CHEST_BOATS, Edit::Own(Own::Boat { chest: true })),
