@@ -281,16 +281,19 @@ difference from the game.
   sea pickle or a crystal.
 - **Behavior:** the feature `minecraft:simple_block` and the block predicate
   `minecraft:would_survive` use the survival rule of the block, as `block-support.md` states it.
-  The same states at the positions that the rule reads give the same result in a feature and in a
-  shape update.
+  The survival rule is the support predicate of the corpus, or a code rule of the block
+  (`block-support.md`, SUP-CODE-001). A feature asks the same survival rule in both cases. The same
+  states at the positions that the rule reads give the same result in a feature and in a shape
+  update.
   - When the block of `minecraft:simple_block` cannot stay at the position, the feature puts
     nothing there and reports failure.
   - Each face test of a survival rule reads the shape that `block-support.md` names for that
     block. Most rules read the support shape. The center test also reads the support shape. The
-    snow layer reads the collision shape (SUP-SNOW-001). The sea pickle reads both shapes
-    (SUP-PICKLE-001).
-  - The rule of `minecraft:fire` is the survival of `block-simulation.md`, SIM-FIRE-003
-    (SUP-FIRE-001).
+    snow layer reads the collision shape (SUP-SNOW-001). The sea pickle reads both shapes, with a
+    code rule (SUP-PICKLE-001).
+  - The rule of `minecraft:fire` is the survival of `block-simulation.md`, SIM-FIRE-003. It is a
+    code rule (SUP-FIRE-001). It reads the ignite odds of the six neighbours from the corpus
+    component `minecraft:flammable`.
   - A leaf of the rule at P reads the state at P before the placement, not the placed state
     (`block-support.md`, SUP-PRED-004). This applies to `spore_blossom`, `tall_seagrass`,
     `small_dripleaf` and `lily_pad`.

@@ -12,9 +12,9 @@ The machinery that delivers a shape update to a block is in `block-simulation.md
 (SIM-SHP-001 to SIM-SHP-004). The destroy of a block is SIM-SET-004. `block-loot.md` gives the items that a
 removed block drops.
 
-Sections 1 to 4 give the model. A supporting state has two properties, a
-subject has a support predicate, and the corpus carries both. Section 5 gives the support
-predicates of the vanilla blocks that a player meets first.
+Sections 1 to 4 give the model. A supporting state has two properties, and a subject has a survival
+rule. The corpus carries the properties and the support predicates (section 3). Section 5 gives the
+survival rules of the vanilla blocks that a player meets first.
 
 ## 0. Conventions
 
@@ -25,21 +25,26 @@ predicates of the vanilla blocks that a player meets first.
 - **Support shape**: the shape of a state that the face tests of section 1 read. SUP-FACE-002 gives it.
 - **Directions**: `W`, `E`, `N`, `S`, `D` and `U` are west, east, north, south, down and up, as
   `block-simulation.md`, section 0.3, defines them. P + D is the position below P.
-- **Subject**: a block with a support predicate, at the position P.
+- **Subject**: a block with a survival rule, at the position P.
 - **Supporting state**: the state at a supporting position.
-- **Support predicate**: the condition on the neighbours of P that lets the subject stay. Section 2 gives
-  its form.
-- **Supporting position**: a position that the support predicate of a subject reads.
+- **Survival rule**: the condition on the neighbours of P that lets the subject stay. It is a support
+  predicate, or a code rule.
+- **Support predicate**: a survival rule in the data form of section 2.
+- **Code rule**: a survival rule that the support predicate cannot express. It is a rule of the behaviour
+  of the block, not data of the corpus (SUP-CODE-001).
+- **Supporting position**: a position that the survival rule of a subject reads.
 - **Face area**: the union of the boxes of a shape that touch the plane of one face of the block,
   projected on that plane. A face area is a set of points on a square of 16 × 16 sixteenths.
 - **Solid**: a property of a block state, with the value true or false. SUP-SOLID-001 gives it.
-- **Tested direction**: a direction from which a shape update runs the support predicate (SUP-PRED-003).
-- **Can stay**: the result of the support predicate of a subject for the states of the world at that time.
+- **Tested direction**: a direction from which a shape update runs the survival rule (SUP-PRED-003).
+- **Can stay**: the result of the survival rule of a subject for the states of the world at that time.
 - **Air**: a block of the tag `#minecraft:air`.
 - **Corpus**: the block definition corpus, `assets/mcrs/block_definition/`.
 - **Removal for support**: the destroy of a subject that cannot stay (SUP-RUN-001).
 - **Ignite odds**, **burn odds**, **flammable**: as `block-simulation.md`, section 0.1, defines them. A
   state is flammable when its ignite odds are above 0. SUP-DATA-006 gives the data of the odds.
+- **Vanilla form**: the form of a block predicate that the data pack of the game accepts
+  (`minecraft:block_predicate_type`, `registry-fields.md`, REG-FLD-317 to REG-FLD-333).
 - **Axis step**: an offset of one step along one axis, for example `[0, -1, 0]`. There are six axis
   steps. Each axis step has the direction of its step.
 
@@ -59,14 +64,17 @@ Rules of this document have the prefix `SUP-`. The topics are these:
 
 - `FACE` and `SOLID`: the properties of a supporting state.
 - `PRED` and `DATA`: the support predicate and its data form.
-- `RUN`: when the predicate runs, and what occurs.
+- `CODE`: the subjects with a code rule.
+- `RUN`: when the survival rule runs, and what occurs.
+- `DEV`: the fields that extend the vanilla form (section 10).
 - one topic for each family of section 5.
 
 ## 1. Properties of a supporting state
 
-A support predicate reads three properties of a supporting state. These are the face tests of its support
+A survival rule reads three properties of a supporting state. These are the face tests of its support
 shape, its solid value and its ignite odds (SUP-DATA-006). Each is a property of the state alone. A subject
-does not change them.
+does not change them. A support predicate reads only the face tests and the solid value. Only the code
+rule of fire reads the ignite odds (SUP-FIRE-001).
 
 **SUP-FACE-001** (`black_box_confirmed`, semantic, confidence high). A face of a state passes one of these
 tests. The coordinates are in sixteenths on the square of the face.
@@ -78,7 +86,7 @@ tests. The coordinates are in sixteenths on the square of the face.
 | ring | the ring between the full square and the open square from 2 to 14 on both axes |
 
 A shape that does not touch the plane of the face has an empty face area. An empty face area passes no
-test. SUP-FACE-004 gives a fourth test. The full test of the top face of the support shape is the "sturdy top" of SIM-FIRE-003. For example, a bottom slab has an empty top
+test. The full test of the top face of the support shape is the "sturdy top" of SIM-FIRE-003. For example, a bottom slab has an empty top
 face, and a top slab passes all three tests. A fence or a wall passes the center test and fails the full
 test and the ring test. Leaves pass no test, because their support shape is empty.
 
@@ -107,11 +115,6 @@ block predicate `minecraft:has_sturdy_face` (`worldgen-feature.md`, FEA-SRV-002)
 table. A test on the collision shape or on the outline shape gives a different result for at least one
 state.
 
-**SUP-FACE-004** (`design`, semantic, confidence high). A face passes the test `not_empty` when its face
-area is not empty. The face area can be any part of the square. The value `not_empty` of the field
-`face_test` (SUP-PRED-001) names this test. Condition 1 of SUP-PICKLE-001 is this test on the collision
-shape. Each state that passes the full test, the center test or the ring test also passes this test.
-
 **SUP-SOLID-001** (`black_box_confirmed`, semantic, confidence high). The solid value of a state is the
 value of the corpus component `mcrs:solid` for that state (SUP-DATA-004). When the state has no such value,
 the solid value comes from the bounds of its collision shape. The bounds are the smallest box that holds
@@ -127,38 +130,46 @@ also reads it (`pathfinding.md`). For about one hundred vanilla blocks, the soli
 the result of steps 1 to 4. Examples are signs, banners and pressure plates (solid), and snow layers,
 ladders and candles (not solid). Steps 1 to 4 are `source_suggested`.
 
-## 2. The support predicate
+## 2. The support predicate and the code rule
 
 **SUP-PRED-001** (`design`, semantic, confidence high). A support predicate is a block predicate
-in the form of the data pack (`minecraft:block_predicate_type`). Each leaf reads the state at P plus its
-`offset`. A data pack and the world generation use the same form, so one evaluator serves the
-placement, the shape update and the world generation. The predicate can use only these types:
+in the vanilla form. Each leaf reads the state at P plus its `offset`. A data pack and the world generation
+use the same form, so one evaluator serves the placement, the shape update and the world generation. The
+predicate can use only these types:
 
 | Type | The leaf is true when |
 |------|-----------------------|
 | `matching_blocks` | the block at the offset is in `blocks`, and its state matches `state` |
 | `matching_block_tag` | the block at the offset is in `tag` |
-| `matching_fluids` | the fluid at the offset is in `fluids`, and its state matches `state` |
+| `matching_fluids` | the fluid at the offset is in `fluids`, and its fluid state matches `state` |
 | `has_sturdy_face` | the face `direction` of the state at the offset passes the test `face_test` on the shape `shape` |
 | `solid` | the state at the offset is solid (SUP-SOLID-001) |
 | `replaceable` | the state at the offset is replaceable |
 | `not`, `any_of`, `all_of`, `true` | as the data pack defines them |
-| `mcrs:flammable` | the state at the offset is flammable (SUP-PRED-006) |
 
-Each type without a namespace in the table is in the namespace `minecraft`. The type `mcrs:flammable` and
-three fields extend the form of the data pack. Each field has a default value that gives the meaning of the
-data pack. Thus each predicate of the data pack that SUP-PRED-002 accepts has the meaning of the data pack.
+Each type is in the namespace `minecraft`. The corpus adds no type. A rule that these types cannot express
+is a code rule (SUP-CODE-001).
 
-| Type | Field | Values | Default |
-|------|-------|--------|---------|
-| `has_sturdy_face` | `face_test` | `full`, `center`, `ring` (SUP-FACE-001), `not_empty` (SUP-FACE-004) | `full` |
-| `has_sturdy_face` | `shape` | `support` (SUP-FACE-002), `collision` | `support` |
-| `matching_blocks` | `state` | a state properties predicate, as the field `state` of `matching_fluids` | matches each state |
+The field `state` of `matching_fluids` is in the vanilla form (`registry-fields.md`, REG-FLD-320). It is a
+state properties predicate on the fluid state. The fluids `water` and `lava` have two properties: `source`,
+`true` or `false`, and `level`, from 1 to 8. A source has `level` 8. The fluid `empty` has no property.
+
+Three fields extend the vanilla form. Section 10 records each of them. Each field has a default value
+that gives the meaning of the vanilla form. Thus each predicate of the data pack that SUP-PRED-002 accepts
+has the meaning of the data pack.
+
+| Type | Field | Values | Default | Entry |
+|------|-------|--------|---------|-------|
+| `has_sturdy_face` | `face_test` | `full`, `center`, `ring` (SUP-FACE-001) | `full` | SUP-DEV-001 |
+| `has_sturdy_face` | `shape` | `support` (SUP-FACE-002), `collision` | `support` | SUP-DEV-002 |
+| `matching_blocks` | `state` | a state properties predicate, as the field `state` of `matching_fluids` | matches each state | SUP-DEV-003 |
 
 **SUP-PRED-002** (`design`, data, confidence high). A support predicate with a type that is not
-in the table of SUP-PRED-001 is an error at load. Examples are `would_survive`, `unobstructed` and
-`height_range`. An offset is a list `[x, y, z]` of three integers. Each integer must be from −16 to 16,
-as in the data pack. An offset outside this range is an error at load (`source_suggested`).
+in the table of SUP-PRED-001 is an error at load. Examples are `would_survive`, `unobstructed`,
+`height_range` and each type in a namespace other than `minecraft`. A value of `face_test` that is not in
+the table of SUP-PRED-001, for example `not_empty`, is also an error at load. An offset is a list
+`[x, y, z]` of three integers. Each integer must be from −16 to 16, as in the vanilla form. An offset
+outside this range is an error at load (`source_suggested`).
 
 A leaf can read a position that is not a neighbour of P, for example P + D + N. A change at such a
 position sends no shape update to P. Thus a subject that can no longer stay remains at P until a shape
@@ -189,20 +200,28 @@ predicate again. SUP-CANE-001 is the only vanilla subject with such leaves. Its 
 predicate for a shape update from each direction (`source_suggested`), so the default gives the result of
 the game.
 
-**SUP-PRED-006** (`design`, semantic, confidence high). The leaf `mcrs:flammable` is true when the state at
-its offset is flammable, that is, when the ignite odds of that state are above 0 (SUP-DATA-006). The leaf
-does not read the burn odds. Its only field is `offset`, with the default `[0, 0, 0]`, as for the leaves
-of the data pack. A waterlogged state of a vanilla block is not flammable, because the corpus gives it the
-ignite odds 0.
+**SUP-CODE-001** (`design`, data, confidence high). The corpus adds no type, no field and no field value
+to the form of SUP-PRED-001. Data that has no vanilla form gets no new form in the corpus. Thus a survival
+rule that the form of SUP-PRED-001 cannot express is a code rule. A subject with a code rule has these
+properties:
 
-The data pack has no such type. The leaf exists because the survival of fire reads the ignite odds of the
-neighbours of P (SUP-FIRE-001), and no type of the data pack reads them. Only the corpus can use the leaf.
-A block predicate of a data pack with the type `mcrs:flammable` is an error at load, as each type that the
-data pack does not define.
+- It has no `minecraft:placement_filter` in the corpus. The update tool never writes one for it.
+- Its survival rule is a rule of the behaviour of the block. Section 5 states it.
+- A shape update (SUP-RUN-001), a placement (SUP-RUN-002) and a feature (`worldgen-feature.md`,
+  FEA-SRV-001) test the same survival rule. For the same states at the positions that the rule reads,
+  they get the same result.
+- The rule of the block states its tested directions.
 
-```json
-{"type": "mcrs:flammable", "offset": [0, 1, 0]}
-```
+These vanilla blocks of this document have a code rule:
+
+| Block | Rule | What the vanilla form cannot read |
+|-------|------|-----------------------------------|
+| `fire` | SUP-FIRE-001 | the ignite odds of a neighbour. No type of the vanilla form reads them. |
+| `sea_pickle` | SUP-PICKLE-001 | condition 1, a top face of the collision shape that is not empty. `has_sturdy_face` tests only a full face of the support shape. |
+
+Both blocks have the six directions as their tested directions. Other vanilla blocks also get no component
+from SUP-DATA-005 step 4, for example a block whose survival reads the light. This document does not state
+their survival rules.
 
 ## 3. Data
 
@@ -242,7 +261,8 @@ gives the same result for these entries. The short form cannot read a face test,
 A block that needs one of them uses the predicate form.
 
 **SUP-DATA-003** (`design`, data, confidence high). A block without `minecraft:placement_filter`
-has no support predicate. It can always stay, unless a behaviour removes it.
+has no support predicate. It can always stay, unless it has a code rule (SUP-CODE-001) or a behaviour
+removes it.
 
 **SUP-DATA-004** (`design`, data, confidence high). Two corpus components give the properties
 of section 1. Each component is in the components of the block when all states have the same value, and
@@ -266,16 +286,17 @@ of this section from the game, and never from a list that a person writes:
    candidate whose result is the accepted set, for each state of the subject.
 3. It tests the tested directions as experiment E4 does. It writes `tested_directions` when the result is
    not the default of SUP-PRED-003.
-4. A block that no candidate matches gets no component. Its support is a behaviour.
+4. A block that no candidate matches gets no component. Its survival is a rule of its behaviour
+   (SUP-CODE-001). The candidates are in the vanilla form, so no candidate matches `fire` or `sea_pickle`.
 5. For each state, it asks the game for the support shape and the solid value. It writes
    `minecraft:support` and `mcrs:solid` as SUP-DATA-004 states.
-6. For each state, it gets the ignite odds and the burn odds as SUP-DATA-006 states.
+6. For each state, it gets the ignite odds and the burn odds, and writes `minecraft:flammable` as
+   SUP-DATA-006 states.
 
 A rule of section 5 that reads more than one position other than P, for example SUP-CACTUS-001, can have no
 accepted set with air at all other positions. For such a rule, step 1 varies one position at a time. Each
 other position holds a state that makes its own leaves true, for example `sand` at P + D of a cactus. A leaf
-at P reads the subject, as at a shape update (SUP-PRED-004). The predicate of fire (SUP-FIRE-001) reads
-seven leaves, but air makes each leaf false. Thus air at the other positions gives its accepted sets.
+at P reads the subject, as at a shape update (SUP-PRED-004).
 
 The tag probe of `assets/mcrs/block_definition/README.md`, section "Placement filter", picks the tag of a
 candidate that reads a tag.
@@ -286,35 +307,54 @@ candidate that reads a tag.
 | `minecraft:placement_filter`, predicate form | corpus | new |
 | `minecraft:support` | corpus | new; SIM-FIRE-003 states the vanilla values |
 | `mcrs:solid` | corpus | new |
-| `mcrs:fire_odds` | corpus | new; SIM-FIRE-008 states the vanilla values |
+| `minecraft:flammable`, field `lava_flammable` | corpus | exists |
+| `minecraft:flammable`, fields `catch_chance_modifier` and `destroy_chance_modifier` | corpus | new; SIM-FIRE-008 states the vanilla values |
 | the tags of section 5 | the data pack | exists |
 
 The section "Placement filter" of `assets/mcrs/block_definition/README.md` describes the dump before this
-document. The recapture that adds the components of this section also changes that text.
+document. The recapture that adds the components of this section also changes that text, and the row of
+`minecraft:flammable` in its table of components.
 
-**SUP-DATA-006** (`design`, data, confidence high). The corpus component `mcrs:fire_odds` gives the
-ignite odds and the burn odds of a state. Its value is an object with these fields:
+**SUP-DATA-006** (`design`, data, confidence high). The Bedrock corpus component `minecraft:flammable`
+gives the ignite odds and the burn odds of a state. The component also holds the flag of fire from lava, so
+one object holds three fields:
 
-| Field | Value | Default |
-|-------|-------|---------|
-| `ignite` | the ignite odds, an integer from 0 to 2,147,483,647 | 0 |
-| `burn` | the burn odds, an integer from 0 to 2,147,483,647 | 0 |
+| Field | Value | When the update tool writes it |
+|-------|-------|--------------------------------|
+| `catch_chance_modifier` | the ignite odds, an integer from 0 to 2,147,483,647 | in each component |
+| `destroy_chance_modifier` | the burn odds, an integer from 0 to 2,147,483,647 | in each component |
+| `lava_flammable` | `"always"`: lava can set the state on fire | only when lava can set the state on fire |
 
-A state without the component has the ignite odds 0 and the burn odds 0. A negative value, a value that
-is not an integer, another field, or a value that is not an object is an error at load. The component is
-in the components of the block when all states have the same value, and in `permutations` if not. The
-update tool writes the component only for a state with ignite odds or burn odds above 0. It then writes
-both fields.
+The update tool writes the component for a state when one of these conditions is true:
+
+- The ignite odds or the burn odds of the state are above 0.
+- Lava can set the state on fire.
+
+It then writes `catch_chance_modifier` and `destroy_chance_modifier` explicitly, also when a value is 0.
+Bedrock gives these two fields the defaults 5 and 20. Those defaults never apply to the corpus. A component
+without one of the two fields is an error at load. A negative value or a value that is not an integer is
+an error at load. A value of the component that is not an object, for example the Bedrock form `true`, is
+also an error at load.
+
+Absence has this meaning:
+
+- A state without the component has the ignite odds 0 and the burn odds 0, and lava cannot set it on fire.
+- A component without `lava_flammable` means that lava cannot set the state on fire. The odds of the
+  component still apply.
+
+This document does not read `lava_flammable`. The component is in the components of the block when all
+states have the same value, and in `permutations` if not.
 
 ```json
-"mcrs:fire_odds": {"ignite": 5, "burn": 20}
+"minecraft:flammable": {"catch_chance_modifier": 5, "destroy_chance_modifier": 20, "lava_flammable": "always"}
 ```
 
 The component holds the odds of each state, after the rule of `waterlogged` of SIM-FIRE-008. The game gives
-the odds 0 and 0 to each state with the property `waterlogged` true. Thus such a state has no component.
-For example, `oak_slab` with `waterlogged` false has `{"ignite": 5, "burn": 20}`, and `oak_slab` with
-`waterlogged` true has no component. A loader does not apply the rule of `waterlogged` again. The corpus
-holds the result.
+the odds 0 and 0 to each state with the property `waterlogged` true. The flag of fire from lava does not
+depend on `waterlogged`. For example, `oak_slab` with `waterlogged` false has the value of the example above.
+`oak_slab` with `waterlogged` true has `{"catch_chance_modifier": 0, "destroy_chance_modifier": 0,
+"lava_flammable": "always"}`. A loader does not apply the rule of `waterlogged` again. The corpus holds the
+result.
 
 The update tool derives the values from the game, and never from a list that a person writes:
 
@@ -327,10 +367,6 @@ The update tool derives the values from the game, and never from a list that a p
 
 The burn odds have no such probe, because no survival test reads them. The table of SIM-FIRE-008 gives the
 values that the corpus must hold for the vanilla blocks.
-
-The corpus does not use the fields `catch_chance_modifier` and `destroy_chance_modifier` of the Bedrock
-component `minecraft:flammable`. The corpus uses that component for the flag of fire from lava. Also,
-Bedrock gives those fields the defaults 5 and 20, and the default of this data is 0 and 0.
 
 ## 4. When the test runs, and what occurs
 
@@ -357,14 +393,15 @@ A set with *keep-shape* makes no shape updates (SIM-SHP-001). A player sees a su
 support through such a set stay in its position. Its removal for support occurs at the next shape update from a tested
 direction.
 
-**SUP-RUN-002** (`source_suggested`, semantic, confidence high). The support predicate is also the support
+**SUP-RUN-002** (`source_suggested`, semantic, confidence high). The survival rule is also the support
 test of PLC-SUP-001. A placement of a subject where the subject cannot stay is refused. The placement
-reads the same predicate and nothing else, so the light does not change the placement of a mushroom. The
+reads the same survival rule and nothing else, so the light does not change the placement of a mushroom. The
 results of PLC-PRT-004 for tall grass and the sunflower agree with SUP-VEG-002.
 
-## 5. Support predicates of part 1
+## 5. Survival rules of part 1
 
-Each rule gives the predicate of a family as the update tool writes it (SUP-DATA-005). The offsets are
+Each rule gives the predicate of a family as the update tool writes it (SUP-DATA-005), or the code rule of
+the family (SUP-CODE-001). The offsets are
 `[x, y, z]`. "Down" is `[0, -1, 0]`. For a block on a wall, `-facing` is the offset opposite to the
 `facing` property of the state, and `facing` is the face that the predicate tests.
 
@@ -577,16 +614,11 @@ Observed (E11): the sea pickle stays on `oak_leaves` by condition 1, and on `sno
 condition 2. It goes on `snow` with `layers` 7, because the collision shape of that state ends at 12
 sixteenths and its support shape ends at 14 sixteenths. It goes on `powder_snow`.
 
-Each shape update tests the predicate, so the tested directions are `"all"` (`source_suggested`).
-Condition 1 is the test `not_empty` (SUP-FACE-004) on the collision shape. Condition 2 is a
-`has_sturdy_face` leaf with the default fields. This predicate gives the rule:
-
-```json
-{"type": "minecraft:any_of", "predicates": [
-  {"type": "minecraft:has_sturdy_face", "offset": [0, -1, 0], "direction": "up", "face_test": "not_empty", "shape": "collision"},
-  {"type": "minecraft:has_sturdy_face", "offset": [0, -1, 0], "direction": "up"}
-]}
-```
+The survival rule of `sea_pickle` is a code rule (SUP-CODE-001). Condition 2 is a `has_sturdy_face` leaf of
+the vanilla form. Condition 1 has no leaf in the vanilla form, so the corpus cannot hold the `any_of` of
+the two conditions. `sea_pickle` has no `minecraft:placement_filter`. Each shape update tests the rule, so
+the tested directions are the six directions (`source_suggested`). Each state that passes the full test,
+the center test or the ring test on its collision shape also passes condition 1.
 
 **SUP-SEAGRASS-001** (`black_box_confirmed`, semantic, confidence high). `seagrass` can
 stay when the top face of the support shape at P + D passes the full test, and the block at P + D is not
@@ -614,8 +646,9 @@ The predicate of the `lower` part is the predicate of SUP-SEAGRASS-001 with one 
 {"type": "minecraft:matching_fluids", "offset": [0, 0, 0], "fluids": "#minecraft:water", "state": {"level": "8"}}
 ```
 
-At a shape update, P holds the subject, and the fluid of each part is a water source (SUP-PRED-004). Thus
-condition 2 changes only the result of a placement and of a feature.
+The field `state` of `matching_fluids` is in the vanilla form (SUP-PRED-001). Thus this rule is a support
+predicate, not a code rule. At a shape update, P holds the subject, and the fluid of each part is a water
+source (SUP-PRED-004). Thus condition 2 changes only the result of a placement and of a feature.
 
 **SUP-SPORE-001** (`black_box_confirmed`, semantic, confidence high). `spore_blossom` can
 stay when all of these conditions are true:
@@ -733,8 +766,9 @@ The tested directions are `"all"`. This predicate gives the rule:
 ]}
 ```
 
-A lily pad holds no fluid. Thus condition 2 changes only the result of a placement and of a feature
-(SUP-PRED-004).
+Each leaf is in the vanilla form. The field `state` of `matching_fluids` reads the fluid property `source`
+(SUP-PRED-001). The fluid `minecraft:empty` is the fluid of a state with no fluid. A lily pad holds no
+fluid. Thus condition 2 changes only the result of a placement and of a feature (SUP-PRED-004).
 
 **SUP-DRIPLEAF-001** (`source_suggested`, semantic, confidence high). `small_dripleaf` is a tall
 plant (SUP-VEG-002). Its `lower` part can stay when one of these conditions is true:
@@ -755,32 +789,24 @@ This predicate gives the rule for each `lower` state:
 ]}
 ```
 
-At a shape update, P holds the subject (SUP-PRED-004). Thus a `lower` part with `waterlogged` true can stay
+Each leaf is in the vanilla form, as for SUP-LILY-001. At a shape update, P holds the subject
+(SUP-PRED-004). Thus a `lower` part with `waterlogged` true can stay
 on a block of either tag. A `lower` part with `waterlogged` false can stay only on a block of
 `#minecraft:supports_small_dripleaf`.
 
-**SUP-FIRE-001** (`source_suggested`, semantic, confidence high). `fire` is a subject. It can stay when one
-of these conditions is true:
+**SUP-FIRE-001** (`source_suggested`, semantic, confidence high). `fire` is a subject with a code rule
+(SUP-CODE-001). It can stay when one of these conditions is true:
 
 1. The top face of the support shape at P + D passes the full test.
 2. A state at one of the six neighbours of P is flammable. P + D is one of the six.
 
-This predicate gives the rule. The tested directions are the default of SUP-PRED-003, all six:
-
-```json
-{"type": "minecraft:any_of", "predicates": [
-  {"type": "minecraft:has_sturdy_face", "offset": [0, -1, 0], "direction": "up"},
-  {"type": "mcrs:flammable", "offset": [0, -1, 0]},
-  {"type": "mcrs:flammable", "offset": [0, 1, 0]},
-  {"type": "mcrs:flammable", "offset": [0, 0, -1]},
-  {"type": "mcrs:flammable", "offset": [0, 0, 1]},
-  {"type": "mcrs:flammable", "offset": [-1, 0, 0]},
-  {"type": "mcrs:flammable", "offset": [1, 0, 0]}
-]}
-```
+Condition 2 reads the ignite odds of each neighbour from the field `catch_chance_modifier` of its
+`minecraft:flammable` (SUP-DATA-006). A neighbour without the component is not flammable. The rule does
+not read the burn odds or `lava_flammable`. No type of the vanilla form reads the ignite odds, so `fire` has
+no `minecraft:placement_filter`. The tested directions are the six directions.
 
 This is the survival of fire of `block-simulation.md`, SIM-FIRE-003. Each test of the survival of fire reads
-this predicate: the shape function of fire, the fire tick (SIM-FIRE-001, step 3), the placement side effect
+this rule: the shape function of fire, the fire tick (SIM-FIRE-001, step 3), the placement side effect
 (SIM-FIRE-009, step 1.2) and a feature (`worldgen-feature.md`, FEA-SRV-001).
 
 The shape function of fire differs from SUP-RUN-001 only in step 2. A shape update from each direction
@@ -791,7 +817,7 @@ gives this result:
    (SIM-FIRE-003). This state can have other side properties than the current state, or it can be soul
    fire.
 
-Thus the predicate decides the removal, and the fire placement state decides only the new state. Some
+Thus the survival rule decides the removal, and the fire placement state decides only the new state. Some
 examples:
 
 - Fire above air has oak planks at P + N and at P + E, so `north` and `east` are true. A player removes the
@@ -802,12 +828,13 @@ examples:
 
 ### 5.8 Summary of the blocks that features place
 
-"Data form" names the form of the rule in the corpus. The shape of each face test is the support shape,
-unless the column names another shape.
+"Data form" names the form of the rule in the corpus. "Code rule" means that the corpus holds no form of
+the rule (SUP-CODE-001). The shape of each face test is the support shape, unless the column names another
+shape.
 
 | Block | Rule | Face test | Other conditions | Tested directions | Data form |
 |-------|------|-----------|------------------|-------------------|-----------|
-| `sea_pickle` | SUP-PICKLE-001 | P + D top: not empty on the collision shape, or full | none | all | predicate |
+| `sea_pickle` | SUP-PICKLE-001 | P + D top: not empty on the collision shape, or full | none | all | code rule |
 | `spore_blossom` | SUP-SPORE-001 | P + U bottom: center | not `#unstable_bottom_center` at P + U; no water at P | `U` | predicate |
 | `cactus` | SUP-CACTUS-001 | none | no solid state and no lava at the four sides; `cactus` or `#supports_cactus` at P + D; no liquid block at P + U | all, through a block tick | predicate |
 | `sugar_cane` | SUP-CANE-001 | none | `sugar_cane` at P + D, or `#supports_sugar_cane` at P + D with the adjacent test at one side of P + D | all, through a block tick | predicate |
@@ -818,7 +845,7 @@ unless the column names another shape.
 | `tall_seagrass` | SUP-SEAGRASS-002 | P + D top: full | as `seagrass`; water with the level 8 at P | all | predicate, and SUP-VEG-002 |
 | `brown_mushroom`, `red_mushroom` | SUP-VEG-003 | P + D top: center | none | all | predicate |
 | `ice_crystal` | SUP-CRYSTAL-001 | `facing` face at P minus `facing`: full | none | the attached side | predicate |
-| `fire` | SUP-FIRE-001 | P + D top: full | or a flammable state at one of the six neighbours (`mcrs:flammable`) | all | predicate; the new state is the fire placement state of SIM-FIRE-003 |
+| `fire` | SUP-FIRE-001 | P + D top: full | or a flammable state at one of the six neighbours (`catch_chance_modifier` of `minecraft:flammable` above 0) | all | code rule; the new state is the fire placement state of SIM-FIRE-003 |
 | `leaf_litter` | SUP-VEG-004 | P + D top: full | none | all | predicate |
 | `moss_carpet` | SUP-CARPET-001 | none | P + D is not air | all | predicate |
 | `pale_moss_carpet` | SUP-CARPET-003 | none | `bottom` true: P + D is not air; `bottom` false: `pale_moss_carpet` with `bottom` true at P + D | all | predicate |
@@ -857,4 +884,43 @@ its bedrock roof (`y` 200): the light there is 0 at each position.
 
 ## 10. Intentional deviations
 
-None.
+No behaviour of this document differs from the game. The entries of this section record the three fields
+of the corpus that extend the vanilla form (SUP-PRED-001). Each field has a default that gives the meaning
+of the vanilla form.
+
+The fields are valid only in the corpus. In a block predicate of a data pack, each of them is an unknown
+field. The decode ignores it, as `registry.md`, REG-ENTRY-003, states, and the predicate has the meaning of
+the vanilla form.
+
+### SUP-DEV-001: The field `face_test` of `has_sturdy_face`
+
+- **Rule:** SUP-PRED-001, with SUP-FACE-001.
+- **Reference:** the vanilla form of `has_sturdy_face` has only the fields `offset` and `direction`
+  (`registry-fields.md`, REG-FLD-322). It tests only the full test on the support shape.
+- **Reason:** the center test and the ring test have no leaf in the vanilla form. Torches, mushrooms,
+  pressure plates, hanging signs, lanterns, the bell and the spore blossom need them.
+- **Visible to the client:** no.
+- **Bug reference:** none.
+- **Test:** a differential test compares the result of the survival rule, not the data form.
+
+### SUP-DEV-002: The field `shape` of `has_sturdy_face`
+
+- **Rule:** SUP-PRED-001, with SUP-FACE-002 and SUP-FACE-003.
+- **Reference:** the vanilla form of `has_sturdy_face` reads only the support shape.
+- **Reason:** the snow layer reads the full test on the collision shape (SUP-SNOW-001). The vanilla form
+  has no leaf for it.
+- **Visible to the client:** no.
+- **Bug reference:** none.
+- **Test:** as SUP-DEV-001.
+
+### SUP-DEV-003: The field `state` of `matching_blocks`
+
+- **Rule:** SUP-PRED-001.
+- **Reference:** the vanilla form of `matching_blocks` has only the fields `offset` and `blocks`
+  (`registry-fields.md`, REG-FLD-318). It does not read the properties of the block state. The field
+  `state` of `matching_fluids` is in the vanilla form.
+- **Reason:** the snow layer reads `snow` with `layers` 8 (SUP-SNOW-001). The pale moss carpet reads
+  `pale_moss_carpet` with `bottom` true (SUP-CARPET-003).
+- **Visible to the client:** no.
+- **Bug reference:** none.
+- **Test:** as SUP-DEV-001.
