@@ -10,6 +10,7 @@ use crate::font_glyph::{Glyph, GlyphStyle, ImageSource, MISSING, Slant, Weight};
 use crate::font_notice::FontNotice;
 use crate::font_unihex::{CELL_BYTES, InflatedFile};
 use mcrs_minecraft_resource_pack::PackFiles;
+use mcrs_minecraft_text::FormatCode;
 
 const DEFAULT_FONT: &str = "minecraft:default";
 
@@ -129,40 +130,22 @@ pub fn styled(text: &str, base: GlyphStyle) -> impl Iterator<Item = (char, Glyph
         loop {
             let ch = chars.next()?;
             if ch == '§'
-                && let Some(format) = chars.peek().copied().and_then(formatting)
+                && let Some(code) = chars.peek().copied().and_then(FormatCode::from_char)
             {
                 chars.next();
-                match format {
-                    Format::Bold => style.weight = Weight::Bold,
-                    Format::Italic => style.slant = Slant::Italic,
-                    Format::Color => style = GlyphStyle::default(),
-                    Format::Reset => style = base,
-                    Format::Keep => {}
+                match code {
+                    FormatCode::Bold => style.weight = Weight::Bold,
+                    FormatCode::Italic => style.slant = Slant::Italic,
+                    FormatCode::Color(_) => style = GlyphStyle::default(),
+                    FormatCode::Reset => style = base,
+                    FormatCode::Obfuscated | FormatCode::Strikethrough | FormatCode::Underlined => {
+                    }
                 }
                 continue;
             }
             return Some((ch, style));
         }
     })
-}
-
-enum Format {
-    Bold,
-    Italic,
-    Color,
-    Reset,
-    Keep,
-}
-
-fn formatting(code: char) -> Option<Format> {
-    match code.to_ascii_lowercase() {
-        'l' => Some(Format::Bold),
-        'o' => Some(Format::Italic),
-        '0'..='9' | 'a'..='f' => Some(Format::Color),
-        'r' => Some(Format::Reset),
-        'k' | 'm' | 'n' => Some(Format::Keep),
-        _ => None,
-    }
 }
 
 pub type ClickEvent = mcrs_minecraft_text::ClickEvent<
