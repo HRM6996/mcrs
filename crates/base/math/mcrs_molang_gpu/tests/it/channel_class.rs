@@ -79,6 +79,7 @@ fn a_channel_over_gpu_inputs_is_pure() {
 fn a_channel_that_needs_the_cpu_states_why() {
     assert_eq!(reason("q.name == 'a'"), StateReason::String);
     assert_eq!(reason("v.x = 2; return q.walk * v.x;"), StateReason::Write);
+    assert_eq!(reason("v.x = 1; return 2;"), StateReason::Write);
     assert_eq!(reason("v.x ?? 1"), StateReason::MissingValue);
     assert_eq!(reason("q.cpu * 2"), StateReason::NotGpuInput(QuerySlot(0)));
     assert_eq!(

@@ -945,15 +945,13 @@ impl<H: QueryHost> Lowering<'_, H> {
                     Some(missing) => missing,
                     None => self.constant_id(0.0),
                 };
-                self.emit(
-                    Op::StoreVar {
-                        slot,
-                        value: result.value,
-                        missing,
-                    },
-                    result.value_type,
-                    span,
-                );
+                let op = Op::StoreVar {
+                    slot,
+                    value: result.value,
+                    missing,
+                };
+                let rate = self.rate_of(&op).max(Rate::EntityFrame);
+                self.push(op, result.value_type, rate, span);
             }
             ExprKind::Variable {
                 space: VariableSpace::Temp,

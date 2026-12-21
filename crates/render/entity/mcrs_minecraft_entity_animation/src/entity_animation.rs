@@ -19,8 +19,8 @@ pub trait QuerySource {
     fn query(&self, query: EntityQuery) -> Option<Value>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ChannelKind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChannelKind {
     Rotation,
     Position,
     Scale,
@@ -325,13 +325,40 @@ impl EntityAnimation {
     }
 
     pub fn pose(&mut self, rig: &Rig, vm: &mut ScalarVm, binding: &PoseBinding, pose: &mut Pose) {
-        pose.bones.clear();
-        pose.bones.resize(rig.bones.len(), PoseBone::REST);
-        for (index, entry) in rig.animate.iter().enumerate() {
+        self.pose_with(rig, vm, binding.rest_rotations(), pose, |_, _, _, _| {});
+    }
+
+    pub fn sample_channels(
+        &mut self,
+        rig: &Rig,
+        vm: &mut ScalarVm,
+        rest: &[Vec3],
+        pose: &mut Pose,
+        observe: impl FnMut(usize, usize, ChannelKind, [f32; 3]),
+    ) {
+        self.pose_with(rig, vm, rest, pose, observe);
+    }
+
+    fn pose_with(
+        &mut self,
+        rig: &Rig,
+        vm: &mut ScalarVm,
+        rest: &[Vec3],
+        pose: &mut Pose,
+        mut observe: impl FnMut(usize, usize, ChannelKind, [f32; 3]),
+    ) {
+        if pose.bones.len() == rig.bones.len() {
+            pose.bones.fill(PoseBone::REST);
+        } else {
+            pose.bones.clear();
+            pose.bones.resize(rig.bones.len(), PoseBone::REST);
+        }
+        for (entry_index, entry) in rig.animate.iter().enumerate() {
             let AnimateTarget::Clip(clip) = entry.target;
-            let (Some(instance), Some(clip)) =
-                (self.instances.get(index).copied(), rig.clips.get(clip))
-            else {
+            let (Some(instance), Some(clip)) = (
+                self.instances.get(entry_index).copied(),
+                rig.clips.get(clip),
+            ) else {
                 continue;
             };
             if instance.weight == 0.0 {
@@ -341,37 +368,38 @@ impl EntityAnimation {
                 continue;
             };
             self.set_number(rig.queries.anim_time, instance.time);
-            self.apply_clip(rig, vm, clip, time, instance.weight, binding, pose);
+            let step = ClipStep {
+                entry: entry_index,
+                clip,
+                time,
+                weight: instance.weight,
+                rest,
+            };
+            self.apply_clip(rig, vm, step, pose, &mut observe);
         }
         self.set_number(rig.queries.anim_time, 0.0);
         self.set_number(rig.queries.key_frame_lerp_time, 0.0);
     }
 
-    #[cfg_attr(
-        mcrs_lint,
-        expect(mcrs::too_many_arguments, reason = "one clip of one frame")
-    )]
     fn apply_clip(
         &mut self,
         rig: &Rig,
         vm: &mut ScalarVm,
-        clip: &Clip,
-        time: f32,
-        weight: f32,
-        binding: &PoseBinding,
+        step: ClipStep<'_>,
         pose: &mut Pose,
+        observe: &mut impl FnMut(usize, usize, ChannelKind, [f32; 3]),
     ) {
-        for clip_bone in &clip.bones {
+        for (bone_index, clip_bone) in step.clip.bones.iter().enumerate() {
             let Some(bone) = pose.bones.get_mut(clip_bone.bone) else {
                 continue;
             };
-            let rest = binding.rest_rotation(clip_bone.bone);
-            bone.begin(clip, clip_bone);
+            let rest = step.rest.get(clip_bone.bone).copied().unwrap_or(Vec3::ZERO);
+            bone.begin(step.clip, clip_bone);
             for (kind, channel) in ChannelKind::of(clip_bone) {
                 let Some(channel) = channel else {
                     continue;
                 };
-                let Some(segment) = channel.segment(time) else {
+                let Some(segment) = channel.segment(step.time) else {
                     continue;
                 };
                 self.set_number(rig.queries.key_frame_lerp_time, segment.alpha());
@@ -379,8 +407,17 @@ impl EntityAnimation {
                 let sample = channel.sample(segment, |expression, axis| {
                     self.number(vm, expression, kind.current(&before, rest, axis))
                 });
-                kind.apply(bone, sample, weight);
+                observe(step.entry, bone_index, kind, sample);
+                kind.apply(bone, sample, step.weight);
             }
         }
     }
+}
+
+struct ClipStep<'a> {
+    entry: usize,
+    clip: &'a Clip,
+    time: f32,
+    weight: f32,
+    rest: &'a [Vec3],
 }

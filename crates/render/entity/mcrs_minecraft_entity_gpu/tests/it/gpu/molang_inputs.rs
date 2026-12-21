@@ -1,0 +1,257 @@
+use std::collections::{BTreeMap, HashMap};
+
+use mcrs_minecraft_entity_animation::{EntityAnimation, Pose, PoseBinding};
+use mcrs_minecraft_entity_gpu::FrameUniform;
+use mcrs_minecraft_entity_library::{
+    CULL_VALID, Capacities, CullRecord, EntityLibrary, EntityPack, StateRecord, TickRecord, f16_up,
+    input_record,
+};
+use mcrs_minecraft_entity_view::{EntityViews, Freshness, SlotArena};
+use mcrs_molang_vm::ScalarVm;
+use wgpu::CommandEncoderDescriptor;
+
+use super::pose_parity::{CaseQueries, Inputs, PoseCase, Slot, TICK, compare_with_cpu};
+use crate::support;
+
+struct TrackA1Case {
+    name: &'static str,
+    entity: &'static str,
+    geometry: &'static str,
+    animations: &'static str,
+    ticks: &'static [f32],
+    walk_speed: f32,
+}
+
+const TRACK_A1_CASES: [TrackA1Case; 6] = [
+    TrackA1Case {
+        name: "pure_variables",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:vars","geometry":{"default":"geometry.vars"},"textures":{"default":"t"},"animations":{"a":"animation.vars.a"},"scripts":{"initialize":["v.bias = 12.5;"],"pre_animation":["v.swing = q.modified_move_speed * 20.0;"],"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.vars","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.vars.a":{"loop":true,"bones":{"root":{"rotation":["v.bias + v.unset + q.life_time * 0.0","v.swing",0]}}}}}"#,
+        ticks: &[0.0, 10.0],
+        walk_speed: 0.5,
+    },
+    TrackA1Case {
+        name: "state_channels_mixed_and_write",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:state","geometry":{"default":"geometry.state"},"textures":{"default":"t"},"animations":{"pure":"animation.state.pure","mix":"animation.state.mix","reader":"animation.state.reader"},"scripts":{"animate":["pure","mix","reader"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.state","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.state.pure":{"loop":true,"bones":{"root":{"rotation":["10 + q.life_time * 0.0",0,0]}}},"animation.state.mix":{"loop":true,"bones":{"root":{"rotation":["(v.unset ?? 5) + math.sqrt(q.life_time - 2.0) * 0.0 + this * 0.5","q.modified_move_speed * 30.0","v.shared = 14.0; return 2.0;"],"scale":["v.unset ?? 1.25",1,1]}}},"animation.state.reader":{"loop":true,"bones":{"root":{"rotation":[0,"v.shared",0]}}}}}"#,
+        ticks: &[0.0, 20.0],
+        walk_speed: 0.4,
+    },
+    TrackA1Case {
+        name: "non_finite_state_rotation_and_scale",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:nonfinite","geometry":{"default":"geometry.nf"},"textures":{"default":"t"},"animations":{"a":"animation.nf.a"},"scripts":{"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.nf","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.nf.a":{"loop":true,"bones":{"root":{"rotation":["math.sqrt(q.life_time - 10.0) + 0.0",0,0],"scale":["math.sqrt(q.life_time - 10.0)",1,1]}}}}}"#,
+        ticks: &[0.0, 40.0, 220.0],
+        walk_speed: 0.0,
+    },
+    TrackA1Case {
+        name: "start_and_loop_delays",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:delay","geometry":{"default":"geometry.delay"},"textures":{"default":"t"},"animations":{"s":"animation.delay.s","l":"animation.delay.l"},"scripts":{"animate":["s","l"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.delay","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.delay.s":{"loop":true,"animation_length":1.0,"start_delay":"0.25 + q.modified_move_speed * 0.5","bones":{"root":{"rotation":{"0.0":[0,0,0],"1.0":[40,0,0]}}}},"animation.delay.l":{"loop":true,"animation_length":1.0,"loop_delay":0.5,"bones":{"root":{"rotation":{"0.0":[0,15,0],"1.0":[0,55,0]}}}}}}"#,
+        ticks: &[0.0, 4.0, 12.0, 22.0, 28.0, 36.0, 42.0],
+        walk_speed: 0.5,
+    },
+    TrackA1Case {
+        name: "constant_weight_time_update_expression",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:time_expr","geometry":{"default":"geometry.te"},"textures":{"default":"t"},"animations":{"a":"animation.te.a"},"scripts":{"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.te","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.te.a":{"loop":true,"animation_length":2.0,"anim_time_update":"q.anim_time + q.delta_time * 1.5","bones":{"root":{"rotation":{"0.0":[0,0,0],"2.0":[0,0,60]}}}}}}"#,
+        ticks: &[0.0, 10.0, 25.0],
+        walk_speed: 0.0,
+    },
+    TrackA1Case {
+        name: "catmullrom_mixed_override_once_and_hold",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:catmull","geometry":{"default":"geometry.cm"},"textures":{"default":"t"},"animations":{"base":"animation.cm.base","ov":"animation.cm.ov","hold":"animation.cm.hold"},"scripts":{"animate":["base","ov","hold"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.cm","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.cm.base":{"loop":false,"animation_length":1.0,"bones":{"root":{"rotation":[12,0,0]}}},"animation.cm.ov":{"loop":true,"override_previous_animation":true,"animation_length":1.0,"bones":{"root":{"rotation":{"0.0":{"post":["v.unset ?? 2.0","q.modified_move_speed * 20.0",0],"lerp_mode":"catmullrom"},"0.5":{"post":["v.unset ?? 10.0","q.modified_move_speed * 40.0",5],"lerp_mode":"catmullrom"},"1.0":{"post":["v.unset ?? 2.0","q.modified_move_speed * 20.0",0],"lerp_mode":"catmullrom"}}}}},"animation.cm.hold":{"loop":"hold_on_last_frame","animation_length":0.5,"bones":{"root":{"position":{"0.0":[0,0,0],"0.5":[0,2,0]}}}}}}"#,
+        ticks: &[0.0, 5.0, 15.0, 25.0],
+        walk_speed: 0.5,
+    },
+];
+
+const TRACK_A1_CONTROLLER: &str = r#"{"render_controllers":{"controller.render.t":{"geometry":"Geometry.default","textures":["Texture.default"]}}}"#;
+
+struct TickInput<'a> {
+    case: &'a TrackA1Case,
+    entity: &'a mcrs_minecraft_entity_library::PackEntity,
+    animation: EntityAnimation,
+    vm: ScalarVm,
+    inputs: Inputs,
+    reference: Vec<glam::Affine3A>,
+    age_tick: f32,
+}
+
+#[test]
+fn the_gpu_pose_matches_cpu_for_variables_state_channels_and_delays() {
+    let Some(gpu) = support::Gpu::new() else {
+        panic!("no adapter: the GPU pose parity needs a GPU");
+    };
+    for case in &TRACK_A1_CASES {
+        assert_track_a1_case(&gpu, case);
+    }
+}
+
+fn assert_track_a1_case(gpu: &support::Gpu, case: &TrackA1Case) {
+    let pack = EntityPack::load([
+        ("entity/case.entity.json", case.entity),
+        ("geometry/case.json", case.geometry),
+        ("animations/case.animation.json", case.animations),
+        ("render_controllers/case.json", TRACK_A1_CONTROLLER),
+    ]);
+    assert!(
+        pack.diagnostics.is_empty(),
+        "{}: {:?}",
+        case.name,
+        pack.diagnostics
+    );
+    let library = EntityLibrary::build(&pack.sources(), &[support::white_texture()], 2048);
+    let tables = &library.definitions[0];
+    assert!(
+        tables.program.is_ok(),
+        "{}: {:?}",
+        case.name,
+        tables.program
+    );
+    let entity = &pack.entities[0];
+    let baked = entity.geometries[0].as_ref().unwrap();
+    let binding = PoseBinding::new(&entity.rig, baked);
+    let mut animation = EntityAnimation::new(&entity.rig);
+    let mut vm = ScalarVm::new();
+    let mut pose = Pose::new(&entity.rig);
+    let capacities = Capacities::for_cap(&library, 16);
+    let mut entity_gpu = gpu.entity_gpu(&library, capacities, 16);
+    for &age_tick in case.ticks {
+        let inputs = Inputs {
+            walk_position: 0.0,
+            walk_speed: f64::from(case.walk_speed),
+            head_yaw_degrees: 0.0,
+            head_pitch_degrees: 0.0,
+            age_ticks: f64::from(age_tick),
+            swimming: false,
+            clip_start_ticks: BTreeMap::new(),
+            player: None,
+        };
+        animation.update(
+            &entity.rig,
+            &mut vm,
+            age_tick,
+            &CaseQueries { inputs: &inputs },
+        );
+        let mut reference_animation = animation.clone();
+        let mut reference_vm = vm.clone();
+        reference_animation.pose(&entity.rig, &mut reference_vm, &binding, &mut pose);
+        let reference = binding.model_transforms(baked, &pose);
+        let tick = TickInput {
+            case,
+            entity,
+            animation: animation.clone(),
+            vm: vm.clone(),
+            inputs,
+            reference,
+            age_tick,
+        };
+        assert_case_tick(gpu, &library, capacities, &mut entity_gpu, &mut pose, tick);
+    }
+}
+
+fn assert_case_tick(
+    gpu: &support::Gpu,
+    library: &EntityLibrary,
+    capacities: Capacities,
+    entity_gpu: &mut mcrs_minecraft_entity_gpu::EntityGpu,
+    pose: &mut Pose,
+    mut tick: TickInput<'_>,
+) {
+    let tables = &library.definitions[0];
+    let mut arena = SlotArena::new();
+    let slot = arena.allocate();
+    let program = tables.program.as_ref().unwrap();
+    let uses_input = program.inputs.is_used();
+    if uses_input {
+        arena.write_input(
+            slot,
+            input_record(
+                &program.inputs,
+                &tick.entity.rig,
+                &mut tick.animation,
+                &mut tick.vm,
+                pose,
+                tick.age_tick,
+            ),
+        );
+    }
+    arena.write_state(
+        slot,
+        StateRecord {
+            definition: 0,
+            layer_mask: 1,
+            layers: [[tables.models[0].unwrap(), 0], [0; 2], [0; 2], [0; 2]],
+            hurt_start: -1e9,
+            scale: f16_up(1.0),
+            section: u32::MAX,
+            clock_offset: TICK as i32 - tick.age_tick as i32,
+            input: if uses_input { slot } else { u32::MAX },
+            ..StateRecord::default()
+        },
+    );
+    arena.write_tick(
+        slot,
+        TICK,
+        TickRecord {
+            block: [0, 64, 0],
+            fraction: [0; 3],
+            body_yaw: 0,
+            head_yaw: 0,
+            pitch: 0,
+            walk_position: 0,
+            walk_speed: tick.case.walk_speed.to_bits(),
+        },
+        Freshness::Fresh,
+    );
+    arena.write_cull(
+        slot,
+        CullRecord {
+            block: [0, 64, 0],
+            radius: f16_up(2.0),
+            flags: CULL_VALID | EntityViews::WORLD.cull_flags(),
+        },
+    );
+    let upload = arena.take_upload();
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&CommandEncoderDescriptor::default());
+    entity_gpu.upload(&gpu.device, &gpu.queue, &mut encoder, upload.records());
+    let frame = FrameUniform {
+        frustum: [[0.0, 0.0, 0.0, 1.0]; 5],
+        tick: TICK,
+        partial_tick: 0.0,
+        viewport: [854.0, 480.0],
+        view: EntityViews::WORLD.frame_bit(),
+        ..FrameUniform::default()
+    };
+    entity_gpu.write_frame(&gpu.queue, &frame, upload.slot_count);
+    entity_gpu.encode_compute(&mut encoder, None, None);
+    gpu.queue.submit([encoder.finish()]);
+
+    let pose_case = PoseCase {
+        model: tick.case.name.to_owned(),
+        layer: "main".to_owned(),
+        inputs: tick.inputs,
+    };
+    let mut slots = HashMap::new();
+    slots.insert(
+        slot,
+        Slot {
+            case: &pose_case,
+            entity: tick.entity,
+            geometry: 0,
+            reference: tick.reference,
+        },
+    );
+    let (seen, _, _) = compare_with_cpu(gpu, entity_gpu, library, capacities, &slots);
+    assert_eq!(seen, 1, "{} tick {}", tick.case.name, tick.age_tick);
+}

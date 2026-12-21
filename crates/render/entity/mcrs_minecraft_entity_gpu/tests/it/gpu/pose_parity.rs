@@ -24,29 +24,29 @@ struct PoseArtefact {
 }
 
 #[derive(Deserialize)]
-struct PoseCase {
-    model: String,
-    layer: String,
-    inputs: Inputs,
+pub(super) struct PoseCase {
+    pub(super) model: String,
+    pub(super) layer: String,
+    pub(super) inputs: Inputs,
 }
 
 #[derive(Deserialize)]
-struct Inputs {
-    walk_position: f64,
-    walk_speed: f64,
-    head_yaw_degrees: f64,
-    head_pitch_degrees: f64,
-    age_ticks: f64,
+pub(super) struct Inputs {
+    pub(super) walk_position: f64,
+    pub(super) walk_speed: f64,
+    pub(super) head_yaw_degrees: f64,
+    pub(super) head_pitch_degrees: f64,
+    pub(super) age_ticks: f64,
     #[serde(default)]
-    swimming: bool,
+    pub(super) swimming: bool,
     #[serde(default)]
-    clip_start_ticks: BTreeMap<String, Option<f64>>,
+    pub(super) clip_start_ticks: BTreeMap<String, Option<f64>>,
     #[serde(skip)]
-    player: Option<PlayerState>,
+    pub(super) player: Option<PlayerState>,
 }
 
 #[derive(Clone, Copy, Default)]
-struct PlayerState {
+pub(super) struct PlayerState {
     pose: &'static str,
     swim_amount: f64,
     fall_flying: bool,
@@ -143,10 +143,10 @@ const STARTED_CLIPS: [(&str, Option<&str>); 4] = [
     ("idle_water", None),
 ];
 
-const TICK: u32 = 100_000;
+pub(super) const TICK: u32 = 100_000;
 
-struct CaseQueries<'a> {
-    inputs: &'a Inputs,
+pub(super) struct CaseQueries<'a> {
+    pub(super) inputs: &'a Inputs,
 }
 
 impl QuerySource for CaseQueries<'_> {
@@ -251,7 +251,7 @@ fn animate(rig: &Rig, inputs: &Inputs, vm: &mut ScalarVm) -> EntityAnimation {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Errors {
+pub(super) struct Errors {
     rotation: f32,
     position: f32,
     scale: f32,
@@ -338,32 +338,45 @@ fn locals(transforms: &[Affine3A], parents: &[Option<usize>]) -> Vec<Affine3A> {
         .collect()
 }
 
-fn write_case(
-    arena: &mut SlotArena,
-    tables: &DefinitionTables,
+struct CaseSpec<'a> {
+    tables: &'a DefinitionTables,
     definition: usize,
     geometry: usize,
-    entity: &PackEntity,
-    animation: &EntityAnimation,
-    inputs: &Inputs,
+    entity: &'a PackEntity,
+    inputs: &'a Inputs,
+}
+
+fn write_case(
+    arena: &mut SlotArena,
+    spec: &CaseSpec<'_>,
+    animation: &mut EntityAnimation,
+    vm: &mut ScalarVm,
+    pose: &mut Pose,
 ) -> u32 {
     let slot = arena.allocate();
-    let age = inputs.age_ticks.floor() as i32;
-    let program = tables.program.as_ref().unwrap();
+    let age = spec.inputs.age_ticks.floor() as i32;
+    let program = spec.tables.program.as_ref().unwrap();
     let uses_input = program.inputs.is_used();
     if uses_input {
         arena.write_input(
             slot,
-            input_record(&program.inputs, &entity.rig, animation, age as f32),
+            input_record(
+                &program.inputs,
+                &spec.entity.rig,
+                animation,
+                vm,
+                pose,
+                age as f32,
+            ),
         );
     }
     arena.write_state(
         slot,
         StateRecord {
-            definition: definition as u16,
+            definition: spec.definition as u16,
             layer_mask: 1,
             layers: [
-                [tables.models[geometry].unwrap(), 0],
+                [spec.tables.models[spec.geometry].unwrap(), 0],
                 [0; 2],
                 [0; 2],
                 [0; 2],
@@ -376,7 +389,7 @@ fn write_case(
             ..StateRecord::default()
         },
     );
-    let pitch = (inputs.head_pitch_degrees / 180.0 * 32767.0).round() as i16;
+    let pitch = (spec.inputs.head_pitch_degrees / 180.0 * 32767.0).round() as i16;
     arena.write_tick(
         slot,
         TICK,
@@ -384,10 +397,10 @@ fn write_case(
             block: [0, 64, 0],
             fraction: [0; 3],
             body_yaw: 0,
-            head_yaw: TickRecord::turn_from_degrees(inputs.head_yaw_degrees as f32),
+            head_yaw: TickRecord::turn_from_degrees(spec.inputs.head_yaw_degrees as f32),
             pitch,
-            walk_position: (inputs.walk_position as f32).to_bits(),
-            walk_speed: (inputs.walk_speed as f32).to_bits(),
+            walk_position: (spec.inputs.walk_position as f32).to_bits(),
+            walk_speed: (spec.inputs.walk_speed as f32).to_bits(),
         },
         Freshness::Fresh,
     );
@@ -402,14 +415,14 @@ fn write_case(
     slot
 }
 
-struct Slot<'a> {
-    case: &'a PoseCase,
-    entity: &'a PackEntity,
-    geometry: usize,
-    reference: Vec<Affine3A>,
+pub(super) struct Slot<'a> {
+    pub(super) case: &'a PoseCase,
+    pub(super) entity: &'a PackEntity,
+    pub(super) geometry: usize,
+    pub(super) reference: Vec<Affine3A>,
 }
 
-fn compare_with_cpu<'a>(
+pub(super) fn compare_with_cpu<'a>(
     gpu: &support::Gpu,
     entity_gpu: &EntityGpu,
     library: &EntityLibrary,
@@ -505,7 +518,7 @@ fn the_gpu_pose_of_each_case_agrees_with_the_cpu_animation() {
             .unwrap();
         let baked = entity.geometries[geometry].as_ref().unwrap();
         let inputs = &case.inputs;
-        let animation = animate(&entity.rig, inputs, &mut vm);
+        let mut animation = animate(&entity.rig, inputs, &mut vm);
         let mut reference_animation = animation.clone();
         let binding = PoseBinding::new(&entity.rig, baked);
         let mut pose = Pose::new(&entity.rig);
@@ -513,7 +526,17 @@ fn the_gpu_pose_of_each_case_agrees_with_the_cpu_animation() {
         let reference = binding.model_transforms(baked, &pose);
 
         let slot = write_case(
-            &mut arena, tables, definition, geometry, entity, &animation, inputs,
+            &mut arena,
+            &CaseSpec {
+                tables,
+                definition,
+                geometry,
+                entity,
+                inputs,
+            },
+            &mut animation,
+            &mut vm,
+            &mut pose,
         );
         slots.insert(
             slot,

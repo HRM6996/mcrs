@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_entity_animation::{EntityAnimation, EntityQuery};
+use mcrs_minecraft_entity_animation::{EntityAnimation, EntityQuery, Pose};
 use mcrs_minecraft_entity_visual::{
     ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, SyncedData, TickRun,
 };
@@ -49,7 +49,10 @@ pub struct EntityClock {
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct EntityVm(ScalarVm);
+pub(crate) struct EntityVm {
+    vm: ScalarVm,
+    pose: Pose,
+}
 
 const MOVEMENT_MARGIN: f32 = 0.25;
 const NEVER_HURT: f32 = -1.0e9;
@@ -382,7 +385,7 @@ pub(crate) fn write_layers(
                 .variant(client.kind, data.variant)
                 .map(|variant| variant.entry(data.baby)),
         };
-        let choices = entity.controllers.evaluate(&mut vm.0, |query| {
+        let choices = entity.controllers.evaluate(&mut vm.vm, |query| {
             render_query(query, &assets, variant, data, equipment, items)
         });
         let Some(mut state) = arena.state(slot.slot).copied() else {
@@ -481,9 +484,8 @@ pub(crate) fn write_inputs(
             time_of_day: 0.0,
             in_water: false,
         };
-        animation
-            .0
-            .update(&entity.rig, &mut vm.0, frame.clock, &source);
+        let EntityVm { vm, pose } = &mut *vm;
+        animation.0.update(&entity.rig, vm, frame.clock, &source);
         for clip in recorded.iter().flat_map(|recorded| &recorded.0) {
             if let Some(entry) = entity.rig.entry(&clip.entry) {
                 animation.0.set_weight(entry, 1.0);
@@ -492,7 +494,14 @@ pub(crate) fn write_inputs(
                     .set_time(&entity.rig, entry, clip.elapsed_ticks / 20.0);
             }
         }
-        let record = input_record(&program.inputs, &entity.rig, &animation.0, frame.clock);
+        let record = input_record(
+            &program.inputs,
+            &entity.rig,
+            &mut animation.0,
+            vm,
+            pose,
+            frame.clock,
+        );
         arena.write_input(slot.slot, record);
     }
 }

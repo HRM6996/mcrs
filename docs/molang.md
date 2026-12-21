@@ -345,24 +345,27 @@ comes from:
 | `tick`, `tick_pt` | the input record | one `f32` |
 | `—` | not a pose input; a channel that reads it is `State` | — |
 
-The input record of `docs/entity-render.md`, section 4.5, holds only two kinds of value, one
+The input record of `docs/entity-render.md`, section 4.5, holds three kinds of value, one
 `f32` each:
 
 - a query of the kind `tick` or `tick_pt` that a `Pure` channel reads;
-- the result of a `State` channel.
+- a script variable (`variable.*`) that a `Pure` channel reads;
+- the result of a `State` channel axis.
 
 The rules for the input record:
 
-- An entity type has at most 16 input slots. An `f16` cannot hold a time or a distance within
-  the pose tolerance, so each slot is an `f32`.
-- A client entity definition that needs more than 16 slots does not use the GPU pose: the CPU
+- An entity type has at most 32 input slots (`INPUT_VALUES = 32`). An `f16` cannot hold a time or
+  a distance within the pose tolerance, so each slot is an `f32`.
+- A client entity definition that needs more than 32 slots does not use the GPU pose: the CPU
   computes its whole pose on every path, as on the Minimal path. The loader logs this one time
   for each definition.
 - The CPU batch VM computes the `State` results in each frame for each visible entity, with the
   skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame
   in which the value changes. The GPU does not interpolate a slot.
-- A definition with no `State` channel and no `Pure` channel that reads a `tick` or `tick_pt`
-  query, and with no animation controller, has no input record. The pig is such a definition.
+- A definition with no `State` channel, no `Pure` channel reading a `tick` or `tick_pt` query or
+  a script variable, no positive or non-constant `start_delay` or `loop_delay`, no CPU
+  `anim_time_update`, and no animation controller has no input record. The pig is such a
+  definition.
 
 ### 10.3 Domain risk and division
 

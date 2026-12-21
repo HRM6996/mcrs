@@ -2,12 +2,15 @@ use std::fmt::Write;
 
 use glam::Vec3;
 use mcrs_minecraft_entity_animation::{
-    AnimateTarget, Channel, Clip, EntityQuery, Keyframe, LerpMode, LoopMode, Rig, TimeUpdate,
+    AnimateTarget, Channel, ChannelKind, Clip, EntityQuery, Keyframe, LerpMode, LoopMode, Rig,
+    TimeUpdate,
 };
-use mcrs_molang::{Expression, QuerySlot, Value};
-use mcrs_molang_gpu::{ChannelClass, InputRange, PureInput};
+use mcrs_molang::{Expression, QuerySlot, VariableSlot};
+use mcrs_molang_gpu::{ChannelClass, InputRange, PureInput, PureProgram};
 
 use crate::records::{CLIP_SLOTS, INPUT_VALUES};
+
+pub(crate) const SAMPLE_LIMIT: f32 = 1.0e6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntryInputs {
@@ -22,16 +25,35 @@ pub struct QueryInput {
     pub value: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VariableInput {
+    pub(crate) slot: VariableSlot,
+    pub(crate) value: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StateChannel {
+    pub(crate) entry: usize,
+    pub(crate) bone: usize,
+    pub(crate) kind: ChannelKind,
+    pub(crate) axes: [Option<usize>; 3],
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputLayout {
     pub entries: Vec<EntryInputs>,
     pub queries: Vec<QueryInput>,
+    pub(crate) variables: Vec<VariableInput>,
+    pub(crate) channels: Vec<StateChannel>,
+    pub(crate) rest: Vec<Vec3>,
 }
 
 impl InputLayout {
     #[must_use]
     pub fn is_used(&self) -> bool {
         !self.queries.is_empty()
+            || !self.variables.is_empty()
+            || !self.channels.is_empty()
             || self
                 .entries
                 .iter()
@@ -43,6 +65,20 @@ impl InputLayout {
             .iter()
             .find(|input| input.slot == slot)
             .map(|input| input.value)
+    }
+
+    fn variable_value(&self, slot: VariableSlot) -> Option<usize> {
+        self.variables
+            .iter()
+            .find(|input| input.slot == slot)
+            .map(|input| input.value)
+    }
+
+    fn state_axes(&self, entry: usize, bone: usize, kind: ChannelKind) -> [Option<usize>; 3] {
+        self.channels
+            .iter()
+            .find(|channel| channel.entry == entry && channel.bone == bone && channel.kind == kind)
+            .map_or([None; 3], |channel| channel.axes)
     }
 }
 
@@ -89,6 +125,7 @@ struct Generator<'a> {
     inputs: &'a InputLayout,
     palette_of_bone: &'a [usize],
     rest: &'a [Vec3],
+    written_in_channels: &'a [VariableSlot],
     functions: String,
     body: String,
     next_function: usize,
@@ -100,12 +137,14 @@ impl PoseProgram {
         palette_of_bone: &[usize],
         rest: &[Vec3],
     ) -> Result<Self, PoseProgramError> {
-        let inputs = input_layout(rig)?;
+        let written_in_channels = channel_written_variables(rig);
+        let inputs = input_layout(rig, palette_of_bone, rest, &written_in_channels)?;
         let mut generator = Generator {
             rig,
             inputs: &inputs,
             palette_of_bone,
             rest,
+            written_in_channels: &written_in_channels,
             functions: String::new(),
             body: String::new(),
             next_function: 0,
@@ -120,13 +159,62 @@ impl PoseProgram {
             let Some(layout) = inputs.entries.get(index) else {
                 continue;
             };
-            generator.entry(&entry.weight, clip, layout)?;
+            generator.entry(index, &entry.weight, clip, layout)?;
         }
         let mut wgsl = generator.functions;
         wgsl.push_str("fn pose_offsets(ctx: PoseContext) {\n");
         wgsl.push_str(&generator.body);
         wgsl.push_str("}\n");
         Ok(Self { wgsl, inputs })
+    }
+}
+
+enum ExprClass {
+    Constant,
+    Pure(PureProgram),
+    State,
+}
+
+fn channel_written_variables(rig: &Rig) -> Vec<VariableSlot> {
+    let mut written = Vec::new();
+    let clips = rig.animate.iter().filter_map(|entry| match entry.target {
+        AnimateTarget::Clip(clip) => rig.clips.get(clip),
+        _ => None,
+    });
+    for clip in clips {
+        for keyframe in clip_keyframes(clip) {
+            for expression in keyframe.pre.iter().chain(&keyframe.post) {
+                for &slot in &expression.accesses().variables_written {
+                    if !written.contains(&slot) {
+                        written.push(slot);
+                    }
+                }
+            }
+        }
+    }
+    written
+}
+
+fn classify_expr(
+    rig: &Rig,
+    expression: &Expression,
+    written_in_channels: &[VariableSlot],
+) -> ExprClass {
+    match expression {
+        Expression::Constant(_) => ExprClass::Constant,
+        Expression::Program(_) => match classify(rig, expression) {
+            ChannelClass::Pure(program) => {
+                if program.inputs().iter().any(|input| match input {
+                    PureInput::Variable(slot) => written_in_channels.contains(slot),
+                    _ => false,
+                }) {
+                    ExprClass::State
+                } else {
+                    ExprClass::Pure(program)
+                }
+            }
+            ChannelClass::Constant | ChannelClass::State(_) => ExprClass::State,
+        },
     }
 }
 
@@ -164,22 +252,35 @@ fn reads_anim_time(rig: &Rig, expression: &Expression) -> bool {
     reads
 }
 
-fn cpu_queries(rig: &Rig) -> Vec<QuerySlot> {
-    let mut slots = Vec::new();
-    let clips = rig.animate.iter().filter_map(|entry| match entry.target {
-        AnimateTarget::Clip(clip) => rig.clips.get(clip),
-        _ => None,
-    });
-    for expression in clips.flat_map(clip_expressions) {
-        ChannelClass::of(expression, |slot| {
-            let query = rig.slot_query(slot)?;
-            if pose_input(query).is_none() && is_cpu_input(query) && !slots.contains(&slot) {
-                slots.push(slot);
+fn collect_inputs(
+    rig: &Rig,
+    program: &PureProgram,
+    queries: &mut Vec<QuerySlot>,
+    variables: &mut Vec<VariableSlot>,
+) {
+    for input in program.inputs() {
+        match *input {
+            PureInput::Query(slot) => {
+                if let Some(query) = rig.slot_query(slot)
+                    && pose_input(query).is_none()
+                    && is_cpu_input(query)
+                    && !queries.contains(&slot)
+                {
+                    queries.push(slot);
+                }
             }
-            input_range(query)
-        });
+            PureInput::Variable(slot) if !variables.contains(&slot) => {
+                variables.push(slot);
+            }
+            _ => {}
+        }
     }
-    slots
+}
+
+fn is_non_positive_constant(expression: &Expression) -> bool {
+    expression
+        .as_constant()
+        .is_some_and(|value| value.as_number() <= 0.0)
 }
 
 fn is_cpu_input(query: EntityQuery) -> bool {
@@ -196,82 +297,169 @@ fn input_range(query: EntityQuery) -> Option<InputRange> {
     }
 }
 
-fn input_layout(rig: &Rig) -> Result<InputLayout, PoseProgramError> {
-    let constant = |expression: &Expression| expression.as_constant().is_some();
-    let queries = cpu_queries(rig);
-    let needs_input = !queries.is_empty()
-        || rig.animate.iter().any(|entry| {
-            let AnimateTarget::Clip(clip) = entry.target else {
-                return true;
-            };
-            !constant(&entry.weight)
-                || rig
-                    .clips
-                    .get(clip)
-                    .is_some_and(|clip| !constant(&clip.blend_weight))
-        });
-    let mut layout = InputLayout::default();
-    let (mut values, mut clips) = (0usize, 0usize);
-    for entry in &rig.animate {
-        let clip = match entry.target {
-            AnimateTarget::Clip(clip) => rig.clips.get(clip),
-            _ => None,
-        };
-        let Some(clip) = clip else {
-            layout.entries.push(EntryInputs {
-                weight: None,
-                clip: None,
-                time: None,
-            });
+struct PendingChannel {
+    entry: usize,
+    bone: usize,
+    kind: ChannelKind,
+    axes: [bool; 3],
+}
+
+struct EntryPlan {
+    has_loop_delay: bool,
+    needs_cpu_time: bool,
+}
+
+struct InputScan {
+    queries: Vec<QuerySlot>,
+    variables: Vec<VariableSlot>,
+    pending_channels: Vec<PendingChannel>,
+}
+
+fn scan_clip_channels(
+    rig: &Rig,
+    clip: &Clip,
+    entry_index: usize,
+    palette_of_bone: &[usize],
+    written_in_channels: &[VariableSlot],
+    scan: &mut InputScan,
+) {
+    for (bone_index, clip_bone) in clip.bones.iter().enumerate() {
+        if palette_of_bone.get(clip_bone.bone).is_none() {
             continue;
-        };
-        for delay in [&clip.start_delay, &clip.loop_delay] {
-            if delay
-                .as_constant()
-                .is_none_or(|value| value.as_number() != 0.0)
-            {
-                return Err(PoseProgramError(format!(
-                    "{}: a start or loop delay is not played on the GPU yet",
-                    clip.identifier
-                )));
+        }
+        for (kind, channel) in [
+            (ChannelKind::Rotation, &clip_bone.rotation),
+            (ChannelKind::Position, &clip_bone.position),
+            (ChannelKind::Scale, &clip_bone.scale),
+        ] {
+            let Some(channel) = channel else {
+                continue;
+            };
+            let state_axes = scan_channel(rig, channel, written_in_channels, scan);
+            if state_axes.iter().any(|&flag| flag) {
+                scan.pending_channels.push(PendingChannel {
+                    entry: entry_index,
+                    bone: bone_index,
+                    kind,
+                    axes: state_axes,
+                });
             }
         }
+    }
+}
+
+fn scan_channel(
+    rig: &Rig,
+    channel: &Channel,
+    written_in_channels: &[VariableSlot],
+    scan: &mut InputScan,
+) -> [bool; 3] {
+    let mut state_axes = [false; 3];
+    let mut pure_programs = Vec::new();
+    for keyframe in &channel.keyframes {
+        for axis in 0..3 {
+            for expr in [keyframe.pre.get(axis), keyframe.post.get(axis)]
+                .into_iter()
+                .flatten()
+            {
+                match classify_expr(rig, expr, written_in_channels) {
+                    ExprClass::State => {
+                        if let Some(flag) = state_axes.get_mut(axis) {
+                            *flag = true;
+                        }
+                    }
+                    ExprClass::Pure(program) => pure_programs.push((axis, program)),
+                    ExprClass::Constant => {}
+                }
+            }
+        }
+    }
+    for (axis, program) in pure_programs {
+        if !state_axes.get(axis).copied().unwrap_or(false) {
+            collect_inputs(rig, &program, &mut scan.queries, &mut scan.variables);
+        }
+    }
+    state_axes
+}
+
+fn assign_layout(
+    rig: &Rig,
+    palette_of_bone: &[usize],
+    rest: &[Vec3],
+    plans: &[Option<EntryPlan>],
+    needs_input: bool,
+    scan: InputScan,
+) -> Result<InputLayout, PoseProgramError> {
+    let mut layout = InputLayout::default();
+    let (mut values, mut clips) = (0usize, 0usize);
+    for (entry, plan) in rig.animate.iter().zip(plans) {
         let mut inputs = EntryInputs {
             weight: None,
             clip: None,
             time: None,
         };
-        if needs_input {
+        if let (Some(plan), AnimateTarget::Clip(clip_id)) = (plan, entry.target)
+            && let Some(clip) = rig.clips.get(clip_id)
+            && needs_input
+        {
             inputs.weight = Some(values);
             values += 1;
             match &clip.time_update {
-                TimeUpdate::Clock => {
-                    if reads_clock(rig, clip) {
-                        inputs.clip = Some(clips);
-                        clips += 1;
-                    }
+                TimeUpdate::Clock if plan.has_loop_delay => {
+                    inputs.time = Some(values);
+                    values += 1;
                 }
-                TimeUpdate::Expression(expression) => {
-                    if reads_anim_time(rig, expression)
-                        || !matches!(
-                            classify(rig, expression),
-                            ChannelClass::Pure(_) | ChannelClass::Constant
-                        )
-                    {
-                        inputs.time = Some(values);
-                        values += 1;
-                    }
+                TimeUpdate::Clock if reads_clock(rig, clip) => {
+                    inputs.clip = Some(clips);
+                    clips += 1;
                 }
+                TimeUpdate::Expression(_) if plan.needs_cpu_time || plan.has_loop_delay => {
+                    inputs.time = Some(values);
+                    values += 1;
+                }
+                _ => {}
             }
         }
         layout.entries.push(inputs);
     }
-    for slot in queries {
+    for slot in scan.queries {
         layout.queries.push(QueryInput {
             slot,
             value: values,
         });
         values += 1;
+    }
+    for slot in scan.variables {
+        layout.variables.push(VariableInput {
+            slot,
+            value: values,
+        });
+        values += 1;
+    }
+    for channel in scan.pending_channels {
+        let mut axes = [None; 3];
+        for (slot, &is_state) in axes.iter_mut().zip(&channel.axes) {
+            if is_state {
+                *slot = Some(values);
+                values += 1;
+            }
+        }
+        layout.channels.push(StateChannel {
+            entry: channel.entry,
+            bone: channel.bone,
+            kind: channel.kind,
+            axes,
+        });
+    }
+    if !layout.channels.is_empty() {
+        layout.rest = (0..rig.bones.len())
+            .map(|bone| {
+                palette_of_bone
+                    .get(bone)
+                    .and_then(|&palette| rest.get(palette).copied())
+                    .unwrap_or(Vec3::ZERO)
+            })
+            .collect();
     }
     if values > INPUT_VALUES || clips > CLIP_SLOTS {
         return Err(PoseProgramError(format!(
@@ -282,8 +470,86 @@ fn input_layout(rig: &Rig) -> Result<InputLayout, PoseProgramError> {
     Ok(layout)
 }
 
+fn input_layout(
+    rig: &Rig,
+    palette_of_bone: &[usize],
+    rest: &[Vec3],
+    written_in_channels: &[VariableSlot],
+) -> Result<InputLayout, PoseProgramError> {
+    let constant = |expression: &Expression| expression.as_constant().is_some();
+    let mut scan = InputScan {
+        queries: Vec::new(),
+        variables: Vec::new(),
+        pending_channels: Vec::new(),
+    };
+    let mut plans = Vec::with_capacity(rig.animate.len());
+    let mut needs_input = false;
+    for (entry_index, entry) in rig.animate.iter().enumerate() {
+        let clip = match entry.target {
+            AnimateTarget::Clip(clip) => rig.clips.get(clip),
+            _ => None,
+        };
+        let Some(clip) = clip else {
+            needs_input = true;
+            plans.push(None);
+            continue;
+        };
+        let has_start_delay = !is_non_positive_constant(&clip.start_delay);
+        let has_loop_delay = clip.loop_mode == LoopMode::Loop
+            && clip.length > 0.0
+            && !is_non_positive_constant(&clip.loop_delay);
+        let mut needs_cpu_time = false;
+        if let TimeUpdate::Expression(expression) = &clip.time_update {
+            let class = classify_expr(rig, expression, written_in_channels);
+            needs_cpu_time = reads_anim_time(rig, expression) || matches!(class, ExprClass::State);
+            if !needs_cpu_time
+                && !has_loop_delay
+                && let ExprClass::Pure(program) = class
+            {
+                collect_inputs(rig, &program, &mut scan.queries, &mut scan.variables);
+            }
+        }
+        scan_clip_channels(
+            rig,
+            clip,
+            entry_index,
+            palette_of_bone,
+            written_in_channels,
+            &mut scan,
+        );
+        needs_input |= !constant(&entry.weight)
+            || !constant(&clip.blend_weight)
+            || has_start_delay
+            || has_loop_delay
+            || needs_cpu_time;
+        plans.push(Some(EntryPlan {
+            has_loop_delay,
+            needs_cpu_time,
+        }));
+    }
+    needs_input |=
+        !scan.queries.is_empty() || !scan.variables.is_empty() || !scan.pending_channels.is_empty();
+    assign_layout(rig, palette_of_bone, rest, &plans, needs_input, scan)
+}
+
 fn classify(rig: &Rig, expression: &Expression) -> ChannelClass {
     ChannelClass::of(expression, |slot| input_range(rig.slot_query(slot)?))
+}
+
+fn channel_name(kind: ChannelKind) -> &'static str {
+    match kind {
+        ChannelKind::Rotation => "rotation",
+        ChannelKind::Position => "position",
+        ChannelKind::Scale => "scale",
+    }
+}
+
+fn axis_name(axis: usize) -> &'static str {
+    match axis {
+        0 => "x",
+        1 => "y",
+        _ => "z",
+    }
 }
 
 fn literal(value: f32) -> String {
@@ -293,6 +559,7 @@ fn literal(value: f32) -> String {
 impl Generator<'_> {
     fn entry(
         &mut self,
+        entry_index: usize,
         weight: &Expression,
         clip: &Clip,
         layout: &EntryInputs,
@@ -338,7 +605,7 @@ impl Generator<'_> {
                 }
             }
         }
-        for clip_bone in &clip.bones {
+        for (bone_index, clip_bone) in clip.bones.iter().enumerate() {
             let Some(&palette) = self.palette_of_bone.get(clip_bone.bone) else {
                 continue;
             };
@@ -353,28 +620,34 @@ impl Generator<'_> {
                 }
             }
             for (kind, channel) in [
-                ("rotation", &clip_bone.rotation),
-                ("position", &clip_bone.position),
-                ("scale", &clip_bone.scale),
+                (ChannelKind::Rotation, &clip_bone.rotation),
+                (ChannelKind::Position, &clip_bone.position),
+                (ChannelKind::Scale, &clip_bone.scale),
             ] {
                 let Some(channel) = channel else {
                     continue;
                 };
+                let name = channel_name(kind);
                 let this = |axis: usize| match kind {
-                    "rotation" => format!(
+                    ChannelKind::Rotation => format!(
                         "({} + rotation[{palette}][{axis}])",
                         literal(rest.to_array().get(axis).copied().unwrap_or(0.0))
                     ),
-                    _ => format!("{kind}[{palette}][{axis}]"),
+                    ChannelKind::Position | ChannelKind::Scale => {
+                        format!("{name}[{palette}][{axis}]")
+                    }
                 };
-                let context = format!("{}/{}", clip.identifier, kind);
-                let sample = self.sample(channel, &this, &context)?;
+                let axes = self.inputs.state_axes(entry_index, bone_index, kind);
+                let context = format!("{}/{name}", clip.identifier);
+                let sample = self.sample(channel, axes, &this, &context)?;
                 let _ = writeln!(body, "    {{\n{sample}");
                 let apply = match kind {
-                    "scale" => format!(
+                    ChannelKind::Scale => format!(
                         "        scale[{palette}] = scale[{palette}] * (1.0 + (v - 1.0) * w);"
                     ),
-                    _ => format!("        {kind}[{palette}] = {kind}[{palette}] + w * v;"),
+                    ChannelKind::Rotation | ChannelKind::Position => {
+                        format!("        {name}[{palette}] = {name}[{palette}] + w * v;")
+                    }
                 };
                 let _ = writeln!(body, "{apply}\n    }}");
             }
@@ -390,9 +663,15 @@ impl Generator<'_> {
     fn sample(
         &mut self,
         channel: &Channel,
+        state_axes: [Option<usize>; 3],
         this: &impl Fn(usize) -> String,
         context: &str,
     ) -> Result<String, PoseProgramError> {
+        if let [Some(x), Some(y), Some(z)] = state_axes {
+            return Ok(format!(
+                "        let v = vec3<f32>(input_value(ctx, {x}u), input_value(ctx, {y}u), input_value(ctx, {z}u));\n"
+            ));
+        }
         let keys = &channel.keyframes;
         let mut out = String::from("        var v = vec3<f32>(0.0);\n");
         let Some(last) = keys.len().checked_sub(1) else {
@@ -401,7 +680,11 @@ impl Generator<'_> {
         let side = |generator: &mut Self, values: &[Expression; 3]| {
             let mut axes = Vec::with_capacity(3);
             for (axis, expression) in values.iter().enumerate() {
-                axes.push(generator.scalar(expression, &this(axis), "t", context)?);
+                if state_axes.get(axis).copied().flatten().is_some() {
+                    axes.push("0.0".to_owned());
+                } else {
+                    axes.push(generator.scalar(expression, &this(axis), "t", context)?);
+                }
             }
             Ok::<String, PoseProgramError>(format!("vec3<f32>({})", axes.join(", ")))
         };
@@ -445,7 +728,21 @@ impl Generator<'_> {
         }
         let post = side(self, &last.post)?;
         let _ = writeln!(out, "        else {{ v = {post}; }}");
-        out.push_str("        v = clamp(v, vec3<f32>(-1e6), vec3<f32>(1e6));\n");
+        let _ = writeln!(
+            out,
+            "        v = clamp(v, vec3<f32>({lo}), vec3<f32>({hi}));",
+            lo = literal(-SAMPLE_LIMIT),
+            hi = literal(SAMPLE_LIMIT),
+        );
+        for (axis, slot) in state_axes.into_iter().enumerate() {
+            if let Some(slot) = slot {
+                let _ = writeln!(
+                    out,
+                    "        v.{} = input_value(ctx, {slot}u);",
+                    axis_name(axis)
+                );
+            }
+        }
         Ok(out)
     }
 
@@ -457,35 +754,37 @@ impl Generator<'_> {
         context: &str,
     ) -> Result<String, PoseProgramError> {
         match expression {
-            Expression::Constant(Value::Number(value)) => Ok(literal(*value)),
-            Expression::Constant(_) => Ok(literal(0.0)),
-            Expression::Program(_) => match classify(self.rig, expression) {
-                ChannelClass::Constant => Ok(literal(0.0)),
-                ChannelClass::Pure(program) => {
-                    let name = format!("channel_{}", self.next_function);
-                    self.next_function += 1;
-                    self.functions
-                        .push_str(&mcrs_molang_gpu::lower(&program, &name));
-                    let mut call = format!("{name}(frame.opaque_zero");
-                    for input in program.inputs() {
-                        let argument = match input {
-                            PureInput::This => this.to_owned(),
-                            PureInput::Query(slot) => self.query(*slot, time, context)?,
-                            _ => {
-                                return Err(PoseProgramError(format!(
-                                    "{context}: a channel reads a variable, which the GPU pose cannot give yet"
-                                )));
-                            }
-                        };
-                        let _ = write!(call, ", {argument}");
+            Expression::Constant(value) => Ok(literal(value.as_number())),
+            Expression::Program(_) => {
+                match classify_expr(self.rig, expression, self.written_in_channels) {
+                    ExprClass::Constant => Ok(literal(0.0)),
+                    ExprClass::Pure(program) => {
+                        let name = format!("channel_{}", self.next_function);
+                        self.next_function += 1;
+                        self.functions
+                            .push_str(&mcrs_molang_gpu::lower(&program, &name));
+                        let mut call = format!("{name}(frame.opaque_zero");
+                        for input in program.inputs() {
+                            let argument = match input {
+                                PureInput::This => this.to_owned(),
+                                PureInput::Query(slot) => self.query(*slot, time, context)?,
+                                PureInput::Variable(slot) => self.variable(*slot, context)?,
+                                _ => {
+                                    return Err(PoseProgramError(format!(
+                                        "{context}: a channel reads an unsupported input"
+                                    )));
+                                }
+                            };
+                            let _ = write!(call, ", {argument}");
+                        }
+                        call.push(')');
+                        Ok(call)
                     }
-                    call.push(')');
-                    Ok(call)
+                    ExprClass::State => Err(PoseProgramError(format!(
+                        "{context}: a channel runs on the CPU, which the GPU pose cannot read here"
+                    ))),
                 }
-                ChannelClass::State(reason) => Err(PoseProgramError(format!(
-                    "{context}: a channel runs on the CPU ({reason:?}), which the GPU pose cannot read yet"
-                ))),
-            },
+            }
         }
     }
 
@@ -506,5 +805,68 @@ impl Generator<'_> {
             .query_value(slot)
             .map(|value| format!("input_value(ctx, {value}u)"))
             .ok_or_else(|| PoseProgramError(format!("{context}: a query that is not a pose input")))
+    }
+
+    fn variable(&self, slot: VariableSlot, context: &str) -> Result<String, PoseProgramError> {
+        self.inputs
+            .variable_value(slot)
+            .map(|value| format!("input_value(ctx, {value}u)"))
+            .ok_or_else(|| {
+                PoseProgramError(format!("{context}: a variable that is not a pose input"))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity_pack::EntityPack;
+
+    fn make_var_rig(count: usize) -> Result<PoseProgram, PoseProgramError> {
+        let mut init = Vec::new();
+        let mut bones = String::new();
+        let mut anim_bones = String::new();
+        for i in 0..count {
+            init.push(format!("\"v.p{i} = {i};\""));
+            if i > 0 {
+                bones.push(',');
+                anim_bones.push(',');
+            }
+            let _ = write!(bones, "{{\"name\": \"b{i}\", \"pivot\": [0, 0, 0]}}");
+            let _ = write!(
+                anim_bones,
+                "\"b{i}\": {{\"rotation\": [\"v.p{i} + q.life_time\", 0, 0]}}"
+            );
+        }
+        let entity = format!(
+            "{{\"minecraft:client_entity\": {{\"description\": {{\"identifier\": \"test:many\", \"geometry\": {{\"default\": \"geometry.many\"}}, \"animations\": {{\"a\": \"animation.many.a\"}}, \"scripts\": {{\"initialize\": [{}], \"animate\": [\"a\"]}}, \"render_controllers\": []}}}}}}",
+            init.join(",")
+        );
+        let geometry = format!(
+            "{{\"format_version\": \"1.12.0\", \"minecraft:geometry\": [{{\"description\": {{\"identifier\": \"geometry.many\", \"texture_width\": 16, \"texture_height\": 16}}, \"bones\": [{bones}]}}]}}"
+        );
+        let animations = format!(
+            "{{\"format_version\": \"1.8.0\", \"animations\": {{\"animation.many.a\": {{\"loop\": true, \"bones\": {{{anim_bones}}}}}}}}}"
+        );
+        let pack = EntityPack::load([
+            ("entity/many.entity.json", entity.as_str()),
+            ("geometry/many.json", geometry.as_str()),
+            ("animations/many.animation.json", animations.as_str()),
+        ]);
+        assert!(pack.diagnostics.is_empty(), "{:?}", pack.diagnostics);
+        let (_, entry) = pack.entity("test:many").unwrap();
+        let palette: Vec<usize> = (0..entry.rig.bones.len()).collect();
+        let rest = vec![Vec3::ZERO; entry.rig.bones.len()];
+        PoseProgram::generate(&entry.rig, &palette, &rest)
+    }
+
+    #[test]
+    fn pose_program_rejects_more_than_input_values_slots() {
+        assert!(make_var_rig(INPUT_VALUES - 1).is_ok());
+        let error = make_var_rig(INPUT_VALUES).unwrap_err();
+        assert!(
+            error.0.contains("more than an input record holds"),
+            "{error}"
+        );
     }
 }

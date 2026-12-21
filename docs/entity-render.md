@@ -213,18 +213,19 @@ goes into the state record when it changes. A bit of the active layer mask that 
 that the layer draws nothing in this state: for example a pig with no saddle, or a texture
 expression with the value `''`.
 
-### 4.5 Input record, 96 B
+### 4.5 Input record, 160 B
 
 The input record holds the values that the CPU computes and the GPU channels read:
 
-- up to sixteen `f32` values (64 B). Each value is a query of the pose input kind `tick` or
-  `tick_pt` that a `Pure` channel reads, or the result of a `State` channel
-  (`docs/molang.md`, section 10.2);
+- up to thirty-two `f32` values (128 B). Each value is a query of the pose input kind `tick` or
+  `tick_pt` that a `Pure` channel reads, a script variable (`variable.*`) that a `Pure` channel
+  reads, or the result of a `State` channel axis (`docs/molang.md`, section 10.2);
 - four clip slots, each with a clip id `u16`, a flags word `u16` and a start time `f32`, a value
   of `C` (32 B).
 
 A mob gets an input record only when its client entity definition needs one: it has a `State`
-channel, a `Pure` channel that reads a `tick` or `tick_pt` query, or an animation controller.
+channel, a `Pure` channel that reads a `tick` or `tick_pt` query or a script variable, a
+`start_delay` or `loop_delay`, a CPU `anim_time_update`, or an animation controller.
 The pig needs none of these. Its channels read only the tick record, the state record and the
 clock.
 
@@ -265,7 +266,7 @@ The upload volume is bounded by the number of mobs that change in a tick: 200,00
 give 6.4 MB of tick records per tick. On the web tier, the scatter pass reads 64 B and writes
 64 B for each moving mob: 6 MB and 0.24 ms for 47,000 mobs, in the frame of each tick (budget
 note, section 4.10). Idle mobs cost no upload, because the clock needs no write. The state
-records add 48 B for each mob with a changed state. The input records add up to 96 B for each
+records add 48 B for each mob with a changed state. The input records add up to 160 B for each
 visible mob with a changed value in a frame.
 
 ## 5. Passes

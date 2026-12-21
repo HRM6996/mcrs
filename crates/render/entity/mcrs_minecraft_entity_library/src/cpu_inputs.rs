@@ -1,13 +1,16 @@
-use mcrs_minecraft_entity_animation::{AnimateTarget, EntityAnimation, Rig};
+use mcrs_minecraft_entity_animation::{AnimateTarget, ChannelKind, EntityAnimation, Pose, Rig};
+use mcrs_molang_vm::ScalarVm;
 
-use crate::pose_program::InputLayout;
+use crate::pose_program::{InputLayout, SAMPLE_LIMIT};
 use crate::records::{CLIP_PLAYING, ClipSlot, InputRecord};
 
 #[must_use]
 pub fn input_record(
     layout: &InputLayout,
     rig: &Rig,
-    animation: &EntityAnimation,
+    animation: &mut EntityAnimation,
+    vm: &mut ScalarVm,
+    pose: &mut Pose,
     clock: f32,
 ) -> InputRecord {
     let mut record = InputRecord::default();
@@ -19,13 +22,14 @@ pub fn input_record(
         let (Some(clip), Some(instance)) = (clip, animation.instance(index)) else {
             continue;
         };
-        let plays = instance.sample_time(clip).is_some();
+        let sample_time = instance.sample_time(clip);
+        let plays = sample_time.is_some();
         let weight = if plays { instance.weight } else { 0.0 };
         if let Some(value) = inputs.weight.and_then(|at| record.values.get_mut(at)) {
             *value = if weight.is_finite() { weight } else { 0.0 };
         }
         if let Some(value) = inputs.time.and_then(|at| record.values.get_mut(at)) {
-            *value = instance.time;
+            *value = sample_time.filter(|time| time.is_finite()).unwrap_or(0.0);
         }
         if let Some(slot) = inputs.clip.and_then(|at| record.clips.get_mut(at)) {
             *slot = ClipSlot {
@@ -47,5 +51,40 @@ pub fn input_record(
                 .unwrap_or(0.0);
         }
     }
+    for input in &layout.variables {
+        if let Some(value) = record.values.get_mut(input.value) {
+            *value = animation
+                .variables()
+                .get(input.slot)
+                .and_then(|raw| u32::try_from(raw).ok())
+                .map(f32::from_bits)
+                .filter(|number| number.is_finite())
+                .unwrap_or(0.0);
+        }
+    }
+    if !layout.channels.is_empty() {
+        animation.sample_channels(rig, vm, &layout.rest, pose, |entry, bone, kind, sample| {
+            let Some(channel) = layout.channels.iter().find(|channel| {
+                channel.entry == entry && channel.bone == bone && channel.kind == kind
+            }) else {
+                return;
+            };
+            for (slot, raw) in channel.axes.into_iter().zip(sample) {
+                if let Some(value) = slot.and_then(|at| record.values.get_mut(at)) {
+                    *value = state_value(kind, raw);
+                }
+            }
+        });
+    }
     record
+}
+
+fn state_value(kind: ChannelKind, raw: f32) -> f32 {
+    if raw.is_finite() {
+        raw.clamp(-SAMPLE_LIMIT, SAMPLE_LIMIT)
+    } else if kind == ChannelKind::Scale {
+        1.0
+    } else {
+        0.0
+    }
 }

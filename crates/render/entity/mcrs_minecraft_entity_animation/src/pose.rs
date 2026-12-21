@@ -31,7 +31,7 @@ impl PoseBone {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pose {
     pub bones: Vec<PoseBone>,
 }
