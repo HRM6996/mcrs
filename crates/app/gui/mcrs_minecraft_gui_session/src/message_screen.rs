@@ -5,7 +5,7 @@ use mcrs_minecraft_client_local_world::WorldTypes;
 use mcrs_minecraft_gui_geometry::{GuiExtent, GuiPoint, GuiRect};
 
 use mcrs_minecraft_client_widget::Widget;
-use mcrs_minecraft_font::{ClientLanguage, Font, Weight};
+use mcrs_minecraft_font::{ClientLanguage, Font, GlyphStyle};
 use mcrs_minecraft_gui_menu::WidgetScreen;
 use mcrs_minecraft_gui_menu_draw::MenuLayer;
 use mcrs_minecraft_gui_primitives::Shadow;
@@ -133,7 +133,7 @@ pub(crate) fn draw(
             origin,
             text,
             WHITE,
-            Weight::Regular,
+            GlyphStyle::default(),
             Shadow::Drawn,
             &mut out,
         );

@@ -6,7 +6,7 @@ use mcrs_command_syntax::Span;
 use mcrs_minecraft_chat_message::{Closed, HistoryChange, MAX_INPUT, Outgoing, Signing, normalize};
 use mcrs_minecraft_command_argument_vanilla::VanillaLookup;
 use mcrs_minecraft_edit_box::{
-    Anchor, Edit, EditBox, EditBoxFrame, EditBoxLook, EditBoxPart, EditBoxRun, Edited, LengthUnit,
+    Anchor, Edit, EditBox, EditBoxFrame, EditBoxLook, EditBoxPart, Edited, LengthUnit,
 };
 use mcrs_minecraft_gui_geometry::GuiRect;
 use mcrs_minecraft_protocol_field::CommandSuggestion;
@@ -73,10 +73,9 @@ impl ChatScreen {
         &'a self,
         frame: EditBoxFrame<'a, H>,
         width: &impl Fn(&str) -> i32,
-        runs: &[EditBoxRun],
         out: &mut impl FnMut(EditBoxPart<'a, H>),
     ) {
-        self.edit.draw(frame, width, runs, out);
+        self.edit.draw(frame, width, out);
     }
 
     pub fn ghost_suggestion(&self) -> Option<&str> {

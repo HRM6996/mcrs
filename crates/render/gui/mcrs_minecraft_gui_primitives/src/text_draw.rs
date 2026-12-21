@@ -1,6 +1,6 @@
 use bevy::math::{IVec2, Vec2};
 
-use mcrs_minecraft_font::{Font, Span, Weight, styled};
+use mcrs_minecraft_font::{Font, GlyphStyle, Span, Weight, styled};
 use mcrs_minecraft_gui_scene::GuiQuad;
 use mcrs_minecraft_gui_scene::QuadSink;
 
@@ -47,7 +47,7 @@ fn draw_spans(
         x = draw_glyphs(
             font,
             Vec2::new(x, origin.y as f32),
-            span.text.chars().map(|ch| (ch, span.weight())),
+            span.text.chars().map(|ch| (ch, span.style)),
             tint(span.color),
             shadow,
             out,
@@ -60,24 +60,24 @@ pub fn draw_str(
     origin: Vec2,
     text: &str,
     color: u32,
-    weight: Weight,
+    style: GlyphStyle,
     shadow: Shadow,
     out: &mut impl QuadSink,
 ) -> f32 {
-    draw_glyphs(font, origin, styled(text, weight), color, shadow, out)
+    draw_glyphs(font, origin, styled(text, style), color, shadow, out)
 }
 
 pub fn draw_glyphs(
     font: &Font,
     origin: Vec2,
-    glyphs: impl Iterator<Item = (char, Weight)>,
+    glyphs: impl Iterator<Item = (char, GlyphStyle)>,
     color: u32,
     shadow: Shadow,
     out: &mut impl QuadSink,
 ) -> f32 {
     let mut x = origin.x;
-    for (ch, weight) in glyphs {
-        let strikes = match weight {
+    for (ch, style) in glyphs {
+        let strikes = match style.weight {
             Weight::Bold => 2,
             Weight::Regular => 1,
         };
@@ -91,13 +91,13 @@ pub fn draw_glyphs(
                         glyph: ch,
                         image,
                         color,
-                        weight,
+                        style,
                     });
                 }
             }
         }
         x += glyph.advance
-            + match weight {
+            + match style.weight {
                 Weight::Bold => glyph.offset,
                 Weight::Regular => 0.0,
             };
@@ -120,6 +120,7 @@ pub fn draw_centered_text(
 mod tests {
     use super::*;
     use crate::gui_test_assets::corpus_font;
+    use mcrs_minecraft_font::Slant;
 
     mod jar {
         use super::*;
@@ -133,7 +134,7 @@ mod tests {
                     Vec2::ZERO,
                     text,
                     0,
-                    Weight::Regular,
+                    GlyphStyle::default(),
                     Shadow::Drawn,
                     &mut Vec::new(),
                 );
@@ -175,6 +176,46 @@ mod tests {
                     ('c', 17.0),
                 ]
             );
+        }
+
+        #[test]
+        fn an_italic_span_emits_italic_glyphs_without_changing_advance() {
+            let font = corpus_font();
+            let mut upright = Vec::new();
+            let mut italic = Vec::new();
+            draw_text(
+                font,
+                IVec2::ZERO,
+                &[Span::new("ab", 0xFFFF_FFFF)],
+                Shadow::Omitted,
+                &mut upright,
+            );
+            draw_text(
+                font,
+                IVec2::ZERO,
+                &[Span::new("ab", 0xFFFF_FFFF).italic()],
+                Shadow::Omitted,
+                &mut italic,
+            );
+            let extract = |quads: &[GuiQuad]| -> Vec<(char, f32, Slant)> {
+                quads
+                    .iter()
+                    .filter_map(|quad| match quad {
+                        GuiQuad::Glyph {
+                            pen, glyph, style, ..
+                        } => Some((*glyph, pen.x, style.slant)),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            let upright = extract(&upright);
+            let italic = extract(&italic);
+            assert_eq!(upright.len(), italic.len());
+            for (upright, italic) in upright.iter().zip(&italic) {
+                assert_eq!(upright.2, Slant::Upright);
+                assert_eq!(italic.2, Slant::Italic);
+                assert_eq!((upright.0, upright.1), (italic.0, italic.1));
+            }
         }
     }
 }

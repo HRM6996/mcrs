@@ -6,7 +6,7 @@ use bevy::time::Real;
 use mcrs_minecraft_gui_geometry::GuiExtent;
 
 use crate::title_screen::{TitleScreen, TitleText, notice_lines, version_text};
-use mcrs_minecraft_font::{Font, Weight};
+use mcrs_minecraft_font::{Font, GlyphStyle};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_atlas::GuiTextureId;
 use mcrs_minecraft_gui_menu::Menu;
@@ -86,7 +86,7 @@ pub(crate) fn draw(
             origin,
             text,
             WHITE,
-            Weight::Regular,
+            GlyphStyle::default(),
             Shadow::Drawn,
             &mut out,
         );

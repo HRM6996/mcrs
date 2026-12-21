@@ -17,7 +17,8 @@ pub use font::{ClickEvent, Font, FontLoadFailure, Hover, LoadedFont, Span, span_
 pub use font_definition::{BitmapPage, FontOptions, Toggle};
 pub use font_error::FontError;
 pub use font_glyph::{
-    Glyph, GlyphImage, ImageSource, MISSING_GLYPH_SIZE, Weight, missing_glyph_pixels,
+    Glyph, GlyphImage, GlyphStyle, ImageSource, MISSING_GLYPH_SIZE, Slant, Weight,
+    missing_glyph_pixels,
 };
 pub use font_notice::FontNotice;
 pub use font_unihex::InflatedFile;

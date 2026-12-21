@@ -1,6 +1,8 @@
 use bevy_math::{Rect, Vec2};
 
 const BOLD_GROWTH: f32 = 0.1;
+const ITALIC_TOP_SHIFT: f32 = 1.0;
+const ITALIC_SHEAR_SLOPE: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glyph {
@@ -32,6 +34,19 @@ pub enum Weight {
     Bold,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Slant {
+    #[default]
+    Upright,
+    Italic,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GlyphStyle {
+    pub weight: Weight,
+    pub slant: Slant,
+}
+
 impl GlyphImage {
     pub fn strike(&self, pen: Vec2, weight: Weight) -> Rect {
         let growth = match weight {
@@ -44,6 +59,24 @@ impl GlyphImage {
             pen.x + self.right + growth,
             pen.y + self.bottom + growth,
         )
+    }
+
+    #[must_use]
+    pub fn corners(&self, pen: Vec2, style: GlyphStyle) -> [Vec2; 4] {
+        let rect = self.strike(pen, style.weight);
+        let (top, bottom) = match style.slant {
+            Slant::Upright => (0.0, 0.0),
+            Slant::Italic => (
+                ITALIC_TOP_SHIFT - ITALIC_SHEAR_SLOPE * self.top,
+                ITALIC_TOP_SHIFT - ITALIC_SHEAR_SLOPE * self.bottom,
+            ),
+        };
+        [
+            Vec2::new(rect.min.x + top, rect.min.y),
+            Vec2::new(rect.max.x + top, rect.min.y),
+            Vec2::new(rect.max.x + bottom, rect.max.y),
+            Vec2::new(rect.min.x + bottom, rect.max.y),
+        ]
     }
 }
 
@@ -72,3 +105,46 @@ pub fn missing_glyph_pixels() -> Vec<u8> {
 }
 
 pub const MISSING_GLYPH_SIZE: (u32, u32) = (5, 8);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_italic_box_shears_its_top_and_bottom_edges() {
+        let italic = GlyphStyle {
+            weight: Weight::Regular,
+            slant: Slant::Italic,
+        };
+        let standard = GlyphImage {
+            source: ImageSource::Missing,
+            left: 0.0,
+            right: 5.0,
+            top: 0.0,
+            bottom: 8.0,
+        };
+        assert_eq!(
+            standard.corners(Vec2::ZERO, italic),
+            [
+                Vec2::new(1.0, 0.0),
+                Vec2::new(6.0, 0.0),
+                Vec2::new(4.0, 8.0),
+                Vec2::new(-1.0, 8.0),
+            ]
+        );
+        let accented = GlyphImage {
+            top: -3.0,
+            bottom: 9.0,
+            ..standard
+        };
+        assert_eq!(
+            accented.corners(Vec2::ZERO, italic),
+            [
+                Vec2::new(1.75, -3.0),
+                Vec2::new(6.75, -3.0),
+                Vec2::new(3.75, 9.0),
+                Vec2::new(-1.25, 9.0),
+            ]
+        );
+    }
+}

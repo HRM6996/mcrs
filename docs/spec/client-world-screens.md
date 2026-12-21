@@ -403,7 +403,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
   4. WORLD-LIST-002 applies to the widgets of step 2, with one change: "Play Selected World" is
      not active for an unreadable world, and its caption stays "Play Selected World".
   5. WORLD-LIST-003, WORLD-LIST-004, WORLD-LIST-005 and WORLD-LIST-007 apply.
-  6. The search box draws its hint "Search..." in grey and not in italic (WORLD-DEV-011).
+  6. The search box draws its hint "Search..." in grey and italic (`client-edit-box.md`,
+     EDIT-HINT-001).
 - **Postconditions:** at W = 427 and H = 240, "Delete" is at (138, 212) and "Back" is at
   (296, 212). The cells at (59, 212) and (217, 212) are empty.
 
@@ -1371,16 +1372,6 @@ The other documents state these points of this document:
 - **Bug reference:** `none`.
 - **Test:** a differential test compares the texts of an entry and their bounds. It does not
   compare the icon square, the tooltips or a press on the icon.
-
-### WORLD-DEV-011: The hint of the search box is not italic
-
-- **Rule:** WORLD-LIST-006, step 6.
-- **Reference:** the hint "Search..." is grey and italic (`client-edit-box.md`, EDIT-HINT-001).
-- **Reason:** the mcrs client draws no italic text (`client-font.md`, FONT-DRAW-002).
-- **Visible to the client:** yes, while the search box is empty. The mcrs client draws no italic
-  text (`client-font.md`, FONT-DRAW-002).
-- **Bug reference:** `none`.
-- **Test:** a differential test compares the text and the colour of the hint, not its shear.
 
 ### WORLD-DEV-012: The name box has no "Save folder" tooltip
 

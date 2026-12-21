@@ -166,7 +166,7 @@ mcrs has its own client, written in Rust on Bevy and wgpu. You can explore world
 | Creative inventory details | Saved hotbars have no content (<Status issue={1032} />). A drag or a double click in the creative hotbar can gather from the whole inventory (<Status issue={1041} />) |
 | Creative session settings | The client assumes only the `minecraft:vanilla` feature flag (<Status issue={1031} />). The operator tab option has no button in Controls (<Status issue={1033} />); [Client variables](/docs/en/client/env-vars/) describes the file setting |
 | Item icons | Special models such as chests and shields draw no icon. Dynamic icons such as clocks and compasses do not refresh while their slot stays unchanged (<Status issue={1036} />) |
-| Item tooltips | Enchantment lines are missing (<Status issue={1021} />), renamed items and lore have no italics (<Status issue={1022} />), and the advanced component count can be low (<Status issue={1023} />). Disabled-item warnings and map summaries are not filled in yet, and creative stew tooltips do not list effects |
+| Item tooltips | Enchantment lines are missing (<Status issue={1021} />), and the advanced component count can be low (<Status issue={1023} />). Disabled-item warnings and map summaries are not filled in yet, and creative stew tooltips do not list effects |
 | A web build | <Status issue={344} />. Chrome draws the world over WebGPU and over WebGL2. On WebGL2 the browser draws no mobs, and the CPU and GPU times of the web build are not measured yet |
 
 If the player's creative ability changes while the inventory is open, the client replaces the screen and clears its pending gestures and queued input.[^1187]

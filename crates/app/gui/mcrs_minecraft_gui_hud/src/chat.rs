@@ -4,7 +4,7 @@ use bevy::time::Real;
 use mcrs_minecraft_chat_client::{
     ARGUMENT_COLOURS, ChatScreen, Highlight, Tag, Tooltip as SuggestionTooltip,
 };
-use mcrs_minecraft_edit_box::{EditBoxFrame, EditBoxRun};
+use mcrs_minecraft_edit_box::EditBoxFrame;
 
 use crate::chat_suggestions;
 use crate::chat_view::{
@@ -15,7 +15,7 @@ use mcrs_minecraft_client_chat::Chat;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_font::{ClientLanguage, Font, Hover, Span, SpanEvents, Wrap, text_spans, wrap};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
-use mcrs_minecraft_gui_menu_draw::draw_edit_box_part;
+use mcrs_minecraft_gui_menu_draw::{EditBoxRun, draw_edit_box_part};
 use mcrs_minecraft_gui_primitives::Tooltip;
 use mcrs_minecraft_gui_primitives::{draw_centered_text, draw_tinted_text};
 use mcrs_minecraft_gui_scene::GuiBand;
@@ -220,7 +220,7 @@ fn hover_lines(
 fn input_runs(screen: &ChatScreen, runs: &mut Vec<EditBoxRun>) {
     let input = screen.input();
     if screen.is_draft() {
-        return runs.push(EditBoxRun::new(0..input.len(), GRAY));
+        return runs.push(EditBoxRun::new(0..input.len(), GRAY).italic());
     }
     let Some(highlights) = screen.command_highlights() else {
         return runs.push(EditBoxRun::new(0..input.len(), INPUT_TEXT));
@@ -266,8 +266,7 @@ fn input_box(
             ..EditBoxFrame::new(input_bounds(size), now_ms)
         },
         &|text| font.str_width(text),
-        runs,
-        &mut |part| draw_edit_box_part(atlas, font, part, out),
+        &mut |part| draw_edit_box_part(atlas, font, runs, part, out),
     );
 }
 
@@ -415,7 +414,7 @@ impl Plugin for ChatDrawPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_font::{Weight, row_texts};
+    use mcrs_minecraft_font::{GlyphStyle, row_texts};
     use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_font;
     use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_language;
 
@@ -673,7 +672,7 @@ mod tests {
                     glyph: 'h',
                     image: font.glyph('h').image.unwrap(),
                     color: 0xFFFF_FFFF,
-                    weight: Weight::Regular,
+                    style: GlyphStyle::default(),
                 }),
                 "{out:?}"
             );
