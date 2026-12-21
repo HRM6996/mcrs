@@ -1,5 +1,6 @@
 use bevy_ecs::entity::Entity;
 use glam::DVec3;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_environment_attribute::AttributeValue;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
@@ -91,12 +92,8 @@ impl EnvironmentView for CommandLootHost<'_, '_, '_> {
 }
 
 impl WeatherView for CommandLootHost<'_, '_, '_> {
-    fn rain_strength(&self) -> Option<f32> {
-        Some(self.world.weather()?.rain)
-    }
-
-    fn thunder_strength(&self) -> Option<f32> {
-        Some(self.world.weather()?.thunder)
+    fn weather(&self) -> Option<WeatherLevel> {
+        self.world.weather()
     }
 }
 

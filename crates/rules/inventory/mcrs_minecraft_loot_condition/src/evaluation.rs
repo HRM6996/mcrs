@@ -482,12 +482,9 @@ fn weather_check<W: WeatherView>(
     thundering: Option<bool>,
     world: &W,
 ) -> bool {
-    let rain = world.rain_strength().unwrap_or(0.0);
-    let thunder = world.thunder_strength().unwrap_or(0.0);
-    let rains = f64::from(rain) > 0.2;
-    let thunders = f64::from(thunder * rain) > 0.9;
-    raining.is_none_or(|raining| raining == rains)
-        && thundering.is_none_or(|thundering| thundering == thunders)
+    let weather = world.weather().unwrap_or_default();
+    raining.is_none_or(|raining| raining == weather.rains())
+        && thundering.is_none_or(|thundering| thundering == weather.thunders())
 }
 
 fn from_float(a: f32) -> Option<i32> {

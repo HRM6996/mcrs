@@ -9365,6 +9365,7 @@ name = "mcrs_minecraft_loot_condition"
 version = "0.5.8"
 dependencies = [
  "glam",
+ "mcrs_minecraft_dimension_environment",
  "mcrs_minecraft_enchantment",
  "mcrs_minecraft_enchantment_key",
  "mcrs_minecraft_environment_attribute",
@@ -9396,6 +9397,7 @@ dependencies = [
  "mcrs_minecraft_block",
  "mcrs_minecraft_codec",
  "mcrs_minecraft_core",
+ "mcrs_minecraft_dimension_environment",
  "mcrs_minecraft_enchantment",
  "mcrs_minecraft_enchantment_key",
  "mcrs_minecraft_entity_data_key",
@@ -9466,6 +9468,7 @@ dependencies = [
  "mcrs_minecraft_block",
  "mcrs_minecraft_codec",
  "mcrs_minecraft_core",
+ "mcrs_minecraft_dimension_environment",
  "mcrs_minecraft_enchantment",
  "mcrs_minecraft_enchantment_key",
  "mcrs_minecraft_environment_attribute",
