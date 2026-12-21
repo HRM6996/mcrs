@@ -399,7 +399,8 @@ no serverbound packet of the chord and no new `level_chunk_with_light`.
   - The chord sends no packet. It has no other condition.
 - **Edge cases:** the order of the chord and of a packet that the client handles in the same
   frame is unspecified. A parity test must not compare a message that the client receives in
-  the frame of the chord. Outside a world, the chord acts, and the player sees no change.
+  the frame of the chord. The order of F3 + D and another chord in the same frame is also
+  unspecified (CDBG-DEV-005). Outside a world, the chord acts, and the player sees no change.
 
 | Key | `en_us` text |
 |-----|--------------|
@@ -407,7 +408,8 @@ no serverbound packet of the chord and no new `level_chunk_with_light`.
 
 Provenance: `source_suggested_black_box_confirmed` for the language key and its text (the
 `en_us.json` of the client jar). `source_suggested` for the rest. Kind: semantic; deviation for
-step 3; unspecified for the edge case. Confidence: medium. Experiment: in a world, send `hi` and
+step 3 and for two chords in one frame; unspecified for the edge case. Confidence: medium.
+Experiment: in a world, send `hi` and
 `/help`. Do F3 + D. The chat log is empty and shows no debug message. Open the chat and press Up
 two times. The input is `/help` and then `hi`.
 
@@ -663,6 +665,19 @@ F3 + P changes Pause on Lost Focus at each repeat. mcrs acts one time for each p
 - **Bug reference:** none.
 - **Test:** a differential test sends no repeat of the key of Toggle GUI, or it does not compare
   the hidden HUD after a repeat.
+
+### CDBG-DEV-005: The order of two chords in one frame is unspecified
+
+- **Rule:** CDBG-CHD-002, edge cases.
+- **Reference:** the client handles each key event at once, in the order of the events. Thus
+  F3 + H and then F3 + D remove the debug message of F3 + H from the chat log.
+- **Reason:** mcrs reads the key events of a frame as one batch. Each chord acts in its own
+  system, so the order of two chords in one frame is not kept.
+- **Visible to the client:** yes, only when two chords occur in one frame, and one of them is
+  F3 + D. The debug message of the other chord can stay after the clear.
+- **Bug reference:** none.
+- **Test:** a differential test does one chord in each frame, or it does not compare the chat
+  log after two chords in one frame.
 
 ---
 
