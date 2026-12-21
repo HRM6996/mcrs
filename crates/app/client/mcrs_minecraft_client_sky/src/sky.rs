@@ -11,6 +11,7 @@ use core::time::Duration;
 use mcrs_minecraft_client_session::{CurrentDimension, SessionSet, session_boundary};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
+use mcrs_voxel::BlockPos;
 
 use crate::sky_state::{SkyFrame, SkyKey, SkyStacks, SkyTime, SkyValues};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
@@ -21,7 +22,7 @@ use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 use mcrs_minecraft_environment_attribute::MoonPhase;
 use mcrs_minecraft_environment_key::registry_keys::WorldClock as WorldClockKey;
 
-use crate::rain_fog::{RainFogFactor, rain_fog_moves, smooth_rain_fog};
+use crate::rain_fog::{CameraCell, RainFogFactor, rain_fog_target, step_rain_fog};
 use mcrs_minecraft_client_camera::{
     EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
 };
@@ -415,6 +416,44 @@ impl Viewer<'_, '_> {
         }
         inputs
     }
+}
+
+type DimensionWeather<'w, 's> =
+    Option<Single<'w, 's, &'static WeatherLevel, With<CurrentDimension>>>;
+
+fn rain(environment: &SkyEnvironment, weather: Option<&WeatherLevel>) -> f32 {
+    environment
+        .weather(weather.copied().unwrap_or_default())
+        .rain
+}
+
+fn rain_fog_moves(
+    environment: Res<SkyEnvironment>,
+    weather: DimensionWeather,
+    factor: Res<RainFogFactor>,
+) -> bool {
+    rain(&environment, weather.as_deref().copied()) != 0.0 || factor.0 != 0.0
+}
+
+fn smooth_rain_fog(
+    time: Option<Res<Time>>,
+    fixed: Option<Res<Time<Fixed>>>,
+    environment: Res<SkyEnvironment>,
+    weather: DimensionWeather,
+    origin: Res<CameraOrigin>,
+    cell: CameraCell,
+    mut factor: ResMut<RainFogFactor>,
+) {
+    let delta_ticks = match (time.as_deref(), fixed.as_deref()) {
+        (Some(time), Some(fixed)) if fixed.timestep().as_secs_f32() > 0.0 => {
+            time.delta_secs() / fixed.timestep().as_secs_f32()
+        }
+        _ => 0.0,
+    };
+    let at = BlockPos::from(origin.eye());
+    let rain = rain(&environment, weather.as_deref().copied());
+    let target = rain_fog_target(rain, cell.sky_light(at), cell.precipitation(at));
+    factor.set_if_neq(RainFogFactor(step_rain_fog(factor.0, target, delta_ticks)));
 }
 
 fn evaluate_sky(

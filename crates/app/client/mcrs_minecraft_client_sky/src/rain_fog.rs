@@ -1,15 +1,10 @@
 use bevy::prelude::*;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_session::CurrentDimension;
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_volume::{BiomeVolume, LightVolume};
 use mcrs_voxel::BlockPos;
-
-use crate::sky::SkyEnvironment;
 
 const OPEN_SKY_LIGHT: u8 = 15;
 const SNAP: f32 = 1e-4;
@@ -50,14 +45,14 @@ pub(crate) struct CameraCell<'w> {
 }
 
 impl CameraCell<'_> {
-    fn sky_light(&self, cell: BlockPos) -> u8 {
+    pub(crate) fn sky_light(&self, cell: BlockPos) -> u8 {
         self.store
             .as_deref()
             .and_then(|store| store.light(cell).ok())
             .map_or(OPEN_SKY_LIGHT, |light| light & 0x0f)
     }
 
-    fn precipitation(&self, cell: BlockPos) -> Precipitation {
+    pub(crate) fn precipitation(&self, cell: BlockPos) -> Precipitation {
         let falls = self
             .store
             .as_deref()
@@ -73,44 +68,6 @@ impl CameraCell<'_> {
             Precipitation::None
         }
     }
-}
-
-type DimensionWeather<'w, 's> =
-    Option<Single<'w, 's, &'static WeatherLevel, With<CurrentDimension>>>;
-
-fn rain(environment: &SkyEnvironment, weather: Option<&WeatherLevel>) -> f32 {
-    environment
-        .weather(weather.copied().unwrap_or_default())
-        .rain
-}
-
-pub(crate) fn rain_fog_moves(
-    environment: Res<SkyEnvironment>,
-    weather: DimensionWeather,
-    factor: Res<RainFogFactor>,
-) -> bool {
-    rain(&environment, weather.as_deref().copied()) != 0.0 || factor.0 != 0.0
-}
-
-pub(crate) fn smooth_rain_fog(
-    time: Option<Res<Time>>,
-    fixed: Option<Res<Time<Fixed>>>,
-    environment: Res<SkyEnvironment>,
-    weather: DimensionWeather,
-    origin: Res<CameraOrigin>,
-    cell: CameraCell,
-    mut factor: ResMut<RainFogFactor>,
-) {
-    let delta_ticks = match (time.as_deref(), fixed.as_deref()) {
-        (Some(time), Some(fixed)) if fixed.timestep().as_secs_f32() > 0.0 => {
-            time.delta_secs() / fixed.timestep().as_secs_f32()
-        }
-        _ => 0.0,
-    };
-    let at = BlockPos::from(origin.eye());
-    let rain = rain(&environment, weather.as_deref().copied());
-    let target = rain_fog_target(rain, cell.sky_light(at), cell.precipitation(at));
-    factor.set_if_neq(RainFogFactor(step_rain_fog(factor.0, target, delta_ticks)));
 }
 
 #[cfg(test)]
