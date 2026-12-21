@@ -77,7 +77,7 @@ struct Program {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Node {
+enum Node {
     True,
     Leaf { at: Offset, set: usize },
     Not(Box<Node>),
@@ -375,8 +375,23 @@ fn code_program(
     if let Some((_, program)) = code_programs.iter().find(|(owner, _)| *owner == block) {
         return Some(*program);
     }
-    let (node, tested) = code_rules::rule_of(baker, block)?;
-    programs.push((None, None, Program { node, tested }));
+    let leaves = code_rules::rule_of(baker.definitions, block)?;
+    let nodes = leaves
+        .into_iter()
+        .map(|(at, set)| Node::Leaf {
+            at,
+            set: baker.intern(set),
+        })
+        .collect();
+    let node = Node::AnyOf(nodes);
+    programs.push((
+        None,
+        None,
+        Program {
+            node,
+            tested: DirectionSet::all(),
+        },
+    ));
     code_programs.push((block, programs.len() - 1));
     Some(programs.len() - 1)
 }
@@ -407,8 +422,8 @@ fn directions_of(node: &Node) -> DirectionSet {
     set
 }
 
-pub(crate) struct Baker<'a> {
-    pub(crate) definitions: &'a BlockDefinitions,
+struct Baker<'a> {
+    definitions: &'a BlockDefinitions,
     registries: &'a Registries,
     tags: Option<&'a Tags<Block>>,
     sets: Vec<FixedBitSet>,
@@ -585,11 +600,12 @@ impl Baker<'_> {
         }
     }
 
-    pub(crate) fn states(&mut self, matches: impl Fn(BlockStateId) -> bool) -> usize {
-        let mut set = FixedBitSet::with_capacity(self.definitions.state_count());
-        for state in self.definitions.states().filter(|state| matches(*state)) {
-            set.insert(state.index());
-        }
+    fn states(&mut self, matches: impl Fn(BlockStateId) -> bool) -> usize {
+        let set = code_rules::state_set(self.definitions, matches);
+        self.intern(set)
+    }
+
+    fn intern(&mut self, set: FixedBitSet) -> usize {
         if let Some(index) = self.sets.iter().position(|known| *known == set) {
             return index;
         }

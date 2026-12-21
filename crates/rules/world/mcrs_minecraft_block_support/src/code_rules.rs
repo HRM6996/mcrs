@@ -1,63 +1,60 @@
+use fixedbitset::FixedBitSet;
+use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block::placement_filter::Offset;
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_core::Direction;
-use mcrs_minecraft_core::direction::DirectionSet;
 use mcrs_minecraft_resource_id::Id;
+use mcrs_voxel::BlockStateId;
 
-use crate::block_support::{Baker, Node};
 use crate::face_test;
 
-pub(crate) fn rule_of(baker: &mut Baker<'_>, block: Id<Block>) -> Option<(Node, DirectionSet)> {
-    let node = if block == Block::Fire.id() {
-        fire(baker)
+pub(crate) fn state_set(
+    definitions: &BlockDefinitions,
+    matches: impl Fn(BlockStateId) -> bool,
+) -> FixedBitSet {
+    let mut set = FixedBitSet::with_capacity(definitions.state_count());
+    for state in definitions.states().filter(|state| matches(*state)) {
+        set.insert(state.index());
+    }
+    set
+}
+
+pub(crate) fn rule_of(
+    definitions: &BlockDefinitions,
+    block: Id<Block>,
+) -> Option<Vec<(Offset, FixedBitSet)>> {
+    if block == Block::Fire.id() {
+        Some(fire(definitions))
     } else if block == Block::SeaPickle.id() {
-        sea_pickle(baker)
+        Some(sea_pickle(definitions))
     } else {
-        return None;
-    };
-    Some((node, DirectionSet::all()))
+        None
+    }
 }
 
 fn below() -> Offset {
     Offset(Direction::Down.normal().to_array())
 }
 
-fn sturdy_top(baker: &mut Baker<'_>) -> usize {
-    let definitions = baker.definitions;
-    baker.states(|state| definitions.full_faces(state).contains(Direction::Up))
+fn sturdy_top(definitions: &BlockDefinitions) -> FixedBitSet {
+    state_set(definitions, |state| {
+        definitions.full_faces(state).contains(Direction::Up)
+    })
 }
 
-fn fire(baker: &mut Baker<'_>) -> Node {
-    let definitions = baker.definitions;
-    let flammable = baker.states(|state| definitions.ignite_odds(state) > 0);
-    let sturdy = sturdy_top(baker);
-    let neighbours = Direction::ALL.map(|direction| Node::Leaf {
-        at: Offset(direction.normal().to_array()),
-        set: flammable,
-    });
-    let mut nodes = vec![Node::Leaf {
-        at: below(),
-        set: sturdy,
-    }];
-    nodes.extend(neighbours);
-    Node::AnyOf(nodes.into_boxed_slice())
+fn fire(definitions: &BlockDefinitions) -> Vec<(Offset, FixedBitSet)> {
+    let flammable = state_set(definitions, |state| definitions.ignite_odds(state) > 0);
+    let mut leaves = vec![(below(), sturdy_top(definitions))];
+    leaves.extend(
+        Direction::ALL.map(|direction| (Offset(direction.normal().to_array()), flammable.clone())),
+    );
+    leaves
 }
 
-fn sea_pickle(baker: &mut Baker<'_>) -> Node {
-    let definitions = baker.definitions;
-    let carries = baker.states(|state| {
+fn sea_pickle(definitions: &BlockDefinitions) -> Vec<(Offset, FixedBitSet)> {
+    let carries = state_set(definitions, |state| {
         let shape = definitions.shape(definitions.state(state).collision_shape);
         face_test::has_area(shape, Direction::Up)
     });
-    let sturdy = sturdy_top(baker);
-    Node::AnyOf(Box::new([
-        Node::Leaf {
-            at: below(),
-            set: carries,
-        },
-        Node::Leaf {
-            at: below(),
-            set: sturdy,
-        },
-    ]))
+    vec![(below(), carries), (below(), sturdy_top(definitions))]
 }
