@@ -27,6 +27,7 @@ mod blocks;
 mod corpus;
 mod creative_tabs;
 mod definitions;
+mod entity_sizes;
 mod error;
 mod fixtures;
 mod generator;
@@ -44,6 +45,7 @@ usage: mcrs_minecraft_update <version id> [--allow-dirty] [--diff-out <directory
        mcrs_minecraft_update names
        mcrs_minecraft_update creative-tabs
        mcrs_minecraft_update block-entities [--check]
+       mcrs_minecraft_update entity-sizes
        mcrs_minecraft_update reports <version id> --out <directory>
        mcrs_minecraft_update translation <version id>...
        mcrs_minecraft_update translation-remap
@@ -77,7 +79,11 @@ reader and writes assets/mcrs/reports/creative_tabs.json. The update writes it a
 report.
 
 block-entities writes the geometry files and the data files of the static block entities under
-assets/mcrs from the oracle artefacts and the shape table; --check fails when they differ.";
+assets/mcrs from the oracle artefacts and the shape table; --check fails when they differ.
+
+entity-sizes writes the width, height and eye height table of every entity type into
+crates/data/entity/mcrs_minecraft_entity/src/entity_size_table.rs from the fixture entity_types.
+Run it after recapture entity_types.";
 
 const VERSION_FILE: &str = "assets/minecraft/version.json";
 const DESCRIPTOR: &str = "crates/data/registry/mcrs_minecraft_client_jar/src/release.json";
@@ -106,6 +112,7 @@ enum Invocation {
     Names,
     CreativeTabs,
     BlockEntities { check: bool },
+    EntitySizes,
     Reports { id: String, out: PathBuf },
     Translation(Vec<String>),
     TranslationRemap,
@@ -124,6 +131,7 @@ fn main() {
         Invocation::BlockEntities { check: true } => {
             workspace().and_then(|root| block_entity_assets::check(&root))
         }
+        Invocation::EntitySizes => workspace().and_then(|root| entity_sizes::write(&root)),
         Invocation::Reports { id, out } => reports(&id, &out),
         Invocation::Translation(ids) => translation_tables(&ids),
         Invocation::TranslationRemap => translation_remap(),
@@ -151,6 +159,7 @@ fn command(args: Vec<String>) -> Option<Invocation> {
             [flag] if flag == "--check" => Some(Invocation::BlockEntities { check: true }),
             _ => None,
         },
+        Some("entity-sizes") => (args.len() == 1).then_some(Invocation::EntitySizes),
         Some("reports") => match &args[1..] {
             [id, flag, out] if flag == "--out" && !id.starts_with('-') => {
                 Some(Invocation::Reports {
