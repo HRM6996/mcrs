@@ -586,6 +586,10 @@ This test is the camera test of CFOG-TYPE-001, step 1, with `E` in place of the 
 The vanilla client uses the same test for its own player, for the rate of CBK-SRV-003 and for the
 underwater vision timer of `client-medium-fog.md`, CMFG-WATR-001.
 
+- `E` has no vertical offset. The test must not move `E` down, for example by `1/9`. Such a test
+  gives a wrong result when `E` is in the top `1/9` of the water.
+- The eye test and the camera test use the same `H`. The test must not replace `H` with the height
+  that ignores the support shape of the block above.
 - A water source under a lid gives the full height 1. Thus the eyes of a player in the top `1/9` of
   such a source are in water. A water source with air above has the height `8/9`.
 - A `y` of `E` that is exactly equal to the top of the fluid, or exactly equal to the bottom of `C`,
