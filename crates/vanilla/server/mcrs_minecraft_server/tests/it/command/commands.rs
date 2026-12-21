@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{In, ResMut, Resource, With};
+use bevy_ecs::prelude::{In, IntoScheduleConfigs, ResMut, Resource, With};
 use bevy_math::{BVec3, DVec3};
 use bevy_time::TimeUpdateStrategy;
 use mcrs_command::Limits;
@@ -54,7 +54,8 @@ use mcrs_minecraft_text::{IntoText, TextContent, TranslateArg};
 use crate::host_app::{self, PlayServer};
 use crate::support::chats;
 use mcrs_minecraft_engine_bridge::{
-    OutboundQueue, PendingConnections, QueuedPacket, SessionConnection, bridge_outbound,
+    OutboundFlush, OutboundQueue, PendingConnections, QueuedPacket, SessionConnection,
+    bridge_outbound, bridge_player_attach,
 };
 use mcrs_minecraft_engine_connection::BridgeTelemetry;
 use mcrs_minecraft_engine_edge::{Answers, deliver_answers};
@@ -858,6 +859,7 @@ fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
     app.init_resource::<BridgeTelemetry>();
     app.init_resource::<PendingConnections>();
     app.init_resource::<SessionAnchors>();
+    app.add_systems(OutboundFlush, bridge_outbound.before(bridge_player_attach));
     let mut server = PlayServer::start_in(
         app,
         &[("minecraft:overworld", "minecraft:overworld")],

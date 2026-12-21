@@ -11,6 +11,7 @@ use bevy_asset::AssetPlugin;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::With;
+use bevy_ecs::schedule::Schedule;
 use bevy_ecs::world::World;
 use bevy_math::{DVec3, Vec2};
 use bevy_state::app::{AppExtStates, StatesPlugin};
@@ -22,7 +23,8 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_damage::{HealthState, HurtTimersState};
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use mcrs_minecraft_engine_bridge::{
-    DimInputs, DimInputsPlugin, HostAnchorRef, SessionBundle, SessionConnection,
+    DimInputs, DimInputsPlugin, HostAnchorRef, OutboundFlush, SessionBundle, SessionConnection,
+    bridge_player_attach,
 };
 use mcrs_minecraft_engine_cells::{DimCells, DimCellsPlugin, DimSubAppHandle};
 use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested, ToDim};
@@ -92,6 +94,8 @@ pub fn make_host_app() -> App {
     app.add_message::<InboundPlayerPacket>();
     app.add_message::<OutboundPlayerAttached>();
     app.add_message::<InboundPlayerDespawn>();
+    app.add_schedule(Schedule::new(OutboundFlush));
+    app.add_systems(OutboundFlush, bridge_player_attach);
 
     app.add_plugins(DimCellsPlugin);
     app.add_plugins(DimInputsPlugin);

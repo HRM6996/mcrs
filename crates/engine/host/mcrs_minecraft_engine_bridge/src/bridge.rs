@@ -736,7 +736,7 @@ fn route_serverbound(
     true
 }
 
-pub(crate) fn bridge_player_attach(
+pub fn bridge_player_attach(
     mut attach_msgs: ResMut<Messages<OutboundPlayerAttached>>,
     anchors: Res<SessionAnchors>,
     mut placements: Query<&mut SessionPlacement>,
