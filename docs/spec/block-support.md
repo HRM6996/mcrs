@@ -167,7 +167,7 @@ has the meaning of the data pack.
 **SUP-PRED-002** (`design`, data, confidence high). A support predicate with a type that is not
 in the table of SUP-PRED-001 is an error at load. Examples are `would_survive`, `unobstructed`,
 `height_range` and each type in a namespace other than `minecraft`. A value of `face_test` that is not in
-the table of SUP-PRED-001, for example `not_empty`, is also an error at load. An offset is a list
+the table of SUP-PRED-001 is also an error at load. An offset is a list
 `[x, y, z]` of three integers. Each integer must be from −16 to 16, as in the vanilla form. An offset
 outside this range is an error at load (`source_suggested`).
 

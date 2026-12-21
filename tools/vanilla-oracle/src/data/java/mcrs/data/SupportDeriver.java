@@ -124,6 +124,10 @@ final class SupportDeriver {
         return new SupportDeriver().run();
     }
 
+    static boolean fireStaysBelow(BlockState above) {
+        return new Probe().survives(Blocks.FIRE.defaultBlockState(), Direction.UP, above);
+    }
+
     static JsonObject supportShape(BlockState state, BlockGetter level, BlockPos pos, java.util.function.Function<VoxelShape, JsonArray> boxes) {
         VoxelShape support = state.getBlockSupportShape(level, pos);
         if (!Shapes.joinIsNotEmpty(support, state.getCollisionShape(level, pos, CollisionContext.empty()), BooleanOp.NOT_SAME)) {

@@ -61,14 +61,10 @@ final class SurvivalRules {
             states.add(state);
         }
         air = Block.getId(Blocks.AIR.defaultBlockState());
-        define("minecraft:sea_pickle", "survival of SUP-PICKLE-001", anyOf(
-            sturdy(BELOW, Direction.UP, "not_empty", true),
-            sturdy(BELOW, Direction.UP, null, false)
-        ));
         define("minecraft:seagrass", "survival of SUP-SEAGRASS-001", seagrass(false));
         define("minecraft:tall_seagrass", "survival of SUP-SEAGRASS-002", seagrass(true));
         define("minecraft:spore_blossom", "survival of SUP-SPORE-001", allOf(
-            sturdy(ABOVE, Direction.DOWN, "center", false),
+            sturdy(ABOVE, Direction.DOWN, "center"),
             not(tag(ABOVE, "minecraft:unstable_bottom_center")),
             not(fluid(HERE, "#minecraft:water", Map.of()))
         ));
@@ -303,7 +299,7 @@ final class SurvivalRules {
 
     private Cond seagrass(boolean tall) {
         List<Cond> parts = new ArrayList<>(List.of(
-            sturdy(BELOW, Direction.UP, null, false),
+            sturdy(BELOW, Direction.UP, null),
             not(tag(BELOW, "minecraft:cannot_support_seagrass"))
         ));
         if (tall) {
@@ -358,26 +354,17 @@ final class SurvivalRules {
         return new Group("any_of", List.of(parts));
     }
 
-    private Cond sturdy(int[] offset, Direction direction, String faceTest, boolean collision) {
+    private Cond sturdy(int[] offset, Direction direction, String faceTest) {
         BitSet bits = new BitSet();
         for (int id = 0; id < states.size(); id++) {
             BlockState state = states.get(id);
-            boolean passes;
-            if (faceTest != null && faceTest.equals("not_empty")) {
-                passes = !state.getCollisionShape(EmptyBlockGetter.INSTANCE, P).getFaceShape(direction).isEmpty();
-            } else {
-                SupportType type = "center".equals(faceTest) ? SupportType.CENTER : SupportType.FULL;
-                passes = state.isFaceSturdy(EmptyBlockGetter.INSTANCE, P, direction, type);
-            }
-            bits.set(id, passes);
+            SupportType type = "center".equals(faceTest) ? SupportType.CENTER : SupportType.FULL;
+            bits.set(id, state.isFaceSturdy(EmptyBlockGetter.INSTANCE, P, direction, type));
         }
         return new Leaf("has_sturdy_face", offset, bits, json -> {
             json.addProperty("direction", direction.getSerializedName());
             if (faceTest != null) {
                 json.addProperty("face_test", faceTest);
-            }
-            if (collision) {
-                json.addProperty("shape", "collision");
             }
         });
     }
