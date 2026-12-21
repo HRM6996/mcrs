@@ -1,6 +1,6 @@
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_gui_screen::ScreenStack;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,8 +25,9 @@ impl Plugin for HudVisibilityPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HudVisibility>().add_systems(
             Update,
-            toggle_hud
-                .run_if(input_just_pressed(KeyCode::F1).and_then(any_with_component::<Player>)),
+            toggle_hud.run_if(
+                input_just_pressed(KeyCode::F1).and_then(any_with_component::<LocalPlayer>),
+            ),
         );
     }
 }

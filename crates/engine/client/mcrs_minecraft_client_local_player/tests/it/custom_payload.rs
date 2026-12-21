@@ -76,22 +76,22 @@ fn registered_channels_dispatch_only_their_own_valid_payloads() {
     let conn_a = app.world_mut().spawn_empty().id();
     let conn_b = app.world_mut().spawn_empty().id();
 
-    receive(&mut app, conn_a, raw_packet(Alpha::CHANNEL, &[0x01, 0x02])).unwrap();
-    receive(&mut app, conn_b, raw_packet(Beta::CHANNEL, &[9, 8, 7])).unwrap();
+    receive(&mut app, conn_a, &raw_packet(Alpha::CHANNEL, &[0x01, 0x02])).unwrap();
+    receive(&mut app, conn_b, &raw_packet(Beta::CHANNEL, &[9, 8, 7])).unwrap();
     receive(
         &mut app,
         conn_a,
-        raw_packet(rl!("example:unregistered"), &[1, 2, 3]),
+        &raw_packet(rl!("example:unregistered"), &[1, 2, 3]),
     )
     .unwrap();
     receive(
         &mut app,
         conn_a,
-        ClientboundCustomPayload(ClientboundPayload::Brand(Brand { brand: "vanilla" })),
+        &ClientboundCustomPayload(ClientboundPayload::Brand(Brand { brand: "vanilla" })),
     )
     .unwrap();
-    receive(&mut app, conn_a, raw_packet(Alpha::CHANNEL, &[0x01])).unwrap();
-    receive(&mut app, conn_b, raw_packet(Beta::CHANNEL, &[])).unwrap();
+    receive(&mut app, conn_a, &raw_packet(Alpha::CHANNEL, &[0x01])).unwrap();
+    receive(&mut app, conn_b, &raw_packet(Beta::CHANNEL, &[])).unwrap();
 
     app.update();
 

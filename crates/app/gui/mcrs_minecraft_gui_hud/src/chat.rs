@@ -613,7 +613,8 @@ mod tests {
             .insert_resource(lines);
             app.insert_resource(ATLAS.layout.clone())
                 .insert_resource(corpus_font().clone());
-            app.world_mut().spawn(mcrs_minecraft_client_session::Player);
+            app.world_mut()
+                .spawn(mcrs_minecraft_client_session::LocalPlayer);
             let drawn = |app: &mut App| {
                 app.update();
                 let mut layer = app

@@ -214,7 +214,7 @@ fn cycle_spectator(
             Option<&PreviousGameMode>,
             Option<&PermissionLevel>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     mut connection: Option<Single<&mut ClientConnection>>,
     mut feedback: MessageWriter<DebugFeedback>,
