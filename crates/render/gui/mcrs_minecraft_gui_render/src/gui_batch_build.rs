@@ -26,7 +26,7 @@ fn push_polygon(vertices: &mut Vec<GuiVertex>, poly: &[ClipVertex], sprite: u32)
     let to_vertex = |v: ClipVertex| GuiVertex {
         pos: [v.pos.x, v.pos.y, 0.0],
         uv: v.uv,
-        color: rgba(v.color),
+        color: rgba(v.argb()),
         sprite,
     };
     let first = to_vertex(first);

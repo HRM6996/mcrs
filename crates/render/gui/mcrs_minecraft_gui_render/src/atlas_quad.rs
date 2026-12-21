@@ -11,7 +11,13 @@ pub(crate) struct AtlasQuad {
 pub(crate) struct ClipVertex {
     pub pos: Vec2,
     pub uv: [f32; 2],
-    pub color: u32,
+    pub color: Vec4,
+}
+
+impl ClipVertex {
+    pub fn argb(&self) -> u32 {
+        u32::from_be_bytes(self.color.round().to_array().map(|channel| channel as u8))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -25,7 +31,7 @@ impl ClippedQuad {
         vertices: [ClipVertex {
             pos: Vec2::ZERO,
             uv: [0.0, 0.0],
-            color: 0,
+            color: Vec4::ZERO,
         }; 8],
         len: 0,
     };
@@ -57,7 +63,11 @@ impl AtlasQuad {
             .iter_mut()
             .zip(self.corners.into_iter().zip(self.uv).zip(self.colors))
         {
-            *slot = ClipVertex { pos, uv, color };
+            *slot = ClipVertex {
+                pos,
+                uv,
+                color: Vec4::from_array(color.to_be_bytes().map(f32::from)),
+            };
         }
         polygon.len = 4;
         let Some(clip) = clip else {
@@ -123,11 +133,10 @@ impl ClipEdge {
 
 fn lerp_vertex(a: ClipVertex, b: ClipVertex, t: f32) -> ClipVertex {
     let uv = Vec2::from(a.uv) + (Vec2::from(b.uv) - Vec2::from(a.uv)) * t;
-    let color = channels(a.color) + (channels(b.color) - channels(a.color)) * t;
     ClipVertex {
         pos: a.pos + (b.pos - a.pos) * t,
         uv: uv.to_array(),
-        color: argb(color),
+        color: a.color + (b.color - a.color) * t,
     }
 }
 
@@ -178,14 +187,6 @@ fn clip_against_edge(input: &[ClipVertex], out: &mut [ClipVertex; 8], edge: Clip
         count -= 1;
     }
     count
-}
-
-fn channels(argb: u32) -> Vec4 {
-    Vec4::from_array(argb.to_be_bytes().map(f32::from))
-}
-
-fn argb(channels: Vec4) -> u32 {
-    u32::from_be_bytes(channels.round().to_array().map(|channel| channel as u8))
 }
 
 #[cfg(test)]
@@ -341,7 +342,7 @@ mod tests {
                 (got.uv[0] - uv[0]).abs() < 1e-4 && (got.uv[1] - uv[1]).abs() < 1e-4,
                 "{got:?} vs {uv:?}"
             );
-            assert_eq!(got.color, color);
+            assert_eq!(got.argb(), color);
         }
         assert!(polygon_signed_area(&cut) > 0.0);
     }
