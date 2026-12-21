@@ -5,7 +5,8 @@ use std::path::Path;
 
 use mcrs_minecraft_keys_generator::keys::{Crates, Owner};
 use mcrs_minecraft_keys_generator::{
-    CATALOG_CRATE, CrateDirs, KeysError, SHAPES, game_rules, key_writer, keys, potions,
+    CATALOG_CRATE, CrateDirs, KeysError, SHAPES, environment_attributes, game_rules, key_writer,
+    keys, potions,
 };
 use mcrs_minecraft_reports::{Datapack, Names, registries};
 
@@ -92,6 +93,12 @@ fn keys_files(root: &Path, dirs: &CrateDirs) -> Result<keys::Files, KeysError> {
     files.insert(
         game_rules::DEFINITION_FILE.to_owned(),
         game_rules::definition_impl(&json)?,
+    );
+    let path = root.join(environment_attributes::DEFINITIONS);
+    let json = fs::read_to_string(&path).map_err(|source| KeysError::Io { path, source })?;
+    files.insert(
+        environment_attributes::TABLE_FILE.to_owned(),
+        environment_attributes::table_impl(&registries, &json)?,
     );
     Ok(files)
 }

@@ -141,10 +141,11 @@ impl SkyStacks {
 
     #[cfg(test)]
     pub(crate) fn dynamic(&self) -> impl Iterator<Item = PlainAttribute> + '_ {
-        self.0
-            .iter()
-            .filter(|stack| stack.is_dynamic())
-            .map(PlainStack::attribute)
+        SKY_ATTRIBUTES
+            .into_iter()
+            .zip(&self.0)
+            .filter(|(_, stack)| stack.is_dynamic())
+            .map(|(attribute, _)| attribute)
     }
 }
 

@@ -181,8 +181,7 @@ impl Track {
         })
     }
 
-    #[must_use]
-    pub fn sample_plain(&self, ticks: i64) -> Option<PlainArgument> {
+    fn sample_plain(&self, ticks: i64) -> Option<PlainArgument> {
         Some(match self.locate(ticks)? {
             Sample::At(argument) => argument.plain()?,
             Sample::Between { from, to, t } => self.modifier.interpolate_plain(

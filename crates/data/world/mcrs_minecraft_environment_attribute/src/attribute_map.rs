@@ -7,8 +7,9 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::attribute_table::info;
 use crate::attribute_value::{AttributeValue, PlainValue};
-use crate::kind::{AttributeType, info};
+use crate::kind::AttributeType;
 use crate::operation::{Argument, Operation};
 use crate::read_error::AttributeReadError;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;

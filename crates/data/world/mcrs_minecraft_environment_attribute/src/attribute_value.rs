@@ -7,9 +7,9 @@ use mcrs_minecraft_trig::wrap_degrees;
 use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 
-use crate::attribute_subset::{HeapAttribute, PlainAttribute};
+use crate::attribute_table::{HeapAttribute, PlainAttribute, info};
 use crate::color;
-use crate::kind::{AttributeType, info};
+use crate::kind::AttributeType;
 use crate::mob_spawns::MobSpawnSettings;
 use crate::read_error::AttributeReadError;
 use crate::value::{
@@ -219,7 +219,7 @@ impl AttributeValue {
     }
 
     #[must_use]
-    pub fn plain(&self) -> Option<PlainValue> {
+    pub(crate) fn plain(&self) -> Option<PlainValue> {
         match self {
             AttributeValue::Plain(value) => Some(*value),
             _ => None,
@@ -275,7 +275,7 @@ impl Interpolation {
 
 impl PlainValue {
     #[must_use]
-    pub fn packed_argb(self) -> Option<u32> {
+    pub(crate) fn packed_argb(self) -> Option<u32> {
         let pack = |[red, green, blue, alpha]: [f32; 4]| {
             u32::from_be_bytes([
                 color::byte(alpha),
@@ -423,6 +423,17 @@ mod tests {
                 lerp_i32(factor, start, end),
                 expected,
                 "{factor} {start} {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_plain_attributes_are_those_with_a_plain_default() {
+        for attribute in EnvironmentAttribute::ALL {
+            assert_eq!(
+                matches!(default_value(*attribute), AttributeValue::Plain(_)),
+                PlainAttribute::try_from(*attribute).is_ok(),
+                "{attribute:?}"
             );
         }
     }

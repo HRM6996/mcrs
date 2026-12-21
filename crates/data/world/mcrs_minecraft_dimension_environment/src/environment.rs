@@ -86,7 +86,7 @@ impl TrackLayer {
 }
 
 #[derive(Debug, Clone)]
-pub struct AttributeStack {
+struct AttributeStack {
     attribute: HeapAttribute,
     base: AttributeValue,
     dimension_entry: bool,
@@ -94,18 +94,7 @@ pub struct AttributeStack {
 }
 
 impl AttributeStack {
-    #[must_use]
-    pub fn attribute(&self) -> HeapAttribute {
-        self.attribute
-    }
-
-    #[must_use]
-    pub fn is_dynamic(&self) -> bool {
-        !self.tracks.is_empty()
-    }
-
-    #[must_use]
-    pub fn evaluate(&self, ctx: &EnvironmentContext) -> AttributeValue {
+    fn evaluate(&self, ctx: &EnvironmentContext) -> AttributeValue {
         self.tracks
             .iter()
             .fold(self.base.clone(), |value, layer| {
@@ -114,34 +103,13 @@ impl AttributeStack {
             .sanitized(self.attribute.into())
     }
 
-    #[must_use]
-    pub fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
+    fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
         trace(
             self.attribute.into(),
             self.base.clone(),
             self.dimension_entry,
             &self.tracks,
             ctx,
-        )
-    }
-
-    #[must_use]
-    pub fn frame_value(
-        &self,
-        previous: &EnvironmentContext,
-        current: &EnvironmentContext,
-        partial: f32,
-    ) -> AttributeValue {
-        let now = self.evaluate(current);
-        if !self.is_dynamic() {
-            return now;
-        }
-        AttributeValue::interpolate(
-            info(self.attribute.into()).kind,
-            Interpolation::PartialTick,
-            partial,
-            &self.evaluate(previous),
-            &now,
         )
     }
 }
@@ -155,11 +123,6 @@ pub struct PlainStack {
 }
 
 impl PlainStack {
-    #[must_use]
-    pub fn attribute(&self) -> PlainAttribute {
-        self.attribute
-    }
-
     #[must_use]
     pub fn is_dynamic(&self) -> bool {
         !self.tracks.is_empty()
@@ -175,8 +138,7 @@ impl PlainStack {
             .sanitized(self.attribute.into())
     }
 
-    #[must_use]
-    pub fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
+    fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
         trace(
             self.attribute.into(),
             self.base.into(),
@@ -383,8 +345,7 @@ impl DimensionAttributes {
         attribute.select(&self.plain)
     }
 
-    #[must_use]
-    pub fn heap_stack(&self, attribute: HeapAttribute) -> &AttributeStack {
+    fn heap_stack(&self, attribute: HeapAttribute) -> &AttributeStack {
         attribute.select(&self.heap)
     }
 

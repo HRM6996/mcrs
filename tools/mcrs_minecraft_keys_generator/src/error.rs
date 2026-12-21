@@ -131,6 +131,13 @@ pub enum KeysError {
         category: String,
     },
 
+    #[error("{definitions}: {name}: type {kind} is not in the type table")]
+    EnvironmentAttributeType {
+        definitions: &'static str,
+        name: String,
+        kind: String,
+    },
+
     #[error("{}: no node {id}", SHAPES)]
     NoNodeAt { id: usize },
     #[error("{}: a use that reaches itself", SHAPES)]
