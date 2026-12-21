@@ -23,6 +23,7 @@ pub struct ChatScreen {
     commands: CommandInput,
     sent: String,
     request: Option<Request>,
+    closed: Option<Closed>,
 }
 
 impl Default for ChatScreen {
@@ -36,6 +37,7 @@ impl Default for ChatScreen {
             commands: CommandInput::default(),
             sent: String::new(),
             request: None,
+            closed: None,
         }
     }
 }
@@ -53,6 +55,7 @@ impl ChatScreen {
         self.edit.focus(now_ms);
         self.recall = Recall::default();
         self.draft = style == InputStyle::Draft;
+        self.closed = None;
         self.commands.hide_list();
         self.refresh_quiet(cx, request_ids);
     }
@@ -190,6 +193,10 @@ impl ChatScreen {
         self.draft
     }
 
+    pub fn closed(&self) -> Option<&Closed> {
+        self.closed.as_ref()
+    }
+
     pub fn command_highlights(&self) -> Option<&[(Span, Highlight)]> {
         self.commands.highlights_for(self.edit.text())
     }
@@ -297,6 +304,20 @@ impl ChatScreen {
     }
 
     pub fn key<L: VanillaLookup>(
+        &mut self,
+        key: Key,
+        history: &mut History,
+        cx: &Context<'_, L>,
+        request_ids: &mut RequestIds,
+    ) -> Outcome {
+        let outcome = self.handle_key(key, history, cx, request_ids);
+        if let Outcome::Closed(closed) = &outcome {
+            self.closed = Some(closed.clone());
+        }
+        outcome
+    }
+
+    fn handle_key<L: VanillaLookup>(
         &mut self,
         key: Key,
         history: &mut History,
