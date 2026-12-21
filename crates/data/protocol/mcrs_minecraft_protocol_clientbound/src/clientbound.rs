@@ -163,6 +163,7 @@ pub struct ClientboundEntityEvent {
 impl ClientboundEntityEvent {
     pub const DIED: i8 = 3;
     pub const REMOVED: i8 = 60;
+    pub const DROWN: i8 = 67;
 }
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]

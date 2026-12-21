@@ -1,0 +1,299 @@
+use bevy_ecs::entity::Entity;
+use bevy_math::DVec3;
+use mcrs_minecraft_block::definition::Blocks;
+use mcrs_minecraft_block_key::block_keys::Block;
+use mcrs_minecraft_engine_bus::PacketPayload;
+use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
+use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_player_state::{PlayerFileState, player_network_id};
+use mcrs_minecraft_engine_section::WorldViewMut;
+use mcrs_minecraft_engine_tick::{PaceEdit, TickPace};
+use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
+use mcrs_minecraft_protocol::uuid::Uuid;
+use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
+use mcrs_minecraft_protocol_clientbound::clientbound::{
+    ClientboundDamageEvent, ClientboundEntityEvent, ClientboundHurtAnimation,
+    ClientboundSetEntityData,
+};
+use mcrs_minecraft_protocol_field::entity::MetaDataValue;
+use mcrs_minecraft_protocol_field::entity_data_index::AIR_SUPPLY;
+use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
+use mcrs_minecraft_server::{
+    VanillaDeathMessagesPlugin, VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin,
+    VanillaEnvironmentDamagePlugin,
+};
+use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
+use mcrs_minecraft_volume::BlockVolumeMut;
+use mcrs_voxel::BlockPos;
+
+use crate::command::commands::load_stone_column;
+use crate::host_app::{self, PlayServer};
+
+const FEET: DVec3 = DVec3::new(4.5, 64.0, 4.5);
+
+struct Arena {
+    server: PlayServer,
+    conn: Entity,
+    player: Entity,
+    session: mcrs_minecraft_engine_session::PlayerSession,
+}
+
+impl Arena {
+    fn start() -> Self {
+        let mut app = host_app::make_host_app();
+        app.add_plugins((
+            VanillaEntityPhysicsPlugin,
+            VanillaEntityAttributesPlugin,
+            VanillaDeathMessagesPlugin,
+            VanillaEnvironmentDamagePlugin,
+            VanillaRespawnPlugin,
+        ));
+        let mut server = PlayServer::start_in(
+            app,
+            &[("minecraft:overworld", "minecraft:overworld")],
+            &[],
+            2,
+        );
+        load_stone_column(&mut server);
+        let (conn, _) = server.join(Uuid::new_v4(), "diver");
+        let session = server.session_of(conn).unwrap();
+        server.queue(conn, &ServerboundPlayerLoaded);
+        let _ = server.ticks_all(2);
+        let player = server.player(conn);
+        server
+            .world()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = FEET;
+        server.world().get_mut::<PlayerGameMode>(player).unwrap().0 = GameMode::Survival;
+        Self {
+            server,
+            conn,
+            player,
+            session,
+        }
+    }
+
+    fn set_block(&mut self, pos: BlockPos, block: Block) {
+        let state = self
+            .server
+            .world()
+            .resource::<Blocks>()
+            .default_state_of(block.id());
+        let dimension = self
+            .server
+            .world()
+            .get::<InDimension>(self.player)
+            .unwrap()
+            .0;
+        let mut system_state =
+            bevy_ecs::system::SystemState::<WorldViewMut>::new(self.server.world());
+        let mut world_view = system_state.get_mut(self.server.world()).unwrap();
+        let mut view = world_view.get_mut(dimension).unwrap();
+        view.set_block(pos, state).unwrap();
+    }
+
+    fn submerge_eyes(&mut self, block: Block) {
+        self.set_block(BlockPos::new(4, 65, 4), block);
+        self.set_block(BlockPos::new(4, 66, 4), block);
+    }
+
+    fn air(&mut self) -> i16 {
+        self.server
+            .world()
+            .get::<PlayerFileState>(self.player)
+            .unwrap()
+            .air
+    }
+
+    fn tick_packets(&mut self, ticks: usize) -> Vec<PacketPayload> {
+        let packets = self.server.ticks_all(ticks);
+        host_app::sent_to(self.session, packets)
+    }
+}
+
+fn air_updates(packets: &[PacketPayload]) -> Vec<i32> {
+    packets
+        .iter()
+        .filter_map(|packet| {
+            let PacketPayload::OwnEntityState(bytes) = packet else {
+                return None;
+            };
+            let mut rest: &[u8] = bytes;
+            let id = VarInt::decode(&mut rest).ok()?;
+            if id.0 != ClientboundSetEntityData::ID {
+                return None;
+            }
+            let data = ClientboundSetEntityData::decode(&mut rest).ok()?;
+            data.metadata.0.iter().find_map(|entry| {
+                (entry.index == AIR_SUPPLY).then_some(match entry.value {
+                    MetaDataValue::VarInt(value) => value.0,
+                    _ => unreachable!("air supply metadata must be VarInt"),
+                })
+            })
+        })
+        .collect()
+}
+
+fn health_updates(packets: &[PacketPayload]) -> Vec<f32> {
+    packets
+        .iter()
+        .filter_map(|packet| match packet {
+            PacketPayload::SetHealth(health) => Some(health.health),
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_drown_event(packets: &[PacketPayload], entity_id: i32) -> bool {
+    host_app::replicated(packets).into_iter().any(|(id, body)| {
+        let mut rest: &[u8] = &body;
+        id == ClientboundEntityEvent::ID
+            && ClientboundEntityEvent::decode(&mut rest).is_ok_and(|event| {
+                event.entity_id == entity_id && event.entity_status == ClientboundEntityEvent::DROWN
+            })
+    })
+}
+
+fn has_damage_event(packets: &[PacketPayload], entity_id: i32) -> bool {
+    host_app::replicated(packets).into_iter().any(|(id, body)| {
+        let mut rest: &[u8] = &body;
+        id == ClientboundDamageEvent::ID
+            && ClientboundDamageEvent::decode(&mut rest)
+                .is_ok_and(|event| event.entity_id.0 == entity_id)
+    })
+}
+
+#[test]
+fn survival_player_drowns_after_320_ticks_and_refills_out_of_water() {
+    let mut arena = Arena::start();
+    let entity_id = player_network_id(arena.session);
+    arena.submerge_eyes(Block::Water);
+
+    let first_319 = arena.tick_packets(319);
+    assert_eq!(arena.air(), -19);
+    assert_eq!(air_updates(&first_319).last().copied(), Some(-19));
+    assert!(!has_drown_event(&first_319, entity_id));
+    assert!(health_updates(&first_319).is_empty());
+
+    let tick_320 = arena.tick_packets(1);
+    assert_eq!(arena.air(), 0);
+    assert_eq!(air_updates(&tick_320), vec![0]);
+    assert!(has_drown_event(&tick_320, entity_id));
+    assert!(has_damage_event(&tick_320, entity_id));
+    assert_eq!(health_updates(&tick_320), vec![18.0]);
+    assert!(
+        !tick_320.iter().any(|packet| matches!(
+            packet,
+            PacketPayload::HurtAnimation(ClientboundHurtAnimation { .. })
+        )),
+        "drowning carries no_knockback so HurtAnimation must not be sent"
+    );
+
+    let next_hit = arena.tick_packets(20);
+    assert_eq!(arena.air(), 0);
+    assert!(has_drown_event(&next_hit, entity_id));
+    assert_eq!(health_updates(&next_hit), vec![16.0]);
+
+    arena.submerge_eyes(Block::Air);
+    let refill_one = arena.tick_packets(1);
+    assert_eq!(arena.air(), 4);
+    assert_eq!(air_updates(&refill_one), vec![4]);
+    let _ = arena.tick_packets(74);
+    assert_eq!(arena.air(), 300);
+
+    arena.submerge_eyes(Block::Water);
+    let death_packets = arena.tick_packets(520);
+    let expected = mcrs_minecraft_text::Text::translate(
+        "death.attack.drown",
+        vec![mcrs_minecraft_text::Text::text("diver")],
+    );
+    assert!(
+        death_packets.iter().any(|packet| matches!(
+            packet,
+            PacketPayload::PlayerCombatKill(kill)
+                if kill.message.to_text().ok().as_ref() == Some(&expected)
+        )),
+        "drowning death emits death.attack.drown"
+    );
+    arena.server.queue(
+        arena.conn,
+        &mcrs_minecraft_protocol_serverbound::serverbound::ServerboundClientCommand {
+            action: mcrs_minecraft_protocol_serverbound::serverbound::ClientCommandAction::PerformRespawn,
+        },
+    );
+    arena.submerge_eyes(Block::Air);
+    let _ = arena.tick_packets(2);
+    assert_eq!(arena.air(), 300, "respawn resets air supply to 300");
+}
+
+#[test]
+fn bubble_column_immunity_and_gamerule_control_drowning() {
+    let mut arena = Arena::start();
+    arena.submerge_eyes(Block::Water);
+    let _ = arena.tick_packets(40);
+    assert_eq!(arena.air(), 260);
+
+    arena.set_block(BlockPos::new(4, 65, 4), Block::BubbleColumn);
+    let _ = arena.tick_packets(10);
+    assert_eq!(arena.air(), 300);
+
+    arena.submerge_eyes(Block::Water);
+    for mode in [GameMode::Creative, GameMode::Spectator] {
+        arena
+            .server
+            .world()
+            .get_mut::<PlayerGameMode>(arena.player)
+            .unwrap()
+            .0 = mode;
+        arena
+            .server
+            .world()
+            .get_mut::<PlayerFileState>(arena.player)
+            .unwrap()
+            .air = 200;
+        let _ = arena.tick_packets(5);
+        assert_eq!(arena.air(), 220, "{mode:?} must refill air underwater");
+    }
+
+    arena
+        .server
+        .world()
+        .get_mut::<PlayerGameMode>(arena.player)
+        .unwrap()
+        .0 = GameMode::Survival;
+    arena
+        .server
+        .world()
+        .get_mut::<PlayerFileState>(arena.player)
+        .unwrap()
+        .air = 300;
+    arena
+        .server
+        .world()
+        .resource_mut::<GameRules>()
+        .set(GameRule::DrowningDamage, 0);
+    let entity_id = player_network_id(arena.session);
+    let packets = arena.tick_packets(320);
+    assert_eq!(arena.air(), 0);
+    assert!(health_updates(&packets).is_empty());
+    assert!(!has_drown_event(&packets, entity_id));
+    assert!(air_updates(&packets).contains(&-19));
+}
+
+#[test]
+fn tick_freeze_pauses_player_air_drain() {
+    let mut arena = Arena::start();
+    arena.submerge_eyes(Block::Water);
+    let _ = arena.tick_packets(5);
+    assert_eq!(arena.air(), 295);
+
+    let mut pace = TickPace::new(20);
+    pace.edit(PaceEdit::Freeze);
+    pace.begin_tick();
+    arena.server.app.insert_resource(pace.state());
+    arena.server.app.insert_resource(pace);
+    let _ = arena.tick_packets(10);
+    assert_eq!(arena.air(), 295);
+}

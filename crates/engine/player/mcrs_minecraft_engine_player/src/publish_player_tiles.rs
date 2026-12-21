@@ -20,7 +20,7 @@ use mcrs_minecraft_text::{Color, IntoText, RawText, Text};
 use crate::publish_pose::pose_entries;
 use mcrs_minecraft_engine_player_flow::AnnounceJoin;
 use mcrs_minecraft_engine_player_state::{
-    ListedGameMode, PlayerSprinting, ShiftKey, player_network_id,
+    ListedGameMode, PlayerFileState, PlayerSprinting, ShiftKey, player_network_id,
 };
 use mcrs_minecraft_engine_shared::{GameProfile, Replicated, TileEvents, Visibility};
 
@@ -72,6 +72,7 @@ pub fn publish_player_tiles(
                 &PlayerSprinting,
                 Option<&Health>,
                 Option<&Dying>,
+                Option<&PlayerFileState>,
             ),
             Has<HiddenPlayer>,
         ),
@@ -89,7 +90,7 @@ pub fn publish_player_tiles(
         game_mode,
         announce,
         attributes,
-        (&body_pose, &shift, &sprinting, health, dying),
+        (&body_pose, &shift, &sprinting, health, dying, file_state),
         hidden,
     ) in &mut players
     {
@@ -117,7 +118,9 @@ pub fn publish_player_tiles(
                         pose: pose(&transform),
                         game_mode,
                         attributes: attributes.map(stored_attributes).unwrap_or_default(),
-                        entries: pose_entries(body_pose, shift, sprinting, health, dying),
+                        entries: pose_entries(
+                            body_pose, shift, sprinting, health, dying, file_state,
+                        ),
                     })
                     .into(),
                 ),

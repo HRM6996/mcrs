@@ -294,7 +294,7 @@ impl EntityCodec {
             let Some(owner) = subjects.get(&subject).map(|state| state.viewer) else {
                 continue;
             };
-            let to_owner = matches!(signal, MobSignal::Hurt { .. });
+            let to_owner = matches!(signal, MobSignal::Hurt { .. } | MobSignal::Drown);
             let observers = holds.holders(subject);
             if !to_owner && !observers.iter().any(|&viewer| viewer != owner) {
                 continue;
@@ -1403,5 +1403,29 @@ mod tests {
             spawn_of(OBSERVER_A),
             "a viewer gained in the tick of the hide gets the same spawn"
         );
+    }
+
+    #[test]
+    fn a_drown_signal_reaches_both_the_owner_and_tracking_observers() {
+        let mut codec = setup_swing_codec();
+        codec.apply(
+            1,
+            &TileDelta {
+                tile: TileKey::new(0, 0, 0),
+                events: vec![SubjectEvent {
+                    subject: PLAYER,
+                    event: EntityEvent::Data(PlayerData::Signal(MobSignal::Drown).into()),
+                }],
+            },
+        );
+        let expected = MobSignal::Drown.encode(PLAYER).unwrap().unwrap();
+        let sent = finish_by_viewer(&mut codec, 1);
+        for viewer in [SUBJECT_VIEWER, OBSERVER_A, OBSERVER_B] {
+            assert_eq!(
+                sent.get(&viewer).map(Vec::as_slice),
+                Some(std::slice::from_ref(&expected)),
+                "viewer {viewer:?} must receive entity event 67 (drown)"
+            );
+        }
     }
 }

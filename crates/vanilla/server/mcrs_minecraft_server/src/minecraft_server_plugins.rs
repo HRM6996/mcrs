@@ -19,6 +19,7 @@ use mcrs_minecraft_vanilla_chat::ChatPlugin;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 use mcrs_minecraft_vanilla_death::{DeathDropsPlugin, DeathMessagesPlugin};
+use mcrs_minecraft_vanilla_environment_damage::DrowningPlugin;
 use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_minecraft_vanilla_light::LightingPlugin;
 use mcrs_minecraft_vanilla_mob_ai::VanillaMobAiPlugin;
@@ -115,6 +116,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(self.respawn)
             .add(VanillaDeathDropsPlugin)
             .add(VanillaDeathMessagesPlugin)
+            .add(VanillaEnvironmentDamagePlugin)
             .add(VanillaSprintAttributePlugin)
             .add(VanillaCreativeRangePlugin)
             .add(VanillaItemEntityPlugin)
@@ -223,6 +225,14 @@ pub struct VanillaDeathMessagesPlugin;
 impl Plugin for VanillaDeathMessagesPlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(DeathMessagesPlugin);
+    }
+}
+
+pub struct VanillaEnvironmentDamagePlugin;
+
+impl Plugin for VanillaEnvironmentDamagePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_dimension_plugin(DrowningPlugin);
     }
 }
 

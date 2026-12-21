@@ -21,6 +21,7 @@ pub enum MobSignal {
     },
     Died,
     Removed,
+    Drown,
     Taken {
         collector: EntityId,
         amount: i32,
@@ -60,6 +61,7 @@ impl MobSignal {
             }
             Self::Died => event(ClientboundEntityEvent::DIED)?,
             Self::Removed => event(ClientboundEntityEvent::REMOVED)?,
+            Self::Drown => event(ClientboundEntityEvent::DROWN)?,
             Self::Taken { collector, amount } => record(&ClientboundTakeItemEntity {
                 item_id: entity_id,
                 player_id: wire_id(collector),

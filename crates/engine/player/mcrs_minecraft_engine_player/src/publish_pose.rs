@@ -14,7 +14,9 @@ use mcrs_minecraft_protocol_field::entity_data_index::{SHARED_FLAG_SHIFT, SHARED
 use mcrs_minecraft_replication::{PlayerData, PlayerEntries};
 
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, send_own_entity_state};
-use mcrs_minecraft_engine_player_state::{PlayerSprinting, ShiftKey, player_network_id};
+use mcrs_minecraft_engine_player_state::{
+    PlayerFileState, PlayerSprinting, ShiftKey, player_network_id,
+};
 use mcrs_minecraft_engine_shared::{Replicated, TileEvents};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -25,6 +27,7 @@ type PoseInputsChanged = Or<(
     Changed<ShiftKey>,
     Changed<PlayerSprinting>,
     Changed<Health>,
+    Changed<PlayerFileState>,
 )>;
 
 pub(crate) fn publish_pose(
@@ -36,6 +39,7 @@ pub(crate) fn publish_pose(
             &PlayerSprinting,
             Option<&Health>,
             Option<&Dying>,
+            Option<&PlayerFileState>,
             &mut OwnPoseEntries,
             Option<&Replicated>,
         ),
@@ -44,10 +48,19 @@ pub(crate) fn publish_pose(
     mut writer: MessageWriter<OutboundPlayerPacket>,
     mut events: Option<ResMut<TileEvents>>,
 ) {
-    for (&Owner(session), &pose, &shift, &sprinting, health, dying, mut own, replicated) in
-        &mut players
+    for (
+        &Owner(session),
+        &pose,
+        &shift,
+        &sprinting,
+        health,
+        dying,
+        file_state,
+        mut own,
+        replicated,
+    ) in &mut players
     {
-        let entries = pose_entries(pose, shift, sprinting, health, dying);
+        let entries = pose_entries(pose, shift, sprinting, health, dying, file_state);
         let changed = entries.changed_from(&own.0);
         if changed.is_empty() {
             continue;
@@ -75,6 +88,7 @@ pub(crate) fn pose_entries(
     sprinting: PlayerSprinting,
     health: Option<&Health>,
     dying: Option<&Dying>,
+    file_state: Option<&PlayerFileState>,
 ) -> PlayerEntries {
     let mut entries = PlayerEntries {
         pose,
@@ -85,6 +99,9 @@ pub(crate) fn pose_entries(
     }
     if sprinting.is_sprinting() {
         entries.shared_flags |= SHARED_FLAG_SPRINT;
+    }
+    if let Some(file_state) = file_state {
+        entries.air_supply = file_state.air;
     }
     if let Some(health) = health {
         entries.health = health.state().health;
