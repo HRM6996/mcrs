@@ -44,3 +44,15 @@ second run has no data pack, so its move to `test:sky` fails. `commands-sky.txt`
 2. `Bot` moves back to the Overworld, and `weather clear 600` runs.
 
 The packets of `Bot` are in `OUT/session.cap` and `OUT2/session.cap`. List them as for CMD-W-E1.
+
+## CMD-W-E4
+
+    MINECRAFT_EULA=true BOT_PORT=25881 BOT_SECONDS=20 DATAPACK=$PWD/pack-no-weather \
+        ../translation-776/run.sh 26.4 commands-none.txt OUT
+    MINECRAFT_EULA=true BOT_PORT=25882 BOT_SECONDS=20 \
+        ../translation-776/run.sh 26.4 commands-none.txt OUT2
+
+The data pack `pack-no-weather` gives the Overworld the type `minecraft:overworld_caves`, so the
+world has no weather dimension. The second run has no data pack. Read the weather state of each
+run with `python3 -I read_weather.py OUT/server/world/data/minecraft/weather.dat`, and list the
+packets of `Bot` as for CMD-W-E1.

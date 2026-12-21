@@ -1252,7 +1252,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
      vehicle does not change.
   2. Each passenger of `E` leaves `E`. It keeps its position. Its own passengers stay on it.
   3. When `E` carries the local player before the removal, the client remembers the id of `E`.
-     This id is the remembered vehicle id. A new remembered vehicle id replaces the old one.
+     "Carries" has the meaning of section 0.1: the local player is a passenger of `E` at any
+     depth. Thus the removal of a boat remembers the id of the boat also when the local player
+     rides a pig in the boat. This id is the remembered vehicle id. A new remembered vehicle id
+     replaces the old one.
   4. The client forgets the remembered vehicle id when `minecraft:add_entity` adds an entity with
      that id, and in CENTS-RIDE-004, item 5.
   5. When `minecraft:teleport_entity` has the remembered vehicle id, the client applies the
@@ -1308,14 +1311,322 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
      local player (`entity-physics.md`). The velocity of the passenger becomes `(0, 0, 0)` after step 2 of
      CENTS-TICK-001 or CENTS-SIM-001, and before the tick of the local player.
   5. At the end of its tick, the position of the passenger becomes its seat position
-     (`teleport-confirmation.md`, section 0.1). The vehicle gives the seat position from its own
-     position after its tick in this client tick (`client-knowledge.md`, CK-ENT-008, item 1).
+     (`teleport-confirmation.md`, section 0.1). CENTS-RIDE-008 gives the seat position. The
+     vehicle gives it from its own position after its tick in this client tick. The previous
+     position of the passenger does not change.
+  6. Items 4 and 5 apply also to the local player. The local player does its own tick, and then
+     its vehicle sets its seat position. Thus the local player is at its seat position at the end
+     of its own tick. This occurs also when the chunk of the local player is not loaded (item 3).
 - **Postconditions:** a frame shows the passenger between its previous position and its seat
   position (CENTS-FRAME-001). An entity move of a passenger does not change its position after
-  the next tick of its vehicle.
+  the next tick of its vehicle. The position that the local player has after its tick is the seat
+  position, also when its own movement in the tick moved it.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
 20).
+
+### CENTS-RIDE-008: Seat position
+
+- **Inputs:** a vehicle `V` with the position `p` and the yaw `y_V` after its tick; its passenger
+  `E` with the index `i` in the passenger list of `V`; the count `n` of the passengers of `V`.
+- **Behavior:**
+  1. The client selects the passenger point list of `V` (CENTS-RIDE-009, CENTS-RIDE-010). The
+     point is the entry with the index `clamp(i, 0, m − 1)`, with `m` the length of the list.
+     A vehicle with its own rule (CENTS-RIDE-011) gives its point from that rule.
+  2. The client turns the point by `y_V` (item 5).
+  3. The client selects the first vehicle point of `E` (CENTS-RIDE-009, CENTS-RIDE-010).
+     CENTS-RIDE-011 can replace it. Each vehicle point has `x = 0` and `z = 0`, so a turn does not
+     change it.
+  4. The seat position is `p + turned passenger point − vehicle point of E`. Each coordinate is an
+     `f64` sum.
+  5. The turn by a yaw `y` in degrees: let `a = f32(−y · f32(π / 180))`. Let `c = cosT(a)` and
+     `s = sinT(a)`, with the sine table of `numeric.md`, NUM-TRIG-003. A point `(x, h, z)` becomes
+     `(x · c + z · s, h, z · c − x · s)`, in `f64`.
+- **Postconditions:**
+  - In the frame of the vehicle, the local axis +Z points in the facing direction of `V`
+    (section 0.1, "Yaw"). The local axis +X points to the left side of `V`. The local axis +Y
+    points up.
+  - At yaw 0, the local axes are the world axes. At yaw 90, the local +Z is the world −X, and the
+    local +X is the world +Z.
+  - Example: a chicken at yaw 90 has the point `(0, 0.7, −0.1)`. Its passenger is 0.1 block to
+    +X of the chicken.
+  - Example: a minecart carries a mannequin in the standing pose. The seat is
+    `p + (0, 0.1875f, 0) − (0, 0.6, 0)`. The mannequin is 0.4125 block below the minecart.
+  - The seat position does not depend on the yaw of `E`.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiment
+CENTS-E12 (section 20) confirms the turn at yaw 30 and yaw 90, and the subtraction of the
+vehicle point of a zombie and of a mannequin.
+
+### CENTS-RIDE-009: Points of a type
+
+- **Inputs:** the type of an entity; its pose; its baby flag; its scale `s` (section 0.1, "Entity
+  box"); its entity data.
+- **Behavior:**
+  1. Each entity has a list of passenger points and a list of vehicle points. Each point is an
+     `f64` triple. The points belong to the box of the entity: a factor that scales the box also
+     scales the points (item 5).
+  2. The default passenger point list has one point `(0, h, 0)`, with `h` the height of the box
+     before each scale of item 5. The default vehicle point list has one point `(0, 0, 0)`.
+  3. An adult has the points of the type from the two tables below. A type that the first table
+     does not list has the default passenger point list. A type that the second table does not
+     list has the default vehicle point list.
+  4. A baby has the points of CENTS-RIDE-010. A baby is a mob with the baby flag, or an armor
+     stand with the small flag.
+  5. The box and the points of a living entity form in this order:
+     1. The base: the adult box of the type, or the baby box of CENTS-RIDE-010.
+     2. The factor of the state, from the third table below.
+     3. The factor `s`.
+  6. A scale multiplies the `x` and `z` of each point by the width factor, and `y` by the height
+     factor. Each product is an `f64` product with the widened `f32` factor. A factor of exactly 1
+     does not change the points. A fixed box does not scale: its points stay.
+  7. An entity in the pose `sleeping` has a fixed box with the width 0.2 and the height 0.2. Its
+     passenger point is `(0, 0.2f, 0)`. Its vehicle point is `(0, 0, 0)`.
+  8. An entity that is not a living entity has the box and the points of its type. The
+     `minecraft:interaction` has the width and the height of its entity data.
+- **Notation:** a number with the suffix `f` is the `binary32` value nearest to the decimal,
+  widened to `f64`. A number without the suffix is the `f64` value nearest to the decimal. A
+  triple with only `y` given is `(0, y, 0)`.
+
+Passenger points of an adult:
+
+| Types | Passenger points |
+|-------|------------------|
+| `cat` | `0.5125f` |
+| `chicken` | `(0, 0.7, −0.1)` |
+| `cow`, `mooshroom` | `1.36875f` |
+| `donkey` | `1.1125f` |
+| `drowned`, `frostbite`, `piglin`, `piglin_brute`, `zombie` | `2.0125f` |
+| `elder_guardian` | `2.350625f` |
+| `enderman` | `2.80625f` |
+| `endermite`, `silverfish` | `0.2375f` |
+| `ender_dragon` | `3.0f` |
+| `evoker`, `illusioner`, `pillager`, `vindicator`, `zombified_piglin` | `2.0f` |
+| `fox` | `(0, 0.6375, −0.25)` |
+| `frog` | `(0, 0.375, −0.25)` |
+| `ghast` | `4.0625f` |
+| `happy_ghast` | four points, by index: `(0, 4.0, 1.7)`, `(−1.7, 4.0, 0)`, `(0, 4.0, −1.7)`, `(1.7, 4.0, 0)` |
+| `goat` | `1.1125f` |
+| `guardian` | `0.975f` |
+| `hoglin`, `zoglin` | `1.49375f` |
+| `horse` | `1.44375f` |
+| `husk` | `2.075f` |
+| `llama`, `trader_llama` | `(0, 1.37, −0.3)` |
+| `minecart`, `chest_minecart`, `furnace_minecart`, `hopper_minecart`, `tnt_minecart`, `spawner_minecart`, `command_block_minecart` | `0.1875f` (CENTS-RIDE-011) |
+| `mule` | `1.2125f` |
+| `nautilus`, `zombie_nautilus` | `1.1375f` |
+| `ocelot` | `0.6375f` |
+| `parrot` | `0.4625f` |
+| `phantom` | `0.3375f` |
+| `pig` | `0.86875f` |
+| `ravager` | `(0, 2.2625, −0.0625)` |
+| `sheep` | `1.2375f` |
+| `skeleton_horse`, `zombie_horse` | `1.31875f` |
+| `sniffer` | `2.09375f` |
+| `spider` | `0.765f` |
+| `turtle` | `(0, 0.55625, −0.25)` |
+| `vex` | `0.7375f` |
+| `warden` | `3.15f` |
+| `witch` | `2.2625f` |
+| `wolf` | `(0, 0.81875, −0.0625)` |
+| `zombie_villager` | `2.125f` |
+
+For example, `strider` has the default `(0, 1.7f, 0)`, and `cushion` has `(0, 0.25f, 0)`. The
+boats, the rafts, the camels and the cube mobs have their own rule (CENTS-RIDE-011).
+
+Vehicle points of an adult:
+
+| Types | Vehicle point |
+|-------|---------------|
+| `allay`, `vex` | `(0, −0.04f, 0)` |
+| `ghast`, `happy_ghast` | `(0, −0.5f, 0)` |
+| `phantom` | `0.125f` |
+| `giant` | `3.75f` |
+| `wither_skeleton` | `0.875f` |
+| `bogged`, `skeleton`, `stray`, `parched`, `drowned`, `frostbite`, `husk`, `piglin`, `piglin_brute`, `zombie`, `zombie_villager`, `zombified_piglin` | `0.7f` |
+| `evoker`, `illusioner`, `pillager`, `vindicator` | `0.6f` |
+| `player`, `mannequin` | `0.6` in each pose except `fall_flying`, `swimming`, `spin_attack`, `sleeping` and `dying`; `(0, 0, 0)` in these five poses |
+
+Factors of the state (item 5, step 2). The entity data indices are those of
+`entity_types.json`:
+
+| Type | Condition | Factor |
+|------|-----------|--------|
+| `goat` | the pose `long_jumping` | 0.7f on width and height |
+| `phantom` | the size `n` (index 16) | `f32(1 + 0.15f · n)` on width and height |
+| `pufferfish` | the puff state (index 17) | 0.5f for 0, 0.7f for 1, 1 for each other value |
+| `salmon` | the size type (index 17) | 0.5f for 0, 1 for 1, 1.5f for 2 |
+| `slime`, `magma_cube`, `sulfur_cube` | the size `n` (index 18) | `n` on width and height |
+| `shulker` | the attach face (index 16) is down | `f32(1 + q)` on the height, with `q` the peek amount below |
+| `polar_bear` | the stand counter `t` below | `f32(1 + t / 6)` on the height |
+
+Special boxes of a living entity:
+
+- `sniffer` in the digging state (index 18 has the value 5): the box has the type width and the
+  height `f32(1.75f − 0.4f)`, with the default points. A baby then scales it by its age scale.
+  The factor `s` applies after that.
+- `warden` in the pose `digging` or `emerging`: a fixed box with the type width and the height 1.
+  The passenger point is `(0, 1, 0)`. The factor `s` does not apply.
+- `armor_stand` with the marker flag (index 15, bit `0x10`): a fixed box with the width 0 and the
+  height 0. Its passenger point is `(0, 0, 0)`.
+
+The peek amount `q` of a shulker moves toward `r · 0.01f` by at most 0.05f in each tick, with `r`
+the raw peek (index 17). The stand counter `t` of a polar bear increases by 1 in each tick while
+the standing flag (index 18) is true, to at most 6. It decreases by 1 in each other tick, to at
+least 0.
+
+- **Postconditions:** the points of an entity change when its pose, its baby flag, its scale or a
+  listed entity data value changes. The next seat position uses the new points.
+
+Provenance: `source_suggested_black_box_confirmed` for the adult points of `pig`, `chicken`,
+`happy_ghast`, `llama`, `strider`, `horse`, `cushion` and the minecarts, for the vehicle points of
+`zombie` and `mannequin`, and for the factor 2 of `minecraft:scale` (CENTS-E12);
+`source_suggested` for the other rows. Kind: semantic. Confidence: high for the tables; medium
+for the factors of the state.
+
+### CENTS-RIDE-010: Points of a baby
+
+- **Inputs:** a baby (CENTS-RIDE-009, item 4); the age scale `g` of its type.
+- **Behavior:**
+  1. A type of the first table below has a baby box. The baby box replaces all points of the
+     type. A point that the row does not give has the default of CENTS-RIDE-009, item 2.
+  2. A type of the second table scales its adult box and all its adult points by the factor of
+     the row, as CENTS-RIDE-009, item 6, states.
+  3. Each other type scales its adult box and all its adult points by `g`.
+  4. The age scale `g` is 0.5f, except: `turtle` 0.3f, `dolphin` 0.65f, `camel` and
+     `camel_husk` 0.6f, `goat` 0.55f, `happy_ghast` 0.2375f, `armadillo` 0.6f.
+
+Baby boxes:
+
+| Types | Passenger point of the baby | Vehicle point of the baby |
+|-------|-----------------------------|---------------------------|
+| `pig`, `nautilus`, `squid`, `glow_squid` | `0.5f` | default |
+| `cow`, `mooshroom` | `0.75f` | default |
+| `sheep`, `panda` | `0.5625f` | default |
+| `chicken`, `fox` | `0.375f` | default |
+| `goat` | `0.53125f` | default |
+| `wolf` | `0.4375f` | default |
+| `ocelot`, `cat`, `dolphin` | `0.3125f` | default |
+| `polar_bear` | `0.625f` | default |
+| `axolotl` | `0.1875f` | default |
+| `hoglin`, `zoglin` | `0.875f` | default |
+| `strider` | `0.65625f` | default |
+| `rabbit` | `0.4f` | default |
+| `villager` | `0.98f` | default |
+| `zombie`, `frostbite`, `drowned`, `husk`, `zombified_piglin`, `piglin` | `0.98f` | `0.1875f` |
+| `zombie_villager` | `0.98f` | `0.125f` |
+| `turtle` | `(0, 0.4f, −0.25f) · 0.3f` | default |
+| `horse` | `(0, f32(1.6f − 0.125f), 0) · 0.7f` | default |
+| `zombie_horse`, `skeleton_horse` | `(0, f32(1.6f − 0.25f), 0) · 0.7f` | default |
+| `llama`, `trader_llama` | `(0, f32(1.87f − 0.25f), −0.3f) · 0.5f` | default |
+| `donkey` | `(0, 1.53125f, −0.3125f) · 0.5f` | default |
+| `mule` | `(0, f32(1.6f + 0.03125f), −0.3125f) · 0.5f` | default |
+
+In this table, `P · k` is the `f64` product of each coordinate of `P` and the widened factor
+`k`. The baby box of a zombie type has the width 0.49 and the height 0.98.
+
+Scaled boxes:
+
+| Types | Factor |
+|-------|--------|
+| `happy_ghast` | 0.2375f |
+| `armadillo` | 0.6f |
+| `armor_stand` | 0.5f |
+
+Thus the vehicle point of a baby `happy_ghast` is `(0, −0.5f · 0.2375f, 0)`, about
+`(0, −0.11875, 0)`. The rule of the camels is in CENTS-RIDE-011.
+
+- **Postconditions:** a baby with the scale `s` has the points of this rule, multiplied by `s`
+  (CENTS-RIDE-009, item 5).
+
+Provenance: `source_suggested_black_box_confirmed` for the babies of `pig`, `horse`, `donkey`,
+`zombie` and `camel` (CENTS-E12); `source_suggested` for the other rows. Kind: semantic.
+Confidence: high.
+
+### CENTS-RIDE-011: Vehicles with their own seat rule
+
+- **Inputs:** a vehicle `V` of a type below; its passenger `E` with the index `i`; the count `n`
+  of the passengers; the scale `s` and the age scale `g` of `V`. Let `sc = f32(s · g)` for a baby
+  and `sc = s` for an adult.
+- **Behavior:**
+  1. **Boats and rafts** (each type of the tag `minecraft:boat`, each `<wood>_chest_boat`,
+     `minecraft:bamboo_chest_raft`): the point is `(0, r, z)`. `r` is `f32(h / 3)` for a boat and
+     a chest boat, and `f32(h · 0.8888889f)` for a raft and a chest raft, with `h` the type
+     height. With the heights of `entity_types.json`, `r` is 0.1875 and 0.5.
+     - When `n` is 1 or less, `z` is 0 for a boat and a raft, and 0.15f for a chest boat and a
+       chest raft.
+     - When `n` is more than 1, `z` is 0.2f for `i = 0` and −0.6f for each other index. Then,
+       when `E` is an animal (list below), `z` becomes `f32(z + 0.2f)`.
+  2. **Minecarts** (the seven types of CENTS-RIDE-009): the point is `(0, 0.1875f, 0)`. When `E`
+     is a `villager` or a `wandering_trader`, the point is `(0, 0, 0)`.
+  3. **Camels** (`camel`, `camel_husk`): the point is `(0, f32(b), f32(z · sc))`. `z` is 0.5f.
+     When `n` is more than 1 and `i` is more than 0, `z` is −0.7f. When `n` is more than 1 and
+     `E` is an animal, `z` becomes `f32(z + 0.2f)`. Item 7 gives `b`.
+  4. **Horse types** (`horse`, `donkey`, `mule`, `skeleton_horse`, `zombie_horse`): the point is
+     the point of CENTS-RIDE-009 or CENTS-RIDE-010. The client adds the term
+     `(0, 0.15 · u · sc, −0.7 · u · sc)` in `f64` to it, turned by the yaw of `V` as
+     CENTS-RIDE-008, item 5, states. `u` is the stand value of item 8, before its update in this
+     tick. The llamas do not have this term.
+  5. **Strider**, on the client only: the client adds
+     `f32(f32(0.12f · cosT(f32(w · 1.5f)) · 2.0f · min(0.25f, v)) · sc)` to `y`. `w` is the
+     product `x · k` of the walk accumulator, and `v` is its speed (CENTS-WALK-001), both current
+     values. A server adds no term, so the server seat and the client seat differ while the
+     strider walks.
+  6. **Cube mobs** (`slime`, `magma_cube`, `sulfur_cube`): the point is
+     `(0, D − 0.015625 · n_s · sc, 0)` in `f64`. `D` is the height of the current box
+     (CENTS-RIDE-009, item 5), and `n_s` is the size (index 18).
+  7. **Body anchor `b` of a camel:**
+     1. Let `D` be the height of the current box. In the pose `sitting`, the box of an adult is
+        1.7 × `f32(2.375f − 1.43f)`, and the box of a baby is 0.95 × 0.425. In each other pose,
+        the box of an adult is the type box 1.7 × 2.375, and the box of a baby is 0.95 × 1.4.
+        Then `s` scales the box.
+     2. The camel sits when the last pose tick (index 20) is less than 0. Let
+        `t = T − |last pose tick|`, with `T` the game time of the client
+        (`client-weather-time.md`, section 0.1, "Game time").
+     3. Let `H = f32(sc · 1.43f)`, `G = f32(H − f32(sc · 0.2f))` and `B = f32(H − G)`. All
+        operations of items 3 and 6 are `f32` operations, and `lerp` is the `f32` linear
+        interpolation of section 0.1.
+     4. Let `b = D − 0.09375` for a baby and `b = D − 0.375` for an adult, in `f64`. Each increase
+        below adds an `f32` value to `b` in `f64`.
+     5. Let `L = 40` when the camel sits, and `L = 52` when it stands. When `t < L`, the camel is
+        in a transition. Let `front` be true when `i = 0`.
+     6. In a transition: let `half` be 28 when it sits, 24 when it stands and `front` is true, and
+        32 in the other case. Let `flex` be 0.5f or 0.1f when it sits, and 0.6f or 0.35f when it
+        stands; the first value applies when `front` is true. Let `q = clamp(f32(t), 0, L)` and
+        `F = f32(H − f32(flex · G))`. Let `part` be `q / half` when `q < half`, and
+        `(q − half) / (L − half)` in the other case, in `f32`.
+        - When it sits: `b` increases by `lerp(part, H, F)` when `q < half`, and by
+          `lerp(part, F, B)` in the other case.
+        - When it stands: `b` increases by `lerp(part, B − H, B − F)` when `q < half`, and by
+          `lerp(part, B − F, 0)` in the other case.
+     7. When it sits and is not in a transition, `b` increases by `B`.
+  8. **Stand value `u` of a horse type:** `u` is 0 when the client adds the entity. In each tick
+     of the entity, in `f32`: when the standing bit (index 18, bit `0x20`) is set,
+     `u ← min(1, u + ((1 − u) · 0.4f + 0.05f))`. Otherwise
+     `u ← max(0, u + ((0.8f · u · u · u − u) · 0.6f − 0.05f))`, with the products from left to
+     right.
+  9. **A spider as a passenger:** when the width of the box of `V` is less than or equal to the
+     width of the box of the spider, the vehicle point of the spider is `(0, 0.3125 · s_E, 0)`.
+     For a `cave_spider`, it is `(0, 0.21875 · s_E, 0)`. `s_E` is the scale of the spider.
+     In the other case, CENTS-RIDE-009 applies.
+- **Animals** for items 1 and 3: `armadillo`, `axolotl`, `bee`, `camel`, `camel_husk`, `cat`,
+  `chicken`, `cow`, `donkey`, `fox`, `frog`, `goat`, `happy_ghast`, `hoglin`, `horse`, `llama`,
+  `mooshroom`, `mule`, `nautilus`, `ocelot`, `panda`, `parrot`, `pig`, `polar_bear`, `rabbit`,
+  `sheep`, `skeleton_horse`, `sniffer`, `strider`, `trader_llama`, `turtle`, `wolf`,
+  `zombie_horse`, `zombie_nautilus`.
+- **Postconditions:**
+  - A boat with a pig at index 0 and an armor stand at index 1 has the points `(0, 0.1875, 0.4f)`
+    and `(0, 0.1875, −0.6f)`.
+  - A camel that stands with no transition has `b = 2.375 − 0.375 = 2.0` at the scale 1.
+  - A horse that does not stand has `u = 0`, so the horse term is 0.
+  - The client can set the standing bit of a horse itself while the local player controls the
+    horse. The control of a vehicle is out of scope (section 17).
+
+Provenance: `source_suggested_black_box_confirmed` for the boat, the chest boat, the raft, the
+minecart with a `villager`, the camel that stands, sits, carries two passengers or is a baby, the
+slime and the spider (CENTS-E12); `source_suggested` for the transitions of a camel, the stand
+value of a horse and the term of the strider. Kind: semantic. Confidence: high for the confirmed
+rows; medium for the others.
 
 ---
 
@@ -1366,9 +1677,10 @@ Provenance: `design`. Reason: the default kind for an accident of the reference.
 
 ## 19. Unresolved
 
-- The seat position of each pair of a vehicle type and a passenger type, for CENTS-RIDE-007,
-  item 5. `client-knowledge.md`, CK-ENT-008, item 1, and `mob-animals.md`, ANIM-TYPE-002, give
-  only examples.
+- The rotation that a vehicle gives to its passenger in each tick. A boat turns a passenger by
+  the change of its own yaw and limits the yaw of that passenger. A horse type and a chicken set
+  the body yaw of a living passenger (`mob-animals.md`, ANIM-TYPE-002). CENTS-RIDE-008 does not
+  need these rotations, because the seat position does not depend on the yaw of the passenger.
 
 ---
 
@@ -1494,3 +1806,32 @@ Steps:
 
 Expected result: the local player is at `100 80 100`, and the previous position is the same
 (CENTS-RIDE-005, item 5).
+
+### CENTS-E12: Seat positions on a server
+
+This experiment uses the vanilla server, not the vanilla client. Its input is
+`tools/vanilla-server/experiments/seat/commands.txt`. The README of that directory gives the
+command.
+
+Steps:
+
+1. Summon each vehicle of the input with `NoGravity:1b`, a fixed yaw and its passengers. The
+   input has these cases: a minecart with an armor stand, a villager and a mannequin; an
+   `oak_boat` at yaw 90 with a pig and an armor stand; an `oak_boat` at yaw 0 with two armor
+   stands; an `oak_chest_boat`; a `bamboo_raft`; an adult pig, a baby pig and a pig with the
+   scale 2; a chicken at yaw 90; a `happy_ghast` with two passengers; a zombie, a baby zombie and
+   a spider on a pig; a camel that stands, a camel that sits, a camel with an armor stand and a
+   pig, and a baby camel; a slime of the size 3; a strider; a llama at yaw 30; an adult horse, a
+   baby horse and a baby donkey; a cushion.
+2. Wait 3 seconds.
+3. Summon a marker at the position of each passenger, and print the position of the marker. The
+   saved position of a passenger holds the `x` and the `z` of its vehicle, so the marker is
+   necessary.
+
+Result: each position is the seat position of CENTS-RIDE-008 to CENTS-RIDE-011, with
+the term of the strider at 0 and the stand value of each horse at 0. Example: the passenger of
+the llama at yaw 30 is at `x + 0.1499917…` and `z − 0.2598124…`, with the sine table.
+
+The client applies the same rules. A capture of the vanilla client near each case shows the
+client side, and the term of the strider while it walks.
+

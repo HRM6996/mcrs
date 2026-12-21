@@ -76,7 +76,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: ru
      the weather state one time. While the clear time is more than 0, decrease it by 1, and keep
      the rain flag and the thunder flag false. After it reaches 0, the cycle of rain and thunder
      runs again. That cycle is out of scope.
-  2. If `advance_weather` is false, the weather state does not change.
+  2. If `advance_weather` is false, or no weather dimension exists, the weather state does not
+     change.
   3. In each weather dimension, move the rain strength by one step toward 1 when the rain flag is
      true, and toward 0 when it is false. Do the same for the thunder strength with the thunder
      flag.
@@ -98,6 +99,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: ru
     (CMD-W-DEV-002). Thus the clear time of `weather clear 600` reaches 0 after 600 ticks that run
     normally, for each count of weather dimensions.
   - A weather dimension does steps 3 and 4 also when it holds no player (CMD-W-006).
+  - When no weather dimension exists, no step runs. The weather state keeps its values in each
+    tick, and the save file holds these values. The `weather` command still writes the weather
+    state. Each strength of each dimension stays 0, and the server sends no weather packet. A
+    player that joins receives no event 1, 2, 7 or 8 in the level packets.
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic; wire for the values of the
 step, because the packets of CMD-W-005 carry them; deviation for the count of advances in step 1
@@ -105,11 +110,14 @@ step, because the packets of CMD-W-005 carry them; deviation for the count of ad
 rain strength in the events 7 of step 2 is 0.0099999998 after the first step and 1.0 after 101
 steps. Step 5 gives no event 7 while the game is frozen. The step of 30 ticks gives 30 events 7,
 from 0.0099999998 to 0.29999998. The next event 7 comes after `tick unfreeze`.
-Experiment CMD-W-E3 shows the count of advances in the reference.
+Experiment CMD-W-E3 shows the count of advances in the reference. Experiment CMD-W-E4 shows the
+weather state and the packets with no weather dimension.
 
 ### CMD-W-004: The strengths of a new dimension
 
-- **Inputs:** a dimension that the server creates or loads, and the weather state at that time.
+- **Inputs:** a dimension that the server creates or loads when it loads the world, and the
+  weather state at that time. CMD-W-DEV-003 states a dimension that the server adds while it
+  runs.
 - **Behavior:**
   1. If the dimension is a weather dimension and the rain flag is true, set its rain strength to 1.
      Otherwise set it to 0.
@@ -122,9 +130,6 @@ Experiment CMD-W-E3 shows the count of advances in the reference.
     them (`dimension-change.md`, DIM-CHG-010).
   - With the thunder flag true and the rain flag false, the thunder strength starts at 0. Each
     tick that runs normally then moves it toward 1 while the thunder flag is true (CMD-W-003).
-  - A dimension that the server creates while other dimensions exist can have strengths that
-    differ from the strengths of those dimensions. They are equal again after at most 101 ticks
-    with no change of the flags.
 
 Provenance: `source_suggested_black_box_confirmed` for a load with the rain flag and the thunder
 flag both true (CMD-W-E2); `source_suggested` for the other values of the flags. Kind: semantic.
@@ -197,9 +202,10 @@ Confidence: high for the steps; medium for the pause.
 - **Behavior:**
   1. When the server loads the world, it creates one dimension for each entry of the registry
      `minecraft:dimension`. It creates them before its first tick.
-  2. While the server runs, it does not add a dimension and does not remove a dimension. A reload
-     of the data packs does not change the dimensions, because the registry `minecraft:dimension`
-     is not reloadable (`registry.md`, REG-SET-002).
+  2. A reload of the data packs does not add or remove a dimension, because the registry
+     `minecraft:dimension` is not reloadable (`registry.md`, REG-SET-002). The vanilla server
+     adds no dimension and removes no dimension while it runs. A server that adds a dimension
+     while it runs follows CMD-W-DEV-003.
 - **Postconditions:**
   - CMD-W-004 sets the strengths of each dimension at the load of the world. Thus all weather
     dimensions start with the same strengths.
@@ -207,8 +213,8 @@ Confidence: high for the steps; medium for the pause.
     CMD-W-006). Thus between two ticks, all weather dimensions have the same strengths.
   - The Nether and the End of the vanilla data pack are not weather dimensions. Their strengths
     stay 0 also while they exist with no player.
-  - A server that adds a weather dimension while it runs sets its strengths with CMD-W-004 at
-    that time. CMD-W-004 then states how long its strengths can differ.
+  - A server that adds a weather dimension while it runs gives it the strengths of the other
+    weather dimensions (CMD-W-DEV-003). Thus all weather dimensions keep the same strengths.
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. CMD-W-E3
 shows the equal strengths of a dimension of a data pack. `assets/mcrs/reports/datapack.json`
@@ -249,6 +255,26 @@ gives `stable` false for the registry `minecraft:dimension`.
 - **Bug reference:** `none`.
 - **Test:** a differential test with two or more weather dimensions does not compare the ticks at
   which the weather state changes.
+
+### CMD-W-DEV-003: The strengths of a dimension that the server adds while it runs
+
+- **Rule:** a weather dimension that the server adds while it runs gets, before its first tick,
+  the rain strength and the thunder strength that the weather dimensions have at that time. When
+  no other weather dimension exists, CMD-W-004 sets its strengths from the flags. A dimension
+  that is not a weather dimension gets the strengths 0. The steps of CMD-W-003 then continue
+  from these values, and the level packets of a join carry them (`dimension-change.md`,
+  DIM-CHG-010).
+- **Reference:** the vanilla server never adds a dimension while it runs (CMD-W-007). When it
+  creates a dimension, it applies CMD-W-004, so a dimension added in rain at half strength
+  starts at the rain strength 1.
+- **Reason:** the server has one weather state, and all weather dimensions step the same
+  strengths from the same flags. A new dimension with other strengths shows a sky that jumps
+  and then differs from the other weather dimensions for up to 101 ticks.
+- **Visible to the client:** no with the vanilla data pack, because the reference adds no
+  dimension while it runs. A player in an added weather dimension receives the strengths of the
+  other weather dimensions.
+- **Bug reference:** `none`.
+- **Test:** none. No differential test can add a dimension to the reference while it runs.
 
 ---
 
@@ -308,6 +334,25 @@ Result with the data pack:
 
 Result without the data pack: in step 3, the rain starts again about 30 seconds after
 `weather clear 600`. Thus the added weather dimension halves the clear time (CMD-W-DEV-002).
+
+### CMD-W-E4: No weather dimension
+
+1. Run `commands-none.txt` with the script of `tools/vanilla-server/experiments/translation-776`,
+   and with the data pack `pack-no-weather`. The data pack gives the dimension
+   `minecraft:overworld` the type `minecraft:overworld_caves`, which has a ceiling. Thus the
+   world has no weather dimension.
+2. Run `weather rain 600` before the bot `Bot` joins. Wait 15 seconds after the join, and stop
+   the server.
+3. Read `world/data/minecraft/weather.dat` with `read_weather.py`.
+4. Do the steps 1 to 3 again without the data pack.
+5. List the `game_event` packets of the bot in each run.
+
+Result with the data pack: the save holds the rain time 600, the thunder time 600, the clear time
+0, the rain flag true and the thunder flag false. Thus the command wrote the weather state, and
+the state did not advance. The bot receives no event 1, 2, 7 or 8.
+
+Result without the data pack: the rain time in the save is less than 600. The bot receives event
+1 and events 7 with a rain strength that rises.
 
 ---
 
