@@ -22,6 +22,13 @@ pub fn passes(shape: &[Aabb], direction: Direction, test: FaceTest) -> bool {
     regions.iter().all(|region| covers(&area, region))
 }
 
+pub(crate) fn has_area(shape: &[Aabb], direction: Direction) -> bool {
+    let mut area = Vec::new();
+    fill_area(shape, direction, &mut area);
+    area.iter()
+        .any(|rect| rect[2] - rect[0] > EPSILON && rect[3] - rect[1] > EPSILON)
+}
+
 fn fill_area(shape: &[Aabb], direction: Direction, area: &mut Vec<Rect>) {
     area.clear();
     area.extend(shape.iter().filter_map(|aabb| face_rect(aabb, direction)));

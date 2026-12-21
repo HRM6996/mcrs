@@ -19,7 +19,7 @@ use mcrs_minecraft_scheduled_tick::Kinds;
 use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
-use crate::face_test;
+use crate::{code_rules, face_test};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockSupport {
@@ -77,7 +77,7 @@ struct Program {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Node {
+pub(crate) enum Node {
     True,
     Leaf { at: Offset, set: usize },
     Not(Box<Node>),
@@ -140,7 +140,8 @@ impl BlockSupport {
             issues: Vec::new(),
             block: None,
         };
-        let mut programs: Vec<(&PlacementRule, Option<DirectionSet>, Program)> = Vec::new();
+        let mut programs: Vec<(Option<&PlacementRule>, Option<DirectionSet>, Program)> = Vec::new();
+        let mut code_programs: Vec<(Id<Block>, usize)> = Vec::new();
         let mut subjects = vec![None; definitions.state_count()].into_boxed_slice();
         for entry in definitions.blocks() {
             baker.block = Some(entry.identifier.clone());
@@ -157,10 +158,23 @@ impl BlockSupport {
                     .placement_filter(state)
                     .or_else(|| lower().and_then(|lower| definitions.placement_filter(lower)));
                 let Some(filter) = filter else {
+                    let program = definitions.block_index(state).and_then(|block| {
+                        code_program(&mut baker, &mut programs, &mut code_programs, block)
+                    });
+                    if let (Some(program), Some(slot)) = (
+                        program.and_then(|program| u16::try_from(program).ok()),
+                        subjects.get_mut(state.index()),
+                    ) {
+                        *slot = Some(Subject {
+                            program,
+                            part: part_of(entry, state),
+                            block: definitions.block_index(state),
+                        });
+                    }
                     continue;
                 };
                 let known = programs.iter().position(|(rule, tested, _)| {
-                    *rule == &filter.rule && *tested == filter.tested_directions
+                    *rule == Some(&filter.rule) && *tested == filter.tested_directions
                 });
                 let program = if let Some(index) = known {
                     index
@@ -170,7 +184,7 @@ impl BlockSupport {
                         .tested_directions
                         .unwrap_or_else(|| directions_of(&node));
                     programs.push((
-                        &filter.rule,
+                        Some(&filter.rule),
                         filter.tested_directions,
                         Program { node, tested },
                     ));
@@ -352,6 +366,21 @@ struct Walk<'a, R, E> {
     failed: Option<E>,
 }
 
+fn code_program(
+    baker: &mut Baker<'_>,
+    programs: &mut Vec<(Option<&PlacementRule>, Option<DirectionSet>, Program)>,
+    code_programs: &mut Vec<(Id<Block>, usize)>,
+    block: Id<Block>,
+) -> Option<usize> {
+    if let Some((_, program)) = code_programs.iter().find(|(owner, _)| *owner == block) {
+        return Some(*program);
+    }
+    let (node, tested) = code_rules::rule_of(baker, block)?;
+    programs.push((None, None, Program { node, tested }));
+    code_programs.push((block, programs.len() - 1));
+    Some(programs.len() - 1)
+}
+
 fn part_of(entry: &BlockEntry, state: BlockStateId) -> Part {
     match entry.value_of(state, "half") {
         Some(value) if value.renders_to("lower") => Part::Lower,
@@ -378,8 +407,8 @@ fn directions_of(node: &Node) -> DirectionSet {
     set
 }
 
-struct Baker<'a> {
-    definitions: &'a BlockDefinitions,
+pub(crate) struct Baker<'a> {
+    pub(crate) definitions: &'a BlockDefinitions,
     registries: &'a Registries,
     tags: Option<&'a Tags<Block>>,
     sets: Vec<FixedBitSet>,
@@ -556,7 +585,7 @@ impl Baker<'_> {
         }
     }
 
-    fn states(&mut self, matches: impl Fn(BlockStateId) -> bool) -> usize {
+    pub(crate) fn states(&mut self, matches: impl Fn(BlockStateId) -> bool) -> usize {
         let mut set = FixedBitSet::with_capacity(self.definitions.state_count());
         for state in self.definitions.states().filter(|state| matches(*state)) {
             set.insert(state.index());
