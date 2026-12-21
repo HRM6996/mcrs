@@ -16,7 +16,7 @@ use mcrs_minecraft_worldgen_feature::compile::{
     FeatureCompileError, LoadedFeatures, StateQuery, compile_placement, compile_predicate,
     compile_rule, state_named,
 };
-use mcrs_minecraft_worldgen_feature::placer::{Modifier, Predicate, WorldStates};
+use mcrs_minecraft_worldgen_feature::placer::{Predicate, WorldStates};
 use mcrs_minecraft_worldgen_feature::proto::{
     BlockReplacement, Feature, PlacedFeature, ProcessorList, SpeleothemBaseTransformer,
     StructureProcessor, WeightedPlacedFeature, processor_list,
@@ -42,7 +42,6 @@ use mcrs_minecraft_worldgen_feature_place::single_block_pillar::CompiledSingleBl
 use mcrs_minecraft_worldgen_feature_place::spike::CompiledSpike;
 use mcrs_minecraft_worldgen_feature_place::stepped_column::CompiledSteppedColumnCluster;
 use mcrs_minecraft_worldgen_template_place::{ChainKind, block_mask, compile_chain};
-use mcrs_minecraft_worldgen_tree_place::provider::StateProvider;
 use mcrs_minecraft_worldgen_tree_place::tree_tables::TreeTables;
 use mcrs_minecraft_worldgen_underground_place::crevasse::CompiledCrevasse;
 use mcrs_minecraft_worldgen_underground_place::neighbor_spread::CompiledNeighborSpread;
@@ -184,12 +183,6 @@ pub(crate) fn compile_generator(
             allowed_tree_position,
         } => {
             let hanging = compile_provider(hanging_root_state_provider, resolver, world)?;
-            let hanging_survive = match &hanging {
-                StateProvider::Simple(state) => resolver
-                    .block_of_state(*state)
-                    .and_then(|block| trees.survive.get(&block).cloned()),
-                _ => None,
-            };
             let config = CompiledRootSystem {
                 required_vertical_space_for_tree: required_vertical_space_for_tree.0,
                 level_test_distance: level_test_distance.0,
@@ -205,7 +198,6 @@ pub(crate) fn compile_generator(
                 hanging_root_placement_attempts: hanging_root_placement_attempts.0,
                 allowed_vertical_water_for_tree: allowed_vertical_water_for_tree.0,
                 allowed_tree_position: compile_predicate(allowed_tree_position, resolver)?,
-                hanging_survive,
             };
             Generator::RootSystem {
                 config: Box::new(config),
@@ -1020,10 +1012,6 @@ fn feature_processors<'a>(
     })
 }
 
-fn unsupported(what: &str) -> FeatureCompileError {
-    FeatureCompileError::Unsupported(what.to_owned())
-}
-
 const DELTA_CANNOT_REPLACE: &[Block] = &[
     Block::Bedrock,
     Block::NetherBricks,
@@ -1099,7 +1087,6 @@ pub(crate) fn compile_placed(
             .ok_or_else(|| FeatureCompileError::UnknownFeature(id.clone()))?,
     };
     let placement = compile_placement(&placed.placement, resolver)?;
-    unsupported_survive_state(&placement, trees, resolver)?;
     let generator = match compile_generator(feature, trees, resolver, world, corpus) {
         Ok(generator) => Some(generator),
         Err(error) if error.is_unsupported() => {
@@ -1112,32 +1099,6 @@ pub(crate) fn compile_placed(
         placement,
         generator,
     })
-}
-
-fn unsupported_survive_state(
-    placement: &[Modifier],
-    trees: &TreeTables,
-    resolver: &Resolver<'_>,
-) -> Compiled<()> {
-    fn walk(predicate: &Predicate, trees: &TreeTables, resolver: &Resolver<'_>) -> Option<String> {
-        match predicate {
-            Predicate::WouldSurvive { state, .. } => resolver.without_survive_rule(trees, *state),
-            Predicate::VolumeMatch { matches, .. } => walk(matches, trees, resolver),
-            Predicate::Not(inner) => walk(inner, trees, resolver),
-            Predicate::AnyOf(inner) | Predicate::AllOf(inner) => {
-                inner.iter().find_map(|p| walk(p, trees, resolver))
-            }
-            _ => None,
-        }
-    }
-    let unanswered = placement.iter().find_map(|modifier| match modifier {
-        Modifier::BlockPredicateFilter { predicate } => walk(predicate, trees, resolver),
-        _ => None,
-    });
-    match unanswered {
-        Some(state) => Err(unsupported(&format!("would_survive {state}"))),
-        None => Ok(()),
-    }
 }
 
 fn compile_ore(

@@ -139,8 +139,7 @@ fn the_region_takes_the_veins_the_box_takes() {
         &snapshots,
         &mut column,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -218,8 +217,7 @@ fn the_populate_feature_is_the_populate_step() {
             &snapshots,
             &mut column,
             &inputs,
-            ctx.decoration.survive_rules(),
-            ctx.decoration.world_states(),
+            ctx.decoration.support(),
             &mut region_writes,
             &mut biome,
         );

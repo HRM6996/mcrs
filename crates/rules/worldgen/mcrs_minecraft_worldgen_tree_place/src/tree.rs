@@ -458,7 +458,6 @@ mod tests {
                 states: states(),
                 palette: palette(),
                 leaf_distance: distances(),
-                survive: HashMap::default(),
             }),
         }
     }

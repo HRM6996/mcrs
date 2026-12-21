@@ -85,8 +85,7 @@ fn warm_allocations(ctx: &DimensionWorldgen, marker: &FixedBitSet) -> Checked<us
     let mut decorate = |allocated: &mut usize| {
         run_region(
             &inputs,
-            ctx.decoration.survive_rules(),
-            ctx.decoration.world_states(),
+            ctx.decoration.support(),
             &region,
             &mut column,
             &mut buffers,

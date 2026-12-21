@@ -1206,8 +1206,7 @@ impl GenerationStage {
                     let inputs = ctx.terrain.region_inputs();
                     let deltas = run_region(
                         &inputs,
-                        ctx.decoration.survive_rules(),
-                        ctx.decoration.world_states(),
+                        ctx.decoration.support(),
                         &region,
                         &mut column,
                         &mut buffers,

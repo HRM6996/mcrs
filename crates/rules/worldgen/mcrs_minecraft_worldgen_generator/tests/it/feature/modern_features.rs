@@ -133,8 +133,7 @@ fn run_tables(
         &snapshots,
         &mut column,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -180,7 +179,7 @@ fn a_biome_the_source_cannot_answer_with_carries_no_features() -> Checked {
 }
 
 #[test]
-fn a_missing_name_fails_the_build_and_an_unsupported_shape_only_skips() -> Checked {
+fn a_missing_name_fails_the_build() -> Checked {
     let registry = biome_registry(&[BIOME])?;
     let selecting = tables_of(
         r#"{ "type": "minecraft:random_selector", "features": [],
@@ -195,21 +194,6 @@ fn a_missing_name_fails_the_build_and_an_unsupported_shape_only_skips() -> Check
         error,
         "minecraft:ore_coal_test: unknown placed feature: test:absent"
     );
-
-    let surviving_stone = tables_of(
-        ORE,
-        r#"[{ "type": "minecraft:block_predicate_filter",
-              "predicate": { "type": "minecraft:would_survive",
-                             "state": "minecraft:stone" } }]"#,
-    )?;
-    let program = program_of(&surviving_stone, &registry);
-    assert!(
-        program.generator_at(0, 0).is_none(),
-        "stone has no canSurvive rule to answer the filter with"
-    );
-    let mut present = Vec::new();
-    program.present(&[0], &mut present);
-    assert!(present[0].contains(0), "the biome still carries it");
     Ok(())
 }
 

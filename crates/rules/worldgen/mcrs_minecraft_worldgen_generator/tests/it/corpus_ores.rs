@@ -132,8 +132,7 @@ fn veins_of(
         &snapshots,
         &mut column,
         &inputs,
-        ctx.decoration.survive_rules(),
-        ctx.decoration.world_states(),
+        ctx.decoration.support(),
         &mut region_writes,
         &mut biome,
     );

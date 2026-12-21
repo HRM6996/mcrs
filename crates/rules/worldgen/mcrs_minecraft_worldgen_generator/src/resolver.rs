@@ -16,7 +16,7 @@ use mcrs_minecraft_core::{Direction, DirectionSet};
 use mcrs_minecraft_registries::{IdSet, KeySet, Named, Registries, Resolve, Tags};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, TagKey, TagKeyBuf};
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_voxel_shape::{FACE_MASK_EMPTY, FACE_RESOLUTION, FaceMask, VoxelShape};
+use mcrs_minecraft_voxel_shape::{FACE_RESOLUTION, FaceMask, VoxelShape};
 use mcrs_minecraft_worldgen_feature::compile::{
     BlockResolver, FeatureCompileError, StateQuery, state_named, state_of as resolve_state,
     states_of,
@@ -32,7 +32,6 @@ use mcrs_minecraft_worldgen_tree_place::mossy_carpet::{
 use mcrs_minecraft_worldgen_tree_place::tables::{
     BlockTables, DoublePlant, MushroomFaces, Waterlogging,
 };
-use mcrs_minecraft_worldgen_tree_place::tree_tables::TreeTables;
 use mcrs_minecraft_worldgen_vegetation_place::multiface_growth::MultifaceStates;
 use mcrs_voxel::BlockStateId;
 use rustc_hash::FxHashMap;
@@ -354,31 +353,24 @@ pub(crate) struct ShapeMasks {
     full_outline: StateMask,
     solid: StateMask,
     replaceable: StateMask,
-    pub(crate) sturdy_face: [StateMask; 6],
+    sturdy_face: [StateMask; 6],
     full_collision_face: [StateMask; 6],
-    pub(crate) any_up: FixedBitSet,
     pub(crate) center_down: StateMask,
-    pub(crate) center_up: FixedBitSet,
 }
 
 #[derive(Clone, Copy)]
 struct ShapeFacts {
     full_block: bool,
     full_faces: DirectionSet,
-    any_up: bool,
     center_down: bool,
-    center_up: bool,
 }
 
 impl ShapeFacts {
     fn new(voxels: &VoxelShape) -> Self {
-        let up = voxels.face_mask(Direction::Up);
         ShapeFacts {
             full_block: voxels.occludes_full_block(),
             full_faces: voxels.full_faces(),
-            any_up: *up != FACE_MASK_EMPTY,
             center_down: covers_center(voxels.face_mask(Direction::Down)),
-            center_up: covers_center(up),
         }
     }
 }
@@ -396,7 +388,7 @@ impl ShapeMasks {
         let mut full_outline = empty();
         let mut sturdy_face: [FixedBitSet; 6] = std::array::from_fn(|_| empty());
         let mut full_collision_face: [FixedBitSet; 6] = std::array::from_fn(|_| empty());
-        let (mut any_up, mut center_down, mut center_up) = (empty(), empty(), empty());
+        let mut center_down = empty();
         for state_id in blocks.states() {
             let id = state_id.index();
             let state = blocks.state(state_id);
@@ -407,9 +399,7 @@ impl ShapeMasks {
                 sturdy_face[face as usize].set(id, support_faces.contains(face));
                 full_collision_face[face as usize].set(id, collision.full_faces.contains(face));
             }
-            any_up.set(id, collision.any_up);
             center_down.set(id, collision.center_down);
-            center_up.set(id, collision.center_up);
         }
         ShapeMasks {
             full_outline: Arc::new(full_outline),
@@ -417,9 +407,7 @@ impl ShapeMasks {
             replaceable: flag_mask(blocks, BlockStateFlags::REPLACEABLE),
             sturdy_face: sturdy_face.map(Arc::new),
             full_collision_face: full_collision_face.map(Arc::new),
-            any_up,
             center_down: Arc::new(center_down),
-            center_up,
         }
     }
 }
@@ -427,10 +415,6 @@ impl ShapeMasks {
 impl<'a> Resolver<'a> {
     pub fn blocks(&self) -> &'a BlockDefinitions {
         self.blocks
-    }
-
-    pub(crate) fn shape_masks(&self) -> &ShapeMasks {
-        &self.shape_masks
     }
 
     pub(crate) fn spring_state(&self, state: &FluidState) -> Option<VoxelId> {
@@ -467,10 +451,6 @@ impl<'a> Resolver<'a> {
         let owner = missing(self.blocks.owner(dry_id), block.as_static_str())?;
         let wet = set(owner, dry_id, "waterlogged", "true")?;
         Ok([dry, VoxelId::from(wet.number())])
-    }
-
-    pub(crate) fn block_of_state(&self, state: VoxelId) -> Option<Id<Block>> {
-        self.blocks.block_index(voxel_state(self.blocks, state)?)
     }
 
     pub(crate) fn block_named(&self, name: &str) -> Option<Id<Block>> {
@@ -675,14 +655,6 @@ impl<'a> Resolver<'a> {
         set: &KeySet<R>,
     ) -> Option<IdSet<R>> {
         IdSet::resolve(set.clone(), self.registries).ok()
-    }
-
-    pub fn without_survive_rule(&self, trees: &TreeTables, state: VoxelId) -> Option<String> {
-        let block = self.block_of_state(state)?;
-        if trees.survive.contains_key(&block) {
-            return None;
-        }
-        Some(self.blocks.entry(block)?.identifier.as_str().to_owned())
     }
 
     fn add_entry(mask: &mut FixedBitSet, entry: &BlockEntry) {

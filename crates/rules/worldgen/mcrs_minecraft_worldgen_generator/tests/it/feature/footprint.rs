@@ -169,8 +169,7 @@ fn fea_bnd_003_005_a_read_outside_the_area_gives_air_and_records_nothing() {
         &snapshots,
         &mut blocks,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -265,8 +264,7 @@ fn far_biome_reads_are_the_stored_biome_of_their_column(
             snapshots,
             &mut blocks,
             &inputs,
-            decoration.survive_rules(),
-            decoration.world_states(),
+            decoration.support(),
             &mut region_writes,
             &mut biome,
         );
@@ -318,8 +316,7 @@ fn the_region_grants_its_corners_and_refuses_one_block_past_them() {
         &snapshots,
         &mut blocks,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -406,8 +403,7 @@ fn a_rewrite_answers_the_earlier_write() {
         &snapshots,
         &mut blocks,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -464,8 +460,7 @@ fn fea_bnd_001_002_004_a_write_outside_the_extent_is_silent_and_one_outside_the_
         &snapshots,
         &mut blocks,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -549,8 +544,7 @@ fn a_tick_goes_to_the_column_it_falls_in() {
         &snapshots,
         &mut blocks,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );

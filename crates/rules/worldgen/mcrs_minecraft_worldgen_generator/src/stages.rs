@@ -11,14 +11,13 @@ use mcrs_minecraft_biome::source::BiomeSource;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_predicate::provider::Holder;
+use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_registries::{IdSet, Namer, Registries, Tags};
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_world_preset::chunk_generator::ChunkGenerator;
 use mcrs_minecraft_worldgen_feature::{
     compile::build_feature_steps,
-    placer::{
-        ColumnDecoration, DeniedAccesses, FeatureBuffers, SurviveRules, WorldStates, decorate,
-    },
+    placer::{ColumnDecoration, DeniedAccesses, FeatureBuffers, WorldStates, decorate},
     proto::FeatureStepList,
 };
 use mcrs_minecraft_worldgen_seed_map::StructureIndex;
@@ -201,8 +200,8 @@ impl FeatureDecoration {
     }
 
     #[must_use]
-    pub fn survive_rules(&self) -> &SurviveRules {
-        self.features.program.survive_rules()
+    pub fn support(&self) -> &BlockSupport {
+        self.features.program.support()
     }
 
     pub fn run(

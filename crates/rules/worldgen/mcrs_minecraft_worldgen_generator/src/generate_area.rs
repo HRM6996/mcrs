@@ -66,8 +66,7 @@ pub fn generate_area(
             };
             for (target, delta) in run_region(
                 &region_inputs,
-                decoration.survive_rules(),
-                decoration.world_states(),
+                decoration.support(),
                 &region,
                 &mut column,
                 &mut place_buffers,

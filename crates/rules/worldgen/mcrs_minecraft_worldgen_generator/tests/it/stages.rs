@@ -77,8 +77,7 @@ fn the_writer_keeps_the_centre_and_routes_the_ring() -> Checked {
         &snapshots,
         &mut column,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
@@ -146,8 +145,7 @@ fn an_entity_reaches_the_column_under_it_and_merges_in_once() -> Checked {
         &snapshots,
         &mut column,
         &inputs,
-        decoration.survive_rules(),
-        decoration.world_states(),
+        decoration.support(),
         &mut region_writes,
         &mut biome,
     );
