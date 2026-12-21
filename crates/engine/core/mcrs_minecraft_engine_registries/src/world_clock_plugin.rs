@@ -20,8 +20,7 @@ impl Plugin for WorldClockPlugin {
             .configure_sets(
                 FixedUpdate,
                 WorldClockSystems.run_if(resource_equals(AdvanceTime(true))),
-            )
-            .add_systems(FixedUpdate, advance_clocks.in_set(WorldClockSystems));
+            );
     }
 }
 
@@ -31,11 +30,5 @@ pub fn seed_clocks(mut clocks: ResMut<WorldClocks>, registries: Res<CurrentRegis
         .map_or(0, mcrs_minecraft_registries::Registry::len);
     if clocks.len() != count {
         clocks.reconcile(count);
-    }
-}
-
-fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
-    for (_, state) in clocks.iter_mut() {
-        state.advance();
     }
 }

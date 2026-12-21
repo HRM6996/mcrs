@@ -27,6 +27,7 @@ impl Plugin for WorldClockHostPlugin {
                 .run_if(tick_runs_normally)
                 .in_set(GameTickSystems),
         );
+        app.add_systems(FixedUpdate, advance_clocks.in_set(WorldClockSystems));
         app.add_systems(
             FixedUpdate,
             send_time_after_pause
@@ -54,6 +55,12 @@ impl Plugin for WorldClockHostPlugin {
 )]
 fn advance_game_time(mut time: ResMut<GameTime>) {
     time.0 = time.0.saturating_add(1);
+}
+
+fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
+    for (_, state) in clocks.iter_mut() {
+        state.advance();
+    }
 }
 
 fn send_every_clock(

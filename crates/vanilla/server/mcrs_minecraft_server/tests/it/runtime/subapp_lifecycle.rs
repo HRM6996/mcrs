@@ -9,6 +9,7 @@ use mcrs_minecraft_engine_cells::{DimCells, DimSubAppHandle};
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{DimDespawnQueue, Dimension, DimensionList};
 use mcrs_minecraft_engine_entity::Player;
+use mcrs_minecraft_engine_host::WorldClockHostPlugin;
 use mcrs_minecraft_engine_registries::WorldClockPlugin;
 use mcrs_minecraft_engine_server::drain_dim_despawn_queue;
 use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
@@ -149,7 +150,7 @@ fn main_clock(app: &App) -> ClockTime {
 fn a_dim_sub_app_runs_the_whole_pipeline_on_the_main_app_clocks() {
     let mut app = host_app::make_host_app();
     app.add_message::<InboundPlayerSpawn>();
-    app.add_plugins(WorldClockPlugin);
+    app.add_plugins((WorldClockPlugin, WorldClockHostPlugin));
     let mut clocks = WorldClocks::default();
     clocks.reconcile(world_clock_count(&app));
     app.insert_resource(clocks);

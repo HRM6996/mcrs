@@ -33,7 +33,9 @@ fn add_systems(app: &mut App) {
         )
         .add_systems(
             FixedUpdate,
-            consume_step.after(WorldTicks).run_if(world_runs),
+            decide_world_tick
+                .before(WorldTicks)
+                .run_if(decision_pending),
         )
         .add_systems(
             Update,
@@ -49,10 +51,12 @@ fn world_runs(ticking: Res<ServerTicking>) -> bool {
     ticking.runs()
 }
 
-fn consume_step(mut ticking: ResMut<ServerTicking>) {
-    if ticking.frozen && ticking.steps > 0 {
-        ticking.steps -= 1;
-    }
+fn decision_pending(ticking: Res<ServerTicking>) -> bool {
+    ticking.decision_pending()
+}
+
+fn decide_world_tick(mut ticking: ResMut<ServerTicking>) {
+    ticking.decide();
 }
 
 fn reset_server_ticking(mut ticking: ResMut<ServerTicking>) {
@@ -101,9 +105,10 @@ mod tests {
     }
 
     #[test]
-    fn a_frozen_world_stops_world_clocks() {
+    fn a_frozen_world_stops_world_clocks_and_a_step_runs_them() {
         let mut app = App::new();
         app.add_plugins((WorldClockPlugin, WorldTickPlugin));
+        crate::clock_sync::add_systems(&mut app);
         app.world_mut().resource_mut::<WorldClocks>().reconcile(1);
         let connection = app.world_mut().spawn_empty().id();
         let clock = Id::<WorldClock>::checked(0, 1).unwrap();
@@ -119,8 +124,22 @@ mod tests {
         }
         assert_eq!(total_ticks(&app), 1);
 
+        receive(
+            &mut app,
+            connection,
+            &ClientboundTickingStep {
+                steps: mcrs_minecraft_protocol::VarInt(2),
+            },
+        )
+        .unwrap();
+        for _ in 0..4 {
+            tick(&mut app);
+        }
+        assert_eq!(total_ticks(&app), 3);
+        assert!(!app.world().resource::<ServerTicking>().runs());
+
         ticking_state(&mut app, connection, false);
         tick(&mut app);
-        assert_eq!(total_ticks(&app), 2);
+        assert_eq!(total_ticks(&app), 4);
     }
 }

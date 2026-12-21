@@ -6,6 +6,7 @@ pub struct ServerTicking {
     pub tick_rate: f32,
     pub frozen: bool,
     pub steps: u32,
+    runs_normally: bool,
 }
 
 impl Default for ServerTicking {
@@ -14,6 +15,7 @@ impl Default for ServerTicking {
             tick_rate: NORMAL_TICK_RATE,
             frozen: false,
             steps: 0,
+            runs_normally: true,
         }
     }
 }
@@ -21,6 +23,20 @@ impl Default for ServerTicking {
 impl ServerTicking {
     #[must_use]
     pub fn runs(&self) -> bool {
+        self.runs_normally
+    }
+
+    #[must_use]
+    pub fn decision_pending(&self) -> bool {
+        self.frozen || self.steps > 0 || !self.runs_normally
+    }
+
+    pub fn decide(&mut self) {
+        self.runs_normally = self.runs_now();
+        self.steps = self.steps.saturating_sub(1);
+    }
+
+    fn runs_now(&self) -> bool {
         !self.frozen || self.steps > 0
     }
 
@@ -35,6 +51,10 @@ impl ServerTicking {
 
     #[must_use]
     pub fn partial_tick(&self, overstep_fraction: f32) -> f32 {
-        if self.runs() { overstep_fraction } else { 1.0 }
+        if self.runs_now() {
+            overstep_fraction
+        } else {
+            1.0
+        }
     }
 }

@@ -12,9 +12,7 @@ pub(crate) fn add_systems(app: &mut App) {
     app.init_resource::<ClientGameTime>()
         .add_systems(
             FixedUpdate,
-            count_game_tick
-                .in_set(WorldClockSystems)
-                .run_if(game_time_known),
+            (count_game_tick.run_if(game_time_known), advance_clocks).in_set(WorldClockSystems),
         )
         .add_observer(on_set_time);
 }
@@ -30,6 +28,12 @@ fn game_time_known(time: Res<ClientGameTime>) -> bool {
 fn count_game_tick(mut time: ResMut<ClientGameTime>) {
     if let Some(game_time) = time.0.as_mut() {
         *game_time = game_time.saturating_add(1);
+    }
+}
+
+fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
+    for (_, state) in clocks.iter_mut() {
+        state.advance_by_game_ticks(1);
     }
 }
 
