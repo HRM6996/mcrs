@@ -70,11 +70,8 @@ pub(crate) fn run(
             tracing::error!(%error, "the environment attributes of a dimension did not build");
             CommandFailure::failed()
         })?;
-    let stack = attributes
-        .stack(attribute)
-        .ok_or_else(CommandFailure::failed)?;
     attributes.clock_ticks(&clocks, &mut ticks);
-    let trace = stack.trace(&EnvironmentContext { ticks: &ticks });
+    let trace = attributes.trace(attribute, &EnvironmentContext { ticks: &ticks });
     for line in lines(attribute, &trace) {
         output.success(&call.invocation, Text::text(line), Feedback::Source);
     }

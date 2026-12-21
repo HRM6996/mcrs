@@ -7,6 +7,7 @@ use mcrs_minecraft_trig::wrap_degrees;
 use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 
+use crate::attribute_subset::{HeapAttribute, PlainAttribute};
 use crate::color;
 use crate::kind::{AttributeType, info};
 use crate::mob_spawns::MobSpawnSettings;
@@ -66,53 +67,56 @@ fn bed_rule(can_set_spawn: BedRuleCondition, on_leave: OnLeave) -> BedRule {
 
 #[must_use]
 pub fn default_value(attribute: EnvironmentAttribute) -> AttributeValue {
-    use AttributeValue as V;
-    use EnvironmentAttribute::{
-        AudioAmbientSounds, AudioBackgroundMusic, AudioFireflyBushSounds, AudioMusicVolume,
-        GameplayBabyVillagerActivity, GameplayBedRule, GameplayBeesStayInHive,
-        GameplayCanPillagerPatrolSpawn, GameplayCanStartRaid, GameplayCatWakingUpGiftChance,
-        GameplayCreakingActive, GameplayCreatureWorldGenSpawnProbability, GameplayEyeblossomOpen,
-        GameplayFastLava, GameplayIncreasedFireBurnout, GameplayMonstersBurn,
-        GameplayNaturalMobSpawns, GameplayNetherPortalSpawnsPiglin, GameplayPiglinsZombify,
-        GameplayRespawnAnchorWorks, GameplaySkyLightLevel, GameplaySnowGolemMelts,
-        GameplayStrawBedRule, GameplaySurfaceSlimeSpawnChance, GameplayTurtleEggHatchChance,
+    match PlainAttribute::try_from(attribute) {
+        Ok(plain) => AttributeValue::Plain(default_plain(plain)),
+        Err(heap) => default_heap(heap),
+    }
+}
+
+#[must_use]
+pub fn default_plain(attribute: PlainAttribute) -> PlainValue {
+    use PlainAttribute::{
+        AudioFireflyBushSounds, AudioMusicVolume, GameplayBabyVillagerActivity,
+        GameplayBeesStayInHive, GameplayCanPillagerPatrolSpawn, GameplayCanStartRaid,
+        GameplayCatWakingUpGiftChance, GameplayCreakingActive,
+        GameplayCreatureWorldGenSpawnProbability, GameplayEyeblossomOpen, GameplayFastLava,
+        GameplayIncreasedFireBurnout, GameplayMonstersBurn, GameplayNetherPortalSpawnsPiglin,
+        GameplayPiglinsZombify, GameplayRespawnAnchorWorks, GameplaySkyLightLevel,
+        GameplaySnowGolemMelts, GameplaySurfaceSlimeSpawnChance, GameplayTurtleEggHatchChance,
         GameplayVillagerActivity, GameplayWaterEvaporates, VisualAmbientLightColor,
-        VisualAmbientParticles, VisualBlockLightTint, VisualCloudColor, VisualCloudFogEndDistance,
-        VisualCloudHeight, VisualDefaultDripstoneParticle, VisualFogColor, VisualFogEndDistance,
-        VisualFogStartDistance, VisualHasSkyOccluder, VisualMoonAngle, VisualMoonPhase,
-        VisualNightVisionColor, VisualSkyColor, VisualSkyFogEndDistance, VisualSkyLightColor,
-        VisualSkyLightFactor, VisualStarAngle, VisualStarBrightness, VisualSunAngle,
-        VisualSunriseSunsetColor, VisualWaterFogColor, VisualWaterFogEndDistance,
-        VisualWaterFogStartDistance,
+        VisualBlockLightTint, VisualCloudColor, VisualCloudFogEndDistance, VisualCloudHeight,
+        VisualFogColor, VisualFogEndDistance, VisualFogStartDistance, VisualHasSkyOccluder,
+        VisualMoonAngle, VisualMoonPhase, VisualNightVisionColor, VisualSkyColor,
+        VisualSkyFogEndDistance, VisualSkyLightColor, VisualSkyLightFactor, VisualStarAngle,
+        VisualStarBrightness, VisualSunAngle, VisualSunriseSunsetColor, VisualWaterFogColor,
+        VisualWaterFogEndDistance, VisualWaterFogStartDistance,
     };
     use PlainValue as P;
     match attribute {
-        VisualFogColor | VisualSkyColor | VisualAmbientLightColor => {
-            V::Plain(P::Rgb(color::rgb(0x000000)))
-        }
-        VisualWaterFogColor => V::Plain(P::Rgb(color::rgb(0x050533))),
-        VisualBlockLightTint => V::Plain(P::Rgb(color::rgb(0xFFD88C))),
-        VisualSkyLightColor => V::Plain(P::Rgb(color::rgb(0xFFFFFF))),
-        VisualNightVisionColor => V::Plain(P::Rgb(color::rgb(0x999999))),
-        VisualSunriseSunsetColor | VisualCloudColor => V::Plain(P::Argb(color::argb(0x0000_0000))),
+        VisualFogColor | VisualSkyColor | VisualAmbientLightColor => P::Rgb(color::rgb(0x000000)),
+        VisualWaterFogColor => P::Rgb(color::rgb(0x050533)),
+        VisualBlockLightTint => P::Rgb(color::rgb(0xFFD88C)),
+        VisualSkyLightColor => P::Rgb(color::rgb(0xFFFFFF)),
+        VisualNightVisionColor => P::Rgb(color::rgb(0x999999)),
+        VisualSunriseSunsetColor | VisualCloudColor => P::Argb(color::argb(0x0000_0000)),
         VisualFogStartDistance
         | VisualSunAngle
         | VisualMoonAngle
         | VisualStarAngle
         | VisualStarBrightness
         | GameplaySurfaceSlimeSpawnChance
-        | GameplayCatWakingUpGiftChance => V::Plain(P::Float(0.0)),
-        VisualFogEndDistance => V::Plain(P::Float(1024.0)),
-        VisualSkyFogEndDistance => V::Plain(P::Float(512.0)),
-        VisualCloudFogEndDistance => V::Plain(P::Float(2048.0)),
-        VisualWaterFogStartDistance => V::Plain(P::Float(-8.0)),
-        VisualWaterFogEndDistance => V::Plain(P::Float(96.0)),
-        VisualCloudHeight => V::Plain(P::Float(192.33)),
-        VisualSkyLightFactor | AudioMusicVolume => V::Plain(P::Float(1.0)),
-        GameplaySkyLightLevel => V::Plain(P::Float(15.0)),
-        GameplayTurtleEggHatchChance => V::Plain(P::Float(0.002)),
-        GameplayCreatureWorldGenSpawnProbability => V::Plain(P::Float(0.1)),
-        VisualMoonPhase => V::Plain(P::MoonPhase(MoonPhase::FullMoon)),
+        | GameplayCatWakingUpGiftChance => P::Float(0.0),
+        VisualFogEndDistance => P::Float(1024.0),
+        VisualSkyFogEndDistance => P::Float(512.0),
+        VisualCloudFogEndDistance => P::Float(2048.0),
+        VisualWaterFogStartDistance => P::Float(-8.0),
+        VisualWaterFogEndDistance => P::Float(96.0),
+        VisualCloudHeight => P::Float(192.33),
+        VisualSkyLightFactor | AudioMusicVolume => P::Float(1.0),
+        GameplaySkyLightLevel => P::Float(15.0),
+        GameplayTurtleEggHatchChance => P::Float(0.002),
+        GameplayCreatureWorldGenSpawnProbability => P::Float(0.1),
+        VisualMoonPhase => P::MoonPhase(MoonPhase::FullMoon),
         VisualHasSkyOccluder
         | AudioFireflyBushSounds
         | GameplayWaterEvaporates
@@ -123,21 +127,29 @@ pub fn default_value(attribute: EnvironmentAttribute) -> AttributeValue {
         | GameplaySnowGolemMelts
         | GameplayCreakingActive
         | GameplayBeesStayInHive
-        | GameplayMonstersBurn => V::Plain(P::Boolean(false)),
+        | GameplayMonstersBurn => P::Boolean(false),
         GameplayCanStartRaid | GameplayPiglinsZombify | GameplayCanPillagerPatrolSpawn => {
-            V::Plain(P::Boolean(true))
+            P::Boolean(true)
         }
+        GameplayEyeblossomOpen => P::TriState(TriState::Default),
+        GameplayVillagerActivity | GameplayBabyVillagerActivity => P::Activity(Activity::Idle),
+    }
+}
+
+fn default_heap(attribute: HeapAttribute) -> AttributeValue {
+    use AttributeValue as V;
+    use HeapAttribute::{
+        AudioAmbientSounds, AudioBackgroundMusic, GameplayBedRule, GameplayNaturalMobSpawns,
+        GameplayStrawBedRule, VisualAmbientParticles, VisualDefaultDripstoneParticle,
+    };
+    match attribute {
         VisualDefaultDripstoneParticle => V::Particle(ParticleOptions::DrippingDripstoneWater),
         VisualAmbientParticles => V::AmbientParticles(Vec::new()),
         AudioBackgroundMusic => V::BackgroundMusic(BackgroundMusic::default()),
         AudioAmbientSounds => V::AmbientSounds(AmbientSounds::default()),
         GameplayBedRule => V::BedRule(bed_rule(BedRuleCondition::Always, OnLeave::Keep)),
         GameplayStrawBedRule => V::BedRule(bed_rule(BedRuleCondition::Never, OnLeave::Destroy)),
-        GameplayEyeblossomOpen => V::Plain(P::TriState(TriState::Default)),
         GameplayNaturalMobSpawns => V::MobSpawnSettings(MobSpawnSettings::default()),
-        GameplayVillagerActivity | GameplayBabyVillagerActivity => {
-            V::Plain(P::Activity(Activity::Idle))
-        }
     }
 }
 

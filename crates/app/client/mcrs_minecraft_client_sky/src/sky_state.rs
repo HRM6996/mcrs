@@ -1,39 +1,36 @@
-use core::fmt;
-
 use bevy::prelude::*;
 
 use mcrs_minecraft_dimension::Skybox;
 use mcrs_minecraft_dimension_environment::environment::{
-    AttributeStack, DimensionAttributes, EnvironmentContext, PlainStack,
+    DimensionAttributes, EnvironmentContext, PlainStack,
 };
-use mcrs_minecraft_environment_attribute::{AttributeValue, PlainValue};
-use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_environment_attribute::{PlainAttribute, PlainValue};
 
 use mcrs_minecraft_render::sky::SkyEffects;
 use mcrs_minecraft_render_layout::SkyUniform;
 
 const SKY_ATTRIBUTE_COUNT: usize = 19;
 
-const SKY_ATTRIBUTES: [EnvironmentAttribute; SKY_ATTRIBUTE_COUNT] = [
-    EnvironmentAttribute::VisualSkyColor,
-    EnvironmentAttribute::VisualFogColor,
-    EnvironmentAttribute::VisualCloudColor,
-    EnvironmentAttribute::VisualSkyLightColor,
-    EnvironmentAttribute::VisualSunriseSunsetColor,
-    EnvironmentAttribute::VisualAmbientLightColor,
-    EnvironmentAttribute::VisualBlockLightTint,
-    EnvironmentAttribute::VisualSkyLightFactor,
-    EnvironmentAttribute::VisualStarBrightness,
-    EnvironmentAttribute::VisualSunAngle,
-    EnvironmentAttribute::VisualMoonAngle,
-    EnvironmentAttribute::VisualStarAngle,
-    EnvironmentAttribute::VisualMoonPhase,
-    EnvironmentAttribute::VisualCloudFogEndDistance,
-    EnvironmentAttribute::VisualCloudHeight,
-    EnvironmentAttribute::VisualFogEndDistance,
-    EnvironmentAttribute::VisualFogStartDistance,
-    EnvironmentAttribute::VisualSkyFogEndDistance,
-    EnvironmentAttribute::VisualHasSkyOccluder,
+const SKY_ATTRIBUTES: [PlainAttribute; SKY_ATTRIBUTE_COUNT] = [
+    PlainAttribute::VisualSkyColor,
+    PlainAttribute::VisualFogColor,
+    PlainAttribute::VisualCloudColor,
+    PlainAttribute::VisualSkyLightColor,
+    PlainAttribute::VisualSunriseSunsetColor,
+    PlainAttribute::VisualAmbientLightColor,
+    PlainAttribute::VisualBlockLightTint,
+    PlainAttribute::VisualSkyLightFactor,
+    PlainAttribute::VisualStarBrightness,
+    PlainAttribute::VisualSunAngle,
+    PlainAttribute::VisualMoonAngle,
+    PlainAttribute::VisualStarAngle,
+    PlainAttribute::VisualMoonPhase,
+    PlainAttribute::VisualCloudFogEndDistance,
+    PlainAttribute::VisualCloudHeight,
+    PlainAttribute::VisualFogEndDistance,
+    PlainAttribute::VisualFogStartDistance,
+    PlainAttribute::VisualSkyFogEndDistance,
+    PlainAttribute::VisualHasSkyOccluder,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -124,35 +121,12 @@ fn scalar(value: PlainValue) -> f32 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NotPlain(EnvironmentAttribute);
-
-impl fmt::Display for NotPlain {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the sky attribute {} holds a value that is not a color, a number or a flag",
-            self.0.as_static_str()
-        )
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SkyStacks([PlainStack; SKY_ATTRIBUTE_COUNT]);
 
 impl SkyStacks {
-    pub(crate) fn compile(attributes: &DimensionAttributes) -> Result<Self, NotPlain> {
-        let stacks = SKY_ATTRIBUTES
-            .iter()
-            .map(|attribute| {
-                attributes
-                    .stack(*attribute)
-                    .and_then(AttributeStack::plain)
-                    .ok_or(NotPlain(*attribute))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let last = SKY_ATTRIBUTES[SKY_ATTRIBUTE_COUNT - 1];
-        stacks.try_into().map(SkyStacks).map_err(|_| NotPlain(last))
+    pub(crate) fn compile(attributes: &DimensionAttributes) -> Self {
+        SkyStacks(SKY_ATTRIBUTES.map(|attribute| attributes.plain_stack(attribute).clone()))
     }
 
     pub(crate) fn table(&self, time: &SkyTime) -> [PlainValue; SKY_ATTRIBUTE_COUNT] {
@@ -166,7 +140,7 @@ impl SkyStacks {
     }
 
     #[cfg(test)]
-    pub(crate) fn dynamic(&self) -> impl Iterator<Item = EnvironmentAttribute> + '_ {
+    pub(crate) fn dynamic(&self) -> impl Iterator<Item = PlainAttribute> + '_ {
         self.0
             .iter()
             .filter(|stack| stack.is_dynamic())
@@ -207,25 +181,12 @@ fn effects(skybox: Skybox, attributes: &DimensionAttributes) -> SkyEffects {
     let ctx = EnvironmentContext { ticks: &[] };
     let mut effects =
         SkyEffects::DISC | SkyEffects::TWILIGHT | SkyEffects::CELESTIAL | SkyEffects::STARS;
-    let clouds = attributes
-        .stack(EnvironmentAttribute::VisualCloudColor)
-        .is_some_and(|stack| {
-            stack.is_dynamic()
-                || stack
-                    .evaluate(&ctx)
-                    .plain()
-                    .is_some_and(|value| color(value)[3] > 0.0)
-        });
-    if clouds {
+    let clouds = attributes.plain_stack(PlainAttribute::VisualCloudColor);
+    if clouds.is_dynamic() || color(clouds.evaluate(&ctx))[3] > 0.0 {
         effects |= SkyEffects::CLOUDS;
     }
-    let occluder = attributes
-        .stack(EnvironmentAttribute::VisualHasSkyOccluder)
-        .is_some_and(|stack| {
-            stack.is_dynamic()
-                || stack.evaluate(&ctx) == AttributeValue::Plain(PlainValue::Boolean(true))
-        });
-    if occluder {
+    let occluder = attributes.plain_stack(PlainAttribute::VisualHasSkyOccluder);
+    if occluder.is_dynamic() || occluder.evaluate(&ctx) == PlainValue::Boolean(true) {
         effects |= SkyEffects::OCCLUDER;
     }
     effects
@@ -276,6 +237,8 @@ mod tests {
     };
     use mcrs_minecraft_environment::Timeline;
     use mcrs_minecraft_environment::{ClockTime, WorldClocks};
+    use mcrs_minecraft_environment_attribute::AttributeValue;
+    use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 
     use super::*;
     use super::{test_clock_count, test_dimension, test_resolved};
@@ -363,7 +326,7 @@ mod tests {
         attribute: EnvironmentAttribute,
         ctx: &EnvironmentContext,
     ) -> u32 {
-        let value = attributes.value(attribute, ctx).unwrap();
+        let value = attributes.value(attribute, ctx);
         value
             .packed_argb()
             .unwrap_or_else(|| panic!("{attribute:?} is not a colour: {value:?}"))
@@ -374,14 +337,14 @@ mod tests {
         attribute: EnvironmentAttribute,
         ctx: &EnvironmentContext,
     ) -> f32 {
-        match attributes.value(attribute, ctx).unwrap() {
+        match attributes.value(attribute, ctx) {
             AttributeValue::Plain(PlainValue::Float(value)) => value,
             other => panic!("{attribute:?} is not a float: {other:?}"),
         }
     }
 
     fn stacks(attributes: &DimensionAttributes) -> SkyStacks {
-        SkyStacks::compile(attributes).unwrap()
+        SkyStacks::compile(attributes)
     }
 
     fn time<'a>(previous: &'a [i64], current: &'a [i64], partial: f32) -> SkyTime<'a> {
@@ -394,21 +357,21 @@ mod tests {
 
     #[test]
     fn the_dynamic_sky_attributes_come_from_the_loaded_timelines() {
-        let dynamic: Vec<EnvironmentAttribute> = stacks(&overworld()).dynamic().collect();
+        let dynamic: Vec<PlainAttribute> = stacks(&overworld()).dynamic().collect();
         assert_eq!(
             dynamic,
             [
-                EnvironmentAttribute::VisualSkyColor,
-                EnvironmentAttribute::VisualFogColor,
-                EnvironmentAttribute::VisualCloudColor,
-                EnvironmentAttribute::VisualSkyLightColor,
-                EnvironmentAttribute::VisualSunriseSunsetColor,
-                EnvironmentAttribute::VisualSkyLightFactor,
-                EnvironmentAttribute::VisualStarBrightness,
-                EnvironmentAttribute::VisualSunAngle,
-                EnvironmentAttribute::VisualMoonAngle,
-                EnvironmentAttribute::VisualStarAngle,
-                EnvironmentAttribute::VisualMoonPhase,
+                PlainAttribute::VisualSkyColor,
+                PlainAttribute::VisualFogColor,
+                PlainAttribute::VisualCloudColor,
+                PlainAttribute::VisualSkyLightColor,
+                PlainAttribute::VisualSunriseSunsetColor,
+                PlainAttribute::VisualSkyLightFactor,
+                PlainAttribute::VisualStarBrightness,
+                PlainAttribute::VisualSunAngle,
+                PlainAttribute::VisualMoonAngle,
+                PlainAttribute::VisualStarAngle,
+                PlainAttribute::VisualMoonPhase,
             ]
         );
     }
@@ -432,9 +395,9 @@ mod tests {
         ));
         let attributes = build("minecraft:overworld", &timelines);
 
-        let dynamic: Vec<EnvironmentAttribute> = stacks(&attributes).dynamic().collect();
+        let dynamic: Vec<PlainAttribute> = stacks(&attributes).dynamic().collect();
         assert!(
-            dynamic.contains(&EnvironmentAttribute::VisualCloudHeight),
+            dynamic.contains(&PlainAttribute::VisualCloudHeight),
             "{dynamic:?}"
         );
         assert_eq!(dynamic.len(), 12);
@@ -456,15 +419,13 @@ mod tests {
             let previous = ticks_at(&attributes, from);
             let current = ticks_at(&attributes, to);
             let generic = SKY_ATTRIBUTES.map(|attribute| {
-                attributes.stack(attribute).unwrap().frame_value(
+                attributes.plain_stack(attribute).frame_value(
                     &context(&previous),
                     &context(&current),
                     partial,
                 )
             });
-            let plain = compiled
-                .table(&time(&previous, &current, partial))
-                .map(AttributeValue::Plain);
+            let plain = compiled.table(&time(&previous, &current, partial));
             assert_eq!(plain, generic, "ticks {from} to {to} at {partial}");
         }
     }

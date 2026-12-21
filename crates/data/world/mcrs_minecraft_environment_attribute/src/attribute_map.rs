@@ -38,6 +38,14 @@ impl ModifierEntry {
             None => subject,
         }
     }
+
+    #[must_use]
+    pub fn apply_plain(&self, subject: PlainValue) -> PlainValue {
+        self.argument
+            .plain()
+            .and_then(|argument| self.modifier.apply_plain(subject, argument))
+            .unwrap_or(subject)
+    }
 }
 
 pub(crate) fn check_range(

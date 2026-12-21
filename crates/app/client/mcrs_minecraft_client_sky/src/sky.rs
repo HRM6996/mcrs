@@ -12,7 +12,7 @@ use mcrs_minecraft_client_session::{CurrentDimension, SessionSet, session_bounda
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
 
-use crate::sky_state::{NotPlain, SkyFrame, SkyKey, SkyStacks, SkyTime, SkyValues};
+use crate::sky_state::{SkyFrame, SkyKey, SkyStacks, SkyTime, SkyValues};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::{
     DimensionAttributes, EnvironmentContext, WeatherLevel,
@@ -138,14 +138,14 @@ impl SkyEnvironment {
         attributes: DimensionAttributes,
         clock: Option<Id<WorldClockKey>>,
         min_y: f32,
-    ) -> Result<Self, NotPlain> {
-        Ok(SkyEnvironment {
-            stacks: SkyStacks::compile(&attributes)?,
+    ) -> Self {
+        SkyEnvironment {
+            stacks: SkyStacks::compile(&attributes),
             key: SkyKey::of(&attributes),
             attributes,
             clock,
             min_y,
-        })
+        }
     }
 
     pub fn key(&self) -> SkyKey {
@@ -264,20 +264,14 @@ fn build_sky_environment(
     let min_y = file.map_or(f32::MIN, |file| file.min_y as f32);
     let environment =
         match DimensionAttributes::of_dimension(&registries, dimension, *dimension_type) {
-            Ok(attributes) => {
-                SkyEnvironment::compile(attributes, clock, min_y).map_err(|error| error.to_string())
+            Ok(attributes) => SkyEnvironment::compile(attributes, clock, min_y),
+            Err(error) => {
+                error!(%dimension, %error, "no environment to draw a sky from");
+                commands.remove_resource::<SkyEnvironment>();
+                commands.remove_resource::<SkyFrame>();
+                return;
             }
-            Err(error) => Err(error.to_string()),
         };
-    let environment = match environment {
-        Ok(environment) => environment,
-        Err(error) => {
-            error!(%dimension, %error, "no environment to draw a sky from");
-            commands.remove_resource::<SkyEnvironment>();
-            commands.remove_resource::<SkyFrame>();
-            return;
-        }
-    };
     let key = environment.key();
 
     info!(
@@ -642,7 +636,7 @@ mod sky_regression {
 
     fn overworld() -> SkyEnvironment {
         let (attributes, file) = test_dimension("minecraft:overworld");
-        SkyEnvironment::compile(attributes, None, file.min_y as f32).unwrap()
+        SkyEnvironment::compile(attributes, None, file.min_y as f32)
     }
 
     fn ticks_at(attributes: &DimensionAttributes, ticks: i64) -> Vec<i64> {
@@ -690,7 +684,7 @@ mod sky_regression {
             ("minecraft:the_nether", WeatherLevel::default()),
         ] {
             let (attributes, file) = test_dimension(dimension);
-            let environment = SkyEnvironment::compile(attributes, None, file.min_y as f32).unwrap();
+            let environment = SkyEnvironment::compile(attributes, None, file.min_y as f32);
             assert_eq!(environment.weather(weather), expected, "{dimension}");
         }
     }

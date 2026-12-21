@@ -5,7 +5,7 @@ use mcrs_minecraft_dimension_environment::environment::{
     DimensionAttributes, DimensionEnvironment, EnvironmentContext,
 };
 use mcrs_minecraft_environment::Timeline;
-use mcrs_minecraft_environment_attribute::{AttributeValue, PlainValue};
+use mcrs_minecraft_environment_attribute::{AttributeValue, PlainAttribute, PlainValue};
 use mcrs_minecraft_registries::{Named, Resolve, Resolver};
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource::{Registered, ResourceLocation, TagKeyBuf};
@@ -149,10 +149,7 @@ fn ticks_at(attributes: &DimensionAttributes, total_ticks: i64) -> Vec<i64> {
 }
 
 fn float(attributes: &DimensionAttributes, attribute: A, ticks: &[i64]) -> f32 {
-    match attributes
-        .value(attribute, &EnvironmentContext { ticks })
-        .unwrap()
-    {
+    match attributes.value(attribute, &EnvironmentContext { ticks }) {
         AttributeValue::Plain(PlainValue::Float(value)) => value,
         other => panic!("{attribute:?} is not a float: {other:?}"),
     }
@@ -168,7 +165,7 @@ fn an_attribute_no_layer_names_holds_its_default() {
             A::VisualNightVisionColor,
             &EnvironmentContext { ticks: &ticks }
         ),
-        Some(AttributeValue::Plain(PlainValue::Rgb([gray, gray, gray])))
+        AttributeValue::Plain(PlainValue::Rgb([gray, gray, gray]))
     );
 }
 
@@ -182,7 +179,7 @@ fn the_dimension_type_entry_replaces_the_default() {
             A::VisualAmbientLightColor,
             &EnvironmentContext { ticks: &ticks }
         ),
-        Some(AttributeValue::Plain(PlainValue::Rgb([ten, ten, ten])))
+        AttributeValue::Plain(PlainValue::Rgb([ten, ten, ten]))
     );
 }
 
@@ -242,24 +239,24 @@ fn a_track_reads_whole_ticks_and_a_frame_moves_between_two_tick_values() {
     let attributes = build("overworld.json", &[ramp]);
     assert_eq!(float(&attributes, A::VisualCloudHeight, &[10]), 10.0);
 
-    let stack = attributes.stack(A::VisualCloudHeight).unwrap();
+    let stack = attributes.plain_stack(PlainAttribute::VisualCloudHeight);
     let frame = stack.frame_value(
         &EnvironmentContext { ticks: &[10] },
         &EnvironmentContext { ticks: &[11] },
         0.25,
     );
-    assert_eq!(frame, AttributeValue::Plain(PlainValue::Float(10.25)));
+    assert_eq!(frame, PlainValue::Float(10.25));
 }
 
 #[test]
 fn the_sun_moves_forward_between_the_ticks_around_its_wrap() {
     let attributes = overworld();
-    let stack = attributes.stack(A::VisualSunAngle).unwrap();
+    let stack = attributes.plain_stack(PlainAttribute::VisualSunAngle);
     let ticks = |total| ticks_at(&attributes, total);
     let (before, after) = (ticks(NOON - 1), ticks(NOON));
     let previous = float(&attributes, A::VisualSunAngle, &before);
     let current = float(&attributes, A::VisualSunAngle, &after);
-    let AttributeValue::Plain(PlainValue::Float(halfway)) = stack.frame_value(
+    let PlainValue::Float(halfway) = stack.frame_value(
         &EnvironmentContext { ticks: &before },
         &EnvironmentContext { ticks: &after },
         0.5,

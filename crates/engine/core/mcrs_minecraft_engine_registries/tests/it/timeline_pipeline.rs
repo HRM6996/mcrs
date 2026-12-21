@@ -71,11 +71,11 @@ pub fn every_dimension_builds_its_environment_from_its_tag(app: &App) {
     let overworld = environment("minecraft:overworld").unwrap();
     assert_eq!(overworld.clocks(), [overworld_clock(app)]);
 
-    let sky_light = mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute::GameplaySkyLightLevel;
-    assert!(overworld.stack(sky_light).unwrap().is_dynamic());
+    let sky_light = mcrs_minecraft_environment_attribute::PlainAttribute::GameplaySkyLightLevel;
+    assert!(overworld.plain_stack(sky_light).is_dynamic());
 
     let nether = environment("minecraft:the_nether").unwrap();
-    assert!(!nether.stack(sky_light).unwrap().is_dynamic());
+    assert!(!nether.plain_stack(sky_light).is_dynamic());
 }
 
 pub fn the_dimension_timelines_tag_round_trips_to_the_string_the_asset_holds(app: &App) {

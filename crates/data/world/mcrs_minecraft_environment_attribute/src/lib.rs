@@ -1,6 +1,7 @@
 pub mod attribute_id;
 
 mod attribute_map;
+mod attribute_subset;
 mod attribute_value;
 mod color;
 mod fixed_text;
@@ -12,7 +13,10 @@ mod value;
 mod value_text;
 
 pub use attribute_map::{AttributeError, ModifierEntry, ModifierMap, read_argument};
-pub use attribute_value::{AttributeValue, Interpolation, PlainValue, default_value, read_float};
+pub use attribute_subset::{HeapAttribute, PlainAttribute};
+pub use attribute_value::{
+    AttributeValue, Interpolation, PlainValue, default_plain, default_value, read_float,
+};
 pub use color::{argb_hex, rgb_hex};
 pub use kind::{AttributeInfo, AttributeType, Bounds, info, is_syncable};
 pub use mob_spawns::{MobSpawnSettings, SpawnCost};
