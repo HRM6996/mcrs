@@ -80,10 +80,10 @@ fn on_entity_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mcrs_minecraft_client_session::PlayerSpawn;
     use mcrs_minecraft_client_session_fixtures::receive;
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::ConnectionState;
-    use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 
     const PLAYER_ID: i32 = 7;
 
@@ -121,7 +121,7 @@ mod tests {
             .insert((PlayerGameMode(mode), PreviousGameMode(previous)));
         world.trigger(LocalPlayerSpawned {
             entity: player,
-            kept: KeptPlayerData::new(),
+            spawn: PlayerSpawn::Login,
         });
         world.flush();
     }

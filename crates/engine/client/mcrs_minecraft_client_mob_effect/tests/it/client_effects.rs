@@ -1,7 +1,7 @@
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_client_mob_effect::ClientMobEffectPlugin;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned, PlayerSpawn};
 use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive};
 use mcrs_minecraft_mob_effect::{ActiveEffects, DarknessBlend, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
@@ -77,7 +77,7 @@ impl Client {
         let entity = self.player;
         self.app.world_mut().trigger(LocalPlayerSpawned {
             entity,
-            kept: KeptPlayerData::new().with_attribute_modifiers(true),
+            spawn: PlayerSpawn::Respawn(KeptPlayerData::new().with_attribute_modifiers(true)),
         });
         self.app.world_mut().flush();
     }

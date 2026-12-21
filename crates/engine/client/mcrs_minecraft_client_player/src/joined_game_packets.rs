@@ -7,7 +7,6 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol::Packet;
-use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundRespawn, ClientboundSetEntityData,
 };
@@ -19,7 +18,9 @@ use crate::health_packets::{NEW_PLAYER_FOOD, NEW_PLAYER_HEALTH};
 use crate::player_at::player_at;
 use crate::player_load::{LoadProgress, PlayerLoad};
 use crate::respawn_screen::RespawnScreen;
-use mcrs_minecraft_client_session::{InSession, JoinSettings, LocalPlayer, LocalPlayerSpawned};
+use mcrs_minecraft_client_session::{
+    InSession, JoinSettings, LocalPlayer, LocalPlayerSpawned, PlayerSpawn,
+};
 use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_inventory_file::PlayerItems;
@@ -96,7 +97,7 @@ fn on_joined(
     commands.entity(player).insert(game_modes(&settings.spawn));
     commands.trigger(LocalPlayerSpawned {
         entity: player,
-        kept: KeptPlayerData::new(),
+        spawn: PlayerSpawn::Login,
     });
 }
 
@@ -114,7 +115,7 @@ fn on_respawn(
             .insert(game_modes(&respawn.player_spawn_info));
         commands.trigger(LocalPlayerSpawned {
             entity: player,
-            kept: respawn.data_to_keep,
+            spawn: PlayerSpawn::Respawn(respawn.data_to_keep),
         });
     }
 }

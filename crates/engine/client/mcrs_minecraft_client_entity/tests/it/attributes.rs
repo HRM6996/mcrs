@@ -6,7 +6,7 @@ use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_attribute_key::{AttributeId, AttributeModifier, ModifierOperation};
 use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned, PlayerSpawn};
 use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_engine_mob_attributes::{Attributes, spawn_attributes};
 use mcrs_minecraft_entity::attribute_bases;
@@ -209,7 +209,7 @@ fn a_respawn_keeps_the_bases_and_keeps_the_modifiers_only_by_its_bit() {
         );
         client.app.world_mut().trigger(LocalPlayerSpawned {
             entity: player,
-            kept: data_to_keep,
+            spawn: PlayerSpawn::Respawn(data_to_keep),
         });
         client.app.world_mut().flush();
         client.app.world_mut().run_schedule(Update);

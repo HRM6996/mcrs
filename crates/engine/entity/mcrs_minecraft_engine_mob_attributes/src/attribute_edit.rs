@@ -18,6 +18,7 @@ pub enum AttributeEditKind {
     },
     Replace(ReceivedInstance),
     ClearModifiers,
+    Reset,
 }
 
 impl AttributeEdit {

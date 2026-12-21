@@ -46,7 +46,7 @@ impl Plugin for LocalPlayerPlugin {
         app.configure_sets(FixedUpdate, AttributeEdits.after(LocalPlayerTick));
         app.init_resource::<MovementInput>()
             .init_resource::<ScriptedInput>()
-            .add_observer(attribute_packets::clear_modifiers)
+            .add_observer(attribute_packets::renew_attributes)
             .add_observer(attribute_packets::reset_sprint)
             .add_observer(attribute_packets::on_update_attributes)
             .add_observer(player_loading::start_load)

@@ -4,22 +4,27 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateAttributes;
 
 use mcrs_minecraft_client_player::Sprint;
-use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned, PlayerSpawn};
 
-pub(crate) fn clear_modifiers(
+pub(crate) fn renew_attributes(
     event: On<LocalPlayerSpawned>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
-    if !event.kept.attribute_modifiers() {
-        edits.write(AttributeEdit {
-            target: event.entity,
-            kind: AttributeEditKind::ClearModifiers,
-        });
-    }
+    let kind = match event.spawn {
+        PlayerSpawn::Login => AttributeEditKind::Reset,
+        PlayerSpawn::Respawn(kept) if !kept.attribute_modifiers() => {
+            AttributeEditKind::ClearModifiers
+        }
+        PlayerSpawn::Respawn(_) => return,
+    };
+    edits.write(AttributeEdit {
+        target: event.entity,
+        kind,
+    });
 }
 
 pub(crate) fn reset_sprint(event: On<LocalPlayerSpawned>, mut sprint: Query<&mut Sprint>) {
-    if !event.kept.entity_data()
+    if !event.spawn.kept().entity_data()
         && let Ok(mut sprint) = sprint.get_mut(event.entity)
     {
         sprint.set_if_neq(Sprint::default());
