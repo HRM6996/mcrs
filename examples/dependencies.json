@@ -14,6 +14,7 @@
     "wgpu*",
     "winit*",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_engine_server",
     "mcrs_minecraft_inventory_server"
   ],
@@ -22,6 +23,7 @@
     "mcrs_minecraft_inventory_click",
     "mcrs_minecraft_inventory_client_view",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_client*"
   ],
   "mcrs_minecraft_inventory_save_viewer": [
@@ -32,6 +34,7 @@
     "mcrs_minecraft_engine*",
     "mcrs_engine*",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_vanilla*",
     "mcrs_minecraft_inventory_server"
   ],
@@ -42,6 +45,7 @@
     "mcrs_engine*",
     "mcrs_minecraft_engine*",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_client",
     "tokio",
     "mcrs_minecraft_network*"
@@ -55,6 +59,7 @@
     "mcrs_engine*",
     "mcrs_minecraft_engine*",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_client*",
     "mcrs_minecraft_network*",
     "mcrs_minecraft_vanilla*",
@@ -86,6 +91,7 @@
     "mcrs_minecraft_engine*",
     "mcrs_engine*",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_client"
   ],
   "mcrs_minecraft_worldgen_preview": [
@@ -95,6 +101,7 @@
     "mcrs",
     "mcrs_engine*",
     "mcrs_minecraft_server*",
+    "!mcrs_minecraft_server_ticking",
     "mcrs_minecraft_engine*",
     "mcrs_minecraft_client*",
     "mcrs_minecraft_render*"

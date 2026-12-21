@@ -23,7 +23,7 @@ impl PermissionLevel {
     }
 }
 
-pub struct GameModePlugin;
+pub(crate) struct GameModePlugin;
 
 impl Plugin for GameModePlugin {
     fn build(&self, app: &mut App) {
