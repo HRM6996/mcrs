@@ -40,8 +40,12 @@ impl CurrentDimension {
     }
 }
 
-pub(crate) fn add_observers(app: &mut App) {
-    app.add_observer(on_login).add_observer(on_respawn);
+pub struct JoinedGamePlugin;
+
+impl Plugin for JoinedGamePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_login).add_observer(on_respawn);
+    }
 }
 
 fn in_session(

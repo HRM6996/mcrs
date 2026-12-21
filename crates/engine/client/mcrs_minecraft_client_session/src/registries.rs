@@ -1,3 +1,4 @@
+use crate::joined_game::JoinedGamePlugin;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -92,6 +93,9 @@ impl Plugin for ClientRegistriesPlugin {
         if !app.is_plugin_added::<InventoryClientPlugin>() {
             app.add_plugins(InventoryClientPlugin);
         }
+        if !app.is_plugin_added::<JoinedGamePlugin>() {
+            app.add_plugins(JoinedGamePlugin);
+        }
         app.add_plugins(WorldClockPlugin)
             .init_resource::<ItemTableCache>()
             .add_message::<ConnectionEnded>()
@@ -124,7 +128,6 @@ impl Plugin for ClientRegistriesPlugin {
                 ClientNetworkSystems::Deliver.run_if(resource_exists::<Blocks>),
             );
         crate::session::add_observers(app);
-        crate::joined_game::add_observers(app);
         crate::pong::add_observers(app);
     }
 

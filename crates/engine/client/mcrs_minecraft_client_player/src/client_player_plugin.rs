@@ -8,7 +8,7 @@ use crate::movement_input::MovementInput;
 use crate::player_load::PlayerLoad;
 use crate::respawn_screen;
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
-use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_client_session::{JoinedGamePlugin, LocalPlayer};
 use mcrs_minecraft_engine_damage::{DamageSet, HealthRequestPlugin, HurtTimerCountPlugin};
 use mcrs_minecraft_engine_mob_attributes::{AttributeEditPlugin, AttributeEdits};
 
@@ -19,6 +19,9 @@ impl Plugin for ClientPlayerPlugin {
         app.register_required_components::<LocalPlayer, PlayerLoad>()
             .register_required_components::<LocalPlayer, HealthPackets>();
         joined_game_packets::add_observers(app);
+        if !app.is_plugin_added::<JoinedGamePlugin>() {
+            app.add_plugins(JoinedGamePlugin);
+        }
         if !app.is_plugin_added::<GameModePlugin>() {
             app.add_plugins(GameModePlugin);
         }
