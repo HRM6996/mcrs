@@ -99,7 +99,9 @@ pub enum PacketPayload {
     OpLevelEntityEvent(ClientboundEntityEvent),
     SetChunkCacheCenter(ClientboundSetChunkCacheCenter),
     SetChunkCacheRadius(ClientboundChunkCacheRadius),
-    PlayerInfoUpdate { entry: PlayerInfoEntry },
+    PlayerInfoUpdate {
+        entry: PlayerInfoEntry,
+    },
     TabList(ClientboundTabList<'static>),
     PlayerPosition(ClientboundPlayerPosition),
     PlayerLookAt(ClientboundPlayerLookAt),
