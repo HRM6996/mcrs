@@ -8,7 +8,8 @@ This document states how the client keeps the state of an entity that the server
 covers the lifecycle of the entity, its position and rotation, the interpolation of movement,
 the body yaw, the walk accumulator, the hurt time and the death time. It states the velocity that
 the client keeps. It also states how the client moves an item, a falling block, a primed TNT and
-an experience orb between two updates of the server. It also states the values
+an experience orb between two updates of the server. It states the passengers of a vehicle that
+`minecraft:set_passengers` sends. It also states the values
 that the renderer (`client-entity-render.md`) and the Molang queries (`molang-queries.md`) read
 in each frame.
 
@@ -63,6 +64,13 @@ in each frame.
   chunk that contains its position is in the set and the entity is not a passenger. A client
   entity ticks when it is in the ticking area and the tick rate of the server does not freeze
   it. A frozen entity stays in the ticking area.
+- **Vehicle** and **passenger**: when a client entity rides another client entity, the other
+  entity is its vehicle, and the client entity is a passenger of that vehicle. A client entity has
+  zero or one vehicle.
+- **Passenger list**: the ordered list of the passengers of one vehicle. The index of a passenger
+  is its place in this list, from 0.
+- **Carry**: a vehicle carries an entity when the entity is its passenger, or a passenger of an
+  entity that the vehicle carries.
 - **Path**: the list of segments that an entity still has to travel in an interpolation. A
   segment has an end point (a position, a yaw and a pitch) and a weight in ticks.
 - **Packet names**: this document names a packet by its identifier in
@@ -109,9 +117,9 @@ Two capture artefacts exist for each scene of `tools/scenes/`. They are in
 | `on_ground` | the on-ground flag |
 | `path_before_update`, `path_after_update` | `true` when the path is not empty before and after the update |
 
-The rules of sections 15 and 16 cite the experiments of section 19 (`CENTS-E1` and the next
+The rules of sections 15, 16 and 17 cite the experiments of section 20 (`CENTS-E1` and the next
 ones). These experiments use the same two artefacts. Their scenes are not in
-`tools/scenes/`: section 19 gives the steps of each scene. An entity row of a simulated entity
+`tools/scenes/`: section 20 gives the steps of each scene. An entity row of a simulated entity
 has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
 `path_before_update` and `path_after_update`. No row has the velocity.
 
@@ -135,6 +143,7 @@ has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
 | `CENTS-FRAME` | the values of one frame |
 | `CENTS-VEL` | the velocity of a client entity |
 | `CENTS-SIM` | the step and the position updates of a simulated entity |
+| `CENTS-RIDE` | vehicles, passengers and `minecraft:set_passengers` |
 | `CENTS-DEV` | intentional deviations |
 
 ## 1. Time
@@ -363,7 +372,7 @@ movement between the two places.
   axis.
 
 Provenance: `source_suggested`; item 2 for absolute axes `source_suggested_black_box_confirmed`
-by CENTS-E2 (section 19), with an item and an orb. Kind: semantic. Confidence:
+by CENTS-E2 (section 20), with an item and an orb. Kind: semantic. Confidence:
 medium. Experiment: teleport a pig by 2 blocks. The pig moves over 3 ticks.
 
 ---
@@ -936,7 +945,7 @@ known speed. Compare the ground speed with the distance per second.
   reads the velocity of each non-local entity after each packet and each tick.
 
 Provenance: `source_suggested`; item 5 `source_suggested_black_box_confirmed` for an item by
-CENTS-E3 (section 19). Kind: semantic. Confidence: high.
+CENTS-E3 (section 20). Kind: semantic. Confidence: high.
 
 ### CENTS-VEL-002: Decay of the velocity of a living entity
 
@@ -958,7 +967,7 @@ CENTS-E3 (section 19). Kind: semantic. Confidence: high.
 | cutoff of one axis | `0.003` (strict: a value equal to the cutoff stays) |
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E5
-(section 19).
+(section 20).
 
 ### CENTS-VEL-003: Velocity of another player
 
@@ -973,7 +982,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   the velocity at once (CENTS-MOVE-004). The count that remains then continues to the target `u`.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: low. Experiment: CENTS-E7
-(section 19).
+(section 20).
 
 ---
 
@@ -997,7 +1006,7 @@ the predicted position after each tick.
   accumulator, no hurt time and no death time. CENTS-INTERP-001 to CENTS-INTERP-004 and
   CENTS-TICK-001 do not apply to it. The frame position is the position of CENTS-FRAME-001.
 
-Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 (section 19). Kind: semantic.
+Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 (section 20). Kind: semantic.
 Confidence: high.
 
 ### CENTS-SIM-002: Step of the type
@@ -1047,7 +1056,7 @@ Confidence: high.
 
 Provenance: `source_suggested`; the move through air of the four types, item 4 and the removal of
 the TNT `source_suggested_black_box_confirmed` by CENTS-E1, the removal below the world by
-CENTS-E4 (section 19). Kind: semantic. Confidence: medium.
+CENTS-E4 (section 20). Kind: semantic. Confidence: medium.
 
 ### CENTS-SIM-003: Position update of an item, a falling block and a primed TNT
 
@@ -1064,7 +1073,7 @@ CENTS-E4 (section 19). Kind: semantic. Confidence: medium.
   interpolates from the old previous position to the new position.
 
 Provenance: `source_suggested_black_box_confirmed` by CENTS-E1, CENTS-E2 and CENTS-E3 (section
-19). Kind: semantic. Confidence: high.
+20). Kind: semantic. Confidence: high.
 
 ### CENTS-SIM-004: Interpolation of an orb
 
@@ -1105,7 +1114,7 @@ Provenance: `source_suggested_black_box_confirmed` by CENTS-E1, CENTS-E2 and CEN
 | interpolation steps | 3 |
 | threshold of item 5.1 | `|Δ|²` > `1e-5` (CENTS-INTERP-004) |
 
-Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 and CENTS-E2 (section 19); the
+Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 and CENTS-E2 (section 20); the
 types of item 5.2 and the point `A` of item 6 `source_suggested`. Kind: semantic. Confidence:
 high.
 
@@ -1122,11 +1131,195 @@ high.
   the server has a block. The next update of the server corrects the position.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E6
-(section 19).
+(section 20).
 
 ---
 
-## 17. Intentional deviations
+## 17. Passengers
+
+This section states how the client keeps the passenger lists that the server sends, and what
+the client does when a passenger list changes. It does not state the volume of a riding sound,
+the control of a vehicle or the camera of a passenger (`client-camera.md`).
+
+### CENTS-RIDE-001: Wire form of `minecraft:set_passengers`
+
+- **Inputs:** the packet `minecraft:set_passengers`.
+- **Behavior:**
+  1. The first field is the entity id of the vehicle, as a `VarInt`.
+  2. The second field is the list of passenger ids: a `VarInt` count, then each entity id as a
+     `VarInt`.
+  3. A count that is negative, or more than the number of bytes that remain after the count, is
+     a decode error.
+  4. The list states all passengers of the vehicle, in the order of the passenger list on the
+     server. An empty list states that the vehicle has no passenger.
+- **Postconditions:** one packet states the whole passenger list of one vehicle. It does not
+  state the passengers of a passenger.
+
+Provenance: `source_suggested`. Kind: wire. Confidence: high. Experiment: CENTS-E9 (section 20).
+
+### CENTS-RIDE-002: Apply a passenger list
+
+- **Inputs:** `minecraft:set_passengers` with the vehicle id `V` and the list `L`; the client
+  entities.
+- **Behavior:**
+  1. When `V` has no client entity, the client ignores the packet. No vehicle and no passenger
+     list changes.
+  2. Each passenger of the vehicle `V` leaves it. The passengers of such a passenger stay on it.
+     The passenger list of `V` is then empty.
+  3. The client then reads the ids of `L` in their order. It skips an id in each of these cases:
+     - the id has no client entity;
+     - the entity is already a passenger of `V`, because the id occurs two times in `L`;
+     - the entity is `V`, or the entity carries `V`;
+     - `V` has the type `minecraft:marker` or `minecraft:ominous_item_spawner`. These types carry
+       no passenger.
+  4. For each id that the client does not skip, the client does these steps:
+     1. When the entity has another vehicle, it leaves that vehicle. The order of the other
+        passengers of that vehicle does not change.
+     2. The entity becomes a passenger of `V`, at the end of the passenger list of `V`.
+     3. The pose of the entity (CENTS-DATA-002, index 6) becomes `standing`.
+     4. CENTS-RIDE-003 and CENTS-RIDE-004 apply when their conditions are true.
+  5. The client does not change the position or the velocity of an entity that leaves a vehicle
+     or that becomes a passenger.
+- **Postconditions:**
+  - The passenger list of `V` is `L` without the skipped ids, in the order of `L`.
+  - A passenger of `V` that is not in `L` has no vehicle after the packet.
+  - Each client entity has zero or one vehicle. No client entity carries itself.
+  - A user of the library reads the vehicle and the passenger list of each client entity after
+    each packet.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: CENTS-E9 (section 20).
+
+### CENTS-RIDE-003: Rotation of a new passenger of a horse type
+
+- **Inputs:** an entity that CENTS-RIDE-002, item 4, adds to a vehicle `V` of one of these types:
+  `minecraft:horse`, `minecraft:donkey`, `minecraft:mule`, `minecraft:llama`,
+  `minecraft:trader_llama`, `minecraft:skeleton_horse`, `minecraft:zombie_horse`,
+  `minecraft:camel` and `minecraft:camel_husk`; the previous head yaw `h` and the previous pitch
+  `p` of `V`.
+- **Behavior:**
+  1. When the entity was a passenger of `V` before the packet, its rotation does not change
+     (CENTS-DEV-003).
+  2. Otherwise, the yaw of the entity becomes `h % 360`. The pitch becomes
+     `clamp(p, −90, 90) % 360`. The operator `%` is the `f32` remainder, with the sign of the
+     dividend.
+  3. The previous yaw and the previous pitch of the entity become the new yaw and pitch.
+  4. The head yaw and the body yaw of the entity do not change.
+- **Postconditions:** when the entity is the local player, the camera faces the direction of `V`
+  in the next frame, with no turn over several frames.
+
+Provenance: `source_suggested`; `design` for item 1. Kind: semantic; deviation for item 1.
+Confidence: medium. Experiment: CENTS-E10 (section 20).
+
+### CENTS-RIDE-004: The local player becomes a passenger
+
+- **Inputs:** CENTS-RIDE-002, item 4, adds the local player to the vehicle `V`; the passenger
+  lists before the packet.
+- **Behavior:**
+  1. The ride is new when `V` did not carry the local player before the packet.
+  2. When the ride is new and `V` is a boat or a raft, the yaw, the previous yaw and the head yaw
+     of the local player become the yaw of `V`. The pitch does not change. The boats and the
+     rafts are the types of the entity type tag `minecraft:boat`, each `<wood>_chest_boat` type
+     and `minecraft:bamboo_chest_raft`.
+  3. When the ride is new, the overlay message (`client-chat.md`, CHAT-RECV-005) becomes the
+     text of the translation key `mount.onboard`. Its one argument is the name of the key that
+     `key.sneak` binds. For a vehicle of the type `minecraft:cushion`, the translation key is
+     `mount.sit`. When the narrator is on, it says the text at once.
+  4. The riding sound that plays stops. Then the client starts the riding sound of the type of
+     `V` from the table below, also when the ride is not new. A type that is not in the table
+     has no riding sound. A riding sound stops when the local player does not ride `V`, or when
+     the client removes `V`.
+  5. The client forgets the remembered vehicle id (CENTS-RIDE-005).
+
+| Type of `V` | Riding sound |
+|-------------|--------------|
+| `minecraft:minecart`, `minecraft:chest_minecart`, `minecraft:furnace_minecart`, `minecraft:hopper_minecart`, `minecraft:tnt_minecart`, `minecraft:spawner_minecart`, `minecraft:command_block_minecart` | two sounds: `minecraft:entity.minecart.inside`, which is silent while the local player is under water, and `minecraft:entity.minecart.inside.underwater`, which is silent while the local player is not under water |
+| `minecraft:happy_ghast` | `minecraft:entity.happy_ghast.riding` |
+| `minecraft:nautilus` | `minecraft:entity.nautilus.riding` |
+| `minecraft:zombie_nautilus` | `minecraft:entity.zombie_nautilus.riding` |
+
+- **Postconditions:** a passenger list that the server sends again with the local player does not
+  show the message again. The message and the alignment to a boat occur one time for each ride.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E10 (section
+20).
+
+### CENTS-RIDE-005: Removal of a vehicle or a passenger
+
+- **Inputs:** CENTS-LIFE-002 removes the client entity `E`; `minecraft:teleport_entity` with an id
+  that has no client entity.
+- **Behavior:**
+  1. When `E` is a passenger, it leaves its vehicle. The order of the other passengers of that
+     vehicle does not change.
+  2. Each passenger of `E` leaves `E`. It keeps its position. Its own passengers stay on it.
+  3. When `E` carries the local player before the removal, the client remembers the id of `E`.
+     This id is the remembered vehicle id. A new remembered vehicle id replaces the old one.
+  4. The client forgets the remembered vehicle id when `minecraft:add_entity` adds an entity with
+     that id, and in CENTS-RIDE-004, item 5.
+  5. When `minecraft:teleport_entity` has the remembered vehicle id, the client applies the
+     teleport to the local player:
+     1. The client computes the absolute position, velocity, yaw and pitch as CENTS-MOVE-004,
+        item 1, states. The current values are those of the local player.
+     2. The client sets these values at once, as CENTS-MOVE-004, item 2, states for `D²` > 4096.
+        This occurs at each distance. The client starts no interpolation.
+     3. The on-ground flag of the local player does not change. The client sends no packet.
+  6. The client ignores `minecraft:teleport_entity` for each other id that has no client entity.
+- **Postconditions:** an entity that leaves a vehicle because of a removal ticks as an entity
+  that is not a passenger from the next tick (section 0.1, "Ticking area"). When the server moves
+  the removed vehicle of the local player with a teleport, the local player moves to that place.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E11
+(section 20).
+
+### CENTS-RIDE-006: Order with other entity packets
+
+- **Inputs:** the packets of section 2, section 3 and `minecraft:set_passengers`, in their arrival
+  order.
+- **Behavior:**
+  1. The client applies `minecraft:set_passengers` at its place in the arrival order
+     (CENTS-TIME-001). A packet before it sees the old passenger lists. A packet after it sees the
+     new passenger lists.
+  2. The client does not keep a skipped id for a later packet. A later `minecraft:add_entity` with
+     that id does not make the entity a passenger.
+  3. A vanilla server sends `minecraft:set_passengers` after `minecraft:add_entity` in two cases.
+     When the added entity carries a passenger, the packet states the passenger list of the added
+     entity. When the added entity is a passenger, the packet states the passenger list of its
+     vehicle.
+  4. When a passenger list changes on the server, the server sends one `minecraft:set_passengers`
+     with the whole new list in its next entity update.
+  5. A position packet for a passenger applies as sections 3 and 4 state. The next tick of the
+     passenger sets its position again (CENTS-RIDE-007, item 5).
+- **Postconditions:** with item 3, the client forms each relation when the second of the two
+  entities arrives, in each order of the two `minecraft:add_entity` packets.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
+20).
+
+### CENTS-RIDE-007: Tick of a passenger
+
+- **Inputs:** a client tick; a client entity that is not a passenger and that ticks (section 0.1,
+  "Ticking area"; CENTS-TIME-003, item 3); the entities that it carries.
+- **Behavior:**
+  1. A passenger does not tick by itself. It ticks in the tick of its vehicle, after the vehicle.
+  2. After an entity ticks, each passenger of its passenger list ticks, in the order of the list.
+     After each passenger, the passengers of that passenger tick in the same way.
+  3. A passenger that is not a player ticks only when the chunk that contains its position is
+     loaded. When a passenger does not tick, its own passengers do not tick in that tick.
+  4. The passenger does the tick of its kind: CENTS-TICK-001, CENTS-SIM-001, or the tick of the
+     local player (`entity-physics.md`). The velocity of the passenger becomes `(0, 0, 0)` after step 2 of
+     CENTS-TICK-001 or CENTS-SIM-001, and before the tick of the local player.
+  5. At the end of its tick, the position of the passenger becomes its seat position
+     (`teleport-confirmation.md`, section 0.1). The vehicle gives the seat position from its own
+     position after its tick in this client tick (`client-knowledge.md`, CK-ENT-008, item 1).
+- **Postconditions:** a frame shows the passenger between its previous position and its seat
+  position (CENTS-FRAME-001). An entity move of a passenger does not change its position after
+  the next tick of its vehicle.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
+20).
+
+---
+
+## 18. Intentional deviations
 
 ### CENTS-DEV-001: Collision test of a moved path
 
@@ -1142,7 +1335,7 @@ Provenance: `design`. Reason: the client has no block collision shapes yet.
   `minecraft:remove_entities` and the removal below the world remove it.
 - **Reference**: the vanilla client removes an orb when the age of its own step reaches 6000.
   That age counts only the ticks of the client since the add. The server removes the orb at its
-  own age 6000 and sends `minecraft:remove_entities`. CENTS-E4 (section 19) shows the reference
+  own age 6000 and sends `minecraft:remove_entities`. CENTS-E4 (section 20) shows the reference
   behaviour.
 - **Visible to the client**: yes. When the client ticks an orb that the server keeps, for
   example an orb that the server does not tick, the vanilla client shows the orb disappear. The
@@ -1152,15 +1345,34 @@ Provenance: `design`. Reason: the client has no block collision shapes yet.
 
 Provenance: `design`. Reason: decision of the owner.
 
+### CENTS-DEV-003: No new rotation for a passenger that stays
+
+- **Rule**: CENTS-RIDE-003, item 1.
+- **Reference**: the vanilla client gives the rotation of the vehicle to each passenger that a
+  `minecraft:set_passengers` for a horse type names. This includes a passenger that already rode
+  the vehicle. When a second player mounts a camel, the first passenger thus gets the previous head
+  yaw and the previous pitch of the camel.
+- **Reason**: the rotation aligns a new rider with its mount. A passenger list that the server
+  sends again does not start a ride.
+- **Visible to the client**: yes. On the vanilla client, the view of the first passenger of a camel
+  can jump when a second player mounts. The client of mcrs keeps the view.
+- **Bug reference**: none.
+- **Test**: a differential test ignores the rotation of a passenger that rode the vehicle before the
+  packet.
+
+Provenance: `design`. Reason: the default kind for an accident of the reference.
+
 ---
 
-## 18. Unresolved
+## 19. Unresolved
 
-None.
+- The seat position of each pair of a vehicle type and a passenger type, for CENTS-RIDE-007,
+  item 5. `client-knowledge.md`, CK-ENT-008, item 1, and `mob-animals.md`, ANIM-TYPE-002, give
+  only examples.
 
 ---
 
-## 19. Experiments
+## 20. Experiments
 
 Each experiment uses a scene of `tools/scenes/` in the format of
 `pig_idle.json`: a flat world and the scene commands below. The command
@@ -1236,3 +1448,49 @@ Steps: summon a `zombie`, an `armor_stand`, a `shulker`, an `oak_boat`, a `minec
 type has it. Move each one by 2 blocks on X with `/tp`, and the second player with a walk. Record
 the rows. Expected result: each entity reaches the new position after the `N` ticks of
 CENTS-INTERP-005. The `shulker` reaches it in the first update.
+
+### CENTS-E9: Passenger lists
+
+Steps:
+
+1. `tp Capture 24.5 -50 24.5`.
+2. Summon an `oak_boat` at `4.5 -60 4.5` with the tag `v`. Summon two pigs with `NoAI:1b` near
+   it, with the tags `a` and `b`.
+3. `ride @e[tag=a,limit=1] mount @e[tag=v,limit=1]`, then the same command for `b`.
+4. `ride @e[tag=a,limit=1] dismount`, then `ride @e[tag=a,limit=1] mount @e[tag=b,limit=1]`.
+5. Move away until the client removes the three entities, then come back.
+6. `kill @e[tag=v]`.
+7. Record each `minecraft:set_passengers` with its bytes, and the vehicle and the passenger list
+   of each client entity after each packet and each tick.
+
+Expected result: the lists of CENTS-RIDE-002 after each packet. In step 5, the relations form
+again when the second entity of each pair arrives (CENTS-RIDE-006). In step 6, `b` has no vehicle
+and `a` still rides `b` (CENTS-RIDE-005). The position of each passenger after each tick is its
+seat position (CENTS-RIDE-007).
+
+### CENTS-E10: The local player mounts
+
+Steps:
+
+1. Summon a `horse` with `Tame:1b`, `Rotation:[90f,20f]` and `NoAI:1b`. Look at yaw 0 and pitch 0.
+2. `ride Capture mount @e[type=horse,limit=1]`. Record the yaw, the previous yaw, the pitch and the
+   head yaw of the local player after the packet, the overlay message and the sounds.
+3. Dismount. Repeat steps 1 and 2 with an `oak_boat`, an `oak_chest_boat`, a `minecart`, a
+   `happy_ghast` and a `cushion` in place of the horse.
+
+Expected result: the horse gives the yaw 90 and the pitch 20 with no turn (CENTS-RIDE-003). A boat
+gives its yaw, and the pitch stays 0 (CENTS-RIDE-004). Each mount shows `mount.onboard`, and the
+cushion shows `mount.sit`. The minecart and the happy ghast start their riding sounds.
+
+### CENTS-E11: Teleport of a removed vehicle
+
+Steps:
+
+1. Connect the vanilla client to a test server that sends these packets in this order:
+   `minecraft:add_entity` of an `oak_boat` with the id 1000; `minecraft:set_passengers` with the
+   vehicle 1000 and the id of the local player; `minecraft:remove_entities` with 1000;
+   `minecraft:teleport_entity` with the id 1000 and the absolute position `100 80 100`.
+2. Record the position and the previous position of the local player after the last packet.
+
+Expected result: the local player is at `100 80 100`, and the previous position is the same
+(CENTS-RIDE-005, item 5).
