@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_gui_fixtures::gui_test_app::menu_app;
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -23,7 +23,7 @@ pub(crate) enum Stacked {
 pub(crate) fn session_app() -> App {
     let mut app = menu_app();
     app.add_plugins((MenuDrawPlugin, TitlePlugin, SessionScreensPlugin));
-    app.world_mut().spawn(Player);
+    app.world_mut().spawn(ControlledPlayer);
     app.update();
     app
 }

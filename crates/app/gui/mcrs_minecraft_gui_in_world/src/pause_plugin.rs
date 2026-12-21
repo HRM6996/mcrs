@@ -7,7 +7,7 @@ use core::time::Duration;
 use mcrs_minecraft_client_connection::{ClientConnection, LeaveRequest};
 use mcrs_minecraft_client_local_world::LocalServer;
 use mcrs_minecraft_client_options::ClientOptions;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_gui_menu::Menu;
@@ -83,7 +83,7 @@ impl Plugin for PausePlugin {
                 Update,
                 open_pause_screen
                     .run_if(
-                        any_with_component::<Player>.and_then(
+                        any_with_component::<ControlledPlayer>.and_then(
                             input_just_pressed(KeyCode::Escape).or_else(focus_loss_armed),
                         ),
                     )
@@ -155,7 +155,7 @@ fn open_pause_screen(
     stack: Res<ScreenStack>,
     mut chord: DebugChord,
     local_server: Option<Res<LocalServer>>,
-    player: Query<&SyncedData, With<Player>>,
+    player: Query<&SyncedData, With<ControlledPlayer>>,
     connection: Option<Single<&mut ClientConnection>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     focus_loss: Res<FocusLossSince>,

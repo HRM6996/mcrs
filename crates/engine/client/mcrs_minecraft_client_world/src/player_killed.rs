@@ -6,7 +6,7 @@ use mcrs_minecraft_registries::Named;
 
 use crate::request_respawn::RequestRespawn;
 use mcrs_minecraft_client_player::RespawnScreen;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 
 #[derive(Message, Clone, Debug)]
 pub struct PlayerKilled {
@@ -17,7 +17,7 @@ pub struct PlayerKilled {
 pub(crate) fn on_player_combat_kill(
     event: On<Received<ClientboundPlayerCombatKill<'static>>>,
     connections: Query<&JoinedGame>,
-    screen: Query<&RespawnScreen, With<Player>>,
+    screen: Query<&RespawnScreen, With<ControlledPlayer>>,
     mut killed: MessageWriter<PlayerKilled>,
     mut respawn: MessageWriter<RequestRespawn>,
 ) {

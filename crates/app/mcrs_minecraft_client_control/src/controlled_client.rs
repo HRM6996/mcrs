@@ -16,7 +16,7 @@ use mcrs_minecraft_chat_message::Outgoing;
 use mcrs_minecraft_chat_message::Signing;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{FoodLevel, LocalMotion, MovementInput, PlayerLoad, eye_height};
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 use mcrs_minecraft_client_world::SendChat;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::block_target;
@@ -65,7 +65,7 @@ pub(crate) struct OwnPlayer {
 #[derive(SystemParam)]
 pub(crate) struct ControlledClient<'w, 's> {
     connections: Query<'w, 's, (&'static ConnectionState, Has<JoinedGame>)>,
-    player: Query<'w, 's, OwnPlayer, With<Player>>,
+    player: Query<'w, 's, OwnPlayer, With<ControlledPlayer>>,
     entities: Query<'w, 's, Targets, Pickable>,
     columns: Option<Res<'w, ColumnStore>>,
     blocks: Option<Res<'w, Blocks>>,

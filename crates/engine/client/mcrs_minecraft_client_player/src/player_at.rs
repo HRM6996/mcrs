@@ -6,13 +6,13 @@ use mcrs_minecraft_engine_slots::Selected;
 
 use crate::local_player::{LastSentMovement, Sprint};
 use crate::previous_position::PreviousPosition;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 
 pub fn player_at(position: DVec3, yaw: f32, pitch: f32) -> impl Bundle {
     let physics =
         PhysicsTransform::from_translation(position).with_rotation(Rotation::new(yaw, pitch));
     (
-        Player,
+        ControlledPlayer,
         physics,
         PreviousPosition(position),
         Velocity(DVec3::ZERO),

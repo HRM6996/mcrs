@@ -29,7 +29,7 @@ use crate::attack_counter_plugin::{self, AttackCounterPlugin};
 use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::{BlockPredictions, ColumnStore};
 use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerTick, PermissionLevel};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::block_target::{BlockHit, Reach, Target};
@@ -343,7 +343,7 @@ fn attack(
             Option<&Selected>,
             Option<&SyncedData>,
         ),
-        With<Player>,
+        With<ControlledPlayer>,
     >,
     stacks: Option<Stacks>,
     tick: Option<Res<GuiTick>>,

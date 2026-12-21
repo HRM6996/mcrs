@@ -5,7 +5,7 @@ use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 use mcrs_minecraft_engine_inventory_click::MenuTargets;
 use mcrs_minecraft_engine_inventory_menu::{MenuTitle, Menus};
 use mcrs_minecraft_engine_item::Stacks;
@@ -146,7 +146,7 @@ fn restart_when_covered(
 fn open_inventory(
     stack: Res<ScreenStack>,
     joined: Query<(), With<JoinedGame>>,
-    player: Query<(&Menus, Option<&Abilities>), With<Player>>,
+    player: Query<(&Menus, Option<&Abilities>), With<ControlledPlayer>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut commands: Commands,
 ) {
@@ -164,7 +164,7 @@ fn open_inventory(
 }
 
 fn follow_game_mode(
-    players: Populated<(&Menus, &Abilities), (With<Player>, Changed<Abilities>)>,
+    players: Populated<(&Menus, &Abilities), (With<ControlledPlayer>, Changed<Abilities>)>,
     screens: MenuScreens,
     mut commands: Commands,
 ) {
@@ -271,7 +271,7 @@ mod tests {
             },
         ));
         let player = (app.world_mut())
-            .spawn((Player, Abilities::new(GameMode::Survival)))
+            .spawn((ControlledPlayer, Abilities::new(GameMode::Survival)))
             .id();
         app.world_mut().spawn(MenuOf(player));
         app
@@ -291,7 +291,7 @@ mod tests {
             .add_systems(Update, click_in_menu.after(follow_game_mode));
         let player = app
             .world_mut()
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<ControlledPlayer>>()
             .single(app.world())
             .unwrap();
         app.world_mut().entity_mut(player).insert(PlayerHolders {
@@ -311,7 +311,7 @@ mod tests {
     fn shown(app: &mut App) -> Option<MenuScreenKind> {
         app.world_mut()
             .run_system_cached(
-                |players: Query<&Menus, With<Player>>, screens: MenuScreens| {
+                |players: Query<&Menus, With<ControlledPlayer>>, screens: MenuScreens| {
                     screens.shown(players.single().ok()?)
                 },
             )
@@ -356,7 +356,7 @@ mod tests {
         press_e(&mut app);
         let (player, menu) = app
             .world_mut()
-            .query_filtered::<(Entity, &Menus), With<Player>>()
+            .query_filtered::<(Entity, &Menus), With<ControlledPlayer>>()
             .single(app.world())
             .map(|(player, menus)| (player, menus.open().unwrap()))
             .unwrap();

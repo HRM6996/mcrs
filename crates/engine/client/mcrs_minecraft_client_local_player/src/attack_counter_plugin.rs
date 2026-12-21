@@ -9,7 +9,7 @@ use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_player_holders::HandAction;
 
 use mcrs_minecraft_client_player::LocalPlayerTick;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,8 +19,8 @@ pub struct AttackCounterPlugin;
 
 impl Plugin for AttackCounterPlugin {
     fn build(&self, app: &mut App) {
-        app.register_required_components::<Player, AttackCounter>()
-            .register_required_components::<Player, LastMainHandKind>()
+        app.register_required_components::<ControlledPlayer, AttackCounter>()
+            .register_required_components::<ControlledPlayer, LastMainHandKind>()
             .add_message::<HandInput>()
             .add_observer(start_counting)
             .add_systems(
@@ -54,7 +54,7 @@ fn start_counting(
 fn reset_on_drop(
     mut inputs: MessageReader<HandInput>,
     tick: Option<Res<GuiTick>>,
-    mut players: Query<(&mut AttackCounter, Option<&PlayerGameMode>), With<Player>>,
+    mut players: Query<(&mut AttackCounter, Option<&PlayerGameMode>), With<ControlledPlayer>>,
 ) {
     for input in inputs.read() {
         if !matches!(input.action, HandAction::DropOne | HandAction::DropStack) {
@@ -79,7 +79,7 @@ fn reset_on_main_hand_change(
             Option<&Slots>,
             Option<&Selected>,
         ),
-        With<Player>,
+        With<ControlledPlayer>,
     >,
     kinds: Query<&Kind>,
 ) {
@@ -131,7 +131,7 @@ mod tests {
             tick(&mut app);
         }
         let world = app.world_mut();
-        let player = world.spawn((Player, Selected(0))).id();
+        let player = world.spawn((ControlledPlayer, Selected(0))).id();
         let stone = ItemStack::new(Kind(1), Count::new(1).unwrap());
         world
             .commands()

@@ -1,6 +1,6 @@
 use crate::abilities;
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -39,7 +39,7 @@ impl Plugin for GameModePlugin {
 
 fn on_login(
     event: On<Received<ClientboundLogin>>,
-    player: Query<Entity, With<Player>>,
+    player: Query<Entity, With<ControlledPlayer>>,
     commands: Commands,
 ) {
     if let Some(login) = event.packet() {
@@ -49,7 +49,7 @@ fn on_login(
 
 fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    player: Query<Entity, With<Player>>,
+    player: Query<Entity, With<ControlledPlayer>>,
     commands: Commands,
 ) {
     if let Some(respawn) = event.packet() {
@@ -57,7 +57,11 @@ fn on_respawn(
     }
 }
 
-fn spawned(info: &PlayerSpawnInfo, player: Query<Entity, With<Player>>, mut commands: Commands) {
+fn spawned(
+    info: &PlayerSpawnInfo,
+    player: Query<Entity, With<ControlledPlayer>>,
+    mut commands: Commands,
+) {
     if let Ok(player) = player.single() {
         commands.entity(player).insert((
             PlayerGameMode(info.game_mode),
@@ -70,7 +74,7 @@ fn spawned(info: &PlayerSpawnInfo, player: Query<Entity, With<Player>>, mut comm
 
 fn on_game_event(
     event: On<Received<ClientboundGameEvent>>,
-    mut player: Query<(&mut PlayerGameMode, &mut PreviousGameMode), With<Player>>,
+    mut player: Query<(&mut PlayerGameMode, &mut PreviousGameMode), With<ControlledPlayer>>,
 ) {
     if let Some(packet) = event.packet()
         && let GameEventKind::ChangeGameMode(changed) = packet.game_event
@@ -85,7 +89,7 @@ fn on_game_event(
 fn on_entity_event(
     event: On<Received<ClientboundEntityEvent>>,
     connections: Query<&JoinedGame>,
-    mut permission: Query<&mut PermissionLevel, With<Player>>,
+    mut permission: Query<&mut PermissionLevel, With<ControlledPlayer>>,
 ) {
     if let Some(packet) = event.packet()
         && connections
@@ -122,7 +126,7 @@ mod tests {
                 },
             ))
             .id();
-        app.world_mut().spawn(Player);
+        app.world_mut().spawn(ControlledPlayer);
         (app, connection)
     }
 
@@ -173,7 +177,7 @@ mod tests {
             Option<&PlayerGameMode>,
             Option<&PreviousGameMode>,
             Option<&PermissionLevel>,
-        ), With<Player>>();
+        ), With<ControlledPlayer>>();
         let (mode, previous, level) = query.single(world).unwrap();
         (mode.copied(), previous.copied(), level.copied())
     }

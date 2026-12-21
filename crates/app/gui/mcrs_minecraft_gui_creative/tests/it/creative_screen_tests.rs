@@ -8,7 +8,7 @@ use mcrs_minecraft_gui_primitives::gui_test_assets::TABLE;
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiPointer;
 
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_content::SearchQuery;
 use mcrs_minecraft_creative_geometry::CreativeTab;
@@ -497,7 +497,7 @@ fn the_plugin_shows_the_operator_tab_only_with_the_permission_and_the_option() {
     let player = app
         .world_mut()
         .spawn((
-            Player,
+            ControlledPlayer,
             Abilities::new(GameMode::Creative),
             PermissionLevel::GAMEMASTERS,
         ))

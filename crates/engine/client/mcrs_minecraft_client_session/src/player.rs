@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 
 #[derive(Component)]
-pub struct Player;
+#[require(mcrs_minecraft_engine_entity::Player)]
+pub struct ControlledPlayer;
 
 pub fn look_direction(yaw: f32, pitch: f32) -> Vec3 {
     let (pitch, yaw) = (pitch.to_radians(), -yaw.to_radians());

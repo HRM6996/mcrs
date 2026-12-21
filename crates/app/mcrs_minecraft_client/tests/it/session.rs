@@ -7,7 +7,7 @@ use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column::{Column, Columns, Dimension};
 use mcrs_minecraft_client_column_cache::{Arrivals, ColumnCachePlugin, ColumnStore};
 use mcrs_minecraft_client_player::ClientPlayerPlugin;
-use mcrs_minecraft_client_session::{ClientGameTime, CurrentDimension, Player};
+use mcrs_minecraft_client_session::{ClientGameTime, ControlledPlayer, CurrentDimension};
 use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
@@ -172,7 +172,7 @@ fn in_play() -> Play {
     let mut app = play_app();
     app.world_mut()
         .spawn((PlayerCamera, GlobalTransform::from_xyz(0.0, 80.0, 0.0)));
-    app.world_mut().spawn(Player);
+    app.world_mut().spawn(ControlledPlayer);
     let connection = app.world_mut().spawn(ConnectionState::Game).id();
     join(&mut app, connection);
 

@@ -13,7 +13,7 @@ use mcrs_minecraft_protocol_field::ByteAngle;
 
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_client_entity::{EntityDamaged, NetworkEntities};
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 use mcrs_minecraft_entity_visual::{ClientEntity, TickRun};
 use mcrs_minecraft_server_ticking::ServerTicking;
 
@@ -226,7 +226,7 @@ fn a_hurt_and_a_death_drive_the_timers_and_the_walk() {
 fn a_damage_event_with_the_own_id_damages_the_local_player() {
     const OWN_PLAYER: i32 = 7;
     let mut client = Client::new();
-    let player = client.app.world_mut().spawn(Player).id();
+    let player = client.app.world_mut().spawn(ControlledPlayer).id();
     client.join(JoinedGame {
         player_id: OWN_PLAYER,
         dimensions: Vec::new(),

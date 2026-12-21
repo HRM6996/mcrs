@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_player::RespawnScreen;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_client_world::player_killed::PlayerKilled;
 use mcrs_minecraft_client_world::request_respawn::RequestRespawn;
 use mcrs_minecraft_engine_damage::{DamageSet, Health};
@@ -46,12 +46,12 @@ impl Plugin for DeathScreenPlugin {
                 Update,
                 (
                     open_death_screen.run_if(on_message::<PlayerKilled>),
-                    open_death_screen_for_dead_player.run_if(
-                        resource_changed::<ScreenStack>
-                            .or_else(any_match_filter::<(With<Player>, Changed<Health>)>),
-                    ),
+                    open_death_screen_for_dead_player
+                        .run_if(resource_changed::<ScreenStack>.or_else(
+                            any_match_filter::<(With<ControlledPlayer>, Changed<Health>)>,
+                        )),
                     close_death_screen.run_if(
-                        any_match_filter::<(With<Player>, Changed<Health>)>
+                        any_match_filter::<(With<ControlledPlayer>, Changed<Health>)>
                             .and_then(any_with_component::<DeathScreen>),
                     ),
                 )
@@ -90,7 +90,7 @@ fn open_death_screen(
 }
 
 fn open_death_screen_for_dead_player(
-    player: Query<(&Health, Option<&RespawnScreen>), With<Player>>,
+    player: Query<(&Health, Option<&RespawnScreen>), With<ControlledPlayer>>,
     stack: Res<ScreenStack>,
     cursor: Option<Single<&mut CursorOptions, With<PrimaryWindow>>>,
     mut respawn: MessageWriter<RequestRespawn>,
@@ -116,7 +116,7 @@ fn open_death_screen_for_dead_player(
 }
 
 fn close_death_screen(
-    player: Query<&Health, With<Player>>,
+    player: Query<&Health, With<ControlledPlayer>>,
     screens: Query<Entity, With<DeathScreen>>,
     cursor: Option<Single<&mut CursorOptions, With<PrimaryWindow>>>,
     mut commands: Commands,
@@ -210,7 +210,7 @@ mod tests {
         add_backdrop(&mut app);
         let player = app
             .world_mut()
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<ControlledPlayer>>()
             .single(app.world())
             .unwrap();
         give_health(&mut app, player, 0.0);
@@ -264,7 +264,7 @@ mod tests {
         app.add_plugins((DeathScreenPlugin, HealthRequestPlugin));
         let player = app
             .world_mut()
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<ControlledPlayer>>()
             .single(app.world())
             .unwrap();
         app.world_mut().write_message(PlayerKilled {
@@ -325,7 +325,7 @@ mod tests {
         app.add_plugins((DeathScreenPlugin, HealthRequestPlugin));
         let player = app
             .world_mut()
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<ControlledPlayer>>()
             .single(app.world())
             .unwrap();
         app.world_mut().entity_mut(player).insert(respawn_screen);
@@ -338,7 +338,7 @@ mod tests {
     fn touch_health(app: &mut App) {
         let player = app
             .world_mut()
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<ControlledPlayer>>()
             .single(app.world())
             .unwrap();
         set_health(app, player, -1.0);

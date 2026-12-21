@@ -6,7 +6,7 @@ use mcrs_minecraft_chat_client::{
     ChatAbilities, ChatLog, ChatScreen, Context, History, Overlay, RequestIds, Tag,
 };
 use mcrs_minecraft_client_connection::ClientConnection;
-use mcrs_minecraft_client_session::{CurrentDimension, JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, CurrentDimension, JoinedGame};
 use mcrs_minecraft_command::{CommandLevel, Lookup, Source};
 use mcrs_minecraft_command_argument::TimeLookup;
 use mcrs_minecraft_command_argument_vanilla::{BlockLookup, ClientGraph};
@@ -182,7 +182,7 @@ pub struct CommandWorld<'w, 's> {
     blocks: Option<Res<'w, Blocks>>,
     players: Res<'w, OnlinePlayers>,
     joined: Query<'w, 's, &'static JoinedGame>,
-    level: Query<'w, 's, &'static PermissionLevel, With<Player>>,
+    level: Query<'w, 's, &'static PermissionLevel, With<ControlledPlayer>>,
     dimension: Query<'w, 's, &'static CurrentDimension>,
 }
 

@@ -24,7 +24,7 @@ pub use custom_payload::{CustomPayload, CustomPayloadAppExt, CustomPayloadChanne
 pub use game_packets::GAME_CLIENTBOUND;
 pub use joined_game::{CurrentDimension, JoinedGame};
 pub use local_world_pause::{LocalWorldPause, world_ticks_run};
-pub use player::{Player, look_direction};
+pub use player::{ControlledPlayer, look_direction};
 pub use player_view::{
     ChunkCacheCenter, ChunkCacheRadius, PendingTeleports, PlayerViewPlugin, RequestedViewDistance,
     ServerTeleport,

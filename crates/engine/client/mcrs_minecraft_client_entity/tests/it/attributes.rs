@@ -6,7 +6,7 @@ use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_attribute_key::{AttributeId, AttributeModifier, ModifierOperation};
 use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_engine_mob_attributes::{Attributes, spawn_attributes};
 use mcrs_minecraft_entity::attribute_bases;
@@ -132,7 +132,7 @@ fn logged_in() -> Client {
     let mut client = Client::new();
     client.app.add_plugins(LocalPlayerPlugin);
     let world = client.app.world_mut();
-    let player = world.spawn(Player).id();
+    let player = world.spawn(ControlledPlayer).id();
     let bases = attribute_bases(EntityType::Player).expect("a player has attribute bases");
     spawn_attributes(
         world.commands().entity(player),
@@ -167,7 +167,7 @@ fn player(client: &mut Client) -> Entity {
     client
         .app
         .world_mut()
-        .query_filtered::<Entity, With<Player>>()
+        .query_filtered::<Entity, With<ControlledPlayer>>()
         .single(client.app.world())
         .expect("the client has one local player")
 }

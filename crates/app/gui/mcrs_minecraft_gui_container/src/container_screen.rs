@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::window::CursorOptions;
 use bevy::window::PrimaryWindow;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_engine_inventory_menu::Menus;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
@@ -42,7 +42,7 @@ pub(crate) fn inventory_window_corner(size: GuiSize) -> IVec2 {
 
 pub(crate) fn place_container_figure(
     size: Res<GuiSize>,
-    player: Query<&Menus, With<Player>>,
+    player: Query<&Menus, With<ControlledPlayer>>,
     mut screens: Query<(Entity, &mut ShowsFigure), With<ContainerScreen>>,
 ) {
     let inventory = player
@@ -60,7 +60,7 @@ pub(crate) fn place_container_figure(
 
 pub(crate) fn follow_open_menu(
     stack: Res<ScreenStack>,
-    player: Populated<Ref<Menus>, (With<Player>, Changed<Menus>)>,
+    player: Populated<Ref<Menus>, (With<ControlledPlayer>, Changed<Menus>)>,
     screens: MenuScreens,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
     mut commands: Commands,
@@ -142,7 +142,7 @@ mod tests {
         .add_plugins((ItemPlugin, PlayerHoldersPlugin))
         .add_systems(Update, place_container_figure);
         let world = app.world_mut();
-        let player = world.spawn(Player).id();
+        let player = world.spawn(ControlledPlayer).id();
         world
             .run_system_cached_with(restore_holders, (player, PlayerItems::default()))
             .unwrap();

@@ -10,7 +10,7 @@ use mcrs_minecraft_item::LAST_HOTBAR_SLOT;
 use mcrs_minecraft_client_camera::CursorFocus;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::{LocalPlayerTick, MovementInput};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::hotbar_sync::{ApplySelectedSlot, SelectSlot};
 use mcrs_minecraft_game_mode::Abilities;
@@ -156,7 +156,7 @@ fn read_wheel(
     mut sums: Local<WheelSums>,
     screens: OpenScreens,
     window: Single<(&CursorOptions, &Window), With<PrimaryWindow>>,
-    mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<Player>>,
+    mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<ControlledPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let (cursor, window) = *window;
@@ -194,7 +194,7 @@ fn read_wheel(
 
 fn read_hotbar_keys(
     keys: Res<ButtonInput<KeyCode>>,
-    player: Query<(Option<&Abilities>, Option<&PlayerGameMode>), With<Player>>,
+    player: Query<(Option<&Abilities>, Option<&PlayerGameMode>), With<ControlledPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let Some(slot) = (0..=LAST_HOTBAR_SLOT)
@@ -220,7 +220,7 @@ fn read_hotbar_keys(
 fn grab_cursor_on_click(
     buttons: Res<ButtonInput<MouseButton>>,
     screens: OpenScreens,
-    players: Query<(), With<Player>>,
+    players: Query<(), With<ControlledPlayer>>,
     mut window: Single<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     if buttons.just_pressed(MouseButton::Left) && !players.is_empty() && screens.none() {
@@ -286,7 +286,7 @@ pub(crate) fn apply_mouse_look(
     motion: Res<AccumulatedMouseMotion>,
     options: Res<ClientOptions>,
     window: Single<&CursorOptions, With<PrimaryWindow>>,
-    transform: Single<&mut PhysicsTransform, With<Player>>,
+    transform: Single<&mut PhysicsTransform, With<ControlledPlayer>>,
 ) {
     if window.grab_mode == CursorGrabMode::None || motion.delta == Vec2::ZERO {
         return;

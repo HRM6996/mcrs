@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_player::{LocalPlayerBody, LocalPlayerTick, PreviousPosition};
-use mcrs_minecraft_client_session::{InSession, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, InSession};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::{CameraEntity, CameraMode, host_living_entity};
 use mcrs_minecraft_engine_packet_events::Received;
@@ -68,8 +68,8 @@ fn views_of(mode: CameraMode, data: &SyncedData, game_mode: GameMode) -> EntityV
 }
 
 fn feed_local_player_tick(
-    player: Single<(&PhysicsTransform, &PreviousPosition), With<Player>>,
-    body: Single<(&mut Motion, &mut Living), (With<LocalPlayerBody>, Without<Player>)>,
+    player: Single<(&PhysicsTransform, &PreviousPosition), With<ControlledPlayer>>,
+    body: Single<(&mut Motion, &mut Living), (With<LocalPlayerBody>, Without<ControlledPlayer>)>,
 ) {
     let (transform, previous) = player.into_inner();
     let (mut motion, mut living) = body.into_inner();
@@ -96,11 +96,11 @@ fn place_local_player_body(
             &SyncedData,
             Option<&PlayerGameMode>,
         ),
-        With<Player>,
+        With<ControlledPlayer>,
     >,
     body: Single<
         (&mut Motion, &mut SyncedData, &mut EntityViews),
-        (With<LocalPlayerBody>, Without<Player>),
+        (With<LocalPlayerBody>, Without<ControlledPlayer>),
     >,
 ) {
     let (transform, previous, source, game_mode) = player.into_inner();

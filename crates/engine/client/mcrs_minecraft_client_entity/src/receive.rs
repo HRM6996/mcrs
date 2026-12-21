@@ -2,7 +2,7 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_player::apply_entity_data;
-use mcrs_minecraft_client_session::{InSession, JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, InSession, JoinedGame};
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyWrite};
 use mcrs_minecraft_engine_mob_attributes::{
     AttributeChanged, AttributeEdit, Attributes, spawn_attributes,
@@ -294,7 +294,7 @@ fn on_update_attributes(
 
 pub(crate) fn sync_scale(
     mut changes: MessageReader<AttributeChanged>,
-    mut entities: Query<(&Attributes, &mut SyncedData), Without<Player>>,
+    mut entities: Query<(&Attributes, &mut SyncedData), Without<ControlledPlayer>>,
 ) {
     for change in changes.read() {
         if change.attribute != Attribute::Scale {
@@ -313,7 +313,7 @@ fn on_damage_event(
     event: On<Received<ClientboundDamageEvent>>,
     entities: Res<NetworkEntities>,
     connections: Query<&JoinedGame>,
-    own_player: Query<Entity, With<Player>>,
+    own_player: Query<Entity, With<ControlledPlayer>>,
     clients: Query<&ClientEntity>,
     mut living: Query<&mut Living>,
     mut damaged: MessageWriter<EntityDamaged>,

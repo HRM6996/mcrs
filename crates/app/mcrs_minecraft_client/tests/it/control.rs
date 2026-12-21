@@ -16,7 +16,7 @@ use mcrs_minecraft_client_local_player::block_breaking::BlockBreakingPlugin;
 use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
 use mcrs_minecraft_client_local_server::test_support;
 use mcrs_minecraft_client_player::LocalMotion;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{ClientEntity, SyncedData};
@@ -86,7 +86,7 @@ fn record_damage(mut damaged: MessageReader<EntityDamaged>, mut record: ResMut<D
 
 fn fly(world: &mut World) {
     for mut motion in world
-        .query_filtered::<&mut LocalMotion, With<Player>>()
+        .query_filtered::<&mut LocalMotion, With<ControlledPlayer>>()
         .iter_mut(world)
     {
         motion.0.flight0 = true;

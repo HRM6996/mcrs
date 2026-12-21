@@ -10,7 +10,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, Clientb
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundSetCarriedItem;
 
 use mcrs_minecraft_client_player::LocalPlayerTick;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SendSelectedSlot;
@@ -31,7 +31,7 @@ pub struct HotbarSyncPlugin;
 
 impl Plugin for HotbarSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.register_required_components::<Player, LastSentHotbarSlot>()
+        app.register_required_components::<ControlledPlayer, LastSentHotbarSlot>()
             .add_message::<SelectSlot>()
             .add_observer(on_login)
             .add_observer(on_set_held_slot)
@@ -62,7 +62,7 @@ impl Plugin for HotbarSyncPlugin {
 
 fn on_login(
     event: On<Received<ClientboundLogin>>,
-    mut player: Query<&mut LastSentHotbarSlot, With<Player>>,
+    mut player: Query<&mut LastSentHotbarSlot, With<ControlledPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     if event.packet().is_none() {
@@ -76,7 +76,7 @@ fn on_login(
 
 fn on_set_held_slot(
     event: On<Received<ClientboundSetHeldSlot>>,
-    player: Query<(), With<Player>>,
+    player: Query<(), With<ControlledPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let Some(packet) = event.packet() else {
@@ -95,7 +95,7 @@ fn on_set_held_slot(
 
 fn select_slot(
     mut requests: ResMut<Messages<SelectSlot>>,
-    mut player: Query<&mut Selected, With<Player>>,
+    mut player: Query<&mut Selected, With<ControlledPlayer>>,
 ) {
     let Ok(mut selected) = player.single_mut() else {
         requests.clear();
@@ -121,7 +121,7 @@ fn slot_after(slot: u8, notches: i32) -> u8 {
 }
 
 fn send_selected_slot(
-    player: Single<(&Selected, &mut LastSentHotbarSlot), With<Player>>,
+    player: Single<(&Selected, &mut LastSentHotbarSlot), With<ControlledPlayer>>,
     connection: Single<(&mut ClientConnection, &ConnectionState)>,
 ) {
     let (mut connection, state) = connection.into_inner();

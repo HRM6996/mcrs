@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::{CurrentDimension, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, CurrentDimension};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_resource::{ResourceLocation, rl};
@@ -11,7 +11,7 @@ pub const GROUP: ResourceLocation<'static> = rl!("minecraft:position");
 
 pub fn display(
     mut displayer: ResMut<DebugScreenDisplayer>,
-    camera: Single<&PhysicsTransform, With<Player>>,
+    camera: Single<&PhysicsTransform, With<ControlledPlayer>>,
     current: Option<Single<&CurrentDimension>>,
 ) {
     let position = camera.translation;
@@ -79,7 +79,7 @@ mod tests {
             dimension_type: mcrs_minecraft_resource_id::Id::checked(0, 1).unwrap(),
         });
         world.spawn((
-            Player,
+            ControlledPlayer,
             PhysicsTransform::from_translation(DVec3::new(100.5, 71.0, -33.25))
                 .with_rotation(Rotation::new(45.0, -10.0)),
         ));

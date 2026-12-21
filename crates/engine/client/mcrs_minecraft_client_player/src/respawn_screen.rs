@@ -3,7 +3,7 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundGameEvent, ClientboundLogin};
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::ControlledPlayer;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RespawnScreen {
@@ -25,7 +25,7 @@ impl RespawnScreen {
 
 pub(crate) fn on_game_event(
     event: On<Received<ClientboundGameEvent>>,
-    mut screen: Query<&mut RespawnScreen, With<Player>>,
+    mut screen: Query<&mut RespawnScreen, With<ControlledPlayer>>,
 ) {
     if let Some(packet) = event.packet()
         && let GameEventKind::ImmediateRespawn(immediate) = packet.game_event

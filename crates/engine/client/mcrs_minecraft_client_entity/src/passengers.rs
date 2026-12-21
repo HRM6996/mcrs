@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{ControlledPlayer, JoinedGame};
 use mcrs_minecraft_engine_entity::{Passengers, Riding};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetPassengers;
@@ -10,7 +10,7 @@ pub(crate) fn on_set_passengers(
     event: On<Received<ClientboundSetPassengers>>,
     entities: Res<NetworkEntities>,
     connections: Query<&JoinedGame>,
-    own_player: Query<Entity, With<Player>>,
+    own_player: Query<Entity, With<ControlledPlayer>>,
     vehicles: Query<&Passengers>,
     riding: Query<&Riding>,
     mut commands: Commands,

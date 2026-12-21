@@ -12,7 +12,7 @@ use mcrs_minecraft_client_player::{
     LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition, Sprint, eye_height,
 };
 use mcrs_minecraft_client_session::{
-    ChunkCacheRadius, Player, RequestedViewDistance, look_direction,
+    ChunkCacheRadius, ControlledPlayer, RequestedViewDistance, look_direction,
 };
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
@@ -53,7 +53,7 @@ impl Plugin for CameraPlugin {
             .init_resource::<CameraMode>()
             .init_resource::<PerspectivePresses>()
             .insert_resource(RenderDistance(VIEW_DISTANCE_DEFAULT))
-            .register_required_components::<Player, Transform>()
+            .register_required_components::<ControlledPlayer, Transform>()
             .add_systems(Startup, spawn_camera)
             .add_systems(
                 Update,
@@ -330,7 +330,7 @@ fn apply_perspective_presses(
 
 fn tick_camera(
     options: Res<FovOptions>,
-    player: Single<(Option<&LocalMotion>, Option<&Abilities>, &Sprint), With<Player>>,
+    player: Single<(Option<&LocalMotion>, Option<&Abilities>, &Sprint), With<ControlledPlayer>>,
     mut filters: Single<&mut CameraFilters, With<PlayerCamera>>,
 ) {
     let (motion, abilities, sprint) = *player;
@@ -356,13 +356,13 @@ fn place_camera(
             Option<&Attributes>,
             &mut Transform,
         ),
-        With<Player>,
+        With<ControlledPlayer>,
     >,
     third_person: ThirdPerson,
     body: Query<(&Living, &SyncedData), With<LocalPlayerBody>>,
     camera: Single<
         (&mut CameraFilters, &mut Transform, &mut Projection),
-        (With<PlayerCamera>, Without<Player>),
+        (With<PlayerCamera>, Without<ControlledPlayer>),
     >,
     origin: Option<ResMut<CameraOrigin>>,
 ) {
