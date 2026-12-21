@@ -104,26 +104,7 @@ impl Fetcher {
 }
 
 #[derive(Resource, Default, Clone)]
-pub struct OverlayPacks(Vec<Dir>);
-
-impl OverlayPacks {
-    pub fn push(&mut self, root: Dir) {
-        self.0.push(root);
-    }
-
-    pub fn with(mut self, root: Dir) -> Self {
-        self.push(root);
-        self
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn dirs(&self) -> &[Dir] {
-        &self.0
-    }
-}
+pub struct OverlayPacks(pub Vec<Dir>);
 
 pub fn register(app: &mut App) {
     let objects = app.world().get_resource::<AssetObjects>().cloned();
@@ -132,12 +113,12 @@ pub fn register(app: &mut App) {
     let overlays = app
         .world_mut()
         .remove_resource::<OverlayPacks>()
-        .filter(|overlays| !overlays.is_empty());
+        .filter(|overlays| !overlays.0.is_empty());
     if let Some(overlays) = overlays {
         let base = root.clone();
         register_source_reader(app, move || {
             let mut layers = PackLayers::new(Box::new(MemoryAssetReader { root: base.clone() }));
-            for dir in overlays.dirs() {
+            for dir in &overlays.0 {
                 layers = layers.with_overlay(Box::new(MemoryAssetReader { root: dir.clone() }));
             }
             Box::new(layers)

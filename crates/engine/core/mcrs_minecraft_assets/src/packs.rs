@@ -145,10 +145,6 @@ impl PackLayers {
         self
     }
 
-    pub fn push_overlay(&mut self, overlay: Box<dyn ErasedAssetReader>) {
-        self.overlays.push(overlay);
-    }
-
     async fn packs(&self) -> &[String] {
         if let Some(packs) = self.packs.get() {
             packs

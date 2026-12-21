@@ -35,9 +35,9 @@ fn lang_files_merge_base_and_overlays_in_priority_order() {
         r#"{"c":"overlay_b","e":"overlay_b"}"#,
     )]);
 
-    let mut layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }))
-        .with_overlay(Box::new(MemoryAssetReader { root: overlay_a }));
-    layers.push_overlay(Box::new(MemoryAssetReader { root: overlay_b }));
+    let layers = PackLayers::new(Box::new(MemoryAssetReader { root: base }))
+        .with_overlay(Box::new(MemoryAssetReader { root: overlay_a }))
+        .with_overlay(Box::new(MemoryAssetReader { root: overlay_b }));
 
     assert_eq!(
         read_text(&layers, "minecraft/lang/en_us.json").unwrap(),
