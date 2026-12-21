@@ -13,7 +13,8 @@ use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_key::{Cause, EntityUuid};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Equipment, Living, Motion, OrbTurn, Placement, PlayerPoseTicks, SyncedData,
+    BodyData, ClientEntity, Equipment, Living, Motion, OrbTurn, Placement, PlayerPoseTicks,
+    SyncedData,
 };
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_table::ItemTable;
@@ -93,7 +94,10 @@ fn on_add_entity(
         client,
         Motion::new(placement, packet.pos),
         Age::new(0),
-        SyncedData::default(),
+        SyncedData {
+            body: BodyData::initial(client.kind),
+            ..SyncedData::default()
+        },
         InSession(event.entity),
     ));
     let velocity = packet.movement.0;
@@ -217,7 +221,7 @@ fn on_set_entity_data(
     let Ok((client, mut data, mut fuse, mut stack, simulated)) = query.get_mut(entity) else {
         return;
     };
-    apply_entity_data(&mut data, client.type_data(), &packet.metadata.0);
+    apply_entity_data(&mut data, client.kind, &packet.metadata.0);
     for entry in &packet.metadata.0 {
         match (
             entry.index,

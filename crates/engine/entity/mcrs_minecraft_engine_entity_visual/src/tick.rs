@@ -3,10 +3,12 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_ecs::system::SystemParam;
 use glam::DVec3;
+use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_entity::{Passengers, Player, Riding};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Living, Motion, PlayerPoseTicks, SyncedData, TickRun, seat_position, tick_entity,
+    BodyTicks, ClientEntity, Living, Motion, PlayerPoseTicks, Seat, SeatBody, SeatSlot, SyncedData,
+    TickRun, tick_entity,
 };
 use mcrs_minecraft_motion_state::Age;
 use mcrs_minecraft_server_ticking::ServerTicking;
@@ -26,6 +28,7 @@ pub fn in_ticking_area<A: TickingArea>(area: Option<&A>, position: DVec3) -> boo
 pub(crate) fn tick_entities<A: TickingArea>(
     area: Option<Res<A>>,
     ticking: Res<ServerTicking>,
+    game_time: Option<Res<GameTime>>,
     riders: Riders,
     roots: Query<Entity, (With<ClientEntity>, Without<Riding>)>,
     mut entities: Populated<Ticked>,
@@ -33,6 +36,7 @@ pub(crate) fn tick_entities<A: TickingArea>(
     let step = Step {
         area: area.as_deref(),
         ticking: &ticking,
+        game_time: game_time.map_or(0, |time| time.0),
         riders: &riders,
     };
     for root in &roots {
@@ -43,7 +47,7 @@ pub(crate) fn tick_entities<A: TickingArea>(
 #[derive(Clone, Copy)]
 enum Carrier {
     None,
-    Seat(DVec3),
+    Seat(Seat, SeatSlot),
     Idle,
 }
 
@@ -56,12 +60,14 @@ pub(crate) struct Ticked {
     living: Option<&'static mut Living>,
     data: &'static SyncedData,
     pose_ticks: Option<&'static mut PlayerPoseTicks>,
+    body_ticks: &'static mut BodyTicks,
     run: &'static mut TickRun,
 }
 
 struct Step<'a, A> {
     area: Option<&'a A>,
     ticking: &'a ServerTicking,
+    game_time: i64,
     riders: &'a Riders<'a, 'a>,
 }
 
@@ -81,36 +87,47 @@ impl<A: TickingArea> Step<'_, A> {
         let ran = ticks
             && match carrier {
                 Carrier::None => loaded,
-                Carrier::Seat(_) => is_player || loaded,
+                Carrier::Seat(..) => is_player || loaded,
                 Carrier::Idle => false,
             };
         let next = if ran {
+            let mut living = item.living;
             tick_entity(
                 item.client,
                 &mut item.motion,
                 &mut item.age,
-                item.living.map(Mut::into_inner),
+                living.as_deref_mut(),
                 item.data,
                 self.ticking.tick_speed(),
             );
             if let Some(mut pose_ticks) = item.pose_ticks {
                 pose_ticks.advance(item.data);
             }
-            if let Carrier::Seat(seat) = carrier
-                && item.motion.current.position != seat
+            let mut ticks = *item.body_ticks;
+            ticks.advance(&item.data.body);
+            item.body_ticks.set_if_neq(ticks);
+            let body = SeatBody {
+                kind: item.client.kind,
+                data: item.data,
+                ticks,
+                walk: living.as_deref().map(|living| &living.walk),
+            };
+            if let Carrier::Seat(seat, slot) = carrier
+                && let Some(position) = seat.position(body, slot)
+                && item.motion.current.position != position
             {
-                item.motion.current.position = seat;
+                item.motion.current.position = position;
             }
-            Carrier::Seat(seat_position(
-                item.client.kind,
-                item.data.baby,
-                &item.motion.current,
-            ))
+            Some(Seat::of(body, &item.motion.current, self.game_time))
         } else {
-            Carrier::Idle
+            None
         };
-        for passenger in self.riders.passengers_of(id) {
-            self.visit(entities.reborrow(), passenger, next);
+        let count = self.riders.passengers_of(id).count();
+        for (index, passenger) in self.riders.passengers_of(id).enumerate() {
+            let carrier = next.map_or(Carrier::Idle, |seat| {
+                Carrier::Seat(seat, SeatSlot { index, count })
+            });
+            self.visit(entities.reborrow(), passenger, carrier);
         }
     }
 }

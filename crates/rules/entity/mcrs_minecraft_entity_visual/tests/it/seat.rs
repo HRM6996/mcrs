@@ -1,0 +1,302 @@
+use glam::DVec3;
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_entity_visual::{
+    BodyData, BodyTicks, Placement, Seat, SeatBody, SeatSlot, SyncedData,
+};
+use mcrs_minecraft_pose::Pose;
+
+const AT: DVec3 = DVec3::new(10.5, 64.0, -3.25);
+const ONE: SeatSlot = SeatSlot { index: 0, count: 1 };
+
+fn f(value: f32) -> f64 {
+    f64::from(value)
+}
+
+fn up(y: f64) -> DVec3 {
+    DVec3::new(0.0, y, 0.0)
+}
+
+fn data(kind: EntityType) -> SyncedData {
+    SyncedData {
+        body: BodyData::initial(kind),
+        ..SyncedData::default()
+    }
+}
+
+fn with(kind: EntityType, edit: impl FnOnce(&mut SyncedData)) -> (EntityType, SyncedData) {
+    let mut data = data(kind);
+    edit(&mut data);
+    (kind, data)
+}
+
+fn plain(kind: EntityType) -> (EntityType, SyncedData) {
+    (kind, data(kind))
+}
+
+fn body((kind, data): &(EntityType, SyncedData)) -> SeatBody<'_> {
+    SeatBody {
+        kind: *kind,
+        data,
+        ticks: BodyTicks::default(),
+        walk: None,
+    }
+}
+
+fn seat(
+    vehicle: &(EntityType, SyncedData),
+    yaw: f32,
+    passenger: &(EntityType, SyncedData),
+    slot: SeatSlot,
+    game_time: i64,
+) -> Option<DVec3> {
+    Seat::of(body(vehicle), &Placement::new(AT, yaw, 0.0), game_time)
+        .position(body(passenger), slot)
+}
+
+fn check<const N: usize>(cases: [Case; N]) {
+    for (name, vehicle, yaw, passenger, slot, offset) in cases {
+        let actual = seat(&vehicle, yaw, &passenger, slot, 100);
+        assert!(
+            actual.is_some_and(|actual| actual.abs_diff_eq(AT + offset, 1e-12)),
+            "{name}: {actual:?} is not {:?}",
+            AT + offset,
+        );
+    }
+}
+
+type Case = (
+    &'static str,
+    (EntityType, SyncedData),
+    f32,
+    (EntityType, SyncedData),
+    SeatSlot,
+    DVec3,
+);
+
+#[test]
+fn each_seat_is_the_turned_point_of_the_type_less_the_vehicle_point() {
+    let stand = plain(EntityType::ArmorStand);
+    check([
+        (
+            "a chicken at yaw 90 seats 0.1 toward +x",
+            plain(EntityType::Chicken),
+            90.0,
+            stand.clone(),
+            ONE,
+            DVec3::new(0.1, 0.7, 0.0),
+        ),
+        (
+            "a pig carries a baby happy ghast by its scaled vehicle point",
+            plain(EntityType::Pig),
+            0.0,
+            with(EntityType::HappyGhast, |data| data.baby = true),
+            ONE,
+            up(f(0.868_75)) - up(f(-0.5) * f(0.2375)),
+        ),
+        (
+            "a baby piglin has the vehicle point of a baby zombie",
+            plain(EntityType::Pig),
+            0.0,
+            with(EntityType::Piglin, |data| data.baby = true),
+            ONE,
+            up(f(0.868_75)) - up(f(0.1875)),
+        ),
+        (
+            "an adult piglin has its adult vehicle point",
+            plain(EntityType::Pig),
+            0.0,
+            plain(EntityType::Piglin),
+            ONE,
+            up(f(0.868_75)) - up(f(0.7)),
+        ),
+    ]);
+}
+
+#[test]
+fn the_entity_data_changes_the_box_and_the_points() {
+    let stand = plain(EntityType::ArmorStand);
+    check([
+        (
+            "a small armor stand carries at half its height",
+            with(EntityType::ArmorStand, |data| data.baby = true),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(0.9875)),
+        ),
+        (
+            "a marker armor stand carries at its position, also when small",
+            with(EntityType::ArmorStand, |data| {
+                data.baby = true;
+                data.body = BodyData::Marker(true);
+            }),
+            0.0,
+            stand.clone(),
+            ONE,
+            DVec3::ZERO,
+        ),
+        (
+            "an interaction with no size carries one block up",
+            plain(EntityType::Interaction),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(1.0),
+        ),
+        (
+            "an interaction carries at the height of its entry",
+            with(EntityType::Interaction, |data| {
+                data.body = BodyData::Interaction {
+                    width: 1.0,
+                    height: 2.0,
+                };
+            }),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(2.0),
+        ),
+        (
+            "a crouching mannequin carries at the crouching height",
+            with(EntityType::Mannequin, |data| data.pose = Pose::Crouching),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(1.5)),
+        ),
+        (
+            "a swimming mannequin carries at the swimming height",
+            with(EntityType::Mannequin, |data| data.pose = Pose::Swimming),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(0.6)),
+        ),
+        (
+            "a sleeping mannequin carries at the sleeping height",
+            with(EntityType::Mannequin, |data| data.pose = Pose::Sleeping),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(0.2)),
+        ),
+        (
+            "a pufferfish with no puff entry has half its box",
+            plain(EntityType::Pufferfish),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(0.7) * f(0.5)),
+        ),
+        (
+            "a shulker with no data carries at its full height",
+            plain(EntityType::Shulker),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(1.0),
+        ),
+        (
+            "a phantom of the size 4 scales its point",
+            with(EntityType::Phantom, |data| data.body = BodyData::Size(4)),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(0.3375) * f(1.6)),
+        ),
+    ]);
+}
+
+#[test]
+fn the_vehicles_with_their_own_rule_place_each_passenger() {
+    let stand = plain(EntityType::ArmorStand);
+    check([
+        (
+            "a minecart seats a standing mannequin 0.4125 below",
+            plain(EntityType::Minecart),
+            0.0,
+            plain(EntityType::Mannequin),
+            ONE,
+            up(f(0.1875)) - up(0.6),
+        ),
+        (
+            "a boat seats an animal at the front",
+            plain(EntityType::OakBoat),
+            0.0,
+            plain(EntityType::Pig),
+            SeatSlot { index: 0, count: 2 },
+            DVec3::new(0.0, 0.1875, f(0.4)),
+        ),
+        (
+            "a boat seats a second passenger at the back",
+            plain(EntityType::OakBoat),
+            0.0,
+            stand.clone(),
+            SeatSlot { index: 1, count: 2 },
+            DVec3::new(0.0, 0.1875, f(-0.6)),
+        ),
+        (
+            "a horse that does not stand adds no term",
+            plain(EntityType::Horse),
+            0.0,
+            stand.clone(),
+            ONE,
+            up(f(1.443_75)),
+        ),
+        (
+            "a camel that stands with no transition anchors at 2",
+            plain(EntityType::Camel),
+            0.0,
+            stand.clone(),
+            ONE,
+            DVec3::new(0.0, 2.0, f(0.5)),
+        ),
+        (
+            "a spider on a narrower vehicle sits by its own rule",
+            plain(EntityType::Pig),
+            0.0,
+            plain(EntityType::Spider),
+            ONE,
+            up(f(0.868_75)) - up(0.3125),
+        ),
+        (
+            "a minecart seats a villager at its position",
+            plain(EntityType::Minecart),
+            0.0,
+            plain(EntityType::Villager),
+            ONE,
+            DVec3::ZERO,
+        ),
+    ]);
+}
+
+#[test]
+fn a_camel_before_the_first_set_time_starts_the_stand_transition() {
+    let height = 1.43_f32;
+    let gap = height - 0.2_f32;
+    let low = height - gap;
+    let anchor = (2.0 + f64::from(low - height)) as f32;
+    let actual = seat(
+        &plain(EntityType::Camel),
+        0.0,
+        &plain(EntityType::ArmorStand),
+        ONE,
+        0,
+    );
+    assert_eq!(actual, Some(AT + DVec3::new(0.0, f(anchor), f(0.5))));
+}
+
+#[test]
+fn the_stand_value_of_a_horse_lifts_the_seat_one_tick_late() {
+    let mut ticks = BodyTicks::default();
+    let standing = BodyData::HorseFlags(0x20);
+    ticks.advance(&standing);
+    let first = ticks.stand;
+    assert_eq!(
+        ticks.previous_stand, 0.0,
+        "the first tick still seats at u = 0"
+    );
+    ticks.advance(&standing);
+    assert_eq!(ticks.previous_stand, first);
+    assert!(first > 0.0, "a standing horse raises u");
+}

@@ -1,7 +1,8 @@
-use mcrs_minecraft_entity::EntityTypeData;
-use mcrs_minecraft_entity_visual::{SyncedData, UPSIDE_DOWN_NAMES, VariantId};
+use mcrs_minecraft_entity::{EntityTypeData, is_ageable};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_entity_visual::{BodyData, SyncedData, UPSIDE_DOWN_NAMES, VariantId};
 use mcrs_minecraft_item::Text;
-use mcrs_minecraft_protocol_field::entity::{MetaDataValue, MetadataEntry};
+use mcrs_minecraft_protocol_field::entity::{MetaDataValue, MetadataEntry, SnifferState};
 use mcrs_minecraft_protocol_field::entity_data_index::{
     AGE_LOCKED, BABY, CUSTOM_NAME, HEALTH, LIVING_FLAGS, MOB_FLAGS, NAME_VISIBLE, POSE,
     SHARED_FLAGS, SLEEPING_POSITION, TAME_FLAGS, TICKS_FROZEN,
@@ -9,19 +10,31 @@ use mcrs_minecraft_protocol_field::entity_data_index::{
 use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_text::TextContent;
 
+const PIGLIN_BABY: u8 = 17;
+const ARMOR_STAND_SMALL: u8 = 0x01;
+const ARMOR_STAND_MARKER: u8 = 0x10;
+
 pub fn apply_entity_data<'a>(
     synced: &mut SyncedData,
-    data: Option<&EntityTypeData>,
+    kind: EntityType,
     entries: impl IntoIterator<Item = &'a MetadataEntry<'a>>,
 ) {
+    let data = EntityTypeData::of(kind);
     for entry in entries {
-        apply_entry(synced, data, entry);
+        if !apply_body_entry(synced, kind, entry) {
+            apply_entry(synced, kind, data, entry);
+        }
     }
 }
 
-fn apply_entry(synced: &mut SyncedData, data: Option<&EntityTypeData>, entry: &MetadataEntry<'_>) {
+fn apply_entry(
+    synced: &mut SyncedData,
+    kind: EntityType,
+    data: Option<&EntityTypeData>,
+    entry: &MetadataEntry<'_>,
+) {
     let living = data.is_some_and(EntityTypeData::is_living);
-    let ageable = data.is_some_and(EntityTypeData::is_ageable);
+    let ageable = is_ageable(kind);
     let tame = data.is_some_and(EntityTypeData::is_tame);
     let mob = data.is_some_and(|data| data.mob().is_some());
     match (entry.index, &entry.value) {
@@ -41,13 +54,92 @@ fn apply_entry(synced: &mut SyncedData, data: Option<&EntityTypeData>, entry: &M
             synced.sleeping_position = *at;
         }
         (MOB_FLAGS, MetaDataValue::Byte(flags)) if mob => synced.mob_flags = *flags as u8,
-        (BABY, MetaDataValue::Boolean(baby)) if ageable => synced.baby = *baby,
+        (index, MetaDataValue::Boolean(baby)) if baby_index(kind) == Some(index) => {
+            synced.baby = *baby;
+        }
         (AGE_LOCKED, MetaDataValue::Boolean(locked)) if ageable => synced.age_locked = *locked,
         (TAME_FLAGS, MetaDataValue::Byte(flags)) if tame => synced.tame_flags = *flags as u8,
         (_, MetaDataValue::PigVariant(id)) => synced.variant = Some(VariantId::Pig(*id)),
         (_, MetaDataValue::FrogVariant(id)) => synced.variant = Some(VariantId::Frog(*id)),
         _ => {}
     }
+}
+
+fn baby_index(kind: EntityType) -> Option<u8> {
+    use EntityType as T;
+    match kind {
+        T::Frog | T::Parrot | T::Slime | T::MagmaCube | T::CamelHusk | T::ZombieNautilus => None,
+        T::Zombie
+        | T::Husk
+        | T::Drowned
+        | T::Frostbite
+        | T::ZombieVillager
+        | T::ZombifiedPiglin
+        | T::Zoglin => Some(BABY),
+        T::Piglin => Some(PIGLIN_BABY),
+        kind if is_ageable(kind) => Some(BABY),
+        _ => None,
+    }
+}
+
+fn apply_body_entry(synced: &mut SyncedData, kind: EntityType, entry: &MetadataEntry<'_>) -> bool {
+    use EntityType as T;
+    let body = synced.body;
+    let next = match (kind, entry.index, &entry.value) {
+        (T::Phantom, 16, MetaDataValue::VarInt(size))
+        | (T::Slime | T::MagmaCube | T::SulfurCube, 18, MetaDataValue::VarInt(size)) => {
+            BodyData::Size(size.0)
+        }
+        (
+            T::Horse | T::Donkey | T::Mule | T::SkeletonHorse | T::ZombieHorse,
+            18,
+            MetaDataValue::Byte(flags),
+        ) => BodyData::HorseFlags(*flags as u8),
+        (T::Camel | T::CamelHusk, 20, MetaDataValue::VarLong(tick)) => {
+            BodyData::LastPoseTick(tick.0)
+        }
+        (T::Shulker, 16, MetaDataValue::Direction(face)) => match body {
+            BodyData::Shulker { peek, .. } => BodyData::Shulker {
+                attach_face: *face,
+                peek,
+            },
+            _ => return false,
+        },
+        (T::Shulker, 17, MetaDataValue::Byte(peek)) => match body {
+            BodyData::Shulker { attach_face, .. } => BodyData::Shulker {
+                attach_face,
+                peek: *peek as u8,
+            },
+            _ => return false,
+        },
+        (T::PolarBear, 18, MetaDataValue::Boolean(standing)) => BodyData::Standing(*standing),
+        (T::Pufferfish, 17, MetaDataValue::VarInt(state)) => BodyData::PuffState(state.0),
+        (T::Salmon, 17, MetaDataValue::VarInt(size)) => BodyData::SizeType(size.0),
+        (T::Sniffer, 18, MetaDataValue::SnifferState(state)) => {
+            BodyData::Digging(*state == SnifferState::Digging)
+        }
+        (T::ArmorStand, 15, MetaDataValue::Byte(flags)) => {
+            synced.baby = *flags as u8 & ARMOR_STAND_SMALL != 0;
+            BodyData::Marker(*flags as u8 & ARMOR_STAND_MARKER != 0)
+        }
+        (T::Interaction, 8, MetaDataValue::Float(width)) => match body {
+            BodyData::Interaction { height, .. } => BodyData::Interaction {
+                width: *width,
+                height,
+            },
+            _ => return false,
+        },
+        (T::Interaction, 9, MetaDataValue::Float(height)) => match body {
+            BodyData::Interaction { width, .. } => BodyData::Interaction {
+                width,
+                height: *height,
+            },
+            _ => return false,
+        },
+        _ => return false,
+    };
+    synced.body = next;
+    true
 }
 
 fn is_upside_down_name(name: &Text<Named>) -> bool {
@@ -68,7 +160,7 @@ fn push_plain(text: &Text<Named>, plain: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+    use mcrs_minecraft_core::Direction;
     use mcrs_minecraft_protocol::VarInt;
     use mcrs_minecraft_resource_id::Id;
 
@@ -78,12 +170,11 @@ mod tests {
 
     #[test]
     fn a_pig_reads_the_living_and_ageable_indices_and_its_variant() {
-        let type_data = EntityTypeData::of(EntityType::Pig);
         let mut data = SyncedData::default();
         let variant = Id::checked(2, 4).unwrap();
         apply_entity_data(
             &mut data,
-            type_data,
+            EntityType::Pig,
             &[
                 entry(0, MetaDataValue::Byte(0x21)),
                 entry(9, MetaDataValue::Float(0.0)),
@@ -92,7 +183,7 @@ mod tests {
                 entry(7, MetaDataValue::VarInt(VarInt(140))),
             ],
         );
-        assert!(data.is_on_fire(type_data));
+        assert!(data.is_on_fire(EntityTypeData::of(EntityType::Pig)));
         assert!(data.is_invisible());
         assert!(data.is_dying());
         assert!(data.baby);
@@ -102,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_plain_text_of_the_custom_name_turns_an_entity_upside_down() {
-        let type_data = EntityTypeData::of(EntityType::Pig);
+        let type_data = EntityType::Pig;
         let mut data = SyncedData::default();
         let name = |text: Text<Named>| entry(2, MetaDataValue::OptionalText(Some(text)));
         apply_entity_data(&mut data, type_data, &[name(Text::text("Dinner") + "bone")]);
@@ -126,17 +217,13 @@ mod tests {
         let sitting = MetaDataValue::Byte(0x01);
         for (kind, expected) in [(EntityType::Cat, true), (EntityType::Pig, false)] {
             let mut data = SyncedData::default();
-            apply_entity_data(
-                &mut data,
-                EntityTypeData::of(kind),
-                &[entry(18, sitting.clone())],
-            );
+            apply_entity_data(&mut data, kind, &[entry(18, sitting.clone())]);
             assert_eq!(data.is_sitting(), expected, "{kind:?}");
         }
         let mut pig = SyncedData::default();
         apply_entity_data(
             &mut pig,
-            EntityTypeData::of(EntityType::Pig),
+            EntityType::Pig,
             &[entry(18, MetaDataValue::VarInt(VarInt(1)))],
         );
         assert_eq!(pig.tame_flags, 0);
@@ -144,13 +231,81 @@ mod tests {
 
     #[test]
     fn an_index_of_another_type_is_ignored() {
-        let type_data = EntityTypeData::of(EntityType::Player);
         let mut data = SyncedData::default();
         apply_entity_data(
             &mut data,
-            type_data,
+            EntityType::Player,
             &[entry(16, MetaDataValue::Boolean(true))],
         );
         assert!(!data.baby, "a player has no baby flag at index 16");
+    }
+
+    #[test]
+    fn the_baby_flag_and_the_box_entries_follow_the_type() {
+        let added = |kind| SyncedData {
+            body: BodyData::initial(kind),
+            ..SyncedData::default()
+        };
+        let baby = |kind| SyncedData {
+            baby: true,
+            ..added(kind)
+        };
+        let cases = [
+            (
+                EntityType::Piglin,
+                entry(17, MetaDataValue::Boolean(true)),
+                baby(EntityType::Piglin),
+            ),
+            (
+                EntityType::Piglin,
+                entry(16, MetaDataValue::Boolean(true)),
+                added(EntityType::Piglin),
+            ),
+            (
+                EntityType::Zombie,
+                entry(16, MetaDataValue::Boolean(true)),
+                baby(EntityType::Zombie),
+            ),
+            (
+                EntityType::Frog,
+                entry(16, MetaDataValue::Boolean(true)),
+                added(EntityType::Frog),
+            ),
+            (
+                EntityType::ArmorStand,
+                entry(15, MetaDataValue::Byte(0x11)),
+                SyncedData {
+                    body: BodyData::Marker(true),
+                    ..baby(EntityType::ArmorStand)
+                },
+            ),
+            (
+                EntityType::Interaction,
+                entry(9, MetaDataValue::Float(3.0)),
+                SyncedData {
+                    body: BodyData::Interaction {
+                        width: 1.0,
+                        height: 3.0,
+                    },
+                    ..added(EntityType::Interaction)
+                },
+            ),
+            (
+                EntityType::Shulker,
+                entry(17, MetaDataValue::Byte(30)),
+                SyncedData {
+                    body: BodyData::Shulker {
+                        attach_face: Direction::Down,
+                        peek: 30,
+                    },
+                    ..added(EntityType::Shulker)
+                },
+            ),
+        ];
+        for (kind, sent, expected) in cases {
+            let mut data = added(kind);
+            apply_entity_data(&mut data, kind, &[sent]);
+            assert_eq!(data, expected, "{kind:?}");
+        }
     }
 }

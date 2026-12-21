@@ -1,3 +1,4 @@
+use crate::ageable::is_ageable;
 use crate::client_motion::{ClientMotion, PreciseSync};
 use crate::entity_size::EntitySize;
 use crate::life::{Life, MobData};
@@ -49,13 +50,7 @@ const fn sized(entity_type: EntityType) -> EntityTypeData {
     }
 }
 
-const ANIMAL: Life = Life::Mob(MobData {
-    ageable: true,
-    ..MobData::DEFAULT
-});
-
 const TAME_ANIMAL: Life = Life::Mob(MobData {
-    ageable: true,
     tame: true,
     ..MobData::DEFAULT
 });
@@ -65,26 +60,22 @@ impl EntityTypeData {
 
     pub const PIG: Self = Self {
         baby_scale: Some(0.5),
-        life: ANIMAL,
         variant_indices: VariantIndices::PIG,
         ..sized(EntityType::Pig)
     };
 
     pub const COW: Self = Self {
         baby_scale: Some(0.5),
-        life: ANIMAL,
         variant_indices: VariantIndices::COW,
         ..sized(EntityType::Cow)
     };
 
     pub const SHEEP: Self = Self {
         baby_scale: Some(0.5),
-        life: ANIMAL,
         ..sized(EntityType::Sheep)
     };
 
     pub const CHICKEN: Self = Self {
-        life: ANIMAL,
         variant_indices: VariantIndices::CHICKEN,
         ..sized(EntityType::Chicken)
     };
@@ -112,7 +103,6 @@ impl EntityTypeData {
         walk_target_factor: 25.0,
         life: Life::Mob(MobData {
             head_yaw_limit: 5.0,
-            ageable: true,
             ..MobData::DEFAULT
         }),
         ..sized(EntityType::Frog)
@@ -213,7 +203,7 @@ impl EntityTypeData {
 
     #[must_use]
     pub const fn is_ageable(&self) -> bool {
-        matches!(self.life, Life::Mob(MobData { ageable: true, .. }))
+        is_ageable(self.entity_type)
     }
 
     #[must_use]

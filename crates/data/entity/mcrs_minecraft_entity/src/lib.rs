@@ -1,3 +1,4 @@
+mod ageable;
 mod attribute_base_table;
 mod client_motion;
 pub mod damage_type;
@@ -11,6 +12,7 @@ mod sprint_modifier;
 pub mod variant;
 pub mod villager;
 
+pub use ageable::is_ageable;
 pub use attribute_base_table::attribute_bases;
 pub use client_motion::{ClientMotion, PreciseSync};
 pub use entity_size::EntitySize;

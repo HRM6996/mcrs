@@ -298,13 +298,13 @@ fn a_passenger_ticks_after_its_vehicle_and_takes_its_seat() {
             name: "a pig",
             vehicle: EntityType::Pig,
             yaw: 0.0,
-            expected: DVec3::new(20.5, 64.86875, 30.5),
+            expected: DVec3::new(20.5, 64.0 + f64::from(0.868_75_f32), 30.5),
         },
         Case {
             name: "a cow",
             vehicle: EntityType::Cow,
             yaw: 0.0,
-            expected: DVec3::new(20.5, 65.36875, 30.5),
+            expected: DVec3::new(20.5, 64.0 + f64::from(1.368_75_f32), 30.5),
         },
         Case {
             name: "a chicken turned a quarter",

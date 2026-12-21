@@ -2,10 +2,13 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_entity::{Passengers, Riding, Rotation, Transform, Velocity};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData, seat_position};
+use mcrs_minecraft_entity_visual::{
+    BodyTicks, ClientEntity, Living, Motion, Seat, SeatBody, SeatSlot, SyncedData,
+};
 use mcrs_minecraft_motion_state::OrientationState;
 use mcrs_minecraft_player_motion_state::{Relative, Teleport, apply_teleport};
 use mcrs_minecraft_pose::Pose;
@@ -160,14 +163,58 @@ pub(crate) fn stop_local_passenger(
 }
 
 pub(crate) fn seat_local_player(
-    player: Single<(&Riding, &mut LocalMotion, &mut Transform), With<LocalPlayer>>,
-    vehicles: Query<(&ClientEntity, &SyncedData, &Motion)>,
+    player: Single<
+        (
+            Entity,
+            &Riding,
+            &SyncedData,
+            &mut LocalMotion,
+            &mut Transform,
+        ),
+        With<LocalPlayer>,
+    >,
+    vehicles: Query<(
+        &ClientEntity,
+        &SyncedData,
+        &BodyTicks,
+        Option<&Living>,
+        &Motion,
+        &Passengers,
+    )>,
+    game_time: Option<Res<GameTime>>,
 ) {
-    let (riding, mut motion, mut transform) = player.into_inner();
-    let Ok((vehicle, data, vehicle_motion)) = vehicles.get(riding.0) else {
+    let (id, riding, data, mut motion, mut transform) = player.into_inner();
+    let Ok((vehicle, vehicle_data, ticks, living, vehicle_motion, passengers)) =
+        vehicles.get(riding.0)
+    else {
         return;
     };
-    let seat = seat_position(vehicle.kind, data.baby, &vehicle_motion.current);
+    let Some(index) = passengers.iter().position(|passenger| passenger == id) else {
+        return;
+    };
+    let seat = Seat::of(
+        SeatBody {
+            kind: vehicle.kind,
+            data: vehicle_data,
+            ticks: *ticks,
+            walk: living.map(|living| &living.walk),
+        },
+        &vehicle_motion.current,
+        game_time.map_or(0, |time| time.0),
+    );
+    let slot = SeatSlot {
+        index,
+        count: passengers.len(),
+    };
+    let rider = SeatBody {
+        kind: EntityType::Player,
+        data,
+        ticks: BodyTicks::default(),
+        walk: None,
+    };
+    let Some(seat) = seat.position(rider, slot) else {
+        return;
+    };
     if motion.0.body.position != seat {
         motion.0.body.position = seat;
     }

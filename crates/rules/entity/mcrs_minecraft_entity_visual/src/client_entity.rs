@@ -8,7 +8,7 @@ use crate::synced_data::SyncedData;
 #[cfg_attr(
     feature = "bevy",
     derive(bevy_ecs::component::Component),
-    require(crate::tick_run::TickRun)
+    require(crate::tick_run::TickRun, crate::seat::BodyTicks)
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientEntity {

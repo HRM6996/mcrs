@@ -1,5 +1,7 @@
+use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_data_key::registry_keys::{FrogVariant, PigVariant};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_pose::Pose;
 use mcrs_minecraft_registries::Named;
 use mcrs_minecraft_resource_id::Id;
@@ -37,6 +39,58 @@ impl VariantId {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum BodyData {
+    #[default]
+    None,
+    Size(i32),
+    HorseFlags(u8),
+    LastPoseTick(i64),
+    Shulker {
+        attach_face: Direction,
+        peek: u8,
+    },
+    Standing(bool),
+    PuffState(i32),
+    SizeType(i32),
+    Digging(bool),
+    Marker(bool),
+    Interaction {
+        width: f32,
+        height: f32,
+    },
+}
+
+impl BodyData {
+    #[must_use]
+    pub const fn initial(kind: EntityType) -> Self {
+        match kind {
+            EntityType::Phantom => Self::Size(0),
+            EntityType::Slime | EntityType::MagmaCube | EntityType::SulfurCube => Self::Size(1),
+            EntityType::Horse
+            | EntityType::Donkey
+            | EntityType::Mule
+            | EntityType::SkeletonHorse
+            | EntityType::ZombieHorse => Self::HorseFlags(0),
+            EntityType::Camel | EntityType::CamelHusk => Self::LastPoseTick(0),
+            EntityType::Shulker => Self::Shulker {
+                attach_face: Direction::Down,
+                peek: 0,
+            },
+            EntityType::PolarBear => Self::Standing(false),
+            EntityType::Pufferfish => Self::PuffState(0),
+            EntityType::Salmon => Self::SizeType(1),
+            EntityType::Sniffer => Self::Digging(false),
+            EntityType::ArmorStand => Self::Marker(false),
+            EntityType::Interaction => Self::Interaction {
+                width: 1.0,
+                height: 1.0,
+            },
+            _ => Self::None,
+        }
+    }
+}
+
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SyncedData {
@@ -55,6 +109,7 @@ pub struct SyncedData {
     pub tame_flags: u8,
     pub variant: Option<VariantId>,
     pub scale: f64,
+    pub body: BodyData,
 }
 
 impl Default for SyncedData {
@@ -75,6 +130,7 @@ impl Default for SyncedData {
             tame_flags: 0,
             variant: None,
             scale: 1.0,
+            body: BodyData::None,
         }
     }
 }

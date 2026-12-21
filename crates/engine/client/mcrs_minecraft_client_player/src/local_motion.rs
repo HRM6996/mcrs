@@ -5,7 +5,7 @@ use mcrs_minecraft_attribute_key::{AttributeModifier, HomeSlot, Modifier, fold};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_entity::{EntityTypeData, SPRINT_MODIFIER};
+use mcrs_minecraft_entity::SPRINT_MODIFIER;
 use mcrs_minecraft_entity_attribute::{AttributeInstances, Instance, InstanceModifier};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -52,11 +52,7 @@ pub(crate) fn on_set_entity_data(
     let Ok((motion, mut synced)) = player.single_mut() else {
         return;
     };
-    apply_entity_data(
-        &mut synced,
-        EntityTypeData::of(EntityType::Player),
-        &packet.metadata.0,
-    );
+    apply_entity_data(&mut synced, EntityType::Player, &packet.metadata.0);
     let sends_pose = packet
         .metadata
         .0
