@@ -1,7 +1,3 @@
-use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-
-use crate::entity_size_table::ENTITY_SIZES;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EntitySize {
     pub width: f32,
@@ -18,14 +14,6 @@ impl EntitySize {
             width,
             height,
             eye_height,
-        }
-    }
-
-    #[must_use]
-    pub const fn of(entity_type: EntityType) -> Self {
-        match ENTITY_SIZES.split_at_checked(entity_type.id().number() as usize) {
-            Some((_, [size, ..])) => *size,
-            _ => Self::ZERO,
         }
     }
 }

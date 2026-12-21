@@ -44,7 +44,17 @@ fn generate(text: &str) -> Result<String, UpdateError> {
          \n\
          use crate::entity_size::EntitySize;\n\
          \n\
-         pub(crate) const ENTITY_SIZES: [EntitySize; EntityType::ALL.len()] = [\n",
+         impl EntitySize {\n\
+         \x20   #[must_use]\n\
+         \x20   pub const fn of(entity_type: EntityType) -> Self {\n\
+         \x20       match ENTITY_SIZES.split_at_checked(entity_type.id().number() as usize) {\n\
+         \x20           Some((_, [size, ..])) => *size,\n\
+         \x20           _ => Self::ZERO,\n\
+         \x20       }\n\
+         \x20   }\n\
+         }\n\
+         \n\
+         const ENTITY_SIZES: [EntitySize; EntityType::ALL.len()] = [\n",
     );
     for kind in EntityType::ALL {
         let id = kind.as_static_str();

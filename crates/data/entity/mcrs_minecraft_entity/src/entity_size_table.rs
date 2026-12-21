@@ -3,7 +3,17 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 
 use crate::entity_size::EntitySize;
 
-pub(crate) const ENTITY_SIZES: [EntitySize; EntityType::ALL.len()] = [
+impl EntitySize {
+    #[must_use]
+    pub const fn of(entity_type: EntityType) -> Self {
+        match ENTITY_SIZES.split_at_checked(entity_type.id().number() as usize) {
+            Some((_, [size, ..])) => *size,
+            _ => Self::ZERO,
+        }
+    }
+}
+
+const ENTITY_SIZES: [EntitySize; EntityType::ALL.len()] = [
     EntitySize::new(1.375, 0.5625, 0.5625),
     EntitySize::new(1.375, 0.5625, 0.5625),
     EntitySize::new(0.35, 0.6, 0.36),

@@ -6,7 +6,6 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::LogLevel;
 use bevy_ecs::schedule::ScheduleBuildSettings;
-use bevy_ecs::system::ResMut;
 use bevy_ecs::system::SystemState;
 use bevy_tasks::ComputeTaskPool;
 use bevy_tasks::TaskPool;
@@ -17,7 +16,7 @@ use mcrs_minecraft_chunk::ChunkBlocks;
 use mcrs_minecraft_collision_query::Tables;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
-use mcrs_minecraft_engine_bus::GameTime;
+use mcrs_minecraft_engine_bus::{GameTime, count_game_tick};
 use mcrs_minecraft_engine_damage::{
     Dying, HitTarget, InitialHealth, PendingHits, spawn_health, type_max_health,
 };
@@ -392,11 +391,6 @@ enum SpreadInput {
     Decayed,
 }
 
-fn advance_game_time(mut time: ResMut<GameTime>) {
-    let next = GameTime(time.0.saturating_add(1));
-    time.set_if_neq(next);
-}
-
 impl TestScene {
     pub fn spread(half: i32, mobs: u32, seed: u64) -> Result<Self, BodyStartError> {
         Self::spread_with(half, mobs, seed, SpreadInput::HalfSteered)
@@ -549,7 +543,7 @@ impl TestScene {
             .insert_resource(GameTime(0))
             .add_systems(
                 FixedUpdate,
-                advance_game_time
+                count_game_tick
                     .after(TickSet::DomainInput)
                     .before(TickSet::ClientInput)
                     .before(MobAiSet)

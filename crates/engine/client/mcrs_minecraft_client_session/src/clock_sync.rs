@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_engine_bus::GameTime;
+use mcrs_minecraft_engine_bus::{GameTime, count_game_tick};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_registries::WorldClockSystems;
 use mcrs_minecraft_environment::WorldClocks;
@@ -20,11 +20,6 @@ pub(crate) fn add_systems(app: &mut App) {
 
 pub(crate) fn reset_game_time(mut commands: Commands) {
     commands.remove_resource::<GameTime>();
-}
-
-fn count_game_tick(mut time: ResMut<GameTime>) {
-    let next = GameTime(time.0.saturating_add(1));
-    time.set_if_neq(next);
 }
 
 fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
