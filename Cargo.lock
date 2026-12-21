@@ -6745,6 +6745,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "glam",
+ "mcrs_minecraft_engine_entity",
  "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_entity_visual",
  "mcrs_minecraft_motion_state",

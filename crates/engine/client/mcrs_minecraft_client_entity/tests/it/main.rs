@@ -14,6 +14,7 @@ use mcrs_minecraft_client_entity::{ClientEntityPlugin, NetworkEntities};
 use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_client_session_fixtures::receive;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_entity_visual::TickRun;
 use mcrs_minecraft_entity_visual_frame::{RenderInputs, RenderInputsQuery};
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::{Encode, Packet, VarInt};
@@ -73,6 +74,15 @@ impl Client {
 
     pub fn ticking(&self) -> ServerTicking {
         *self.app.world().resource::<ServerTicking>()
+    }
+
+    pub fn tick_run(&self, network_id: i32) -> TickRun {
+        let entity = self.entity(network_id).expect("the entity was added");
+        *self
+            .app
+            .world()
+            .get::<TickRun>(entity)
+            .expect("a client entity has its tick run")
     }
 
     pub fn entity(&self, network_id: i32) -> Option<Entity> {

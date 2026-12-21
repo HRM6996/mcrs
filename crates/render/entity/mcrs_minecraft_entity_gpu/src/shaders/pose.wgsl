@@ -110,12 +110,12 @@ fn pose(@builtin(global_invocation_id) id: vec3<u32>) {
     let slot = entry.x;
     let state = states[slot];
     let current = ticks[current_tick(slot)];
-    let interpolates = tick_of_record[slot] == frame.tick;
+    let interpolates = tick_of_record[slot] == u32(i32(frame.tick) - state.clock_offset);
     var previous = current;
     if (interpolates) {
         previous = ticks[previous_tick(slot)];
     }
-    let pt = frame.partial_tick;
+    let pt = select(frame.partial_tick, 1.0, (state.flags & STATE_STOPPED) != 0u);
 
     let age = f32(i32(frame.tick) - state.clock_offset);
     let whole_age = i32(frame.tick) - state.clock_offset;

@@ -44,7 +44,6 @@ impl Plugin for ClientEntityPlugin {
             .add_plugins(EntityTickPlugin::<ColumnStore>::default())
             .configure_sets(FixedUpdate, MotionPass.after(ClientEntityTick))
             .configure_sets(FixedUpdate, MotionSteps.in_set(WorldTicks))
-            .configure_sets(FixedUpdate, ClientEntityTick.in_set(WorldTicks))
             .add_systems(
                 FixedUpdate,
                 (

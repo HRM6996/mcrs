@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_entity_animation::{EntityAnimation, EntityQuery};
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, SyncedData,
+    ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, SyncedData, TickRun,
 };
 use mcrs_minecraft_entity_visual_frame::{EntityLight, RenderInputs, RenderInputsQuery};
 use mcrs_minecraft_item_equipment::EquipmentSlot;
@@ -11,7 +11,6 @@ use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_motion_state::Age;
 use mcrs_minecraft_render_controller::{RenderQuery, TextureChoice};
-use mcrs_minecraft_server_ticking::ServerTicking;
 use mcrs_molang::{Value, string_hash};
 use mcrs_molang_vm::ScalarVm;
 
@@ -22,7 +21,7 @@ use crate::player_skin::{PlayerModel, SkinSlot, skin_entry};
 use crate::slot_upload::{Freshness, SlotArena};
 use mcrs_minecraft_entity_library::{
     CULL_FULL_RIG_ONLY, CULL_VALID, CullRecord, FrameQueries, MAX_LAYERS, STATE_BABY, STATE_DYING,
-    STATE_HIDDEN_SHIFT, TickRecord, VariantEntry, f16_up, input_record, pose_name,
+    STATE_HIDDEN_SHIFT, STATE_STOPPED, TickRecord, VariantEntry, f16_up, input_record, pose_name,
 };
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,14 +58,8 @@ pub(crate) fn advance_clock(mut clock: ResMut<EntityClock>) {
     clock.tick = clock.tick.wrapping_add(1);
 }
 
-pub(crate) fn frame_clock(
-    time: Res<Time<Fixed>>,
-    ticking: Option<Res<ServerTicking>>,
-    mut clock: ResMut<EntityClock>,
-) {
-    let overstep = time.overstep_fraction();
-    let partial = ticking.map_or(overstep, |ticking| ticking.partial_tick(overstep));
-    let partial = partial.clamp(0.0, 1.0);
+pub(crate) fn frame_clock(time: Res<Time<Fixed>>, mut clock: ResMut<EntityClock>) {
+    let partial = time.overstep_fraction().clamp(0.0, 1.0);
     if clock.partial_tick != partial {
         clock.partial_tick = partial;
     }
@@ -159,8 +152,10 @@ pub(crate) fn write_ticks(
             Option<&EntityLight>,
             Option<&EntityViews>,
             Has<FramePosed>,
+            &TickRun,
         ),
         Or<(
+            Changed<TickRun>,
             Changed<Motion>,
             Changed<Living>,
             Changed<Age>,
@@ -174,7 +169,7 @@ pub(crate) fn write_ticks(
     let Some(assets) = assets else {
         return;
     };
-    for (slot, client, motion, age, living, data, light, views, posed) in &entities {
+    for (slot, client, motion, age, living, data, light, views, posed, run) in &entities {
         let position = motion.current.position;
         let block = position.floor();
         let fraction = ((position - block) * 65536.0)
@@ -198,7 +193,7 @@ pub(crate) fn write_ticks(
         let fresh = slot.is_added();
         arena.write_tick(
             slot.slot,
-            clock.tick,
+            age.get(),
             record,
             if fresh || posed {
                 Freshness::Fresh
@@ -243,6 +238,10 @@ pub(crate) fn write_ticks(
             _ if fresh => NEVER_HURT,
             _ => state.hurt_start,
         };
+        match run {
+            TickRun::Ticks => state.flags &= !STATE_STOPPED,
+            TickRun::Stopped => state.flags |= STATE_STOPPED,
+        }
         if death_time > 0 {
             state.flags |= STATE_DYING;
             state.death_start = (age_now - death_time as i32) as f32;
@@ -453,13 +452,14 @@ pub(crate) fn write_inputs(
         &EntitySlot,
         &mut CpuAnimation,
         Option<&RecordedClips>,
+        &TickRun,
         RenderInputsQuery,
     )>,
 ) {
     let Some(assets) = assets else {
         return;
     };
-    for (slot, mut animation, recorded, inputs) in &mut entities {
+    for (slot, mut animation, recorded, run, inputs) in &mut entities {
         let (Some(entity), Some(Ok(program))) = (
             assets.pack.entities.get(usize::from(slot.definition)),
             assets
@@ -471,7 +471,7 @@ pub(crate) fn write_inputs(
             continue;
         };
         let inputs = RenderInputs::from(inputs);
-        let frame = inputs.frame(clock.partial_tick);
+        let frame = inputs.frame(run.partial_tick(clock.partial_tick));
         let variant = assets
             .variant(inputs.entity.kind, inputs.data.variant)
             .map(|variant| variant.entry(frame.baby));

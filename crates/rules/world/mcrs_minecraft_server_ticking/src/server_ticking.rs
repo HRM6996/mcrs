@@ -44,13 +44,4 @@ impl ServerTicking {
             1.0
         }
     }
-
-    #[must_use]
-    pub fn partial_tick(&self, overstep_fraction: f32) -> f32 {
-        if self.runs_normally {
-            overstep_fraction
-        } else {
-            1.0
-        }
-    }
 }

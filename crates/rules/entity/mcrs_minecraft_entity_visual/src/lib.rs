@@ -10,6 +10,7 @@ mod placement;
 mod player_pose_ticks;
 mod synced_data;
 mod tick;
+mod tick_run;
 pub mod walk;
 
 pub use body_turn::*;
@@ -24,3 +25,4 @@ pub use placement::*;
 pub use player_pose_ticks::*;
 pub use synced_data::*;
 pub use tick::{ClientEntityTick, tick_entity};
+pub use tick_run::TickRun;

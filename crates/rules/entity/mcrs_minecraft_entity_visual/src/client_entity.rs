@@ -5,7 +5,11 @@ use uuid::Uuid;
 
 use crate::synced_data::SyncedData;
 
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
+#[cfg_attr(
+    feature = "bevy",
+    derive(bevy_ecs::component::Component),
+    require(crate::tick_run::TickRun)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientEntity {
     pub network_id: i32,

@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_engine_entity_visual"
-description = "The Bevy side of the entity state that a viewer draws: the tick plugin and its systems, the ticking area, the host entity and the camera mode"
+description = "The Bevy side of the entity state that a viewer draws: the tick plugin and its systems, which stop the entities that no player rides while the world does not run (without the world tick plugin of a client, the world always runs), the ticking area, the host entity and the camera mode"
 version.workspace = true
 edition.workspace = true
 
@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 bevy_app.workspace = true
 bevy_ecs.workspace = true
+mcrs_minecraft_engine_entity.workspace = true
 glam = { workspace = true, features = ["std"] }
 mcrs_minecraft_entity_type_key.workspace = true
 mcrs_minecraft_entity_visual = { workspace = true, features = ["bevy"] }

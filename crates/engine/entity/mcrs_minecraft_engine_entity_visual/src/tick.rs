@@ -1,7 +1,10 @@
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use glam::DVec3;
+use mcrs_minecraft_engine_entity::{Passengers, Player};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Living, Motion, PlayerPoseTicks, SyncedData, tick_entity,
+    ClientEntity, Living, Motion, PlayerPoseTicks, SyncedData, TickRun, tick_entity,
 };
 use mcrs_minecraft_motion_state::Age;
 use mcrs_minecraft_server_ticking::ServerTicking;
@@ -21,17 +24,27 @@ pub fn in_ticking_area<A: TickingArea>(area: Option<&A>, position: DVec3) -> boo
 pub(crate) fn tick_entities<A: TickingArea>(
     area: Option<Res<A>>,
     ticking: Res<ServerTicking>,
+    riders: Riders,
     mut entities: Populated<(
+        Entity,
         &ClientEntity,
         &mut Motion,
         &mut Age,
         Option<&mut Living>,
         &SyncedData,
         Option<&mut PlayerPoseTicks>,
+        &mut TickRun,
     )>,
 ) {
-    for (entity, mut motion, mut age, living, data, pose_ticks) in &mut entities {
-        if !in_ticking_area(area.as_deref(), motion.current.position) {
+    for (id, entity, mut motion, mut age, living, data, pose_ticks, mut run) in &mut entities {
+        let ticks =
+            ticking.runs() || entity.kind == EntityType::Player || riders.carry_a_player(id);
+        run.set_if_neq(if ticks {
+            TickRun::Ticks
+        } else {
+            TickRun::Stopped
+        });
+        if !ticks || !in_ticking_area(area.as_deref(), motion.current.position) {
             continue;
         }
         tick_entity(
@@ -47,5 +60,23 @@ pub(crate) fn tick_entities<A: TickingArea>(
         {
             pose_ticks.advance(data);
         }
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct Riders<'w, 's> {
+    passengers: Query<'w, 's, &'static Passengers>,
+    kinds: Query<'w, 's, (Option<&'static ClientEntity>, Has<Player>)>,
+}
+
+impl Riders<'_, '_> {
+    fn carry_a_player(&self, vehicle: Entity) -> bool {
+        self.passengers.get(vehicle).is_ok_and(|passengers| {
+            passengers.iter().any(|passenger| {
+                self.kinds.get(passenger).is_ok_and(|(client, player)| {
+                    player || client.is_some_and(|client| client.kind == EntityType::Player)
+                }) || self.carry_a_player(passenger)
+            })
+        })
     }
 }

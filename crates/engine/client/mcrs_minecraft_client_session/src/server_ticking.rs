@@ -5,7 +5,7 @@ use mcrs_minecraft_engine_registries::WorldClockSystems;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundTickingState, ClientboundTickingStep,
 };
-use mcrs_minecraft_server_ticking::{ServerTicking, WorldTicks, world_runs};
+use mcrs_minecraft_server_ticking::{ServerTicking, WorldTickDecision, WorldTicks, world_runs};
 
 use crate::registries::SessionSet;
 use crate::session::session_boundary;
@@ -24,6 +24,7 @@ fn add_systems(app: &mut App) {
         .configure_sets(
             FixedUpdate,
             (
+                WorldTickDecision.before(WorldTicks),
                 WorldTicks.run_if(world_runs),
                 WorldClockSystems.in_set(WorldTicks),
             ),
@@ -31,7 +32,7 @@ fn add_systems(app: &mut App) {
         .add_systems(
             FixedUpdate,
             decide_world_tick
-                .before(WorldTicks)
+                .in_set(WorldTickDecision)
                 .run_if(decision_pending),
         )
         .add_systems(
