@@ -41,7 +41,10 @@ fn sorted_insert_places_the_item_and_settles_an_equal_key_as_asked() {
         (
             (5, 'z'),
             OnEqual::Keep,
-            Inserted::Kept((5, 'z')),
+            Inserted::Kept {
+                item: (5, 'z'),
+                at: 1,
+            },
             &[(2, 'a'), (5, 'b'), (5, 'c'), (8, 'd')],
         ),
         (

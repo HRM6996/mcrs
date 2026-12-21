@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
-use mcrs_minecraft_numeric::{OnEqual, SortKey, SortValue, SortedVec};
+use mcrs_minecraft_numeric::{Inserted, OnEqual, SortKey, SortValue, SortedVec};
 
 use crate::effect::{Effect, EffectLevel, Fate};
 use crate::effect_change::{EffectChange, EffectOutcome};
@@ -58,19 +58,24 @@ impl ActiveEffects {
         if !admits(effect.kind) {
             return EffectOutcome::Unchanged;
         }
-        let Ok(index) = self.position(effect.kind) else {
-            changes.push(EffectChange::Added(effect.snapshot()));
-            self.effects.insert(effect, OnEqual::Keep);
-            return EffectOutcome::Changed;
-        };
-        let Some(existing) = self.effects.value_mut(index) else {
-            return EffectOutcome::Unchanged;
-        };
-        let outcome = existing.merge(&effect.level);
-        if outcome == EffectOutcome::Changed {
-            changes.push(EffectChange::Updated(existing.snapshot(effect.kind)));
+        let added = EffectChange::Added(effect.snapshot());
+        let kind = effect.kind;
+        match self.effects.insert(effect, OnEqual::Keep) {
+            Inserted::Kept { item, at } => {
+                let Some(existing) = self.effects.value_mut(at) else {
+                    return EffectOutcome::Unchanged;
+                };
+                let outcome = existing.merge(&item.level);
+                if outcome == EffectOutcome::Changed {
+                    changes.push(EffectChange::Updated(existing.snapshot(kind)));
+                }
+                outcome
+            }
+            Inserted::Added | Inserted::Replaced(_) => {
+                changes.push(added);
+                EffectOutcome::Changed
+            }
         }
-        outcome
     }
 
     pub fn tick(&mut self, changes: &mut Vec<EffectChange>) {
