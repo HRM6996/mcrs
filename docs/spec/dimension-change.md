@@ -258,9 +258,9 @@ ends at `0.5 64 0.5`.
 | 8 | `ticking_state` | the tick rate and the frozen flag of the server (`command-tick.md`, CMD-TICK-013) |
 | 9 | `ticking_step` | the frozen ticks that remain |
 
-- **Rain case:** the target dimension is a weather dimension (`command-weather.md`, section 0),
-  and its rain strength is more than 0.2. The rain flag of the weather state does not decide the
-  rain case. Thus a dimension that is not a weather dimension never gets steps 4 to 6.
+- **Rain case:** it rains in the target dimension (`command-weather.md`, section 0). The rain flag
+  of the weather state does not decide the rain case. Thus a dimension that is not a weather
+  dimension never gets steps 4 to 6.
 - **Values:** the rain strength and the thunder strength are the values of the target dimension
   at the time of the send (`command-weather.md`, CMD-W-003). While a strength moves, the value
   can be between 0 and 1. In the rain case with the thunder strength 0, step 6 carries 0.
