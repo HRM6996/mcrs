@@ -348,7 +348,7 @@ impl FeatureProgram {
     }
 
     #[must_use]
-    pub fn support(&self) -> &BlockSupport {
+    pub(crate) fn support(&self) -> &BlockSupport {
         &self.support
     }
 }

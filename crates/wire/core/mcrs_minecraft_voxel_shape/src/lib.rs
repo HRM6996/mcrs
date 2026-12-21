@@ -9,6 +9,6 @@ mod shape_registry;
 mod voxel_shape;
 
 pub use aabb::Aabb;
-pub use face_mask::{FACE_MASK_EMPTY, FACE_MASK_FULL, FACE_RESOLUTION, FaceMask};
+pub use face_mask::{FACE_RESOLUTION, FaceMask};
 pub use shape_registry::ShapeRegistry;
 pub use voxel_shape::{ShapeRepr, VoxelShape};

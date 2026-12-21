@@ -608,15 +608,6 @@ impl<'a> Resolver<'a> {
         self.mask(StateQuery::Blocks(&block_tag(tag)))
     }
 
-    pub fn fluid_tag_mask(
-        &self,
-        tag: TagKey<'static, Fluid>,
-        state: &StatePropertiesPredicate,
-    ) -> Compiled<StateMask> {
-        let set = KeySet::Tag(tag.into());
-        self.mask(StateQuery::Fluids(&set, state))
-    }
-
     pub fn default_state_of(&self, block: Id<Block>) -> VoxelId {
         VoxelId::from(self.blocks.default_state_of(block).number())
     }

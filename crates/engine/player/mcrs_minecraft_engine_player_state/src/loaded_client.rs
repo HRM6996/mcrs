@@ -14,7 +14,7 @@ use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct LoadedClientTickSet;
+pub(crate) struct LoadedClientTickSet;
 
 pub struct LoadedClientPlugin;
 
