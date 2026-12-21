@@ -7,7 +7,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetTime;
 
 use mcrs_minecraft_engine_bus::{
     EditClock, GameTime, OutboundPlayerPacket, PacketPayload, PacketTarget, clock_update,
-    set_time_payload, to_target,
+    count_game_tick, set_time_payload, to_target,
 };
 
 pub struct WorldClockHostPlugin;
@@ -18,7 +18,7 @@ impl Plugin for WorldClockHostPlugin {
             .init_resource::<AdvanceTime>();
         app.add_systems(
             FixedUpdate,
-            advance_game_time
+            count_game_tick
                 .run_if(tick_runs_normally)
                 .in_set(GameTickSystems),
         );
@@ -34,29 +34,18 @@ impl Plugin for WorldClockHostPlugin {
             FixedUpdate,
             send_time_after_pause
                 .run_if(pause_ends)
-                .before(advance_game_time)
+                .before(count_game_tick)
                 .before(WorldClockSystems),
         );
         app.add_systems(
             FixedUpdate,
             send_every_clock
-                .after(advance_game_time)
+                .after(count_game_tick)
                 .after(WorldClockSystems)
                 .run_if(resource_changed::<AdvanceTime>),
         );
         app.add_observer(apply_clock_edit);
     }
-}
-
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::missed_set_if_neq,
-        reason = "the counter changes on every write, so a comparison never skips one"
-    )
-)]
-fn advance_game_time(mut time: ResMut<GameTime>) {
-    time.0 = time.0.saturating_add(1);
 }
 
 fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
