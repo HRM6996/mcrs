@@ -736,17 +736,6 @@ fn route_serverbound(
     true
 }
 
-pub fn attach_players(world: &mut World) {
-    if world.contains_resource::<PendingConnections>()
-        && let Err(error) = world.run_system_cached(bridge_outbound)
-    {
-        warn!("the outbound packets before an attach were not bridged: {error}");
-    }
-    if let Err(error) = world.run_system_cached(bridge_player_attach) {
-        warn!("the joined players were not attached: {error}");
-    }
-}
-
 pub(crate) fn bridge_player_attach(
     mut attach_msgs: ResMut<Messages<OutboundPlayerAttached>>,
     anchors: Res<SessionAnchors>,

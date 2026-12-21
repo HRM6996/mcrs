@@ -35,6 +35,7 @@ impl Plugin for BridgePlugin {
             bridge::OutboundFlush,
             (
                 bridge::bridge_outbound.run_if(messages_pending::<OutboundPlayerPacket>),
+                bridge::bridge_player_attach.run_if(messages_pending::<OutboundPlayerAttached>),
                 bridge::dispatch_encode
                     .run_if(any_match_filter::<(With<OutboundQueue>, With<ServerSideConnection>)>),
             )
