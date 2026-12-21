@@ -399,7 +399,7 @@ impl ShapeMasks {
                 sturdy_face[face as usize].set(id, support_faces.contains(face));
                 full_collision_face[face as usize].set(id, collision.full_faces.contains(face));
             }
-            center_down.set(id, collision.center_down);
+            center_down.set(id, fact(blocks.support_shape(state_id)).center_down);
         }
         ShapeMasks {
             full_outline: Arc::new(full_outline),
