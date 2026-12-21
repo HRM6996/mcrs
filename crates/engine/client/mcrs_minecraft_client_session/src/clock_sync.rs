@@ -1,34 +1,30 @@
 use bevy::prelude::*;
+use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_registries::WorldClockSystems;
 use mcrs_minecraft_environment::WorldClocks;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetTime;
 use mcrs_minecraft_resource_id::Id;
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ClientGameTime(pub Option<i64>);
-
 pub(crate) fn add_systems(app: &mut App) {
-    app.init_resource::<ClientGameTime>()
-        .add_systems(
-            FixedUpdate,
-            (count_game_tick.run_if(game_time_known), advance_clocks).in_set(WorldClockSystems),
+    app.add_systems(
+        FixedUpdate,
+        (
+            count_game_tick.run_if(resource_exists::<GameTime>),
+            advance_clocks,
         )
-        .add_observer(on_set_time);
+            .in_set(WorldClockSystems),
+    )
+    .add_observer(on_set_time);
 }
 
-pub(crate) fn reset_game_time(mut time: ResMut<ClientGameTime>) {
-    time.set_if_neq(ClientGameTime::default());
+pub(crate) fn reset_game_time(mut commands: Commands) {
+    commands.remove_resource::<GameTime>();
 }
 
-fn game_time_known(time: Res<ClientGameTime>) -> bool {
-    time.0.is_some()
-}
-
-fn count_game_tick(mut time: ResMut<ClientGameTime>) {
-    if let Some(game_time) = time.0.as_mut() {
-        *game_time = game_time.saturating_add(1);
-    }
+fn count_game_tick(mut time: ResMut<GameTime>) {
+    let next = GameTime(time.0.saturating_add(1));
+    time.set_if_neq(next);
 }
 
 fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
@@ -39,16 +35,21 @@ fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
 
 fn on_set_time(
     event: On<Received<ClientboundSetTime>>,
-    mut time: ResMut<ClientGameTime>,
+    time: Option<ResMut<GameTime>>,
     mut clocks: ResMut<WorldClocks>,
+    mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
         return;
     };
-    let elapsed = time
-        .0
-        .map_or(0, |last| packet.game_time.saturating_sub(last));
-    time.set_if_neq(ClientGameTime(Some(packet.game_time)));
+    let elapsed = if let Some(mut time) = time {
+        let elapsed = packet.game_time.saturating_sub(time.0);
+        time.set_if_neq(GameTime(packet.game_time));
+        elapsed
+    } else {
+        commands.insert_resource(GameTime(packet.game_time));
+        0
+    };
     for (_, state) in clocks.iter_mut() {
         state.advance_by_game_ticks(elapsed);
     }
@@ -158,8 +159,8 @@ mod tests {
             })
         );
         assert_eq!(
-            *app.world().resource::<ClientGameTime>(),
-            ClientGameTime(Some(100 + past_f32_exact))
+            app.world().get_resource::<GameTime>().copied(),
+            Some(GameTime(100 + past_f32_exact))
         );
 
         set_time(&mut app, connection, 115, &[(0, 100, 0.0, -1.0)]).unwrap();
@@ -194,8 +195,8 @@ mod tests {
             app.world_mut().run_schedule(FixedUpdate);
         }
         assert_eq!(
-            *app.world().resource::<ClientGameTime>(),
-            ClientGameTime(Some(500))
+            app.world().get_resource::<GameTime>().copied(),
+            Some(GameTime(500))
         );
         set_time(&mut app, connection, 500, &[]).unwrap();
         assert_eq!(

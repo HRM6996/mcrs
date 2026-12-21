@@ -7,7 +7,7 @@ use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_local_server::test_support::update_until;
 use mcrs_minecraft_client_local_world::LocalServerStopped;
-use mcrs_minecraft_client_session::{ClientGameTime, LocalWorldPause};
+use mcrs_minecraft_client_session::LocalWorldPause;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_tick::PauseWish;
@@ -24,7 +24,7 @@ static SERVER_TICK_COUNT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ClientSide {
-    client_game_time: ClientGameTime,
+    client_game_time: Option<GameTime>,
     gui_tick: u64,
     overstep: Duration,
 }
@@ -40,7 +40,7 @@ impl Sides {
         Self {
             game_time: GAME_TIME.load(Ordering::SeqCst),
             client: ClientSide {
-                client_game_time: *app.world().resource::<ClientGameTime>(),
+                client_game_time: app.world().get_resource::<GameTime>().copied(),
                 gui_tick: app.world().resource::<GuiTick>().0,
                 overstep: app.world().resource::<Time<Fixed>>().overstep(),
             },

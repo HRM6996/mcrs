@@ -7,12 +7,13 @@ use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column::{Column, Columns, Dimension};
 use mcrs_minecraft_client_column_cache::{Arrivals, ColumnCachePlugin, ColumnStore};
 use mcrs_minecraft_client_player::ClientPlayerPlugin;
-use mcrs_minecraft_client_session::{ClientGameTime, CurrentDimension, LocalPlayer};
+use mcrs_minecraft_client_session::{CurrentDimension, LocalPlayer};
 use mcrs_minecraft_client_session_fixtures::{clock_time, receive, set_time};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
+use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_environment::{ClockTime, ClockTimeMarkers, WorldClock, WorldClocks};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_registries::jukebox_song::JukeboxSong;
@@ -278,8 +279,8 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         })
     );
     assert_eq!(
-        *app.world().resource::<ClientGameTime>(),
-        ClientGameTime(Some(500))
+        app.world().get_resource::<GameTime>().copied(),
+        Some(GameTime(500))
     );
 
     let store = app.world().resource::<ColumnStore>();
@@ -312,15 +313,15 @@ fn a_respawn_into_another_dimension_replaces_the_client_world() {
         app.world_mut().run_schedule(FixedUpdate);
     }
     assert_eq!(
-        *app.world().resource::<ClientGameTime>(),
-        ClientGameTime(Some(503))
+        app.world().get_resource::<GameTime>().copied(),
+        Some(GameTime(503))
     );
     assert_eq!(clock_time(&app, overworld_clock).unwrap().total_ticks, 6003);
 
     set_time(&mut app, connection, 505, &[]).unwrap();
     assert_eq!(
-        *app.world().resource::<ClientGameTime>(),
-        ClientGameTime(Some(505))
+        app.world().get_resource::<GameTime>().copied(),
+        Some(GameTime(505))
     );
     let after = clock_time(&app, overworld_clock).unwrap();
     assert_eq!(after.total_ticks, 6005);
