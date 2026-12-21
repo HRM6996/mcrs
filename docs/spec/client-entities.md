@@ -1574,10 +1574,10 @@ Factors of the state (item 5, step 2). The entity data indices are those of
 | `goat` | the pose `long_jumping` | 0.7f on width and height |
 | `phantom` | the size `n` (index 16) | `f32(1 + 0.15f · n)` on width and height |
 | `pufferfish` | the puff state (index 17) | 0.5f for 0, 0.7f for 1, 1 for each other value |
-| `salmon` | the size type (index 17) | 0.5f for 0, 1 for 1, 1.5f for 2 |
+| `salmon` | the size type (index 17) | 0.5f for 0 and each negative value; 1 for 1; 1.5f for 2 and each value more than 2 |
 | `slime`, `magma_cube`, `sulfur_cube` | the size `n` (index 18) | `n` on width and height |
 | `shulker` | the attach face (index 16) is down | `f32(1 + q)` on the height, with `q` the peek amount below |
-| `polar_bear` | the stand counter `t` below | `f32(1 + t / 6)` on the height |
+| `polar_bear` | the stand counter `t` below, when `t` is more than 0 | `1.0f + t / 6.0f` on the height, in `f32` |
 
 Special boxes of a living entity:
 
@@ -1594,11 +1594,29 @@ The peek amount `q` of a shulker is 0 when the client adds the entity. In each t
 shulker, `q` moves toward `r · 0.01f` by at most 0.05f, with `r` the raw peek (index 17). The box
 of that tick uses the value of `q` after the move.
 
-The stand counter `t` of a polar bear is 0 when the client adds the entity. In each tick of the
-polar bear, the box first takes the value of `t` from the end of the last tick. Then `t` increases
-by 1 while the standing flag (index 18) is true, to at most 6. In each other tick, `t` decreases by
-1, to at least 0. Thus the box of a tick uses the value of `t` before the change of that tick. A
-server does not keep `t`, so the server seat on a standing polar bear has the factor 1.
+The size type of a salmon is a `VarInt`, so an entry can carry each `i32` value. A vanilla server
+sends only 0, 1 and 2. The client clamps each other value to the range `[0, 2]`.
+
+The stand counter `t` of a polar bear is an `f32` value. It is 0 when the client adds the entity.
+In each tick of the polar bear, `t` increases by 1 while the standing flag (index 18) is true, to
+at most 6. In each other tick, `t` decreases by 1, to at least 0. The seat of a tick uses the
+value of `t` after the change of that tick (CENTS-RIDE-007, item 5).
+
+The client computes the factor of the polar bear with `binary32` operations in this order:
+
+1. The client divides `t` by 6.0f.
+2. The client adds 1.0f to the quotient.
+
+A product of `t` and the constant `f32(1 / 6)` gives a different factor for `t = 5`. A `binary64`
+computation gives a different factor for `t = 5` too. The table gives each factor:
+
+| `t` | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|-----|---|---|---|---|---|---|---|
+| Factor (bits of the `binary32` value) | no factor | `0x3F955555` | `0x3FAAAAAB` | `0x3FC00000` | `0x3FD55556` | `0x3FEAAAAA` | `0x40000000` |
+
+The stand changes only the height of the box, so the width of CENTS-RIDE-011, item 9, does not
+depend on `t`. A server does not keep `t`, so the server seat on a standing polar bear has the
+factor 1.
 
 - **Postconditions:** the points of an entity change when its pose, its baby flag, its scale or a
   listed entity data value changes. The next seat position uses the new points.
@@ -1617,42 +1635,55 @@ for the factors of the state.
 
 - **Inputs:** a baby (CENTS-RIDE-009, item 4); the age scale `g` of its type.
 - **Behavior:**
-  1. A type of the first table below has a baby box. The baby box replaces all points of the
-     type. A point that the row does not give has the default of CENTS-RIDE-009, item 2.
+  1. A type of the first table below has a baby box. The baby box replaces the box and all points
+     of the type. A point that the row does not give has the default of CENTS-RIDE-009, item 2.
   2. A type of the second table scales its adult box and all its adult points by the factor of
      the row, as CENTS-RIDE-009, item 6, states.
   3. Each other type scales its adult box and all its adult points by `g`.
   4. The age scale `g` is 0.5f, except: `turtle` 0.3f, `dolphin` 0.65f, `camel` and
      `camel_husk` 0.6f, `goat` 0.55f, `happy_ghast` 0.2375f, `armadillo` 0.6f.
+  5. In items 2 and 3, the width of the baby box is `f32(w · k)` and the height is `f32(h · k)`.
+     `w` and `h` are the width and the height of the type (`entity_types.json`). `k` is the
+     factor of the row or `g`. The factors of the state and the factor `s` of CENTS-RIDE-009,
+     item 5, apply after that.
+- **Notation:** in the column "Box", `a × b` gives the width `a` and the height `b`. The text
+  `type · k` is the box `f32(w · k) × f32(h · k)` of item 5, with `w` and `h` of the type of
+  the row.
 
 Baby boxes:
 
-| Types | Passenger point of the baby | Vehicle point of the baby |
-|-------|-----------------------------|---------------------------|
-| `pig`, `nautilus`, `squid`, `glow_squid` | `0.5f` | default |
-| `cow`, `mooshroom` | `0.75f` | default |
-| `sheep`, `panda` | `0.5625f` | default |
-| `chicken`, `fox` | `0.375f` | default |
-| `goat` | `0.53125f` | default |
-| `wolf` | `0.4375f` | default |
-| `ocelot`, `cat`, `dolphin` | `0.3125f` | default |
-| `polar_bear` | `0.625f` | default |
-| `axolotl` | `0.1875f` | default |
-| `hoglin`, `zoglin` | `0.875f` | default |
-| `strider` | `0.65625f` | default |
-| `rabbit` | `0.4f` | default |
-| `villager` | `0.98f` | default |
-| `zombie`, `frostbite`, `drowned`, `husk`, `zombified_piglin`, `piglin` | `0.98f` | `0.1875f` |
-| `zombie_villager` | `0.98f` | `0.125f` |
-| `turtle` | `(0, 0.4f, −0.25f) · 0.3f` | default |
-| `horse` | `(0, f32(1.6f − 0.125f), 0) · 0.7f` | default |
-| `zombie_horse`, `skeleton_horse` | `(0, f32(1.6f − 0.25f), 0) · 0.7f` | default |
-| `llama`, `trader_llama` | `(0, f32(1.87f − 0.25f), −0.3f) · 0.5f` | default |
-| `donkey` | `(0, 1.53125f, −0.3125f) · 0.5f` | default |
-| `mule` | `(0, f32(1.6f + 0.03125f), −0.3125f) · 0.5f` | default |
+| Types | Box | Passenger point of the baby | Vehicle point of the baby |
+|-------|-----|-----------------------------|---------------------------|
+| `pig` | `0.45f × 0.45f` | `0.5f` | default |
+| `nautilus` | `type · 0.5f` | `0.5f` | default |
+| `squid`, `glow_squid` | `0.5f × 0.5f` | `0.5f` | default |
+| `cow`, `mooshroom` | `0.45f × 0.7f` | `0.75f` | default |
+| `sheep` | `0.45f × 0.65f` | `0.5625f` | default |
+| `panda` | `type · 0.5f` | `0.5625f` | default |
+| `chicken` | `0.3f × 0.4f` | `0.375f` | default |
+| `fox` | `type · 0.6f` | `0.375f` | default |
+| `goat` | `0.45f × 0.65f` | `0.53125f` | default |
+| `wolf` | `0.3f × 0.425f` | `0.4375f` | default |
+| `ocelot`, `cat` | `0.3f × 0.35f` | `0.3125f` | default |
+| `dolphin` | `type · 0.65f` | `0.3125f` | default |
+| `polar_bear` | `0.7f × 0.7f` | `0.625f` | default |
+| `axolotl` | `0.375f × 0.21f` | `0.1875f` | default |
+| `hoglin`, `zoglin` | `0.75f × 0.85f` | `0.875f` | default |
+| `strider` | `0.45f × 0.85f` | `0.65625f` | default |
+| `rabbit` | `0.24f × 0.4f` | `0.4f` | default |
+| `villager` | `0.49f × 0.98f` | `0.98f` | default |
+| `zombie`, `frostbite`, `drowned`, `husk`, `zombified_piglin`, `piglin` | `0.49f × 0.98f` | `0.98f` | `0.1875f` |
+| `zombie_villager` | `0.49f × 0.98f` | `0.98f` | `0.125f` |
+| `turtle` | `type · 0.3f` | `(0, 0.4f, −0.25f) · 0.3f` | default |
+| `horse` | `type · 0.7f` | `(0, f32(1.6f − 0.125f), 0) · 0.7f` | default |
+| `zombie_horse`, `skeleton_horse` | `type · 0.7f` | `(0, f32(1.6f − 0.25f), 0) · 0.7f` | default |
+| `llama`, `trader_llama` | `type · 0.5f` | `(0, f32(1.87f − 0.25f), −0.3f) · 0.5f` | default |
+| `donkey` | `type · 0.5f` | `(0, 1.53125f, −0.3125f) · 0.5f` | default |
+| `mule` | `type · 0.5f` | `(0, f32(1.6f + 0.03125f), −0.3125f) · 0.5f` | default |
 
-In this table, `P · k` is the `f64` product of each coordinate of `P` and the widened factor
-`k`. The baby box of a zombie type has the width 0.49 and the height 0.98.
+In the point columns, `P · k` is the `f64` product of each coordinate of `P` and the widened
+factor `k`. A point that the table gives as a number is the point of the baby box. The factor of
+the box does not multiply it again.
 
 Scaled boxes:
 
@@ -1663,14 +1694,15 @@ Scaled boxes:
 | `armor_stand` | 0.5f |
 
 Thus the vehicle point of a baby `happy_ghast` is `(0, −0.5f · 0.2375f, 0)`, about
-`(0, −0.11875, 0)`. The rule of the camels is in CENTS-RIDE-011.
+`(0, −0.11875, 0)`. A baby horse has the width `f32(1.3964844f · 0.7f)`, and a baby `bee` has
+the width `f32(0.55f · 0.5f)`. The rule of the camels is in CENTS-RIDE-011, item 7.
 
 - **Postconditions:** a baby with the scale `s` has the points of this rule, multiplied by `s`
   (CENTS-RIDE-009, item 5).
 
-Provenance: `source_suggested_black_box_confirmed` for the babies of `pig`, `horse`, `donkey`,
-`zombie` and `camel` (CENTS-E12); `source_suggested` for the other rows. Kind: semantic.
-Confidence: high.
+Provenance: `source_suggested_black_box_confirmed` for the points of the babies of `pig`, `horse`,
+`donkey`, `zombie` and `camel` (CENTS-E12); `source_suggested` for the other rows, for each box
+and for item 5. Kind: semantic. Confidence: high.
 
 ### CENTS-RIDE-011: Vehicles with their own seat rule
 
@@ -1691,11 +1723,17 @@ Confidence: high.
   3. **Camels** (`camel`, `camel_husk`): the point is `(0, f32(b), f32(z · sc))`. `z` is 0.5f.
      When `n` is more than 1 and `i` is more than 0, `z` is −0.7f. When `n` is more than 1 and
      `E` is an animal, `z` becomes `f32(z + 0.2f)`. Item 7 gives `b`.
-  4. **Horse types** (`horse`, `donkey`, `mule`, `skeleton_horse`, `zombie_horse`): the point is
-     the point of CENTS-RIDE-009 or CENTS-RIDE-010. The client adds the term
-     `(0, 0.15 · u · sc, −0.7 · u · sc)` in `f64` to it, turned by the yaw of `V` as
-     CENTS-RIDE-008, item 5, states. `u` is the stand value of item 8, before its update in this
-     tick. The llamas do not have this term.
+  4. **Horse types** (`horse`, `donkey`, `mule`, `skeleton_horse`, `zombie_horse`): the client
+     adds a stand term to the point after the turn. It does these steps:
+     1. It turns the point of CENTS-RIDE-009 or CENTS-RIDE-010 by the yaw of `V`
+        (CENTS-RIDE-008, item 5).
+     2. It makes the term `(0, 0.15 · u · sc, −0.7 · u · sc)`. Each coordinate is an `f64`
+        product from left to right, with `u` and `sc` widened to `f64`. `u` is the stand value
+        of item 8, before its update in this tick.
+     3. It turns the term by the yaw of `V` in the same way.
+     4. It adds the turned term to the turned point of step 1, in `f64`. The sum is the turned
+        passenger point of CENTS-RIDE-008, item 4. CENTS-RIDE-008, item 2, does not turn it again.
+     The llamas do not have this term.
   5. **Strider**, on the client only: the client adds
      `f32(f32(0.12f · cosT(f32(w · 1.5f)) · 2.0f · min(0.25f, v)) · sc)` to `y`. `w` is the
      product `x · k` of the walk accumulator, and `v` is its speed (CENTS-WALK-001), both current
@@ -1739,7 +1777,10 @@ Confidence: high.
   9. **A spider as a passenger:** when the width of the box of `V` is less than or equal to the
      width of the box of the spider, the vehicle point of the spider is `(0, 0.3125 · s_E, 0)`.
      For a `cave_spider`, it is `(0, 0.21875 · s_E, 0)`. `s_E` is the scale of the spider.
-     In the other case, CENTS-RIDE-009 applies.
+     In the other case, CENTS-RIDE-009 applies. Each width is the `f32` width of the current box
+     (CENTS-RIDE-009, item 5), with each factor of the state and the factor `s`. The width of a
+     baby `V` comes from its baby box or its scaled box (CENTS-RIDE-010). The width of a camel
+     comes from item 7. The comparison is an `f32` comparison.
 - **Animals** for items 1 and 3: `armadillo`, `axolotl`, `bee`, `camel`, `camel_husk`, `cat`,
   `chicken`, `cow`, `donkey`, `fox`, `frog`, `goat`, `happy_ghast`, `hoglin`, `horse`, `llama`,
   `mooshroom`, `mule`, `nautilus`, `ocelot`, `panda`, `parrot`, `pig`, `polar_bear`, `rabbit`,
