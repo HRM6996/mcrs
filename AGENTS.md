@@ -260,6 +260,8 @@ Do not write tests by default.
 - **Cases that differ only in data are one test over a table.**
 - **A test compares whole values.** A type that a test compares derives
   `PartialEq`; do not map it to a tuple or compare discriminants.
+  When some fields can change in the test and others must not, move the fields
+  that must not change into their own type and compare that type.
 - **A test about game data reads the shipped data** through the fixtures, not
   through a literal that states every field.
 - **Share expensive fixtures** through a `LazyLock`.
