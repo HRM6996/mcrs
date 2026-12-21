@@ -2,10 +2,6 @@
     clippy::indexing_slicing,
     reason = "the panics in this crate are not yet replaced by errors or by code that cannot panic"
 )]
-#![cfg_attr(
-    test,
-    expect(clippy::disallowed_types, reason = "test input is written as JSON")
-)]
 
 mod generate_area;
 pub mod plan_error;
