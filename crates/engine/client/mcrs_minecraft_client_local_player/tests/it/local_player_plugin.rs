@@ -45,7 +45,7 @@ fn a_held_sprint_key_sprints_again_after_a_respawn_and_a_login() {
     session
         .receive(ClientboundRespawn {
             player_spawn_info: spawn_info(GameMode::Survival).unwrap(),
-            data_to_keep: KeptPlayerData::Nothing,
+            data_to_keep: KeptPlayerData::new(),
         })
         .unwrap();
     session.insert(PlayerLoad::Loaded);
@@ -203,7 +203,7 @@ fn cases() -> Option<[Case; 6]> {
             entries: vec![movement_speed(0.2, false)],
             respawn: Some(ClientboundRespawn {
                 player_spawn_info: spawn_info(GameMode::Survival).ok()?,
-                data_to_keep: KeptPlayerData::Nothing,
+                data_to_keep: KeptPlayerData::new(),
             }),
             walking_speed: 0.2,
             sprint_speed: with_sprint(0.2),

@@ -122,7 +122,7 @@ pub(crate) fn respawn_players(
                 dimension.dimension_type,
                 dimension.key.clone(),
                 game_mode.0,
-                KeptPlayerData::Nothing,
+                KeptPlayerData::new(),
             ),
         ));
         placements.write(PlayerRequest::place(

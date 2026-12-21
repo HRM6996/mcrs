@@ -176,10 +176,15 @@ fn player(client: &mut Client) -> Entity {
 #[test]
 fn a_respawn_keeps_the_bases_and_keeps_the_modifiers_only_by_its_bit() {
     for (data_to_keep, luck) in [
-        (KeptPlayerData::Nothing, 0.0),
-        (KeptPlayerData::AttributeModifiers, 1.0),
-        (KeptPlayerData::EntityData, 0.0),
-        (KeptPlayerData::AttributesAndEntityData, 1.0),
+        (KeptPlayerData::new(), 0.0),
+        (KeptPlayerData::new().with_attribute_modifiers(true), 1.0),
+        (KeptPlayerData::new().with_entity_data(true), 0.0),
+        (
+            KeptPlayerData::new()
+                .with_attribute_modifiers(true)
+                .with_entity_data(true),
+            1.0,
+        ),
     ] {
         let mut client = logged_in();
         let player = player(&mut client);

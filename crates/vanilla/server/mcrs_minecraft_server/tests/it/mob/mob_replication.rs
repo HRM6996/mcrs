@@ -1294,7 +1294,7 @@ fn a_respawn_request_restores_a_dead_player_and_shows_it_again() {
         respawned(&sent_to(target_session, raw.clone())),
         vec![
             Respawned::Respawn {
-                data_to_keep: KeptPlayerData::Nothing
+                data_to_keep: KeptPlayerData::new()
             },
             Respawned::Position { at },
             Respawned::Health { health: 20.0 }

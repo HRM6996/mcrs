@@ -136,7 +136,7 @@ pub(crate) fn on_local_player_spawned(
     let Ok((mut food_level, mut packets)) = player.get_mut(event.entity) else {
         return;
     };
-    if event.kept.keeps_entity_data() {
+    if event.kept.entity_data() {
         packets.set_if_neq(HealthPackets::Awaited);
         food_level.set_if_neq(NEW_PLAYER_FOOD);
         requests.write(HealthRequest::set_damage_cooldown(event.entity, 0));

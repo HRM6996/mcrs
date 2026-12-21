@@ -88,7 +88,9 @@ fn announce(host: &mut World, anchor: Entity, destination: Destination, departur
                 destination.dimension_type,
                 destination.key,
                 carried.game_mode(),
-                KeptPlayerData::AttributesAndEntityData,
+                KeptPlayerData::new()
+                    .with_attribute_modifiers(true)
+                    .with_entity_data(true),
             ),
         ),
     );

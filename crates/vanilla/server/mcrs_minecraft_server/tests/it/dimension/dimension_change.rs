@@ -145,7 +145,12 @@ fn request_in_a_dimension_moves_player_with_change_packets() {
         sent.player_spawn_info.dimension.as_str(),
         "minecraft:the_end"
     );
-    assert_eq!(sent.data_to_keep, KeptPlayerData::AttributesAndEntityData);
+    assert_eq!(
+        sent.data_to_keep,
+        KeptPlayerData::new()
+            .with_attribute_modifiers(true)
+            .with_entity_data(true)
+    );
     let events: Vec<usize> = packets
         .iter()
         .enumerate()

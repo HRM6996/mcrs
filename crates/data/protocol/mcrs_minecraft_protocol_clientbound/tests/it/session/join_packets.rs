@@ -116,7 +116,9 @@ fn respawn_equals_the_reference_bytes() {
             portal_cooldown: VarInt(0),
             sea_level: VarInt(32),
         },
-        data_to_keep: KeptPlayerData::AttributesAndEntityData,
+        data_to_keep: KeptPlayerData::new()
+            .with_attribute_modifiers(true)
+            .with_entity_data(true),
     };
     check(&fixture, "respawn", expected);
 }

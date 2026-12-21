@@ -130,7 +130,7 @@ fn receive_respawn(
             dimension.parse().unwrap(),
             GameMode::Survival,
         ),
-        data_to_keep: KeptPlayerData::Nothing,
+        data_to_keep: KeptPlayerData::new(),
     };
     receive(app, connection, &packet).unwrap();
     app.update();

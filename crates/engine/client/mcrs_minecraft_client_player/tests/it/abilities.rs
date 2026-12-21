@@ -149,7 +149,7 @@ fn login_and_mode_changes_set_abilities_and_flight_state() {
             Step::Respawn(mode) => session
                 .receive(ClientboundRespawn {
                     player_spawn_info: spawn_info(mode).unwrap(),
-                    data_to_keep: KeptPlayerData::Nothing,
+                    data_to_keep: KeptPlayerData::new(),
                 })
                 .unwrap(),
             Step::Change(mode) => session.receive(change(mode)).unwrap(),

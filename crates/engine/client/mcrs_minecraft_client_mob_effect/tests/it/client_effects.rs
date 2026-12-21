@@ -76,7 +76,7 @@ impl Client {
         let entity = self.player;
         self.app.world_mut().trigger(LocalPlayerSpawned {
             entity,
-            kept: KeptPlayerData::AttributeModifiers,
+            kept: KeptPlayerData::new().with_attribute_modifiers(true),
         });
         self.app.world_mut().flush();
     }

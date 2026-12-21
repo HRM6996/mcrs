@@ -130,7 +130,7 @@ fn apply(session: &mut TestSession, step: Step) {
         Step::Respawn => session
             .receive(ClientboundRespawn {
                 player_spawn_info: spawn_info(GameMode::Survival).unwrap(),
-                data_to_keep: KeptPlayerData::Nothing,
+                data_to_keep: KeptPlayerData::new(),
             })
             .unwrap(),
     }
@@ -224,16 +224,17 @@ enum Renewal {
 #[test]
 fn a_login_or_a_respawn_resets_the_health_and_the_food_unless_it_keeps_the_entity_data() {
     for (renewal, expected) in [
+        (Renewal::Respawn(KeptPlayerData::new()), (20.0, 0.0, 20, 0)),
         (
-            Renewal::Respawn(KeptPlayerData::Nothing),
+            Renewal::Respawn(KeptPlayerData::new().with_attribute_modifiers(true)),
             (20.0, 0.0, 20, 0),
         ),
         (
-            Renewal::Respawn(KeptPlayerData::AttributeModifiers),
-            (20.0, 0.0, 20, 0),
-        ),
-        (
-            Renewal::Respawn(KeptPlayerData::AttributesAndEntityData),
+            Renewal::Respawn(
+                KeptPlayerData::new()
+                    .with_attribute_modifiers(true)
+                    .with_entity_data(true),
+            ),
             (6.0, 4.0, 20, 0),
         ),
         (Renewal::Login, (20.0, 0.0, 20, 0)),

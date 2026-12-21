@@ -10,7 +10,7 @@ pub(crate) fn clear_modifiers(
     event: On<LocalPlayerSpawned>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
-    if !event.kept.keeps_attribute_modifiers() {
+    if !event.kept.attribute_modifiers() {
         edits.write(AttributeEdit {
             target: event.entity,
             kind: AttributeEditKind::ClearModifiers,
@@ -19,7 +19,7 @@ pub(crate) fn clear_modifiers(
 }
 
 pub(crate) fn reset_sprint(event: On<LocalPlayerSpawned>, mut sprint: Query<&mut Sprint>) {
-    if !event.kept.keeps_entity_data()
+    if !event.kept.entity_data()
         && let Ok(mut sprint) = sprint.get_mut(event.entity)
     {
         sprint.set_if_neq(Sprint::default());
