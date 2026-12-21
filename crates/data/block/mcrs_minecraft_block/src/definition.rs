@@ -227,6 +227,7 @@ pub struct BlockDefinitions {
     filters: Vec<PlacementFilter>,
     filter_of: FxHashMap<BlockStateId, u16>,
     support_of: FxHashMap<BlockStateId, ShapeId>,
+    ignite_of: FxHashMap<BlockStateId, u32>,
     full_faces: Vec<DirectionSet>,
     blocks: Vec<BlockEntry>,
     owners: Vec<Id<Block>>,
@@ -279,6 +280,10 @@ impl BlockDefinitions {
             .get(&id)
             .copied()
             .unwrap_or(self.state(id).collision_shape)
+    }
+
+    pub fn ignite_odds(&self, id: BlockStateId) -> u32 {
+        self.ignite_of.get(&id).copied().unwrap_or(0)
     }
 
     #[inline]
@@ -341,9 +346,10 @@ impl BlockDefinitions {
             .iter()
             .map(|s| size_of::<Box<[Aabb]>>() + s.len() * size_of::<Aabb>())
             .sum();
-        let support = (self.filter_of.capacity() + self.support_of.capacity())
-            * size_of::<(BlockStateId, u32)>()
-            + self.filters.capacity() * size_of::<PlacementFilter>();
+        let support =
+            (self.filter_of.capacity() + self.support_of.capacity() + self.ignite_of.capacity())
+                * size_of::<(BlockStateId, u32)>()
+                + self.filters.capacity() * size_of::<PlacementFilter>();
         let faces = self.full_faces.len() * size_of::<DirectionSet>();
         states + shapes + support + faces
     }
@@ -539,6 +545,7 @@ struct Builder {
     filters: Vec<PlacementFilter>,
     filter_of: FxHashMap<BlockStateId, u16>,
     support_of: FxHashMap<BlockStateId, ShapeId>,
+    ignite_of: FxHashMap<BlockStateId, u32>,
     names: Vec<ResourceLocationBuf>,
     ids: hashbrown::HashMap<ResourceLocationBuf, Id<Block>>,
     blocks: Vec<Option<BlockEntry>>,
@@ -572,6 +579,7 @@ impl Builder {
             filters: Vec::new(),
             filter_of: FxHashMap::default(),
             support_of: FxHashMap::default(),
+            ignite_of: FxHashMap::default(),
             blocks: std::iter::repeat_with(|| None).take(names.len()).collect(),
             names: read,
             ids,
@@ -727,6 +735,13 @@ impl Builder {
                 let shape = self.intern_shape(&support.boxes.0);
                 self.support_of.insert(id, shape);
             }
+            if let Some(odds) = resolved
+                .flammable
+                .map(|f| f.catch_chance_modifier)
+                .filter(|odds| *odds > 0)
+            {
+                self.ignite_of.insert(id, odds);
+            }
             if let Some(filter) = &resolved.placement_filter {
                 let filter = intern(&mut self.filters, filter);
                 self.filter_of.insert(id, filter);
@@ -796,7 +811,7 @@ impl Builder {
         flag(
             components
                 .flammable
-                .is_some_and(|f| f.lava_flammable == LavaFlammable::Always),
+                .is_some_and(|f| f.lava_flammable == Some(LavaFlammable::Always)),
             BlockStateFlags::IGNITED_BY_LAVA,
         );
         flag(
@@ -952,6 +967,7 @@ impl Builder {
             filters: std::mem::take(&mut self.filters),
             filter_of: std::mem::take(&mut self.filter_of),
             support_of: std::mem::take(&mut self.support_of),
+            ignite_of: std::mem::take(&mut self.ignite_of),
             full_faces,
             blocks,
             owners,

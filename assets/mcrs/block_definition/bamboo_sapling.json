@@ -29,6 +29,8 @@
         "down": "harp"
       },
       "minecraft:flammable": {
+        "catch_chance_modifier": 0,
+        "destroy_chance_modifier": 0,
         "lava_flammable": "always"
       },
       "minecraft:destructible_by_mining": {

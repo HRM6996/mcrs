@@ -109,7 +109,6 @@ pub enum FaceTest {
     Full,
     Center,
     Ring,
-    NotEmpty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]

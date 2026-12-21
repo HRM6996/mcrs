@@ -47,7 +47,7 @@ protocol names a block by.
 | `minecraft:movable` | how a piston moves the state; `sticky` is slime and honey, the blocks that pull their neighbours |
 | `minecraft:instrument_sound` | the instrument of a note block next to the state, under `up` when the instrument sounds from a note block above it and `down` otherwise |
 | `minecraft:replaceable` | present when placing a block can replace the state |
-| `minecraft:flammable` | `lava_flammable` when lava can set the state on fire; absent otherwise |
+| `minecraft:flammable` | `catch_chance_modifier` the ignite odds and `destroy_chance_modifier` the burn odds of the state, both always written; `lava_flammable` when lava can set the state on fire; absent when both odds are 0 and lava cannot set the state on fire |
 | `minecraft:block_entity` | present when the state has a block entity, with `container.slot_count` when the block entity is a container |
 | `minecraft:loot` | the loot table of the block, absent when the block has none |
 | `minecraft:placement_filter` | where the neighbours must be for the block to stay, see below |
@@ -357,7 +357,6 @@ block that the predicate reads, one entry for each state that differs:
 | `minecraft:redstone_torch` | `has_sturdy_face` `center` | down | default |
 | `minecraft:redstone_wall_torch` | `has_sturdy_face` `full` | east; north; south; west | default |
 | `minecraft:rose_bush` | `matching_block_tag` `#minecraft:supports_vegetation` | down | all |
-| `minecraft:sea_pickle` | survival of SUP-PICKLE-001 | down | all |
 | `minecraft:seagrass` | survival of SUP-SEAGRASS-001 | down | all |
 | `minecraft:shelf_mushroom` | `has_sturdy_face` `full` | east; north; south; west | default |
 | `minecraft:short_dry_grass` | `matching_block_tag` `#minecraft:supports_dry_vegetation` | down | all |

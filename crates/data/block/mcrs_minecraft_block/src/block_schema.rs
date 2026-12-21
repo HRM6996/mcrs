@@ -342,7 +342,10 @@ pub enum LavaFlammable {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Flammable {
-    pub lava_flammable: LavaFlammable,
+    pub catch_chance_modifier: u32,
+    pub destroy_chance_modifier: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lava_flammable: Option<LavaFlammable>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
