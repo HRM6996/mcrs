@@ -2,9 +2,9 @@ use core::convert::Infallible;
 use core::fmt;
 
 use fixedbitset::FixedBitSet;
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags};
+use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags, FluidState};
 use mcrs_minecraft_block::placement_filter::{
-    FaceShape, FaceTest, PlacementCondition, PlacementRule, StateMatch, SupportPredicate,
+    FaceShape, FaceTest, Offset, PlacementCondition, PlacementRule, StateMatch, SupportPredicate,
     ValueMatch,
 };
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
@@ -79,7 +79,7 @@ struct Program {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Node {
     True,
-    Leaf { at: Option<Direction>, set: usize },
+    Leaf { at: Offset, set: usize },
     Not(Box<Node>),
     AnyOf(Box<[Node]>),
     AllOf(Box<[Node]>),
@@ -303,7 +303,7 @@ impl BlockSupport {
         match node {
             Node::True => true,
             Node::Leaf { at: offset, set } => {
-                let pos = offset.map_or(at, |direction| at + direction.normal());
+                let pos = at + offset.vector();
                 let state = match (walk.read)(pos) {
                     Ok(state) => state,
                     Err(error) => {
@@ -366,11 +366,11 @@ fn directions_of(node: &Node) -> DirectionSet {
     while let Some(node) = stack.pop() {
         match node {
             Node::True => {}
-            Node::Leaf { at, .. } => {
-                if let Some(direction) = at {
-                    set.insert(*direction);
-                }
-            }
+            Node::Leaf { at, .. } => match (at.0, at.direction()) {
+                ([0, 0, 0], _) => {}
+                (_, Some(direction)) => set.insert(direction),
+                (_, None) => return DirectionSet::all(),
+            },
             Node::Not(node) => stack.push(node),
             Node::AnyOf(nodes) | Node::AllOf(nodes) => stack.extend(nodes.iter()),
         }
@@ -406,7 +406,7 @@ impl Baker<'_> {
             for entry in &condition.block_filter {
                 let set = self.blocks(core::slice::from_ref(entry), &StateMatch::default());
                 leaves.push(Node::Leaf {
-                    at: Some(face.opposite()),
+                    at: Offset(face.opposite().normal().to_array()),
                     set,
                 });
             }
@@ -415,8 +415,7 @@ impl Baker<'_> {
     }
 
     fn predicate(&mut self, predicate: &SupportPredicate) -> Node {
-        let leaf =
-            |at: &mcrs_minecraft_block::placement_filter::Offset, set| Node::Leaf { at: at.0, set };
+        let leaf = |at: &Offset, set| Node::Leaf { at: *at, set };
         match predicate {
             SupportPredicate::MatchingBlocks {
                 offset,
@@ -434,9 +433,11 @@ impl Baker<'_> {
                     self.blocks(core::slice::from_ref(&entry), &StateMatch::default()),
                 )
             }
-            SupportPredicate::MatchingFluids { offset, fluids } => {
-                leaf(offset, self.fluids(fluids))
-            }
+            SupportPredicate::MatchingFluids {
+                offset,
+                fluids,
+                state,
+            } => leaf(offset, self.fluids(fluids, state)),
             SupportPredicate::HasSturdyFace {
                 offset,
                 direction,
@@ -516,7 +517,7 @@ impl Baker<'_> {
         })
     }
 
-    fn fluids(&mut self, entries: &[TagEntry]) -> usize {
+    fn fluids(&mut self, entries: &[TagEntry], matcher: &StateMatch) -> usize {
         let mut members: Vec<Id<Fluid>> = Vec::new();
         let registries = self.registries;
         for entry in entries {
@@ -540,12 +541,9 @@ impl Baker<'_> {
             }
         }
         let definitions = self.definitions;
-        self.states(|state| {
-            let fluid = definitions
-                .state(state)
-                .fluid
-                .map_or(Fluid::Empty.id(), |fluid| fluid.fluid);
-            members.contains(&fluid)
+        self.states(|state| match definitions.state(state).fluid {
+            Some(fluid) => members.contains(&fluid.fluid) && matches_fluid(&fluid, matcher),
+            None => members.contains(&Fluid::Empty.id()) && matcher.0.is_empty(),
         })
     }
 
@@ -569,6 +567,33 @@ impl Baker<'_> {
         self.sets.push(set);
         self.sets.len() - 1
     }
+}
+
+fn matches_fluid(fluid: &FluidState, matcher: &StateMatch) -> bool {
+    matcher.0.iter().all(|(property, wanted)| {
+        let value = match property.as_str() {
+            FluidState::LEVEL => i32::from(fluid.level),
+            FluidState::SOURCE => i32::from(fluid.source),
+            _ => return false,
+        };
+        let number = |text: &str| match text {
+            "true" => Some(1),
+            "false" => Some(0),
+            text => text.parse::<i32>().ok(),
+        };
+        match wanted {
+            ValueMatch::Exact(text) => number(text) == Some(value),
+            ValueMatch::Range { min, max } => {
+                let within = |bound: &Option<String>, inside: fn(i32, i32) -> bool| {
+                    bound
+                        .as_deref()
+                        .is_none_or(|bound| number(bound).is_some_and(|bound| inside(value, bound)))
+                };
+                within(min, |value, bound| value >= bound)
+                    && within(max, |value, bound| value <= bound)
+            }
+        }
+    })
 }
 
 fn matches_state(entry: &BlockEntry, state: BlockStateId, matcher: &StateMatch) -> bool {

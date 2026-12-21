@@ -8,6 +8,13 @@ pub(crate) type Rect = [f32; 4];
 
 pub fn passes(shape: &[Aabb], direction: Direction, test: FaceTest) -> bool {
     let regions: &[Rect] = match test {
+        FaceTest::NotEmpty => {
+            let mut area = Vec::new();
+            fill_area(shape, direction, &mut area);
+            return area
+                .iter()
+                .any(|rect| rect[2] - rect[0] > EPSILON && rect[3] - rect[1] > EPSILON);
+        }
         FaceTest::Full => &[[0.0, 0.0, 16.0, 16.0]],
         FaceTest::Center => &[[7.0, 7.0, 9.0, 9.0]],
         FaceTest::Ring => &[
