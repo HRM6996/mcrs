@@ -271,6 +271,9 @@ pub fn log_messages(
     tick: Res<GuiTick>,
 ) {
     let chat = &mut *chat;
+    if clears.read().count() > 0 {
+        chat.log.clear();
+    }
     for message in messages.read() {
         let allowed = match message.origin {
             MessageOrigin::Player => chat.abilities.receive_player_messages,
@@ -283,9 +286,6 @@ pub fn log_messages(
     for &feedback in feedback.read() {
         chat.log
             .push(feedback.text(), tick.0, Some(Tag::SystemSinglePlayer));
-    }
-    if clears.read().count() > 0 {
-        chat.log.clear();
     }
 }
 
@@ -314,7 +314,7 @@ mod tests {
     use mcrs_minecraft_chat_client::ChatLines;
 
     #[test]
-    fn clear_chat_empties_log_and_keeps_history() {
+    fn clear_chat_empties_log_before_new_lines_and_keeps_history() {
         let mut chat = Chat::default();
         chat.log.push("hello".into_text(), 0, None);
         chat.history.add("/say hi");
@@ -335,9 +335,9 @@ mod tests {
         app.update();
 
         let chat = app.world().resource::<Chat>();
-        let mut lines = ChatLines::<Vec<()>>::default();
-        lines.sync(&chat.log, None, |_, _, _| {});
-        assert_eq!(lines.lines().len(), 0);
+        let mut lines = ChatLines::<()>::default();
+        lines.sync(&chat.log, None, |_, _, rows| rows.push(()));
+        assert_eq!(lines.lines().len(), 1);
         assert_eq!(chat.history.get(0), Some("/say hi"));
         assert_eq!(chat.history.get(1), Some("plain line"));
     }

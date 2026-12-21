@@ -44,34 +44,31 @@ fn toggle_hud(stack: Option<Res<ScreenStack>>, mut hud: ResMut<HudVisibility>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::keyboard::Key;
+    use mcrs_minecraft_gui_fixtures::gui_test_app::press;
     use mcrs_minecraft_gui_screen::{GuiScreenPlugin, ScreenEntry};
 
     fn test_app() -> App {
         let mut app = App::new();
-        app.add_plugins((GuiScreenPlugin, HudVisibilityPlugin))
-            .init_resource::<ButtonInput<KeyCode>>();
+        app.add_plugins((
+            bevy::input::InputPlugin,
+            GuiScreenPlugin,
+            HudVisibilityPlugin,
+        ));
         app
-    }
-
-    fn press_f1(app: &mut App) {
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.clear();
-        keys.release(KeyCode::F1);
-        keys.press(KeyCode::F1);
-        app.update();
     }
 
     #[test]
     fn f1_toggles_only_in_world_without_an_open_screen() {
         let mut app = test_app();
-        press_f1(&mut app);
+        press(&mut app, KeyCode::F1, Key::F1, None);
         assert_eq!(
             *app.world().resource::<HudVisibility>(),
             HudVisibility::Shown
         );
 
         app.world_mut().spawn(Player);
-        press_f1(&mut app);
+        press(&mut app, KeyCode::F1, Key::F1, None);
         assert_eq!(
             *app.world().resource::<HudVisibility>(),
             HudVisibility::Hidden
@@ -79,18 +76,15 @@ mod tests {
 
         let screen = app.world_mut().spawn(ScreenEntry::default()).id();
         app.update();
-        press_f1(&mut app);
+        press(&mut app, KeyCode::F1, Key::F1, None);
         assert_eq!(
             *app.world().resource::<HudVisibility>(),
             HudVisibility::Hidden
         );
 
         app.world_mut().despawn(screen);
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
         app.update();
-        press_f1(&mut app);
+        press(&mut app, KeyCode::F1, Key::F1, None);
         assert_eq!(
             *app.world().resource::<HudVisibility>(),
             HudVisibility::Shown

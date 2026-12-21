@@ -8,7 +8,7 @@ pub const DEBUG_MODIFIER: KeyCode = KeyCode::F3;
 #[derive(Resource, Default, Deref, DerefMut)]
 pub struct DebugOverlay(pub bool);
 
-#[derive(Resource, Default, PartialEq, Eq)]
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub struct DebugModifier {
     down: bool,
     used: bool,
@@ -109,34 +109,24 @@ fn track_debug_chords(
     mut modifier: ResMut<DebugModifier>,
     mut chords: MessageWriter<DebugChordPressed>,
 ) {
-    let focus_lost = lost.read().count() > 0;
-    let mut down = modifier.down && !focus_lost;
-    let mut next = DebugModifier {
-        down,
-        used: modifier.used,
-        suppressed: modifier.suppressed,
-    };
-    if focus_lost {
-        next.clear_suppressed();
-    }
+    let mut next = *modifier;
     for event in keys.read().filter(|event| !event.repeat) {
         if event.key_code == DEBUG_MODIFIER {
-            down = event.state.is_pressed();
-        } else if event.state.is_pressed() {
-            if down {
-                chords.write(DebugChordPressed(event.key_code));
-                if chord_keys.contains(event.key_code) {
-                    next.suppress(event.key_code);
-                }
-            }
-        } else {
+            next.down = event.state.is_pressed();
+        } else if !event.state.is_pressed() {
             next.release_suppressed(event.key_code);
+        } else if next.down {
+            chords.write(DebugChordPressed(event.key_code));
+            if chord_keys.contains(event.key_code) {
+                next.suppress(event.key_code);
+            }
         }
     }
-    if modifier.down != down || modifier.suppressed != next.suppressed {
-        modifier.down = down;
-        modifier.suppressed = next.suppressed;
+    if lost.read().count() > 0 {
+        next.down = false;
+        next.clear_suppressed();
     }
+    modifier.set_if_neq(next);
 }
 
 #[derive(SystemParam)]
@@ -291,25 +281,15 @@ mod tests {
     }
 
     #[test]
-    fn focus_loss_clears_modifier_and_suppressed_keys() {
+    fn focus_loss_clears_modifier_and_suppressed_keys_pressed_in_the_same_frame() {
         let mut app = test_app();
-        send(
-            &mut app,
-            key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Pressed),
-        );
-        send(
-            &mut app,
-            key_event(
-                KeyCode::KeyA,
-                Key::Character("a".into()),
-                ButtonState::Pressed,
-            ),
-        );
-        assert!(
-            app.world()
-                .resource::<DebugModifier>()
-                .is_suppressed(KeyCode::KeyA)
-        );
+        app.world_mut()
+            .write_message(key_event(DEBUG_MODIFIER, Key::F3, ButtonState::Pressed));
+        app.world_mut().write_message(key_event(
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            ButtonState::Pressed,
+        ));
         app.world_mut().write_message(KeyboardFocusLost);
         app.update();
         let modifier = app.world().resource::<DebugModifier>();

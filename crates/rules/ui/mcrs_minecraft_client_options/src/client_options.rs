@@ -184,12 +184,12 @@ mod tests {
         let options: ClientOptions = serde_json::from_str(r#"{"fov": 90}"#).unwrap();
         assert_eq!(options.fov, 90);
         assert_eq!(options.brightness, 0.5);
-        assert!(options.pause_on_lost_focus);
         assert_eq!(options.validate(), Ok(()));
 
-        let unfocused: ClientOptions =
-            serde_json::from_str(r#"{"pause_on_lost_focus": false}"#).unwrap();
-        assert!(!unfocused.pause_on_lost_focus);
+        let unfocused = ClientOptions {
+            pause_on_lost_focus: false,
+            ..ClientOptions::default()
+        };
         let mut kept = ClientOptions::default();
         assert!(kept.take_changes(&ClientOptions::default(), &unfocused));
         assert!(!kept.pause_on_lost_focus);

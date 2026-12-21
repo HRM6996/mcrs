@@ -22,16 +22,14 @@ impl Plugin for DebugOverlayPlugin {
         if !app.is_plugin_added::<DebugChordPlugin>() {
             app.add_plugins(DebugChordPlugin);
         }
-        {
-            let mut keys = app.world_mut().resource_mut::<DebugChordKeys>();
-            for key in [
-                RELOAD_CHUNKS,
-                CLEAR_CHAT,
-                ADVANCED_TOOLTIPS,
-                PAUSE_ON_LOST_FOCUS,
-            ] {
-                keys.register(key);
-            }
+        let mut keys = app.world_mut().get_resource_or_init::<DebugChordKeys>();
+        for key in [
+            RELOAD_CHUNKS,
+            CLEAR_CHAT,
+            ADVANCED_TOOLTIPS,
+            PAUSE_ON_LOST_FOCUS,
+        ] {
+            keys.register(key);
         }
         app.init_resource::<DebugOverlay>()
             .add_message::<DebugFeedback>()

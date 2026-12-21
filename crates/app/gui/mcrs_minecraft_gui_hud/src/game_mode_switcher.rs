@@ -115,11 +115,9 @@ impl Plugin for GameModeSwitcherPlugin {
         if !app.is_plugin_added::<DebugChordPlugin>() {
             app.add_plugins(DebugChordPlugin);
         }
-        {
-            let mut keys = app.world_mut().resource_mut::<DebugChordKeys>();
-            keys.register(SWITCH);
-            keys.register(SPECTATE);
-        }
+        let mut keys = app.world_mut().get_resource_or_init::<DebugChordKeys>();
+        keys.register(SWITCH);
+        keys.register(SPECTATE);
         app.add_message::<DebugFeedback>()
             .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
@@ -212,7 +210,8 @@ fn cycle_spectator(
     mut chord: DebugChord,
     player: Query<
         (
-            Option<(&PlayerGameMode, &PreviousGameMode)>,
+            Option<&PlayerGameMode>,
+            Option<&PreviousGameMode>,
             Option<&PermissionLevel>,
         ),
         With<Player>,
@@ -221,24 +220,25 @@ fn cycle_spectator(
     mut feedback: MessageWriter<DebugFeedback>,
 ) {
     let presses = chord.presses(SPECTATE);
-    if presses == 0 {
-        return;
-    }
-    let allowed = player.single().ok().and_then(|(mode, permission)| {
-        let (current, previous) = mode?;
-        (*permission? >= PermissionLevel::GAMEMASTERS)
-            .then(|| spectate_target(current.0, previous.0))
-    });
-    match allowed {
-        Some(target) => {
-            if let Some(connection) = connection.as_deref_mut() {
-                for _ in 0..presses {
-                    connection.write_packet(&ServerboundChangeGameMode { mode: target });
-                }
+    let target = player
+        .single()
+        .ok()
+        .filter(|(_, _, permission)| {
+            permission.is_some_and(|permission| *permission >= PermissionLevel::GAMEMASTERS)
+        })
+        .map(|(current, previous, _)| {
+            spectate_target(
+                current.map_or(GameMode::Survival, |current| current.0),
+                previous.and_then(|previous| previous.0),
+            )
+        });
+    for _ in 0..presses {
+        match (target, connection.as_deref_mut()) {
+            (Some(mode), Some(connection)) => {
+                connection.write_packet(&ServerboundChangeGameMode { mode });
             }
-        }
-        None => {
-            for _ in 0..presses {
+            (Some(_), None) => {}
+            (None, _) => {
                 feedback.write(DebugFeedback("debug.creative_spectator.error"));
             }
         }
