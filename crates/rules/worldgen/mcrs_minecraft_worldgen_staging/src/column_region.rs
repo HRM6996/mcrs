@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::ops::Range;
 
 use mcrs_minecraft_block::definition::BlockDefinitions;
@@ -476,13 +477,10 @@ impl WorldGenVolume for ColumnRegion<'_> {
         p: BlockPos,
         mut get: impl FnMut(BlockPos) -> VoxelId,
     ) -> bool {
-        match self
+        let Ok(stays) = self
             .support
-            .can_stay(self.state(state), p, |at| Ok(self.state(get(at))))
-        {
-            Ok(stays) => stays,
-            Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => true,
-        }
+            .can_stay::<Infallible>(self.state(state), p, |at| Ok(self.state(get(at))));
+        stays
     }
 }
 

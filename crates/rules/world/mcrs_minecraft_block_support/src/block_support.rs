@@ -16,7 +16,6 @@ use mcrs_minecraft_registries::{Registries, TagEntry, Tags};
 use mcrs_minecraft_resource::{ResourceLocationBuf, TagKey};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_scheduled_tick::Kinds;
-use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::{code_rules, face_test};
@@ -214,12 +213,12 @@ impl BlockSupport {
         (support, baker.issues)
     }
 
-    pub fn can_stay(
+    pub fn can_stay<E>(
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<bool, Unavailable> {
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, E>,
+    ) -> Result<bool, E> {
         let Some(subject) = self.subject(state) else {
             return Ok(true);
         };

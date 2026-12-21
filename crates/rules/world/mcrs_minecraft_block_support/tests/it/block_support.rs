@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::LazyLock;
 
 use mcrs_minecraft_block::definition::{BlockDefinitions, build_block_definitions};
@@ -211,7 +212,7 @@ fn a_subject_stays_on_the_bases_its_predicate_accepts() {
         ("stone", &[], true),
     ];
     for (subject, blocks, expected) in cases {
-        let stays = support().can_stay(state(subject), P, {
+        let stays = support().can_stay::<Infallible>(state(subject), P, {
             let mut read = world(blocks);
             move |pos| Ok(read(pos))
         });
@@ -270,7 +271,7 @@ fn each_part_of_a_tall_plant_stays_while_the_other_part_and_the_base_do() {
     assert!(support().is_two_part(state(lower)));
     assert!(!support().is_two_part(state("poppy")));
     assert_eq!(
-        support().can_stay(state(lower), P, {
+        support().can_stay::<Infallible>(state(lower), P, {
             let mut read = world(&[(Down, "dirt")]);
             move |pos| Ok(read(pos))
         }),
