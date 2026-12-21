@@ -82,7 +82,7 @@ fn the_recorded_walk_matches_the_accumulator_for_the_distance_covered() {
             let target = walk::target_speed(distance / pig.age as f32, PIG_WALK_TARGET_FACTOR);
             walk.advance(target, 1.0);
         }
-        let ours = walk_invariant(walk.position, walk.speed);
+        let ours = walk_invariant(walk.position, walk.speed.current);
         let recorded = walk_invariant(pig.walk_position, pig.walk_speed);
         assert!(
             (ours - recorded).abs() < WALK_TOLERANCE,

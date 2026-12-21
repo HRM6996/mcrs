@@ -408,7 +408,7 @@ impl Viewer<'_, '_> {
                 inputs.blindness = duration(MobEffect::Blindness).map(blindness_strength);
                 inputs.darkness = duration(MobEffect::Darkness)
                     .and(*blend)
-                    .map(|blend| blend.at(partial_tick));
+                    .map(|blend| blend.0.at(partial_tick));
                 inputs.night_vision = duration(MobEffect::NightVision)
                     .map(|duration| night_vision_strength(duration, partial_tick));
                 inputs.fire_resistance = effects.get(MobEffect::FireResistance).is_some();

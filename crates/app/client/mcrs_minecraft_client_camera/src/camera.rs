@@ -25,7 +25,7 @@ use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_entity_visual::{Living, SyncedData};
 use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
-use mcrs_minecraft_numeric::lerp;
+use mcrs_minecraft_numeric::{Ticked, lerp};
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_terrain::RenderDistance;
 
@@ -130,46 +130,21 @@ impl Default for FovOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Smoothed {
-    current: f32,
-    previous: f32,
-}
-
-impl Smoothed {
-    fn settled(value: f32) -> Self {
-        Self {
-            current: value,
-            previous: value,
-        }
-    }
-
-    fn approach(&mut self, target: f32) {
-        self.previous = self.current;
-        self.current += (target - self.current) * 0.5;
-    }
-
-    fn clamp(&mut self, min: f32, max: f32) {
-        self.current = self.current.clamp(min, max);
-    }
-
-    #[must_use]
-    fn at(self, partial_tick: f32) -> f32 {
-        self.previous + (self.current - self.previous) * partial_tick
-    }
+fn approach(value: &mut Ticked<f32>, target: f32) {
+    value.advance(value.current + (target - value.current) * 0.5);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ViewFilters {
-    eye: Smoothed,
-    zoom: Smoothed,
+    eye: Ticked<f32>,
+    zoom: Ticked<f32>,
 }
 
 impl ViewFilters {
     fn tick(&mut self, eye_height: f32, target_zoom: f32) {
-        self.eye.approach(eye_height);
-        self.zoom.approach(target_zoom);
-        self.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        approach(&mut self.eye, eye_height);
+        approach(&mut self.zoom, target_zoom);
+        self.zoom.current = self.zoom.current.clamp(MIN_ZOOM, MAX_ZOOM);
     }
 }
 
@@ -179,8 +154,8 @@ struct CameraFilters(Option<ViewFilters>);
 impl CameraFilters {
     fn get_or_settle(&mut self, eye_height: f32, target_zoom: f32) -> &mut ViewFilters {
         self.0.get_or_insert(ViewFilters {
-            eye: Smoothed::settled(eye_height),
-            zoom: Smoothed::settled(target_zoom),
+            eye: Ticked::new(eye_height),
+            zoom: Ticked::new(target_zoom),
         })
     }
 }
@@ -215,7 +190,7 @@ fn target_zoom(motion: Motion, walking_speed: f32, effect_scale: f32) -> f32 {
 #[must_use]
 fn field_of_view(
     options: FovOptions,
-    zoom: Smoothed,
+    zoom: Ticked<f32>,
     partial_tick: f32,
     death_time: Option<u32>,
 ) -> f32 {
@@ -486,8 +461,8 @@ mod tests {
         assert!((start - 1.1).abs() < 1e-6, "flying alone is {start}");
         let target = target_zoom(sprinting, walking_speed, options.effect_scale);
         let mut filters = ViewFilters {
-            eye: Smoothed::settled(eye_height(None)),
-            zoom: Smoothed::settled(start),
+            eye: Ticked::new(eye_height(None)),
+            zoom: Ticked::new(start),
         };
         for expected in [82.775, 85.6625, 87.10625, 87.828125, 88.18906] {
             filters.tick(eye_height(None), target);
@@ -503,7 +478,7 @@ mod tests {
 
     #[test]
     fn dying_narrows_the_field_of_view_by_the_effect_scale() {
-        let zoom = Smoothed::settled(1.0);
+        let zoom = Ticked::new(1.0);
         let cases = [(1.0, 65.0), (0.5, 67.4), (0.0, 70.0)];
         for (effect_scale, expected) in cases {
             let options = FovOptions {
@@ -522,9 +497,9 @@ mod tests {
         let standing = eye_height(Some(&LocalMotion(state)));
         state.pose = Pose::Crouching;
         let crouching = eye_height(Some(&LocalMotion(state)));
-        let mut eye = Smoothed::settled(standing);
+        let mut eye = Ticked::new(standing);
         for expected in [0.175, 0.0875, 0.04375] {
-            eye.approach(crouching);
+            approach(&mut eye, crouching);
             let step = eye.previous - eye.current;
             assert!((step - expected).abs() < 1e-5, "{step} != {expected}");
         }

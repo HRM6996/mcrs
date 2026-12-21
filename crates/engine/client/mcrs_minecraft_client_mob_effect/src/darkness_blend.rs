@@ -1,6 +1,6 @@
 use bevy_ecs::component::Component;
 use mcrs_minecraft_mob_effect::EffectDuration;
-use mcrs_minecraft_numeric::lerp;
+use mcrs_minecraft_numeric::Ticked;
 
 const BLEND_TICKS: f32 = 22.0;
 const TARGET_LIMIT: u32 = 22;
@@ -12,10 +12,7 @@ pub(crate) enum BlendStart {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct DarknessBlend {
-    pub current: f32,
-    pub previous: f32,
-}
+pub struct DarknessBlend(pub Ticked<f32>);
 
 impl DarknessBlend {
     #[must_use]
@@ -24,24 +21,16 @@ impl DarknessBlend {
             BlendStart::FadeIn => 0.0,
             BlendStart::Settled => target(duration),
         };
-        Self {
-            current: value,
-            previous: value,
-        }
+        Self(Ticked::new(value))
     }
 
     #[must_use]
-    pub(crate) fn stepped(self, duration: EffectDuration) -> Self {
+    pub(crate) fn stepped(mut self, duration: EffectDuration) -> Self {
         let step = 1.0 / BLEND_TICKS;
-        Self {
-            current: self.current + (target(duration) - self.current).clamp(-step, step),
-            previous: self.current,
-        }
-    }
-
-    #[must_use]
-    pub fn at(self, partial_tick: f32) -> f32 {
-        lerp(partial_tick, self.previous, self.current)
+        let current = self.0.current;
+        self.0
+            .advance(current + (target(duration) - current).clamp(-step, step));
+        self
     }
 }
 

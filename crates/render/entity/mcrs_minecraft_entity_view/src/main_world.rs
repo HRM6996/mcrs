@@ -121,7 +121,7 @@ impl Facing {
                 body_yaw: living.body_yaw,
                 head_yaw: living.head_yaw,
                 walk_position: living.walk.position * living.walk.scale,
-                walk_speed: living.walk.speed,
+                walk_speed: living.walk.speed.current,
             },
             Some(living) => Self {
                 body_yaw: living.body_yaw,

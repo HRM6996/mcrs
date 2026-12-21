@@ -5,6 +5,7 @@ use mcrs_minecraft_client_session::{JoinedGame, LocalPlayerSpawned, Player};
 use mcrs_minecraft_client_session_fixtures::{OWN_PLAYER, receive};
 use mcrs_minecraft_mob_effect::{ActiveEffects, EffectDuration};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
+use mcrs_minecraft_numeric::Ticked;
 use mcrs_minecraft_protocol::{ConnectionState, Encode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::MobEffectFlags;
@@ -97,7 +98,7 @@ impl Client {
     }
 
     fn darkness(&self) -> Option<(EffectDuration, f32)> {
-        Some((self.duration(MobEffect::Darkness)?, self.blend()?.current))
+        Some((self.duration(MobEffect::Darkness)?, self.blend()?.0.current))
     }
 }
 
@@ -124,7 +125,7 @@ fn packets_and_ticks_give_the_held_darkness() {
     let mut client = Client::new();
     client.update(OWN_PLAYER, MobEffect::Darkness, 200, Blend::FadeIn);
     assert_darkness("CEFX-TEST-001 step 1", client.darkness(), Some((200, 0.0)));
-    assert_eq!(client.blend().map(|blend| blend.previous), Some(0.0));
+    assert_eq!(client.blend().map(|blend| blend.0.previous), Some(0.0));
     client.tick(11);
     assert_darkness("CEFX-TEST-001 step 2", client.darkness(), Some((189, 0.5)));
     client.update(OWN_PLAYER, MobEffect::Darkness, 260, Blend::Settled);
@@ -139,7 +140,7 @@ fn packets_and_ticks_give_the_held_darkness() {
     );
     client.update(OWN_PLAYER, MobEffect::Darkness, 100, Blend::Settled);
     assert_darkness("CEFX-TEST-001 step 6", client.darkness(), Some((100, 1.0)));
-    assert_eq!(client.blend().map(|blend| blend.previous), Some(1.0));
+    assert_eq!(client.blend().map(|blend| blend.0.previous), Some(1.0));
     client.respawn();
     assert_darkness("CEFX-TEST-001 step 7", client.darkness(), None);
     assert!(
@@ -189,11 +190,11 @@ fn the_darkness_blend_fades_in_and_out() {
     client.tick(1);
     let blend = client.blend().unwrap();
     assert!(
-        (blend.current - 0.045455).abs() <= TOLERANCE,
+        (blend.0.current - 0.045455).abs() <= TOLERANCE,
         "CEFX-TEST-003 1 tick"
     );
     assert!(
-        (blend.at(0.5) - 0.022727).abs() <= TOLERANCE,
+        (blend.0.at(0.5) - 0.022727).abs() <= TOLERANCE,
         "CEFX-TEST-003 pt=0.5"
     );
     client.tick(10);
@@ -217,10 +218,7 @@ fn the_darkness_blend_fades_in_and_out() {
     late.update(OWN_PLAYER, MobEffect::Darkness, 22, Blend::Settled);
     assert_eq!(
         late.blend(),
-        Some(DarknessBlend {
-            current: 0.0,
-            previous: 0.0
-        }),
+        Some(DarknessBlend(Ticked::new(0.0))),
         "CEFX-TEST-003 a packet with the duration 22"
     );
 }
