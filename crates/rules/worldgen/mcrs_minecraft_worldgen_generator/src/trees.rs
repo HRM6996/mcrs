@@ -41,8 +41,8 @@ use mcrs_minecraft_worldgen_tree_place::trunk::{TreeStates, Trunk};
 use mcrs_voxel::BlockStateId;
 
 use crate::resolver::{
-    FaceSupport, Resolver, empty_mask, face_support, missing, set, state_of, union_masks,
-    voxel_state, with_property,
+    Resolver, ShapeMasks, empty_mask, missing, set, state_of, union_masks, voxel_state,
+    with_property,
 };
 
 type Compiled<T> = Result<T, FeatureCompileError>;
@@ -182,7 +182,6 @@ pub(crate) fn survive_rules(
 ) -> Compiled<HashMap<Id<Block>, SurviveRule>> {
     let blocks = resolver.blocks();
     let mut rules = HashMap::default();
-    let faces = face_support(blocks);
     let not_air = {
         let mut mask = empty_mask(blocks);
         mask.insert_range(..blocks.state_count());
@@ -204,7 +203,7 @@ pub(crate) fn survive_rules(
         let Some(family) = family_of(entry.identifier.as_str()) else {
             continue;
         };
-        let rule = match rule_of(resolver, world, entry, family, &faces, &not_air) {
+        let rule = match rule_of(resolver, world, entry, family, &not_air) {
             Ok(rule) => rule,
             Err(error) if error.is_unsupported() => {
                 tracing::warn!(block = entry.identifier.as_str(), %error, "no canSurvive rule");
@@ -259,7 +258,6 @@ fn rule_of(
     world: &WorldStates,
     entry: &BlockEntry,
     family: SurviveFamily,
-    faces: &FaceSupport,
     not_air: &FixedBitSet,
 ) -> Compiled<SurviveRule> {
     let tag = |key| resolver.tag_mask(key).map(|mask| mask.as_ref().clone());
@@ -267,11 +265,8 @@ fn rule_of(
         offset_y: -1,
         supports,
     };
-    let supported_up = || {
-        resolver
-            .mask(StateQuery::SturdyFace(Direction::Up))
-            .map(|mask| mask.as_ref().clone())
-    };
+    let mask = |query| resolver.mask(query).map(|mask| mask.as_ref().clone());
+    let faces = resolver.shape_masks();
     Ok(match family {
         SurviveFamily::Mushroom => {
             let mut supports = tag(block_tag_keys::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT)?;
@@ -280,7 +275,7 @@ fn rule_of(
         }
         SurviveFamily::SnowLayer => {
             let snow = resolver.block_of(Block::Snow.id())?;
-            let mut supports = faces.sturdy_up.clone();
+            let mut supports = mask(StateQuery::FullCollisionFace(Direction::Up))?;
             supports.union_with(&tag(block_tag_keys::SUPPORT_OVERRIDE_SNOW_LAYER)?);
             supports.insert(usize::from(
                 set(snow, snow.default_state_id, "layers", "8")?.number(),
@@ -288,18 +283,16 @@ fn rule_of(
             supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SNOW_LAYER)?);
             below(supports)
         }
-        SurviveFamily::OnFacingFace => on_facing_face(resolver.blocks(), entry)?,
+        SurviveFamily::OnFacingFace => on_facing_face(entry, faces)?,
         SurviveFamily::OnAnythingBelow => below(not_air.clone()),
-        SurviveFamily::OnSturdyFaceBelow => below(supported_up()?),
+        SurviveFamily::OnSturdyFaceBelow => below(mask(StateQuery::SturdyFace(Direction::Up))?),
         SurviveFamily::SeaPickle => below(faces.any_up.clone()),
-        SurviveFamily::Seagrass => {
-            let mut supports = supported_up()?;
+        SurviveFamily::Seagrass | SurviveFamily::TallSeagrass => {
+            let mut supports = mask(StateQuery::SturdyFace(Direction::Up))?;
             supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SEAGRASS)?);
-            below(supports)
-        }
-        SurviveFamily::TallSeagrass => {
-            let mut supports = supported_up()?;
-            supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SEAGRASS)?);
+            if family == SurviveFamily::Seagrass {
+                return Ok(below(supports));
+            }
             let full = fluid_state_is(FluidState::LEVEL, &FluidState::FULL.to_string());
             let mut not_full_water = not_air.clone();
             not_full_water.union_with(&world.air_states);
@@ -317,7 +310,7 @@ fn rule_of(
             water: world.water_source.as_ref().clone(),
         },
         SurviveFamily::SporeBlossom => {
-            let mut supports = faces.center_down.clone();
+            let mut supports = faces.center_down.as_ref().clone();
             supports.difference_with(&tag(block_tag_keys::UNSTABLE_BOTTOM_CENTER)?);
             SurviveRule::SupportedByUnless {
                 offset_y: 1,
@@ -368,7 +361,7 @@ fn rule_of(
     })
 }
 
-fn on_facing_face(blocks: &BlockDefinitions, entry: &BlockEntry) -> Compiled<SurviveRule> {
+fn on_facing_face(entry: &BlockEntry, faces: &ShapeMasks) -> Compiled<SurviveRule> {
     let facing = (0..entry.state_count)
         .filter_map(|offset| entry.state_at(offset))
         .map(|state| {
@@ -386,21 +379,13 @@ fn on_facing_face(blocks: &BlockDefinitions, entry: &BlockEntry) -> Compiled<Sur
             })
         })
         .collect::<Compiled<Vec<_>>>()?;
-    let mut sturdy: [FixedBitSet; 6] = std::array::from_fn(|_| empty_mask(blocks));
-    for state in blocks.states() {
-        let faces = blocks.full_faces(state);
-        for direction in Direction::ALL {
-            if faces.contains(direction)
-                && let Some(mask) = sturdy.get_mut(direction as usize)
-            {
-                mask.insert(state.index());
-            }
-        }
-    }
     Ok(SurviveRule::OnFacingFace {
         base: entry.base_state_id.number(),
         facing,
-        sturdy,
+        sturdy: faces
+            .sturdy_face
+            .each_ref()
+            .map(|mask| mask.as_ref().clone()),
     })
 }
 

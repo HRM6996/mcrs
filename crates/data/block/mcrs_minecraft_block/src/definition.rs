@@ -16,12 +16,12 @@ use crate::side_height::SideHeight;
 use crate::state_condition::{ConditionError, StateCondition, StateInputs};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
-use mcrs_minecraft_core::{Direction, DirectionSet};
+use mcrs_minecraft_core::DirectionSet;
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation, ResourceLocationBuf};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_sound_key::registry_keys::BlockSoundSet;
 use mcrs_minecraft_value_provider::IntProvider;
-use mcrs_minecraft_voxel_shape::{Aabb, FACE_MASK_FULL, VoxelShape};
+use mcrs_minecraft_voxel_shape::{Aabb, VoxelShape};
 use mcrs_molang_vm::ScalarVm;
 use mcrs_voxel::BlockStateId;
 
@@ -905,32 +905,23 @@ impl Builder {
     }
 
     fn bake_full_faces(&self) -> Vec<DirectionSet> {
-        let mut by_shape: Vec<Option<DirectionSet>> = vec![None; self.shapes.len()];
-        self.states
+        let by_shape: Vec<DirectionSet> = self
+            .shapes
             .iter()
-            .enumerate()
-            .map(|(index, data)| {
-                let shape = u16::try_from(index)
-                    .ok()
-                    .and_then(|number| BlockStateId::checked(number, self.states.len()))
-                    .and_then(|id| self.support_of.get(&id).copied())
-                    .unwrap_or(data.collision_shape);
-                let Some(slot) = by_shape.get_mut(shape.0 as usize) else {
-                    return DirectionSet::default();
-                };
-                *slot.get_or_insert_with(|| {
-                    let boxes = self.shapes.get(shape.0 as usize).map_or(&[][..], |b| b);
-                    let voxel = VoxelShape::from_boxes(boxes);
-                    let mut faces = DirectionSet::default();
-                    for direction in Direction::ALL {
-                        if *voxel.face_mask(direction) == FACE_MASK_FULL {
-                            faces.insert(direction);
-                        }
-                    }
-                    faces
-                })
-            })
-            .collect()
+            .map(|boxes| VoxelShape::from_boxes(boxes).full_faces())
+            .collect();
+        let faces_of = |shape: ShapeId| by_shape.get(shape.0 as usize).copied().unwrap_or_default();
+        let mut faces: Vec<DirectionSet> = self
+            .states
+            .iter()
+            .map(|data| faces_of(data.collision_shape))
+            .collect();
+        for (state, shape) in &self.support_of {
+            if let Some(slot) = faces.get_mut(state.index()) {
+                *slot = faces_of(*shape);
+            }
+        }
+        faces
     }
 
     fn finish(&mut self) -> Result<BlockDefinitions, LoadError> {

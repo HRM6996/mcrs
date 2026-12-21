@@ -12,13 +12,11 @@ use mcrs_minecraft_block_predicate::fluid_state::FluidState;
 use mcrs_minecraft_block_predicate::provider::DirectBlockStateProvider;
 use mcrs_minecraft_block_predicate::state_properties::StatePropertiesPredicate;
 use mcrs_minecraft_chunk::VoxelId;
-use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_core::{Direction, DirectionSet};
 use mcrs_minecraft_registries::{IdSet, KeySet, Named, Registries, Resolve, Tags};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf, TagKey, TagKeyBuf};
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_voxel_shape::{
-    FACE_MASK_EMPTY, FACE_MASK_FULL, FACE_RESOLUTION, FaceMask, VoxelShape,
-};
+use mcrs_minecraft_voxel_shape::{FACE_MASK_EMPTY, FACE_RESOLUTION, FaceMask, VoxelShape};
 use mcrs_minecraft_worldgen_feature::compile::{
     BlockResolver, FeatureCompileError, StateQuery, state_named, state_of as resolve_state,
     states_of,
@@ -352,43 +350,66 @@ fn flag_mask(blocks: &BlockDefinitions, flag: BlockStateFlags) -> StateMask {
     state_mask(blocks, |state| state.flags.contains(flag))
 }
 
-struct ShapeMasks {
+pub(crate) struct ShapeMasks {
     full_outline: StateMask,
     solid: StateMask,
     replaceable: StateMask,
-    sturdy_face: [StateMask; 6],
+    pub(crate) sturdy_face: [StateMask; 6],
     full_collision_face: [StateMask; 6],
+    pub(crate) any_up: FixedBitSet,
+    pub(crate) center_down: StateMask,
+    pub(crate) center_up: FixedBitSet,
+}
+
+#[derive(Clone, Copy)]
+struct ShapeFacts {
+    full_block: bool,
+    full_faces: DirectionSet,
+    any_up: bool,
+    center_down: bool,
+    center_up: bool,
+}
+
+impl ShapeFacts {
+    fn new(voxels: &VoxelShape) -> Self {
+        let up = voxels.face_mask(Direction::Up);
+        ShapeFacts {
+            full_block: voxels.occludes_full_block(),
+            full_faces: voxels.full_faces(),
+            any_up: *up != FACE_MASK_EMPTY,
+            center_down: covers_center(voxels.face_mask(Direction::Down)),
+            center_up: covers_center(up),
+        }
+    }
 }
 
 impl ShapeMasks {
     fn new(blocks: &BlockDefinitions) -> Self {
-        let mut facts: FxHashMap<u32, (bool, [bool; 6])> = FxHashMap::default();
+        let mut facts: FxHashMap<u32, ShapeFacts> = FxHashMap::default();
         let mut fact = |shape: mcrs_minecraft_block::definition::ShapeId| {
-            *facts.entry(shape.0).or_insert_with(|| {
-                let voxels = VoxelShape::from_boxes(blocks.shape(shape));
-                (
-                    voxels.occludes_full_block(),
-                    mcrs_minecraft_core::Direction::ALL
-                        .map(|face| *voxels.face_mask(face) == FACE_MASK_FULL),
-                )
-            })
+            *facts
+                .entry(shape.0)
+                .or_insert_with(|| ShapeFacts::new(&VoxelShape::from_boxes(blocks.shape(shape))))
         };
         let count = blocks.state_count();
         let empty = || FixedBitSet::with_capacity(count);
         let mut full_outline = empty();
         let mut sturdy_face: [FixedBitSet; 6] = std::array::from_fn(|_| empty());
         let mut full_collision_face: [FixedBitSet; 6] = std::array::from_fn(|_| empty());
+        let (mut any_up, mut center_down, mut center_up) = (empty(), empty(), empty());
         for state_id in blocks.states() {
             let id = state_id.index();
             let state = blocks.state(state_id);
-            let (selection_full, _) = fact(state.selection_shape);
-            let (_, collision_faces) = fact(state.collision_shape);
+            let collision = fact(state.collision_shape);
             let support_faces = blocks.full_faces(state_id);
-            full_outline.set(id, selection_full);
+            full_outline.set(id, fact(state.selection_shape).full_block);
             for face in Direction::ALL {
                 sturdy_face[face as usize].set(id, support_faces.contains(face));
-                full_collision_face[face as usize].set(id, collision_faces[face as usize]);
+                full_collision_face[face as usize].set(id, collision.full_faces.contains(face));
             }
+            any_up.set(id, collision.any_up);
+            center_down.set(id, collision.center_down);
+            center_up.set(id, collision.center_up);
         }
         ShapeMasks {
             full_outline: Arc::new(full_outline),
@@ -396,6 +417,9 @@ impl ShapeMasks {
             replaceable: flag_mask(blocks, BlockStateFlags::REPLACEABLE),
             sturdy_face: sturdy_face.map(Arc::new),
             full_collision_face: full_collision_face.map(Arc::new),
+            any_up,
+            center_down: Arc::new(center_down),
+            center_up,
         }
     }
 }
@@ -403,6 +427,10 @@ impl ShapeMasks {
 impl<'a> Resolver<'a> {
     pub fn blocks(&self) -> &'a BlockDefinitions {
         self.blocks
+    }
+
+    pub(crate) fn shape_masks(&self) -> &ShapeMasks {
+        &self.shape_masks
     }
 
     pub(crate) fn spring_state(&self, state: &FluidState) -> Option<VoxelId> {
@@ -556,7 +584,7 @@ impl<'a> Resolver<'a> {
             solid: self.shape_masks.solid.clone(),
             solid_render: self.flag_mask(BlockStateFlags::IS_SOLID_RENDER),
             sturdy_up: self.flag_mask(BlockStateFlags::IS_COLLISION_SHAPE_FULL_BLOCK),
-            center_down: Arc::new(face_support(self.blocks).center_down),
+            center_down: self.shape_masks.center_down.clone(),
             empty_collision: self
                 .state_mask(|state| self.blocks.shape(state.collision_shape).is_empty()),
             bedrock: block(Block::Bedrock)?,
@@ -768,13 +796,6 @@ pub(crate) fn state_of(
     Some(VoxelId::from(id.number()))
 }
 
-pub(crate) struct FaceSupport {
-    pub(crate) sturdy_up: FixedBitSet,
-    pub(crate) any_up: FixedBitSet,
-    pub(crate) center_down: FixedBitSet,
-    pub(crate) center_up: FixedBitSet,
-}
-
 fn covers_center(mask: &FaceMask) -> bool {
     const LO: usize = FACE_RESOLUTION * 7 / 16;
     const HI: usize = FACE_RESOLUTION * 9 / 16;
@@ -784,40 +805,6 @@ fn covers_center(mask: &FaceMask) -> bool {
             mask[bit >> 6] >> (bit & 63) & 1 == 1
         })
     })
-}
-
-pub(crate) fn face_support(blocks: &BlockDefinitions) -> FaceSupport {
-    let mut answers: FxHashMap<u32, [bool; 4]> = FxHashMap::default();
-    let mut out = FaceSupport {
-        sturdy_up: empty_mask(blocks),
-        any_up: empty_mask(blocks),
-        center_down: empty_mask(blocks),
-        center_up: empty_mask(blocks),
-    };
-    for state in blocks.states() {
-        let shape = blocks.state(state).collision_shape;
-        let answer = *answers.entry(shape.0).or_insert_with(|| {
-            let voxels = VoxelShape::from_boxes(blocks.shape(shape));
-            let up = voxels.face_mask(mcrs_minecraft_core::Direction::Up);
-            [
-                *up == FACE_MASK_FULL,
-                *up != FACE_MASK_EMPTY,
-                covers_center(voxels.face_mask(mcrs_minecraft_core::Direction::Down)),
-                covers_center(up),
-            ]
-        });
-        for (holds, mask) in answer.iter().zip([
-            &mut out.sturdy_up,
-            &mut out.any_up,
-            &mut out.center_down,
-            &mut out.center_up,
-        ]) {
-            if *holds {
-                mask.insert(state.index());
-            }
-        }
-    }
-    out
 }
 
 pub(crate) fn empty_mask(blocks: &BlockDefinitions) -> FixedBitSet {

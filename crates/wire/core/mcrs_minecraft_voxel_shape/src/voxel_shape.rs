@@ -2,7 +2,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use glam::Vec3;
-use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_core::{Direction, DirectionSet};
 
 use crate::Aabb;
 use crate::face_mask::{FACE_MASK_EMPTY, FACE_MASK_FULL, FACE_RESOLUTION, FaceMask};
@@ -75,6 +75,17 @@ impl VoxelShape {
             Direction::West => west,
             Direction::East => east,
         }
+    }
+
+    #[must_use]
+    pub fn full_faces(&self) -> DirectionSet {
+        let mut faces = DirectionSet::default();
+        for dir in Direction::ALL {
+            if *self.face_mask(dir) == FACE_MASK_FULL {
+                faces.insert(dir);
+            }
+        }
+        faces
     }
 
     pub fn face_occludes(&self, other: &VoxelShape, dir: Direction) -> bool {
