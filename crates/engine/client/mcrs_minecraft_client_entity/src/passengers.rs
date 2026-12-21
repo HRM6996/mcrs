@@ -1,10 +1,11 @@
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 use mcrs_minecraft_engine_entity::{Passengers, Riding, Rotation, Transform, Velocity};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_entity_visual::{ClientEntity, SyncedData};
+use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData, seat_position};
 use mcrs_minecraft_motion_state::OrientationState;
 use mcrs_minecraft_player_motion_state::{Relative, Teleport, apply_teleport};
 use mcrs_minecraft_pose::Pose;
@@ -143,5 +144,34 @@ pub(crate) fn teleport_local_player(
 pub(crate) fn stop_passengers(mut passengers: Query<&mut TrackedVelocity, With<Riding>>) {
     for mut velocity in &mut passengers {
         velocity.set_if_neq(TrackedVelocity::default());
+    }
+}
+
+pub(crate) fn stop_local_passenger(
+    player: Single<(&mut LocalMotion, &mut Velocity), (With<LocalPlayer>, With<Riding>)>,
+) {
+    let (mut motion, mut velocity) = player.into_inner();
+    if motion.0.body.velocity != DVec3::ZERO {
+        motion.0.body.velocity = DVec3::ZERO;
+    }
+    if velocity.0 != DVec3::ZERO {
+        velocity.0 = DVec3::ZERO;
+    }
+}
+
+pub(crate) fn seat_local_player(
+    player: Single<(&Riding, &mut LocalMotion, &mut Transform), With<LocalPlayer>>,
+    vehicles: Query<(&ClientEntity, &SyncedData, &Motion)>,
+) {
+    let (riding, mut motion, mut transform) = player.into_inner();
+    let Ok((vehicle, data, vehicle_motion)) = vehicles.get(riding.0) else {
+        return;
+    };
+    let seat = seat_position(vehicle.kind, data.baby, &vehicle_motion.current);
+    if motion.0.body.position != seat {
+        motion.0.body.position = seat;
+    }
+    if transform.translation != seat {
+        transform.translation = seat;
     }
 }

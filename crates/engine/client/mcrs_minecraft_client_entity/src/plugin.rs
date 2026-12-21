@@ -2,6 +2,7 @@ use bevy_app::{App, FixedUpdate, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
+use mcrs_minecraft_client_player::LocalPlayerTick;
 use mcrs_minecraft_client_session::{SessionSet, WorldTickPlugin, session_boundary};
 use mcrs_minecraft_engine_entity::Riding;
 use mcrs_minecraft_engine_entity_motion::{Body, BodyRequestPlugin, ViewerMotionPlugin};
@@ -16,7 +17,7 @@ use mcrs_minecraft_server_ticking::WorldTicks;
 use crate::fuse::burn_fuses;
 use crate::network_entities::{NetworkEntities, clear_network_entities};
 use crate::orb_interpolation::step_orb_turns;
-use crate::passengers::stop_passengers;
+use crate::passengers::{seat_local_player, stop_local_passenger, stop_passengers};
 use crate::receive::{self, EntityDamaged, sync_scale};
 use crate::remembered_vehicle::RememberedVehicle;
 use crate::remove_spent_entities::remove_spent_entities;
@@ -59,6 +60,13 @@ impl Plugin for ClientEntityPlugin {
                         .before(MotionPass),
                     stop_passengers
                         .after(tick_velocities)
+                        .run_if(any_with_component::<Riding>),
+                    stop_local_passenger
+                        .before(LocalPlayerTick)
+                        .run_if(any_with_component::<Riding>),
+                    seat_local_player
+                        .after(LocalPlayerTick)
+                        .after(ClientEntityTick)
                         .run_if(any_with_component::<Riding>),
                     step_orb_turns.after(ClientEntityTick).before(MotionPass),
                     (burn_fuses, remove_spent_entities)
