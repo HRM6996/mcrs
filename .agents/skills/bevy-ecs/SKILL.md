@@ -79,13 +79,13 @@ Run it on every field, component, resource, cache or event, in order.
   that runs between them. Bevy evaluates the condition of a set once per
   run, before the first system of the set. Otherwise keep a separate
   `run_if` on each system.
-- **D9. A decision for one tick that is computed twice.** Store the decision
+- **D10. A decision for one tick that is computed twice.** Store the decision
   once. One system writes it at the start of the tick, and every reader reads
   the stored value. A type does not also offer a method that computes the
   decision again from its inputs. A reader in another crate joins the gate
   through a `SystemSet` that the lowest crate with the decision type defines.
   It does not write its own run condition.
-- **D10. A fact from a packet that two crates decide.** One observer decides
+- **D11. A fact from a packet that two crates decide.** One observer decides
   a fact that a packet sets on the client, such as the current dimension, and
   writes one component. Other crates react to that component through
   `On<Insert<_>>`, `Discard` or `Changed`. They do not read the packet again
