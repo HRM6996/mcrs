@@ -26,6 +26,8 @@ pub use persisted_registry::{
     PersistedSnapshot,
 };
 pub use replicated::{Replicated, Visibility};
-pub use server_edit::{ServerEdit, Weather, apply_edit, ticking_state, ticking_step};
+pub use server_edit::{
+    ServerEdit, Weather, apply_edit, ticking_state, ticking_step, weather_packets,
+};
 pub use spawn_position::{SavedSpawn, SpawnOverride};
 pub use tile_events::TileEvents;

@@ -43,11 +43,6 @@ pub fn take_dim_outputs(world: &mut World) {
         if let Some(mut roster) = world.get_resource_mut::<PlayerRoster>() {
             roster.report(cell, mem::take(&mut output.roster));
         }
-        if let Some(weather) = output.weather.take()
-            && let Some(mut running) = world.get_resource_mut::<RunningDimensions>()
-        {
-            running.set_weather(label, weather);
-        }
         match merged.iter_mut().find(|dim| dim.label == label) {
             Some(dim) => dim.output.merge(output),
             None => merged.push(DimMerged { label, output }),
@@ -83,7 +78,7 @@ pub fn take_dim_outputs(world: &mut World) {
                             label: found.label,
                             key: found.key.clone(),
                             dimension_type: found.dimension_type,
-                            weather: found.weather,
+                            has_weather: found.has_weather,
                         })
                 }),
                 departure,

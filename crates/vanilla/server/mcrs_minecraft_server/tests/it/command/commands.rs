@@ -1,6 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::{In, ResMut, Resource, With};
 use bevy_math::{BVec3, DVec3};
+use bevy_time::TimeUpdateStrategy;
 use mcrs_command::Limits;
 use mcrs_command_graph::{ArgumentHandle, BuildError, NodeId};
 use mcrs_command_reader::IntegerArgument;
@@ -36,7 +37,7 @@ use mcrs_minecraft_vanilla_server_state::{ServerStateCommandsPlugin, ServerState
 use mcrs_minecraft_vanilla_worldgen_noise::LocateCommandPlugin;
 
 use mcrs_minecraft_block_entity::GeneratedBlockEntity;
-use mcrs_minecraft_engine_host::WorldClockHostPlugin;
+use mcrs_minecraft_engine_host::{ServerStateHostPlugin, WorldClockHostPlugin};
 use mcrs_minecraft_engine_registries::{WorldClockPlugin, install_item_table};
 use mcrs_minecraft_engine_section::BlockEntity;
 use mcrs_minecraft_environment::AdvanceTime;
@@ -659,13 +660,21 @@ fn execute_tests_a_predicate_by_its_definition_and_refuses_an_unknown_one() {
     );
 }
 
+fn raining() -> Weather {
+    let weather = Weather {
+        raining: true,
+        ..Weather::default()
+    };
+    Weather {
+        level: weather.initial_level(),
+        ..weather
+    }
+}
+
 #[test]
 fn execute_predicate_sees_the_rain_of_the_host() {
     let mut app = command_host(Limits::default());
-    app.insert_resource(Weather {
-        raining: true,
-        ..Weather::default()
-    });
+    app.insert_resource(raining());
     install_item_table(app.world_mut(), test_item_table()).unwrap();
     app.add_plugins(VanillaBlocksPlugin::default());
     let mut server = PlayServer::start_in(
@@ -692,20 +701,16 @@ fn execute_predicate_sees_the_rain_of_the_host() {
     }
 }
 
-#[test]
-fn weather_clear_in_rain_lowers_the_rain_strength_of_the_dimension_with_one_stop() {
+fn weather_events_after_clear_in_rain(dimensions: &[(&str, &str)]) -> Vec<Vec<Vec<GameEventKind>>> {
     let mut app = command_host(Limits::default());
-    app.insert_resource(Weather {
-        raining: true,
-        ..Weather::default()
-    });
-    app.add_plugins(ServerStatePlugin);
-    let mut server = PlayServer::start_in(
-        app,
-        &[("minecraft:overworld", "minecraft:overworld")],
-        &[(OPERATOR, 2)],
-        0,
-    );
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(raining());
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    let mut server = PlayServer::start_in(app, dimensions, &[(OPERATOR, 2)], 0);
+    let labels: Vec<Entity> = dimensions
+        .iter()
+        .map(|(key, _)| host_app::label_of(&server.app, key))
+        .collect();
     let (op, _) = server.join(OPERATOR, "Op");
     server.queue(
         op,
@@ -713,23 +718,37 @@ fn weather_clear_in_rain_lowers_the_rain_strength_of_the_dimension_with_one_stop
             command: Bounded("weather clear"),
         },
     );
-    let overworld = server.dim;
-    let mut ticks: Vec<Vec<GameEventKind>> = Vec::new();
+    let mut ticks = vec![Vec::new(); labels.len()];
     for _ in 0..120 {
-        let events: Vec<GameEventKind> = host_app::tick(&mut server.app)
-            .into_iter()
-            .filter(
-                |packet| matches!(packet.target, PacketTarget::AllInDim(dim) if dim == overworld),
-            )
-            .filter_map(|packet| match packet.data {
-                PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => Some(game_event),
-                _ => None,
-            })
-            .collect();
-        if !events.is_empty() {
-            ticks.push(events);
+        let packets = host_app::tick(&mut server.app);
+        for (&label, ticks) in labels.iter().zip(&mut ticks) {
+            let events: Vec<GameEventKind> = packets
+                .iter()
+                .filter(
+                    |packet| matches!(packet.target, PacketTarget::AllInDim(dim) if dim == label),
+                )
+                .filter_map(|packet| match packet.data {
+                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => {
+                        Some(game_event)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !events.is_empty() {
+                ticks.push(events);
+            }
         }
     }
+    ticks
+}
+
+#[test]
+fn weather_clear_in_rain_lowers_the_rain_strength_of_the_dimension_with_one_stop() {
+    let [ticks] =
+        &weather_events_after_clear_in_rain(&[("minecraft:overworld", "minecraft:overworld")])[..]
+    else {
+        panic!("one dimension gives one list");
+    };
 
     let stop = 0.190_000_68;
     assert_eq!(ticks.len(), 101);
@@ -749,6 +768,18 @@ fn weather_clear_in_rain_lowers_the_rain_strength_of_the_dimension_with_one_stop
             "tick {index}: {events:?}"
         );
     }
+}
+
+#[test]
+fn a_weather_dimension_with_no_player_steps_its_strengths_with_the_overworld() {
+    let ticks = weather_events_after_clear_in_rain(&[
+        ("minecraft:overworld", "minecraft:overworld"),
+        ("test:sky", "minecraft:overworld"),
+        ("minecraft:the_nether", "minecraft:the_nether"),
+    ]);
+
+    assert_eq!(ticks[0].len(), 101);
+    assert_eq!(ticks, [ticks[0].clone(), ticks[0].clone(), Vec::new()]);
 }
 
 #[test]

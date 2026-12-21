@@ -2,7 +2,6 @@ use alloc::vec::Vec;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
 use mcrs_engine_tile_delta::TileDeltas;
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::{Dimension as DimensionKey, DimensionType};
 use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_replication::ReplicationData;
@@ -75,7 +74,7 @@ pub struct Destination {
     pub label: Entity,
     pub key: ResourceKeyBuf<DimensionKey>,
     pub dimension_type: Id<DimensionType>,
-    pub weather: Option<WeatherLevel>,
+    pub has_weather: bool,
 }
 
 #[derive(Message, Clone, Debug)]

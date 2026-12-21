@@ -20,9 +20,7 @@ mod teleport;
 
 pub use client_info::{ClientInfo, ClientInfoPlugin};
 pub use game_mode::{GameModePlugin, GameModeSendSet, ListedGameMode};
-pub use level_info::{
-    LevelInfo, LevelState, level_info_packets, send_weather_level, weather_events,
-};
+pub use level_info::{LevelInfo, LevelState, level_info_packets};
 pub use loaded_client::{LoadedClientPlugin, LoadedClientTickSet, UnloadedClient};
 pub use movement::{ClientOnGround, MovementPlugin};
 pub use network_id::player_network_id;

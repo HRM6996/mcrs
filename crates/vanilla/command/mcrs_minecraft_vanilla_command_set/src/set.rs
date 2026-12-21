@@ -3,7 +3,7 @@ use crate::loot_check::LootChecker;
 use bevy_ecs::{
     entity::Entity,
     prelude::{Has, Query, Res, With},
-    system::{Single, SystemParam},
+    system::SystemParam,
 };
 use bevy_math::DVec3;
 use mcrs_minecraft_block::{block_schema::BlockProperty, definition::Blocks};
@@ -16,11 +16,12 @@ use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_access::BanList;
 use mcrs_minecraft_engine_channel::SourceMob;
 use mcrs_minecraft_engine_damage::{Dying, Health};
-use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeId};
+use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeId, HasWeather};
 use mcrs_minecraft_engine_entity_motion::{Body, Orientation};
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_mob::{Mob, MobIndex};
 use mcrs_minecraft_engine_player_state::ClientOnGround;
+use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_key::{EntityUuid, TileKey};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -77,7 +78,8 @@ pub struct VanillaWorld<'w, 's> {
     bodies: Query<'w, 's, BodyItem>,
     index: Option<Res<'w, MobIndex>>,
     grounded: Query<'w, 's, &'static ClientOnGround>,
-    weather: Option<Single<'w, 's, &'static WeatherLevel, With<Dimension>>>,
+    weather: Option<Res<'w, Weather>>,
+    weather_dimensions: Query<'w, 's, (), (With<Dimension>, With<HasWeather>)>,
     clocks: Option<Res<'w, WorldClocks>>,
 }
 
@@ -168,7 +170,10 @@ impl VanillaWorld<'_, '_> {
     }
 
     pub(crate) fn weather(&self) -> Option<WeatherLevel> {
-        self.weather.as_deref().map(|level| **level)
+        self.weather
+            .as_deref()
+            .filter(|_| !self.weather_dimensions.is_empty())
+            .map(|weather| weather.level)
     }
 
     pub(crate) fn clocks(&self) -> Option<&WorldClocks> {

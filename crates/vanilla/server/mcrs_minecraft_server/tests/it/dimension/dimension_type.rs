@@ -3,9 +3,8 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_ecs::world::World;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_dimension::{
-    DimensionList, DimensionTypeConfig, DimensionTypeId, HasSkyLight,
+    DimensionList, DimensionTypeConfig, DimensionTypeId, HasSkyLight, HasWeather,
 };
 use mcrs_minecraft_engine_host::enqueue_dim_spawns;
 use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
@@ -241,7 +240,7 @@ fn dimensions_on_a_bare_host_have_the_sections_and_weather_of_their_type() {
 fn assert_has_weather(app: &mut App, key: &str, dimension_type: &str, expected: bool) {
     let label = host_app::label_of(app, key);
     let has_weather = in_world(app, label, |world| {
-        world.query::<&WeatherLevel>().iter(world).count() == 1
+        world.query::<&HasWeather>().iter(world).count() == 1
     });
     assert_eq!(has_weather, expected, "{key} of type {dimension_type}");
 }

@@ -13,9 +13,7 @@ use tracing::{error, warn};
 use crate::assign_global_entity_id::assign_global_entity_id;
 use crate::dim::DimSubAppHandle;
 use crate::dim_cells::{ColumnDisk, DimCells};
-use crate::dim_tick::{
-    DimInbox, WeatherExport, drain_dim_inbox, export_weather_level, inbox_holds_messages,
-};
+use crate::dim_tick::{DimInbox, drain_dim_inbox, inbox_holds_messages};
 use crate::entity_id_ranges::EntityIdRanges;
 use crate::own_players::{OwnPlayers, report_own_players};
 use mcrs_minecraft_engine_block_update::{BlockPlaced, BlockSetRequest};
@@ -23,15 +21,15 @@ use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
 use mcrs_minecraft_engine_channel::{CommandHandoff, DimMail, DimOpened, ForeignPlayers};
 use mcrs_minecraft_engine_dimension::{
     CellEntityIds, DimSpawnQueue, DimSpawnRequest, DimensionPlugins, DimensionTypeConfig,
-    DimensionTypeId, HasSkyLight, LevelEntropy, WorldSave,
+    DimensionTypeId, HasSkyLight, HasWeather, LevelEntropy, WorldSave,
 };
 use mcrs_minecraft_engine_dimension::{RunningDimension, RunningDimensions};
 use mcrs_minecraft_engine_player_flow::{DepartureRequests, OrderedPlayer};
-use mcrs_minecraft_engine_shared::{DimInboxDrain, InboundPlayerSpawn, Weather};
+use mcrs_minecraft_engine_shared::{DimInboxDrain, InboundPlayerSpawn};
 
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
-use mcrs_minecraft_dimension_environment::environment::{DimensionEnvironment, WeatherLevel};
+use mcrs_minecraft_dimension_environment::environment::DimensionEnvironment;
 use mcrs_minecraft_engine_block::{
     BlockBreakPlugin, BlockSimulationConfig, DimensionBlockRules, RandomTickSpeed,
 };
@@ -57,7 +55,7 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
         dimension: request.dimension.as_str().to_owned(),
         dimension_type: request.dimension_type.number(),
     };
-    let (type_config, has_sky, can_have_weather) = {
+    let (type_config, has_sky, has_weather) = {
         let file = app
             .world()
             .get_resource::<CurrentRegistries>()
@@ -91,13 +89,6 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
         .ok_or(DimSpawnError::NoPackRoots)?;
 
     let disk = column_disk(app.world(), request)?;
-    let weather = can_have_weather.then(|| {
-        app.world()
-            .get_resource::<Weather>()
-            .copied()
-            .unwrap_or_default()
-            .initial_level()
-    });
 
     let label_entity = app
         .world_mut()
@@ -116,14 +107,14 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
             label: label_entity,
             key: request.dimension.clone(),
             dimension_type: request.dimension_type,
-            weather,
+            has_weather,
         });
 
     let traces_columns = app.world().contains_resource::<ColumnTraceSender>();
     let cell = CellContext {
         type_config,
         has_sky,
-        weather,
+        has_weather,
         roots,
         layering,
         label_entity,
@@ -140,7 +131,7 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
 struct CellContext {
     type_config: DimensionTypeConfig,
     has_sky: bool,
-    weather: Option<WeatherLevel>,
+    has_weather: bool,
     roots: mcrs_minecraft_assets::packs::PackRoots,
     layering: mcrs_minecraft_assets::packs::PackLayering,
     label_entity: Entity,
@@ -270,7 +261,7 @@ fn land_cell_sub_app(
     let &CellContext {
         type_config,
         has_sky,
-        weather,
+        has_weather,
         label_entity,
         ..
     } = cell;
@@ -287,8 +278,11 @@ fn land_cell_sub_app(
             .entity_mut(dim_entity)
             .insert(HasSkyLight);
     }
-    if let Some(weather) = weather {
-        sub_app.world_mut().entity_mut(dim_entity).insert(weather);
+    if has_weather {
+        sub_app
+            .world_mut()
+            .entity_mut(dim_entity)
+            .insert(HasWeather);
     }
 
     let waiting = std::time::Instant::now();
@@ -333,14 +327,6 @@ fn register_cell_messages(sub_app: &mut SubApp) {
     sub_app.init_resource::<ForeignPlayers>();
     sub_app.init_resource::<OwnPlayers>();
     sub_app.add_systems(Last, report_own_players);
-    sub_app.init_resource::<WeatherExport>();
-    sub_app.add_systems(
-        Last,
-        (
-            mcrs_minecraft_engine_player_state::send_weather_level,
-            export_weather_level,
-        ),
-    );
     sub_app.add_message::<BlockSetRequest>();
     sub_app.add_message::<BlockPlaced>();
 }

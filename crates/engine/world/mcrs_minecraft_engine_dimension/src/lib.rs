@@ -12,6 +12,7 @@ pub use dimension::Dimension;
 pub use dimension::DimensionTypeConfig;
 pub use dimension::DimensionTypeId;
 pub use dimension::HasSkyLight;
+pub use dimension::HasWeather;
 pub use dimension::InDimension;
 pub use dimension_list::DimensionList;
 pub use entity_births::EntityBirths;

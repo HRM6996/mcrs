@@ -6,9 +6,8 @@ use mcrs_minecraft_engine_tick::{GameTickSystems, tick_runs_normally};
 use mcrs_minecraft_engine_world::DimensionBuilders;
 
 use crate::advance_time_rule::apply_advance_time_rule;
-use crate::clear_weather_count::{advance_weather, clear_weather_counting};
+use crate::clear_weather_count::{advance_weather, weather_moves};
 use crate::tick::{report_sprint, sprint_reported};
-use crate::weather_level::add_weather_level;
 use crate::{gamerule, list, tick, time, weather};
 
 pub struct ServerStatePlugin;
@@ -19,13 +18,10 @@ impl Plugin for ServerStatePlugin {
         app.add_systems(
             FixedUpdate,
             advance_weather
-                .run_if(clear_weather_counting)
+                .run_if(weather_moves)
                 .run_if(tick_runs_normally)
                 .in_set(GameTickSystems),
         );
-        app.world_mut()
-            .get_resource_or_init::<DimensionBuilders>()
-            .add(add_weather_level);
         app.add_systems(
             Update,
             report_sprint
