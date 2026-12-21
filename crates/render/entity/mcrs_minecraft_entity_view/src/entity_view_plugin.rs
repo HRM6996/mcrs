@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_entity_visual::ClientEntityTick;
 use mcrs_minecraft_entity_visual_frame::EntityLightSystems;
-use mcrs_minecraft_server_ticking::{WorldTicks, world_runs};
+use mcrs_minecraft_server_ticking::WorldTicks;
 
 use crate::figure_view::FigureView;
 use crate::main_world::{
@@ -27,7 +27,6 @@ impl Plugin for EntityViewPlugin {
             .init_resource::<EntityVm>()
             .init_resource::<SkinSlots>()
             .init_resource::<FigureView>()
-            .configure_sets(FixedUpdate, WorldTicks.run_if(world_runs))
             .add_systems(
                 FixedUpdate,
                 advance_clock.before(ClientEntityTick).in_set(WorldTicks),
