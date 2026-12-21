@@ -312,10 +312,10 @@ const MAX_UNSENT_BYTES: usize = 256 * 1024 * 1024;
     mcrs_lint,
     expect(
         mcrs::alloc_in_tick,
-        reason = "allocates only for a player list update, which a join or a leave sends, and for the disconnect text of a timed out connection: the wire entries and the translated text"
+        reason = "allocates only for the disconnect text of a timed out connection: the translated text"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(5))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(4))]
 pub fn dispatch_encode(
     mut players: Writers,
     mut commands: Commands,
@@ -636,23 +636,19 @@ fn write_payload<W: WritePacket>(sink: &mut W, data: PacketPayload) -> anyhow::R
         PacketPayload::OpLevelEntityEvent(p) => sink.write_packet_fallible(&p),
         PacketPayload::SetChunkCacheCenter(p) => sink.write_packet_fallible(&p),
         PacketPayload::SetChunkCacheRadius(p) => sink.write_packet_fallible(&p),
-        PacketPayload::PlayerInfoUpdate { entries } => {
-            let wire_entries: Vec<PlayerListEntry<'_>> = entries
-                .iter()
-                .map(|e| PlayerListEntry {
-                    player_uuid: e.player_uuid,
-                    username: e.username.as_str(),
-                    game_mode: e.game_mode,
-                    listed: e.listed,
-                    ..Default::default()
-                })
-                .collect();
+        PacketPayload::PlayerInfoUpdate { entry } => {
             sink.write_packet_fallible(&ClientboundPlayerInfoUpdate {
                 actions: PlayerListActions::new()
                     .with_add_player(true)
                     .with_update_game_mode(true)
                     .with_update_listed(true),
-                entries: Cow::Borrowed(&wire_entries),
+                entries: Cow::Borrowed(std::slice::from_ref(&PlayerListEntry {
+                    player_uuid: entry.player_uuid,
+                    username: entry.username.as_str(),
+                    game_mode: entry.game_mode,
+                    listed: entry.listed,
+                    ..Default::default()
+                })),
             })
         }
         PacketPayload::TabList(p) => sink.write_packet_fallible(&p),

@@ -43,13 +43,6 @@ impl Plugin for BirthClockPlugin {
     }
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::missed_set_if_neq,
-        reason = "runs once at startup to seed the clock from the save, before any reader of its change"
-    )
-)]
 fn load_birth_clock(
     save: Option<Res<WorldSave>>,
     mut clock: ResMut<BirthClock>,
@@ -69,7 +62,7 @@ fn load_birth_clock(
             None
         }
     };
-    clock.0 = saved.unwrap_or_default();
+    clock.set_if_neq(BirthClock(saved.unwrap_or_default()));
 }
 
 #[cfg_attr(

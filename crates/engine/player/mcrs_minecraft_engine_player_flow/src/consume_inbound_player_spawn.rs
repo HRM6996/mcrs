@@ -155,12 +155,12 @@ pub(crate) fn consume_inbound_player_spawn(
         packet_writer.write(to(
             session,
             PacketPayload::PlayerInfoUpdate {
-                entries: vec![PlayerInfoEntry {
+                entry: PlayerInfoEntry {
                     player_uuid: profile.id,
                     username: profile.username.clone(),
                     game_mode: default_game_mode.0,
                     listed: true,
-                }],
+                },
             },
         ));
         let overridden = spawn_override.is_some();

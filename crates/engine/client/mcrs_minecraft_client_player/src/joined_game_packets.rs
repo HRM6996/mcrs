@@ -7,9 +7,7 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol::Packet;
-use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundSetEntityData,
-};
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetEntityData;
 use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::game_mode::PermissionLevel;
@@ -20,7 +18,7 @@ use crate::local_player::LastSentInput;
 use crate::player_at::player_at;
 use crate::player_load::{LoadProgress, PlayerLoad};
 use crate::respawn_screen::RespawnScreen;
-use mcrs_minecraft_client_session::{ControlledPlayer, InSession};
+use mcrs_minecraft_client_session::{ControlledPlayer, InSession, JoinSettings};
 use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -32,7 +30,7 @@ use mcrs_minecraft_player_holders::restore_holders;
 
 pub(crate) fn add_observers(app: &mut App) {
     app.world_mut().register_system_cached(restore_holders);
-    app.add_observer(on_login).add_observer(on_set_entity_data);
+    app.add_observer(on_joined).add_observer(on_set_entity_data);
 }
 
 fn refuse_packet(
@@ -51,22 +49,23 @@ fn refuse_packet(
     );
 }
 
-fn on_login(
-    event: On<Received<ClientboundLogin>>,
+fn on_joined(
+    event: On<Insert<JoinSettings>>,
+    settings: Query<&JoinSettings>,
     players: Query<Entity, With<ControlledPlayer>>,
     mut commands: Commands,
 ) {
-    let Some(login) = event.packet() else {
+    let Ok(settings) = settings.get(event.entity) else {
         return;
     };
-    let respawn_screen = RespawnScreen::from_login(&login);
-    let hardcore_mode = HardcoreMode::from_login(&login);
+    let respawn_screen = RespawnScreen::from_settings(settings);
+    let hardcore_mode = HardcoreMode::from_settings(settings);
     if let Ok(player) = players.single() {
         commands
             .entity(player)
             .insert((respawn_screen, hardcore_mode));
     } else if players.is_empty() {
-        let mode = login.player_spawn_info.game_mode;
+        let mode = settings.spawn.game_mode;
         let mut player = commands.spawn((
             player_at(DVec3::ZERO, 0.0, 0.0),
             Abilities::new(mode),
@@ -83,7 +82,7 @@ fn on_login(
         spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
         player.insert((
             PlayerGameMode(mode),
-            PreviousGameMode(login.player_spawn_info.prev_game_mode.0),
+            PreviousGameMode(settings.spawn.prev_game_mode.0),
         ));
         if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
             spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
@@ -174,28 +173,15 @@ mod tests {
         CurrentRegistries::new(registries)
     }
 
-    fn dimension_type(number: u16) -> Id<DimensionType> {
-        Id::checked(number, 8).unwrap()
-    }
-
-    fn login(player_id: i32, dimension_type: Id<DimensionType>) -> ClientboundLogin {
-        ClientboundLogin {
-            player_id,
+    fn settings() -> JoinSettings {
+        JoinSettings {
             hardcore: false,
-            dimensions: vec![OVERWORLD.into()],
-            max_players: VarInt(1),
-            chunk_radius: VarInt(8),
-            simulation_distance: VarInt(8),
-            reduced_debug_info: false,
             show_death_screen: true,
-            do_limited_crafting: false,
-            player_spawn_info: PlayerSpawnInfo::new(
-                dimension_type,
+            spawn: PlayerSpawnInfo::new(
+                Id::<DimensionType>::checked(0, 8).unwrap(),
                 OVERWORLD.into(),
                 GameMode::Survival,
             ),
-            online_mode: false,
-            enforces_secure_chat: false,
         }
     }
 
@@ -228,7 +214,11 @@ mod tests {
     #[test]
     fn the_player_that_the_first_login_spawns_waits_for_the_level() {
         let mut client = Client::playing(Some(session(0)));
-        client.deliver(&login(7, dimension_type(0)));
+        client
+            .app
+            .world_mut()
+            .entity_mut(client.connection)
+            .insert(settings());
 
         let mut players = client
             .app

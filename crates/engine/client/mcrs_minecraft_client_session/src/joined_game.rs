@@ -22,6 +22,13 @@ pub struct CurrentDimension {
     pub dimension_type: Id<DimensionType>,
 }
 
+#[derive(Component, Clone, Debug)]
+pub struct JoinSettings {
+    pub hardcore: bool,
+    pub show_death_screen: bool,
+    pub spawn: PlayerSpawnInfo,
+}
+
 impl CurrentDimension {
     pub fn of(spawn: &PlayerSpawnInfo) -> Self {
         CurrentDimension {
@@ -76,6 +83,11 @@ fn on_login(
                 },
                 CurrentDimension::of(&login.player_spawn_info),
                 WeatherLevel::default(),
+                JoinSettings {
+                    hardcore: login.hardcore,
+                    show_death_screen: login.show_death_screen,
+                    spawn: login.player_spawn_info,
+                },
             ));
         }
         Err(error) => refuse(commands, event.entity, ClientboundLogin::NAME, &error),

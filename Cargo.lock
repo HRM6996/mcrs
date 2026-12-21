@@ -6909,6 +6909,7 @@ dependencies = [
  "mcrs_minecraft_engine_registries",
  "mcrs_minecraft_engine_session",
  "mcrs_minecraft_engine_shared",
+ "mcrs_minecraft_engine_tick",
  "mcrs_minecraft_key_exchange",
  "mcrs_minecraft_login_rsa",
  "mcrs_minecraft_network",

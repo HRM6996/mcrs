@@ -31,7 +31,6 @@ use mcrs_minecraft_volume::ColumnLayout;
 #[derive(Resource)]
 pub struct Arrivals {
     queue: VecDeque<Arrival>,
-    extent: Option<ColumnLayout>,
     batch_started_at: Option<Instant>,
     nanos_per_column: f64,
     old_samples_weight: u32,
@@ -41,7 +40,6 @@ impl Default for Arrivals {
     fn default() -> Self {
         Self {
             queue: VecDeque::new(),
-            extent: None,
             batch_started_at: None,
             nanos_per_column: START_NANOS_PER_COLUMN,
             old_samples_weight: 1,
@@ -101,17 +99,11 @@ impl Arrivals {
 
     pub(crate) fn clear(&mut self) {
         self.queue.clear();
-        self.extent = None;
         self.batch_started_at = None;
     }
 
     pub(crate) fn holds_nothing(&self) -> bool {
-        self.queue.is_empty() && self.extent.is_none() && self.batch_started_at.is_none()
-    }
-
-    fn enter(&mut self, dimension: Dimension) {
-        self.extent = Some(dimension.extent);
-        self.queue.push_back(Arrival::Enter(dimension));
+        self.queue.is_empty() && self.batch_started_at.is_none()
     }
 
     pub(crate) fn push(&mut self, arrival: Arrival) {
@@ -152,20 +144,39 @@ impl Arrivals {
     }
 }
 
-fn dimension_of(registries: &Registries, current: &CurrentDimension) -> Option<Dimension> {
+fn dimension_type_of<'a>(
+    registries: &'a Registries,
+    current: &CurrentDimension,
+) -> Option<&'a DimensionTypeFile> {
     let dimension_types = registries.registry::<DimensionTypeFile>()?;
-    let dimension_type = dimension_types.get(Id::checked(
+    dimension_types.get(Id::checked(
         current.dimension_type.number(),
         dimension_types.len(),
-    )?)?;
+    )?)
+}
+
+fn extent_of(dimension_type: &DimensionTypeFile) -> Option<ColumnLayout> {
+    ColumnLayout::new(
+        dimension_type.min_y >> SectionPos::BITS,
+        dimension_type.height >> SectionPos::BITS,
+    )
+}
+
+fn dimension_of(registries: &Registries, current: &CurrentDimension) -> Option<Dimension> {
+    let dimension_type = dimension_type_of(registries, current)?;
     Some(Dimension {
         name: current.key.to_string(),
-        extent: ColumnLayout::new(
-            dimension_type.min_y >> SectionPos::BITS,
-            dimension_type.height >> SectionPos::BITS,
-        )?,
+        extent: extent_of(dimension_type)?,
         sky_light: dimension_type.has_skylight,
     })
+}
+
+fn current_extent(
+    registries: Option<&CurrentRegistries>,
+    current: &Query<&CurrentDimension>,
+) -> Option<ColumnLayout> {
+    let current = current.single().ok()?;
+    extent_of(dimension_type_of(registries?, current)?)
 }
 
 pub(crate) fn on_enter_dimension(
@@ -178,7 +189,7 @@ pub(crate) fn on_enter_dimension(
         return;
     };
     if let Some(dimension) = dimension_of(registries, current) {
-        arrivals.enter(dimension);
+        arrivals.push(Arrival::Enter(dimension));
     } else {
         error!(
             "dimension type {} has no extent: columns have nowhere to sit",
@@ -191,9 +202,10 @@ pub(crate) fn on_level_chunk(
     event: On<Received<ClientboundLevelChunkWithLight<'static>>>,
     blocks: Res<Blocks>,
     registries: Option<Res<CurrentRegistries>>,
+    current: Query<&CurrentDimension>,
     mut arrivals: ResMut<Arrivals>,
 ) {
-    let extent = arrivals.extent;
+    let extent = current_extent(registries.as_deref(), &current);
     let biome_count = registries
         .as_deref()
         .and_then(|registries| registries.registry::<BiomeFile>())
@@ -233,9 +245,14 @@ pub(crate) fn on_level_chunk(
 
 pub(crate) fn on_light_update(
     event: On<Received<ClientboundLightUpdate<'static>>>,
+    registries: Option<Res<CurrentRegistries>>,
+    current: Query<&CurrentDimension>,
     mut arrivals: ResMut<Arrivals>,
 ) {
-    let (Some(update), Some(extent)) = (event.packet(), arrivals.extent) else {
+    let (Some(update), Some(extent)) = (
+        event.packet(),
+        current_extent(registries.as_deref(), &current),
+    ) else {
         return;
     };
     let pos = ColumnPos::new(update.x.0, update.z.0);
@@ -395,7 +412,6 @@ mod tests {
         assert!(store.holds_nothing());
 
         let mut arrivals = Arrivals {
-            extent: Some(EXTENT),
             batch_started_at: Some(Instant::now()),
             ..Arrivals::default()
         };
@@ -403,7 +419,6 @@ mod tests {
         assert!(!arrivals.holds_nothing());
         arrivals.clear();
         assert_eq!(arrivals.pending(), 0);
-        assert!(arrivals.extent.is_none());
         assert!(arrivals.holds_nothing());
     }
 

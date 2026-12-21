@@ -26,7 +26,8 @@ use std::time::Duration;
 
 use crate::admission_request::{AdmissionDue, request_admission};
 pub use crate::admission_request::{AwaitingAdmission, LoginGate};
-use crate::login_clock::{LoginStarted, ServerTicks, advance_server_ticks, start_login_clock};
+use mcrs_minecraft_engine_tick::BirthClock;
+use crate::login_clock::{LoginStarted, start_login_clock};
 pub use crate::login_settings::{LoginConfigError, LoginSettings};
 use crate::loopback_ops::{ServerProfile, grant_loopback_ops};
 use crate::online_login::{
@@ -75,7 +76,7 @@ impl bevy_app::Plugin for LoginPlugin {
     fn build(&self, app: &mut bevy_app::App) {
         app.insert_resource(self.settings.clone());
         app.insert_resource(ChatSessionId(uuid::Uuid::new_v4()));
-        app.init_resource::<ServerTicks>();
+        app.init_resource::<BirthClock>();
         app.init_resource::<OpList>();
         app.init_resource::<ServerProfile>();
         app.init_resource::<NetworkCompressionThreshold>();
@@ -88,10 +89,6 @@ impl bevy_app::Plugin for LoginPlugin {
                 SessionCall::new(),
             ));
         }
-        app.add_systems(
-            bevy_app::First,
-            advance_server_ticks.after(bevy_ecs::message::MessageUpdateSystems),
-        );
         app.add_observer(start_login_clock);
         app.add_observer(handle_hello_packet);
         app.add_observer(handle_custom_query_answer);
@@ -493,11 +490,11 @@ fn end_slow_logins(
         Option<&GameProfile>,
     )>,
     departing: Query<(Entity, &Departing)>,
-    ticks: Res<ServerTicks>,
+    clock: Res<BirthClock>,
     mut commands: Commands,
 ) {
     for (connection, mut con, &state, started, login, profile) in &mut logins {
-        if state != ConnectionState::Login || !started.timed_out(*ticks) {
+        if state != ConnectionState::Login || !started.timed_out(*clock) {
             continue;
         }
         tracing::info!(name = ?profile.map(|profile| &profile.username), "login timed out");

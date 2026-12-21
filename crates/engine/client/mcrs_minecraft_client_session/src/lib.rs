@@ -22,7 +22,7 @@ pub use clock_sync::ClientGameTime;
 pub use collision_tables::ClientPhysicsTables;
 pub use custom_payload::{CustomPayload, CustomPayloadAppExt, CustomPayloadChannel};
 pub use game_packets::GAME_CLIENTBOUND;
-pub use joined_game::{CurrentDimension, JoinedGame};
+pub use joined_game::{CurrentDimension, JoinSettings, JoinedGame};
 pub use local_world_pause::{LocalWorldPause, world_ticks_run};
 pub use player::{ControlledPlayer, look_direction};
 pub use player_view::{
