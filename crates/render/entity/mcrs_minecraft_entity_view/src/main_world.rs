@@ -1,9 +1,12 @@
 use bevy::prelude::*;
 use mcrs_minecraft_entity_animation::{EntityAnimation, EntityQuery, Pose};
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, SyncedData, TickRun,
+    ClientEntity, Equipment, EquippableAsset, HURT_TICKS, Living, Motion, PlayerPoseTicks,
+    SyncedData, TickRun,
 };
-use mcrs_minecraft_entity_visual_frame::{EntityLight, RenderInputs, RenderInputsQuery};
+use mcrs_minecraft_entity_visual_frame::{
+    EntityLight, RenderInputs, RenderInputsQuery, SleepingBed, TickVelocity,
+};
 use mcrs_minecraft_item_equipment::EquipmentSlot;
 use mcrs_minecraft_item_equipment::Equippable;
 use mcrs_minecraft_item_shape::Holds;
@@ -33,6 +36,9 @@ pub struct EntitySlot {
 
 #[derive(Component, Clone, Debug)]
 pub struct CpuAnimation(pub EntityAnimation);
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FrameAnimated;
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct RecordedClips(pub Vec<RecordedClip>);
@@ -93,17 +99,21 @@ pub(crate) fn assign_slots(
             slot,
             definition: definition as u16,
         });
-        let uses_input = assets
+        let program = assets
             .library
             .definitions
             .get(definition)
-            .and_then(|tables| tables.program.as_ref().ok())
-            .is_some_and(|program| program.inputs.is_used());
-        if let (true, Some(entry)) = (uses_input, assets.pack.entities.get(definition)) {
+            .and_then(|tables| tables.program.as_ref().ok());
+        if let (Some(program), Some(entry)) = (program, assets.pack.entities.get(definition))
+            && program.inputs.is_used()
+        {
             spawned.insert(CpuAnimation(EntityAnimation::new(
                 &entry.rig,
                 u64::from(client.network_id.cast_unsigned()),
             )));
+            if program.inputs.needs_frame_update(&entry.rig) {
+                spawned.insert(FrameAnimated);
+            }
         }
     }
 }
@@ -149,126 +159,147 @@ impl Facing {
     }
 }
 
+type TickInputs = (
+    Ref<'static, EntitySlot>,
+    &'static ClientEntity,
+    &'static Motion,
+    &'static Age,
+    Option<&'static Living>,
+    &'static SyncedData,
+    Option<&'static EntityLight>,
+    Option<&'static EntityViews>,
+    Has<FramePosed>,
+    &'static TickRun,
+);
+
+type TickChanged = Or<(
+    Changed<TickRun>,
+    Changed<Motion>,
+    Changed<Living>,
+    Changed<Age>,
+    Changed<SyncedData>,
+    Changed<EntityLight>,
+    Changed<EntityViews>,
+    Added<EntitySlot>,
+)>;
+
+fn write_entity_tick(
+    clock: EntityClock,
+    assets: &EntityAssets,
+    arena: &mut SlotArena,
+    (slot, client, motion, age, living, data, light, views, posed, run): (
+        Ref<EntitySlot>,
+        &ClientEntity,
+        &Motion,
+        &Age,
+        Option<&Living>,
+        &SyncedData,
+        Option<&EntityLight>,
+        Option<&EntityViews>,
+        bool,
+        &TickRun,
+    ),
+) {
+    let position = motion.current.position;
+    let block = position.floor();
+    let fraction = ((position - block) * 65536.0)
+        .as_uvec3()
+        .min(glam::UVec3::splat(65535));
+    let dying = data.is_dying();
+    let facing = Facing::of(motion, living, dying);
+    let pitch = (motion.current.pitch / 180.0 * 32767.0)
+        .round()
+        .clamp(-32767.0, 32767.0) as i16;
+    let block = block.as_ivec3();
+    let record = TickRecord {
+        block: block.to_array(),
+        fraction: [fraction.x as u16, fraction.y as u16, fraction.z as u16],
+        body_yaw: TickRecord::turn_from_degrees(facing.body_yaw),
+        head_yaw: TickRecord::turn_from_degrees(facing.head_yaw),
+        pitch,
+        walk_position: facing.walk_position.to_bits(),
+        walk_speed: facing.walk_speed.to_bits(),
+    };
+    let fresh = slot.is_added();
+    arena.write_tick(
+        slot.slot,
+        age.get(),
+        record,
+        if fresh || posed {
+            Freshness::Fresh
+        } else {
+            Freshness::Carried
+        },
+    );
+
+    let scale = data.scale as f32;
+    let radius = assets
+        .radii
+        .get(usize::from(slot.definition))
+        .copied()
+        .unwrap_or(1.0)
+        * scale
+        + MOVEMENT_MARGIN;
+    let death_time = living.map_or(0, |living| living.death_time);
+    arena.write_cull(
+        slot.slot,
+        CullRecord {
+            block: block.to_array(),
+            radius: f16_up(radius),
+            flags: CULL_VALID
+                | views.copied().unwrap_or(EntityViews::WORLD).cull_flags()
+                | if death_time > 0 || data.upside_down {
+                    CULL_FULL_RIG_ONLY
+                } else {
+                    0
+                },
+        },
+    );
+
+    let Some(mut state) = arena.state(slot.slot).copied() else {
+        return;
+    };
+    let age_now = age.get() as i32;
+    state.clock_offset = clock.tick as i32 - age_now;
+    state.hurt_start = match living {
+        Some(living) if living.hurt_time > 0 => {
+            (age_now - (HURT_TICKS as i32 - living.hurt_time as i32)) as f32
+        }
+        _ if fresh => NEVER_HURT,
+        _ => state.hurt_start,
+    };
+    match run {
+        TickRun::Ticks => state.flags &= !STATE_STOPPED,
+        TickRun::Stopped => state.flags |= STATE_STOPPED,
+    }
+    if death_time > 0 {
+        state.flags |= STATE_DYING;
+        state.death_start = (age_now - death_time as i32) as f32;
+    } else {
+        state.flags &= !STATE_DYING;
+    }
+    state.scale = f16_up(scale);
+    let light = light.copied().unwrap_or(EntityLight::OPEN_SKY);
+    state.sky_light = light.sky.min(15);
+    state.block_light = if data.is_on_fire(client.type_data()) {
+        15
+    } else {
+        light.block.min(15)
+    };
+    arena.write_state(slot.slot, state);
+}
+
 pub(crate) fn write_ticks(
     clock: Res<EntityClock>,
     assets: Option<Res<EntityAssets>>,
     mut arena: ResMut<SlotArena>,
-    entities: Query<
-        (
-            Ref<EntitySlot>,
-            &ClientEntity,
-            &Motion,
-            &Age,
-            Option<&Living>,
-            &SyncedData,
-            Option<&EntityLight>,
-            Option<&EntityViews>,
-            Has<FramePosed>,
-            &TickRun,
-        ),
-        Or<(
-            Changed<TickRun>,
-            Changed<Motion>,
-            Changed<Living>,
-            Changed<Age>,
-            Changed<SyncedData>,
-            Changed<EntityLight>,
-            Changed<EntityViews>,
-            Added<EntitySlot>,
-        )>,
-    >,
+    entities: Query<TickInputs, TickChanged>,
 ) {
     let Some(assets) = assets else {
         return;
     };
-    for (slot, client, motion, age, living, data, light, views, posed, run) in &entities {
-        let position = motion.current.position;
-        let block = position.floor();
-        let fraction = ((position - block) * 65536.0)
-            .as_uvec3()
-            .min(glam::UVec3::splat(65535));
-        let dying = data.is_dying();
-        let facing = Facing::of(motion, living, dying);
-        let pitch = (motion.current.pitch / 180.0 * 32767.0)
-            .round()
-            .clamp(-32767.0, 32767.0) as i16;
-        let block = block.as_ivec3();
-        let record = TickRecord {
-            block: block.to_array(),
-            fraction: [fraction.x as u16, fraction.y as u16, fraction.z as u16],
-            body_yaw: TickRecord::turn_from_degrees(facing.body_yaw),
-            head_yaw: TickRecord::turn_from_degrees(facing.head_yaw),
-            pitch,
-            walk_position: facing.walk_position.to_bits(),
-            walk_speed: facing.walk_speed.to_bits(),
-        };
-        let fresh = slot.is_added();
-        arena.write_tick(
-            slot.slot,
-            age.get(),
-            record,
-            if fresh || posed {
-                Freshness::Fresh
-            } else {
-                Freshness::Carried
-            },
-        );
-
-        let scale = data.scale as f32;
-        let radius = assets
-            .radii
-            .get(usize::from(slot.definition))
-            .copied()
-            .unwrap_or(1.0)
-            * scale
-            + MOVEMENT_MARGIN;
-        let death_time = living.map_or(0, |living| living.death_time);
-        arena.write_cull(
-            slot.slot,
-            CullRecord {
-                block: block.to_array(),
-                radius: f16_up(radius),
-                flags: CULL_VALID
-                    | views.copied().unwrap_or(EntityViews::WORLD).cull_flags()
-                    | if death_time > 0 || data.upside_down {
-                        CULL_FULL_RIG_ONLY
-                    } else {
-                        0
-                    },
-            },
-        );
-
-        let Some(mut state) = arena.state(slot.slot).copied() else {
-            continue;
-        };
-        let age_now = age.get() as i32;
-        state.clock_offset = clock.tick as i32 - age_now;
-        state.hurt_start = match living {
-            Some(living) if living.hurt_time > 0 => {
-                (age_now - (HURT_TICKS as i32 - living.hurt_time as i32)) as f32
-            }
-            _ if fresh => NEVER_HURT,
-            _ => state.hurt_start,
-        };
-        match run {
-            TickRun::Ticks => state.flags &= !STATE_STOPPED,
-            TickRun::Stopped => state.flags |= STATE_STOPPED,
-        }
-        if death_time > 0 {
-            state.flags |= STATE_DYING;
-            state.death_start = (age_now - death_time as i32) as f32;
-        } else {
-            state.flags &= !STATE_DYING;
-        }
-        state.scale = f16_up(scale);
-        let light = light.copied().unwrap_or(EntityLight::OPEN_SKY);
-        state.sky_light = light.sky.min(15);
-        state.block_light = if data.is_on_fire(client.type_data()) {
-            15
-        } else {
-            light.block.min(15)
-        };
-        arena.write_state(slot.slot, state);
+    for entity in &entities {
+        write_entity_tick(*clock, &assets, &mut arena, entity);
     }
 }
 
@@ -455,70 +486,157 @@ pub(crate) fn write_layers(
     }
 }
 
+type InputRows = (
+    Entity,
+    &'static EntitySlot,
+    &'static mut CpuAnimation,
+    Option<&'static RecordedClips>,
+    &'static TickRun,
+    RenderInputsQuery,
+);
+
+type InputChanged = Or<(
+    Added<EntitySlot>,
+    Changed<TickRun>,
+    Changed<Motion>,
+    Changed<Age>,
+    Changed<SyncedData>,
+    Changed<Living>,
+    Changed<Equipment>,
+    Changed<RecordedClips>,
+    Changed<PlayerPoseTicks>,
+    Changed<TickVelocity>,
+    Changed<SleepingBed>,
+    Changed<PlayerModel>,
+)>;
+
+struct InputWriters<'a> {
+    assets: &'a EntityAssets,
+    clock: EntityClock,
+    vm: &'a mut EntityVm,
+    arena: &'a mut SlotArena,
+}
+
+fn write_entity_input(
+    writers: &mut InputWriters<'_>,
+    slot: &EntitySlot,
+    animation: &mut CpuAnimation,
+    recorded: Option<&RecordedClips>,
+    run: &TickRun,
+    inputs: RenderInputs<'_>,
+) {
+    let (Some(entity), Some(Ok(program))) = (
+        writers
+            .assets
+            .pack
+            .entities
+            .get(usize::from(slot.definition)),
+        writers
+            .assets
+            .library
+            .definitions
+            .get(usize::from(slot.definition))
+            .map(|tables| tables.program.as_ref()),
+    ) else {
+        return;
+    };
+    let Some(state) = writers.arena.state(slot.slot).copied() else {
+        return;
+    };
+    let frame = inputs.frame(run.partial_tick(writers.clock.partial_tick));
+    let variant = writers
+        .assets
+        .variant(inputs.entity.kind, inputs.data.variant)
+        .map(|variant| variant.entry(frame.baby));
+    let source = FrameQueries {
+        frame: &frame,
+        variant,
+        time_of_day: 0.0,
+        in_water: false,
+    };
+    let EntityVm { vm, pose, record } = &mut *writers.vm;
+    animation.0.update(&entity.rig, vm, frame.clock, &source);
+    for clip in recorded.iter().flat_map(|recorded| &recorded.0) {
+        if let Some(entry) = entity.rig.entry(&clip.entry) {
+            animation.0.set_weight(entry, 1.0);
+            animation
+                .0
+                .set_time(&entity.rig, entry, clip.elapsed_ticks / 20.0);
+        }
+    }
+    input_record(
+        InputFrame {
+            layout: &program.inputs,
+            rig: &entity.rig,
+            state: &state,
+            clock: frame.clock,
+        },
+        &mut animation.0,
+        vm,
+        pose,
+        record,
+    );
+    writers.arena.write_input(slot.slot, record);
+}
+
 pub(crate) fn write_inputs(
     assets: Option<Res<EntityAssets>>,
     clock: Res<EntityClock>,
     mut vm: ResMut<EntityVm>,
     mut arena: ResMut<SlotArena>,
-    mut entities: Query<(
-        &EntitySlot,
-        &mut CpuAnimation,
-        Option<&RecordedClips>,
-        &TickRun,
-        RenderInputsQuery,
+    mut last_generation: Local<Option<u32>>,
+    dirty_frame: Query<(), (With<FrameAnimated>, InputChanged)>,
+    mut queries: ParamSet<(
+        Query<InputRows, With<FrameAnimated>>,
+        Query<InputRows, (Without<FrameAnimated>, InputChanged)>,
+        Query<InputRows, Without<FrameAnimated>>,
     )>,
 ) {
     let Some(assets) = assets else {
         return;
     };
-    for (slot, mut animation, recorded, run, inputs) in &mut entities {
-        let (Some(entity), Some(Ok(program))) = (
-            assets.pack.entities.get(usize::from(slot.definition)),
-            assets
-                .library
-                .definitions
-                .get(usize::from(slot.definition))
-                .map(|tables| tables.program.as_ref()),
-        ) else {
-            continue;
-        };
-        let Some(state) = arena.state(slot.slot).copied() else {
-            continue;
-        };
-        let inputs = RenderInputs::from(inputs);
-        let frame = inputs.frame(run.partial_tick(clock.partial_tick));
-        let variant = assets
-            .variant(inputs.entity.kind, inputs.data.variant)
-            .map(|variant| variant.entry(frame.baby));
-        let source = FrameQueries {
-            frame: &frame,
-            variant,
-            time_of_day: 0.0,
-            in_water: false,
-        };
-        let EntityVm { vm, pose, record } = &mut *vm;
-        animation.0.update(&entity.rig, vm, frame.clock, &source);
-        for clip in recorded.iter().flat_map(|recorded| &recorded.0) {
-            if let Some(entry) = entity.rig.entry(&clip.entry) {
-                animation.0.set_weight(entry, 1.0);
-                animation
-                    .0
-                    .set_time(&entity.rig, entry, clip.elapsed_ticks / 20.0);
-            }
+    let rebuilt = *last_generation != Some(assets.generation);
+    *last_generation = Some(assets.generation);
+    let mut writers = InputWriters {
+        assets: &assets,
+        clock: *clock,
+        vm: &mut vm,
+        arena: &mut arena,
+    };
+    for (entity, slot, mut animation, recorded, run, inputs) in &mut queries.p0() {
+        if rebuilt || *run == TickRun::Ticks || dirty_frame.contains(entity) {
+            write_entity_input(
+                &mut writers,
+                slot,
+                &mut animation,
+                recorded,
+                run,
+                RenderInputs::from(inputs),
+            );
         }
-        input_record(
-            InputFrame {
-                layout: &program.inputs,
-                rig: &entity.rig,
-                state: &state,
-                clock: frame.clock,
-            },
-            &mut animation.0,
-            vm,
-            pose,
-            record,
-        );
-        arena.write_input(slot.slot, record);
+    }
+    if rebuilt {
+        for (_, slot, mut animation, recorded, run, inputs) in &mut queries.p2() {
+            write_entity_input(
+                &mut writers,
+                slot,
+                &mut animation,
+                recorded,
+                run,
+                RenderInputs::from(inputs),
+            );
+        }
+    } else {
+        for (_, slot, mut animation, recorded, run, inputs) in &mut queries.p1() {
+            write_entity_input(
+                &mut writers,
+                slot,
+                &mut animation,
+                recorded,
+                run,
+                RenderInputs::from(inputs),
+            );
+        }
     }
 }
 
@@ -587,6 +705,111 @@ mod tests {
             fresh(figure),
             Some(true),
             "a frame-posed tick record is fresh"
+        );
+    }
+
+    fn white_texture() -> TextureImage {
+        TextureImage {
+            identifier: "test:white".into(),
+            width: std::num::NonZero::new(16).unwrap(),
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        }
+    }
+
+    fn test_app(pack: EntityPack) -> App {
+        let mut assets = EntityAssets::default();
+        assets.add_pack(pack, vec![white_texture()], 2048);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, EntityViewPlugin))
+            .insert_resource(assets);
+        app.finish();
+        app.insert_resource(EntityPasses(true));
+        app
+    }
+
+    #[test]
+    fn stopped_frame_animated_entity_writes_inputs_only_on_change_and_resumes_when_running() {
+        let mut app = test_app(EntityPack::repository());
+        let mut living = Living::new(0.0);
+        living.walk.speed.previous = 0.0;
+        living.walk.speed.current = 0.2;
+        let entity = app
+            .world_mut()
+            .spawn((living_entity(EntityType::Frog), TickRun::Stopped))
+            .insert(living)
+            .id();
+        app.update();
+        assert!(app.world().get::<FrameAnimated>(entity).is_some());
+        let first = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(!first.inputs.is_empty());
+
+        app.update();
+        let steady = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(steady.inputs.is_empty());
+
+        app.world_mut()
+            .get_mut::<Living>(entity)
+            .unwrap()
+            .walk
+            .speed
+            .current = 0.4;
+        app.update();
+        let changed = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(!changed.inputs.is_empty());
+
+        *app.world_mut().get_mut::<TickRun>(entity).unwrap() = TickRun::Ticks;
+        app.update();
+        let resumed = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(!resumed.inputs.is_empty());
+    }
+
+    #[test]
+    fn tick_rate_entity_writes_inputs_only_when_inputs_change() {
+        const ENTITY: &str = r#"{"minecraft:client_entity": {"description": {"identifier": "minecraft:pig",
+            "geometry": {"default": "geometry.spinner"}, "textures": {"default": "spinner"},
+            "animations": {"spin": "animation.spinner.spin"},
+            "scripts": {"animate": ["spin"]},
+            "render_controllers": ["controller.render.spinner"]}}}"#;
+        const GEOMETRY: &str = r#"{"format_version": "1.12.0", "minecraft:geometry": [{
+            "description": {"identifier": "geometry.spinner", "texture_width": 16, "texture_height": 16},
+            "bones": [{"name": "body", "pivot": [0, 0, 0]}]}]}"#;
+        const CONTROLLERS: &str = r#"{"render_controllers": {"controller.render.spinner": {
+            "geometry": "Geometry.default", "textures": ["Texture.default"]}}}"#;
+        const ANIMATIONS: &str = r#"{"format_version": "1.8.0", "animations": {"animation.spinner.spin": {
+            "loop": true, "animation_length": 1.0,
+            "bones": {"body": {"rotation": ["q.hurt_time * 5", 0, 0]}}}}}"#;
+        let pack = EntityPack::load([
+            ("entity/pig.entity.json", ENTITY),
+            ("geometry/spinner.json", GEOMETRY),
+            ("render_controllers/spinner.json", CONTROLLERS),
+            ("animations/spinner.json", ANIMATIONS),
+        ]);
+        assert!(pack.diagnostics.is_empty(), "{:?}", pack.diagnostics);
+        let mut app = test_app(pack);
+        let entity = app
+            .world_mut()
+            .spawn((living_entity(EntityType::Pig), TickRun::Ticks))
+            .id();
+        app.update();
+        assert!(app.world().get::<CpuAnimation>(entity).is_some());
+        assert!(app.world().get::<FrameAnimated>(entity).is_none());
+        let first = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(!first.inputs.is_empty());
+
+        app.update();
+        let steady = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(steady.inputs.is_empty());
+
+        app.world_mut().get_mut::<Living>(entity).unwrap().hurt_time = 5;
+        app.update();
+        let changed = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        assert!(!changed.inputs.is_empty());
+        assert!(
+            changed
+                .inputs
+                .iter()
+                .any(|range| range.records.contains(&5.0))
         );
     }
 }

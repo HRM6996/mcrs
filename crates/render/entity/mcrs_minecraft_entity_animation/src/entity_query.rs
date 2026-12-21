@@ -174,16 +174,23 @@ const ROWS: [Row; 48] = [
 ];
 
 impl EntityQuery {
-    #[must_use]
-    pub fn name(self) -> &'static str {
+    fn row(self) -> Option<&'static Row> {
         let base = match self {
             Self::HeadXRotation(_) => Self::HeadXRotation(None),
             Self::HeadYRotation(_) => Self::HeadYRotation(None),
             other => other,
         };
-        ROWS.iter()
-            .find(|row| row.query == base)
-            .map_or("", |row| row.name)
+        ROWS.iter().find(|row| row.query == base)
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        self.row().map_or("", |row| row.name)
+    }
+
+    #[must_use]
+    pub fn rate(self) -> Rate {
+        self.row().map_or(Rate::EntityFrame, |row| row.rate)
     }
 
     #[must_use]
