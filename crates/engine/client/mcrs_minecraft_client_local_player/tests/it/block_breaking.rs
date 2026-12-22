@@ -26,26 +26,24 @@ use mcrs_minecraft_registry_fixtures::{
 };
 use mcrs_minecraft_volume::BlockVolume;
 use mcrs_voxel::BlockPos;
+use std::error::Error;
 
 const TARGET: BlockPos = BlockPos::new(8, 15, 10);
 const EYE_STAND: DVec3 = DVec3::new(8.5, FLOOR_TOP, 8.5);
 
-fn drain_actions(server: &mut Server, ticks: usize) -> Vec<PlayerAction> {
+fn drain_actions(server: &mut Server, ticks: usize) -> Result<Vec<PlayerAction>, Box<dyn Error>> {
     let mut actions = Vec::new();
     let mut seen_ticks = 0;
     while seen_ticks < ticks {
-        let Ok(frame) = server.next_frame() else {
-            break;
-        };
-        if frame.id == ServerboundPlayerAction::ID
-            && let Ok(packet) = ServerboundPlayerAction::decode(&mut &frame.body[..])
-        {
+        let frame = server.next_frame()?;
+        if frame.id == ServerboundPlayerAction::ID {
+            let packet = ServerboundPlayerAction::decode(&mut &frame.body[..])?;
             actions.push(packet.action);
         } else if frame.id == ServerboundClientTickEnd::ID {
             seen_ticks += 1;
         }
     }
-    actions
+    Ok(actions)
 }
 
 fn setup_survival(with_pickaxe: bool) -> Option<(App, Server, Entity, Entity)> {
@@ -121,7 +119,7 @@ fn cbk_srv_003_wooden_pickaxe_tag_speeds_survival_stone_break() {
     assert_eq!(broke_at, Some(22));
 
     app.update();
-    let actions = drain_actions(&mut server, 26);
+    let actions = drain_actions(&mut server, 26).expect("the client sends its actions");
     assert_eq!(
         actions,
         [
@@ -190,8 +188,14 @@ fn cbk_srv_006_position_aborts_survival_break() {
         },
     )
     .expect("player position packet delivers");
+    *app.world_mut().resource_mut::<AttackInput>() = AttackInput::default();
+    app.world_mut().run_schedule(FixedUpdate);
     app.update();
-    let actions = drain_actions(&mut server, 20);
-    assert!(actions.contains(&PlayerAction::StartDestroyBlock));
-    assert!(actions.contains(&PlayerAction::AbortDestroyBlock));
+    assert_eq!(
+        drain_actions(&mut server, 20).expect("the client sends its actions"),
+        [
+            PlayerAction::StartDestroyBlock,
+            PlayerAction::AbortDestroyBlock,
+        ]
+    );
 }

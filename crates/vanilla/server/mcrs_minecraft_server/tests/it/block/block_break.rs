@@ -36,7 +36,9 @@ use mcrs_minecraft_loot_table::BakedLoot;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_field::player::PlayerAction;
-use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAction;
+use mcrs_minecraft_protocol_serverbound::serverbound::{
+    ServerboundPlayerAction, ServerboundSetCarriedItem,
+};
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_server::{
@@ -1659,6 +1661,41 @@ fn brk_srv_003_delayed_break_with_silk_touch_drops_stone() {
     send(&mut srv, &breaker, &finish_action(NEAR));
     ticks(&mut srv, 20);
     assert_eq!(item_entities(&mut srv), one(Item::Stone));
+}
+
+#[test]
+fn brk_ref_002_an_item_that_refuses_the_break_keeps_the_block() {
+    for (mode, item, refused) in [
+        (GameMode::Creative, Item::DiamondSword, true),
+        (GameMode::Creative, Item::DebugStick, true),
+        (GameMode::Creative, Item::WoodenPickaxe, false),
+        (GameMode::Survival, Item::DiamondSword, false),
+        (GameMode::Survival, Item::DebugStick, true),
+    ] {
+        let mut server = looting_server();
+        let grass = default_state(&mut server, "minecraft:short_grass");
+        let breaker = breaker_at(&mut server, mode, grass, NEAR);
+        let player = server.player(breaker.anchor);
+        let world = server.world();
+        world
+            .entity_mut(player)
+            .insert((Slots::new(9), Selected(1)));
+        let stack = ItemStack::new(Kind(item.id().number()), Count::new(1).unwrap());
+        world.commands().spawn_stack(stack).put_at(player, 0);
+        world.flush();
+
+        server.queue(breaker.anchor, &ServerboundSetCarriedItem { slot: 0 });
+        let out = send(&mut server, &breaker, &start_action(NEAR, 5));
+
+        let left = if refused { grass.number() } else { 0 };
+        let answer = answers(&out, &breaker, NEAR);
+        assert_eq!(
+            answer.breaker,
+            [format!("block_update {left}"), "ack 5".to_owned()],
+            "{item:?} in {mode:?}"
+        );
+        assert_eq!(answer.watcher.is_empty(), refused, "{item:?} in {mode:?}");
+    }
 }
 
 #[test]

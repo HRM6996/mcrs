@@ -13,4 +13,4 @@ pub use equipment_slot::UnknownEquipmentSlot;
 pub use equippable::Equippable;
 pub use piercing_weapon::PiercingWeapon;
 pub use slot_group::SlotGroup;
-pub use tool::Tool;
+pub use tool::{MiningStats, Tool, refuses_creative_break, refuses_survival_break};

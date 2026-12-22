@@ -6,22 +6,27 @@ use mcrs_minecraft_block::definition::{BlockDefinitions, BlockStateFlags, Blocks
 use mcrs_minecraft_block_break::{Dig, Miner, rate as break_rate};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
-use mcrs_minecraft_client_connection::{ClientConnection, ClientNetworkSystems};
+use mcrs_minecraft_client_connection::ClientConnection;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
+use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
-use mcrs_minecraft_item_equipment::{PiercingWeapon, Tool};
+use mcrs_minecraft_item_equipment::{
+    MiningStats, PiercingWeapon, Tool, refuses_creative_break, refuses_survival_break,
+};
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_item_stack::{Kind, PatchEntry};
+use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_player_motion_state::PlayerState;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::{VarInt, WritePacket};
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerPosition;
 use mcrs_minecraft_protocol_field::player::PlayerAction;
 use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundAttack, ServerboundPlayerAction, ServerboundPunch, ServerboundSpectatorAction,
@@ -72,15 +77,13 @@ impl Plugin for BlockBreakingPlugin {
             .init_resource::<ScriptedInput>()
             .init_resource::<BlockDestructions>()
             .add_observer(block_destructions::on_block_destruction)
-            .add_observer(reset_on_respawn)
+            .add_observer(stop_on_teleport)
+            .add_observer(stop_on_respawn)
             .add_systems(
                 Update,
-                (
-                    reset_on_mode_or_abilities_change.after(ClientNetworkSystems::Receive),
-                    reset_on_session_clear
-                        .in_set(SessionSet::Clear)
-                        .run_if(session_boundary),
-                ),
+                reset_on_session_clear
+                    .in_set(SessionSet::Clear)
+                    .run_if(session_boundary),
             )
             .add_systems(
                 FixedUpdate,
@@ -141,10 +144,6 @@ pub trait BreakWorld {
         None
     }
 
-    fn can_destroy_in_creative(&self) -> bool {
-        true
-    }
-
     fn set_local_crack(&mut self, _pos: BlockPos, _stage: u8) {}
 
     fn clear_local_crack(&mut self) {}
@@ -155,6 +154,23 @@ pub trait BreakWorld {
 
     fn uses_item(&self) -> bool {
         false
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BreakRules {
+    Creative,
+    Survival,
+    Refused,
+}
+
+impl BreakRules {
+    fn new(mode: GameMode, creative: bool) -> Self {
+        match mode {
+            GameMode::Adventure | GameMode::Spectator => Self::Refused,
+            GameMode::Creative | GameMode::Survival if creative => Self::Creative,
+            GameMode::Creative | GameMode::Survival => Self::Survival,
+        }
     }
 }
 
@@ -193,27 +209,22 @@ impl Attack {
         for _ in 0..input.presses {
             broke_at_once |= self.press(target, mode, creative, world);
         }
-        if input.down && !broke_at_once {
-            if self.miss_cooldown == 0 {
+        let holds = input.down && !broke_at_once;
+        if !holds {
+            self.miss_cooldown = 0;
+        }
+        if self.miss_cooldown == 0 && !world.uses_item() && !world.holds_piercing_weapon() {
+            if holds {
                 self.hold(target, mode, creative, world);
-            } else if !matches!(target, Some(Target::Block(_))) {
+            } else {
                 self.stop_break(world);
             }
-        } else {
-            self.miss_cooldown = 0;
-            self.stop_break(world);
         }
         self.miss_cooldown = self.miss_cooldown.saturating_sub(1);
     }
 
-    pub(crate) fn has_active(&self) -> bool {
-        self.current.as_ref().is_some_and(|cur| cur.active)
-    }
-
-    pub(crate) fn abort_active(&mut self) -> Option<BlockPos> {
-        let current = self.current.take()?;
-        self.set_item(None);
-        current.active.then_some(current.pos)
+    fn is_current(&self, pos: BlockPos, hand: Option<(Kind, &[PatchEntry])>) -> bool {
+        self.current.is_some_and(|current| current.pos == pos) && self.same_item(hand)
     }
 
     fn same_item(&self, hand: Option<(Kind, &[PatchEntry])>) -> bool {
@@ -260,12 +271,22 @@ impl Attack {
         }
         let mut broke_at_once = false;
         match target {
-            Some(Target::Entity(hit)) => world.send(Outgoing::Attack(hit.entity)),
-            Some(Target::Block(hit)) if !world.is_air(hit.pos) => {
+            Some(Target::Entity(hit)) => {
+                world.send(Outgoing::Attack(hit.entity));
                 if creative {
-                    self.start_creative(hit, world);
-                } else if mode == GameMode::Survival {
-                    self.start_survival(hit, world);
+                    self.break_delay = BREAK_DELAY;
+                }
+            }
+            Some(Target::Block(hit)) if !world.is_air(hit.pos) => {
+                match BreakRules::new(mode, creative) {
+                    BreakRules::Creative => self.start_creative(hit, world),
+                    BreakRules::Survival => {
+                        let active = self.current.is_some_and(|current| current.active);
+                        if !active || !self.is_current(hit.pos, world.main_hand()) {
+                            self.start_survival(hit, world);
+                        }
+                    }
+                    BreakRules::Refused => {}
                 }
                 broke_at_once = world.is_air(hit.pos);
             }
@@ -283,34 +304,27 @@ impl Attack {
         creative: bool,
         world: &mut W,
     ) {
-        if world.uses_item() || world.holds_piercing_weapon() {
-            return;
-        }
         let Some(Target::Block(hit)) = target else {
             self.stop_break(world);
             return;
         };
-        if world.is_air(hit.pos) {
+        if world.is_air(hit.pos) || mode == GameMode::Spectator {
             return;
         }
-        if creative {
-            if self.break_delay > 0 {
-                self.break_delay -= 1;
-            } else {
-                self.start_creative(hit, world);
+        if self.break_delay > 0 {
+            self.break_delay -= 1;
+        } else {
+            match BreakRules::new(mode, creative) {
+                BreakRules::Creative => self.start_creative(hit, world),
+                BreakRules::Survival => self.continue_survival(hit, world),
+                BreakRules::Refused => return,
             }
-            world.send(Outgoing::Punch);
-        } else if mode == GameMode::Survival {
-            self.continue_survival(hit, world);
         }
+        world.send(Outgoing::Punch);
     }
 
     fn start_creative<W: BreakWorld>(&mut self, hit: BlockHit, world: &mut W) {
-        let sequence = if world.can_destroy_in_creative() {
-            world.predict_break(hit.pos)
-        } else {
-            world.next_sequence()
-        };
+        let sequence = world.predict_break(hit.pos);
         world.send(Outgoing::Start {
             pos: hit.pos,
             face: hit.face,
@@ -360,15 +374,8 @@ impl Attack {
     }
 
     fn continue_survival<W: BreakWorld>(&mut self, hit: BlockHit, world: &mut W) {
-        if self.break_delay > 0 {
-            self.break_delay -= 1;
-            world.send(Outgoing::Punch);
-            return;
-        }
-        let hand = world.main_hand();
-        if !matches!(self.current, Some(cur) if cur.pos == hit.pos) || !self.same_item(hand) {
+        if !self.is_current(hit.pos, world.main_hand()) {
             self.start_survival(hit, world);
-            world.send(Outgoing::Punch);
             return;
         }
         let rate = world.break_progress(hit.pos);
@@ -390,7 +397,6 @@ impl Attack {
                 face,
                 sequence,
             });
-            world.send(Outgoing::Punch);
             return;
         }
         if cur.face != hit.face {
@@ -403,20 +409,22 @@ impl Attack {
         if cur.progress > 0.0 {
             world.set_local_crack(cur.pos, Dig::stage_of(cur.progress));
         }
-        world.send(Outgoing::Punch);
     }
 
     fn stop_break<W: BreakWorld>(&mut self, world: &mut W) {
-        if let Some(cur) = self.current.take()
-            && cur.active
-        {
+        if let Some(pos) = self.end_break() {
             world.clear_local_crack();
             world.send(Outgoing::Abort {
-                pos: cur.pos,
+                pos,
                 face: Direction::Down,
             });
         }
+    }
+
+    fn end_break(&mut self) -> Option<BlockPos> {
         self.set_item(None);
+        let current = self.current.take()?;
+        current.active.then_some(current.pos)
     }
 }
 
@@ -445,101 +453,60 @@ fn is_operator_block(blocks: &BlockDefinitions, state: BlockStateId) -> bool {
     })
 }
 
-enum ClearCracks {
-    Local,
-    All,
+fn write_abort(connection: &mut ClientConnection, pos: BlockPos, face: Direction) {
+    connection.write_packet(&ServerboundPlayerAction {
+        action: PlayerAction::AbortDestroyBlock,
+        pos,
+        direction: face,
+        sequence: VarInt(0),
+    });
 }
 
-fn reset_break(
+fn stop_now(
+    attack: &mut Attack,
+    destructions: &mut BlockDestructions,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
+) {
+    let Some(pos) = attack.end_break() else {
+        return;
+    };
+    destructions.clear_local();
+    if let Some((mut connection, state)) = connection.map(Single::into_inner)
+        && *state == ConnectionState::Game
+    {
+        write_abort(&mut connection, pos, Direction::Down);
+    }
+}
+
+fn stop_on_teleport(
+    _event: On<Received<ClientboundPlayerPosition>>,
     mut attack: ResMut<Attack>,
     mut destructions: ResMut<BlockDestructions>,
-    scope: ClearCracks,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
-    attack.set_if_neq(Attack::default());
-    match scope {
-        ClearCracks::All => {
-            if !destructions.is_empty() {
-                destructions.clear();
-            }
-        }
-        ClearCracks::Local => {
-            if destructions.has_local() {
-                destructions.clear_local();
-            }
-        }
-    }
+    stop_now(&mut attack, &mut destructions, connection);
 }
 
-pub(crate) fn abort_for_teleport(
-    connection: &mut ClientConnection,
-    state: ConnectionState,
-    attack: Option<&mut Attack>,
-    destructions: Option<&mut BlockDestructions>,
-) {
-    let Some(attack) = attack else {
-        return;
-    };
-    if !attack.has_active() {
-        return;
-    }
-    let Some(pos) = attack.abort_active() else {
-        return;
-    };
-    if let Some(destructions) = destructions
-        && destructions.has_local()
-    {
-        destructions.clear_local();
-    }
-    if state == ConnectionState::Game {
-        connection.write_packet(&ServerboundPlayerAction {
-            action: PlayerAction::AbortDestroyBlock,
-            pos,
-            direction: Direction::Down,
-            sequence: VarInt(0),
-        });
-    }
-}
-
-fn reset_on_respawn(
+fn stop_on_respawn(
     _event: On<LocalPlayerSpawned>,
-    attack: ResMut<Attack>,
-    destructions: ResMut<BlockDestructions>,
+    mut attack: ResMut<Attack>,
+    mut destructions: ResMut<BlockDestructions>,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
-    reset_break(attack, destructions, ClearCracks::All);
+    stop_now(&mut attack, &mut destructions, connection);
+    destructions.clear();
 }
 
-fn reset_on_mode_or_abilities_change(
-    players: Populated<
-        (Option<&PlayerGameMode>, Option<&Abilities>),
-        (
-            With<LocalPlayer>,
-            Or<(Changed<PlayerGameMode>, Changed<Abilities>)>,
-        ),
-    >,
-    attack: ResMut<Attack>,
-    destructions: ResMut<BlockDestructions>,
-) {
-    if players.iter().any(|(mode, abilities)| {
-        mode.is_some_and(|mode| mode.0 != GameMode::Survival)
-            || abilities.is_some_and(|abilities| abilities.instant_build)
-    }) {
-        reset_break(attack, destructions, ClearCracks::Local);
-    }
-}
-
-fn reset_on_session_clear(attack: ResMut<Attack>, destructions: ResMut<BlockDestructions>) {
-    reset_break(attack, destructions, ClearCracks::All);
+fn reset_on_session_clear(mut attack: ResMut<Attack>, mut destructions: ResMut<BlockDestructions>) {
+    attack.set_if_neq(Attack::default());
+    destructions.set_if_neq(BlockDestructions::default());
 }
 
 struct ClientWorld<'a, 'w, 's> {
     targets: &'a Query<'w, 's, Targets, Pickable>,
     attacker: Option<Mut<'a, LocalMotion>>,
     attack_knockback: f32,
-    mining_efficiency: f32,
-    block_break_speed: f32,
-    submerged_mining_speed: f32,
-    on_ground: bool,
-    eyes_in_water: bool,
+    miner: Miner,
     counter: Option<Mut<'a, AttackCounter>>,
     tick: Option<&'a GuiTick>,
     store: Mut<'a, ColumnStore>,
@@ -550,12 +517,34 @@ struct ClientWorld<'a, 'w, 's> {
     blocks: &'a BlockDefinitions,
     registries: Option<&'a Registries>,
     connection: &'a mut ClientConnection,
-    permission: PermissionLevel,
-    hand_item: Option<(Kind, &'a [PatchEntry])>,
-    hand_entity: Option<Entity>,
-    stacks: Option<&'a Stacks<'w, 's>>,
-    piercing: bool,
+    hand: Hand<'a>,
+    operator: bool,
     using_item: bool,
+}
+
+#[derive(Default)]
+struct Hand<'a> {
+    item: Option<(Kind, &'a [PatchEntry])>,
+    tool: Option<Tool<'a>>,
+    refuses_break: bool,
+    piercing: bool,
+}
+
+impl<'a> Hand<'a> {
+    fn new(view: &'a StackWithTable<'a, ItemTable>, creative: bool) -> Self {
+        let tool: Option<Tool<'a>> = view.get();
+        let piercing: Option<PiercingWeapon> = view.get();
+        Self {
+            item: Some((view.kind(), view.patch())),
+            tool,
+            refuses_break: if creative {
+                refuses_creative_break(view.kind(), tool)
+            } else {
+                refuses_survival_break(view.kind())
+            },
+            piercing: piercing.is_some(),
+        }
+    }
 }
 
 impl BreakWorld for ClientWorld<'_, '_, '_> {
@@ -573,7 +562,7 @@ impl BreakWorld for ClientWorld<'_, '_, '_> {
             return sequence;
         };
         let refused =
-            is_operator_block(self.blocks, old) && self.permission < PermissionLevel::GAMEMASTERS;
+            self.hand.refuses_break || is_operator_block(self.blocks, old) && !self.operator;
         if old == AIR || refused {
             return sequence;
         }
@@ -588,43 +577,28 @@ impl BreakWorld for ClientWorld<'_, '_, '_> {
             return 0.0;
         };
         let data = self.blocks.state(state);
-        let block_id = self.blocks.block_index(state);
-        let (item_speed, tool_harvests) = self
-            .with_held_tool(|tool| {
-                let Some(block_id) = block_id else {
-                    return (tool.default_mining_speed, false);
-                };
-                let tags = self.registries.and_then(Registries::tags::<Block>);
-                let in_tag = |index| {
-                    tags.as_ref()
-                        .is_some_and(|tags| tags.contains_at(index, block_id))
-                };
-                tool.mining_stats(block_id.index(), in_tag)
-            })
-            .unwrap_or((1.0, false));
-        let requires_tool = data
-            .flags
-            .contains(BlockStateFlags::REQUIRES_CORRECT_TOOL_FOR_DROPS);
-        let harvests = !requires_tool || tool_harvests;
+        let tags = self.registries.and_then(Registries::tags::<Block>);
+        let stats = self
+            .hand
+            .tool
+            .zip(self.blocks.block_index(state))
+            .map_or(MiningStats::EMPTY_HAND, |(tool, block)| {
+                tool.mining_stats(block, tags.as_ref())
+            });
+        let harvests = stats.correct_for_drops
+            || !data
+                .flags
+                .contains(BlockStateFlags::REQUIRES_CORRECT_TOOL_FOR_DROPS);
         let miner = Miner {
-            item_speed,
+            item_speed: stats.speed,
             harvests,
-            mining_efficiency: self.mining_efficiency,
-            block_break_speed: self.block_break_speed,
-            submerged_mining_speed: self.submerged_mining_speed,
-            on_ground: self.on_ground,
-            eyes_in_water: self.eyes_in_water,
+            ..self.miner
         };
         break_rate(data.hardness, &miner)
     }
 
     fn main_hand(&self) -> Option<(Kind, &[PatchEntry])> {
-        self.hand_item
-    }
-
-    fn can_destroy_in_creative(&self) -> bool {
-        self.with_held_tool(|tool| tool.can_destroy_blocks_in_creative)
-            .unwrap_or(true)
+        self.hand.item
     }
 
     fn set_local_crack(&mut self, pos: BlockPos, stage: u8) {
@@ -641,7 +615,7 @@ impl BreakWorld for ClientWorld<'_, '_, '_> {
     }
 
     fn holds_piercing_weapon(&self) -> bool {
-        self.piercing
+        self.hand.piercing
     }
 
     fn uses_item(&self) -> bool {
@@ -668,14 +642,7 @@ impl BreakWorld for ClientWorld<'_, '_, '_> {
                     sequence: VarInt(0),
                 });
             }
-            Outgoing::Abort { pos, face } => {
-                self.connection.write_packet(&ServerboundPlayerAction {
-                    action: PlayerAction::AbortDestroyBlock,
-                    pos,
-                    direction: face,
-                    sequence: VarInt(0),
-                });
-            }
+            Outgoing::Abort { pos, face } => write_abort(self.connection, pos, face),
             Outgoing::Finish {
                 pos,
                 face,
@@ -732,19 +699,6 @@ impl ClientWorld<'_, '_, '_> {
             attack_counter_plugin::reset(counter.reborrow(), self.tick);
         }
     }
-
-    fn with_held_tool<R>(&self, read: impl FnOnce(Tool<'_>) -> R) -> Option<R> {
-        let entity = self.hand_entity?;
-        let view = self.stacks?.view(entity)?;
-        let tool: Tool<'_> = view.get()?;
-        Some(read(tool))
-    }
-}
-
-fn attr_or(attributes: Option<&Attributes>, attribute: Attribute, fallback: f32) -> f32 {
-    attributes
-        .and_then(|attributes| attributes.instances().value(attribute))
-        .map_or(fallback, |value| value as f32)
 }
 
 fn attack(
@@ -824,28 +778,26 @@ fn attack(
     let on_ground = motion
         .as_deref()
         .is_none_or(|motion| motion.0.body.flags.on_ground);
-    let eyes_in_water = eye_in_water.is_some_and(|eye| eye.0);
-    let hand_entity = slots
+    let instances = attributes.map(Attributes::instances);
+    let miner = Miner {
+        on_ground,
+        eyes_in_water: eye_in_water.is_some_and(|eye| eye.0),
+        ..Miner::with_attributes(instances)
+    };
+    let hand_view = slots
         .zip(selected)
-        .and_then(|(slots, selected)| slots.get(usize::from(selected.0)));
-    let hand_view = hand_entity.and_then(|entity| stacks.as_ref()?.view(entity));
-    let hand_item = hand_view.as_ref().map(|view| (view.kind(), view.patch()));
-    let piercing = hand_view.as_ref().is_some_and(|view| {
-        let piercing: Option<PiercingWeapon> = view.get();
-        piercing.is_some()
-    });
+        .and_then(|(slots, selected)| slots.get(usize::from(selected.0)))
+        .and_then(|stack| stacks.as_ref()?.view(stack));
     let creative = abilities.map_or(mode.0 == GameMode::Creative, |abilities| {
         abilities.instant_build
     });
     let mut world = ClientWorld {
         targets: &targets,
         attacker: motion,
-        attack_knockback: attr_or(attributes, Attribute::AttackKnockback, 0.0),
-        mining_efficiency: attr_or(attributes, Attribute::MiningEfficiency, 0.0),
-        block_break_speed: attr_or(attributes, Attribute::BlockBreakSpeed, 1.0),
-        submerged_mining_speed: attr_or(attributes, Attribute::SubmergedMiningSpeed, 0.2),
-        on_ground,
-        eyes_in_water,
+        attack_knockback: instances
+            .and_then(|instances| instances.value(Attribute::AttackKnockback))
+            .unwrap_or(0.0) as f32,
+        miner,
         counter,
         tick: tick.as_deref(),
         store: store.into(),
@@ -856,11 +808,11 @@ fn attack(
         blocks: &blocks,
         registries: registries.as_deref().map(|registries| &**registries),
         connection: &mut connection,
-        permission: permission.copied().unwrap_or_default(),
-        hand_item,
-        hand_entity,
-        stacks: stacks.as_ref(),
-        piercing,
+        operator: creative
+            && permission.is_some_and(|permission| *permission >= PermissionLevel::GAMEMASTERS),
+        hand: hand_view
+            .as_ref()
+            .map_or_else(Hand::default, |view| Hand::new(view, creative)),
         using_item: synced.is_some_and(SyncedData::is_using_item),
     };
     attack.tick(input, target, mode.0, creative, &mut world);
@@ -880,7 +832,6 @@ mod tests {
         solid: HashSet<BlockPos>,
         rates: HashMap<BlockPos, f32>,
         stays: bool,
-        can_destroy_creative: Option<bool>,
         hand: Option<(Kind, Vec<PatchEntry>)>,
         piercing: bool,
         using_item: bool,
@@ -919,10 +870,6 @@ mod tests {
             self.hand
                 .as_ref()
                 .map(|(kind, patch)| (*kind, patch.as_slice()))
-        }
-
-        fn can_destroy_in_creative(&self) -> bool {
-            self.can_destroy_creative.unwrap_or(true)
         }
 
         fn set_local_crack(&mut self, pos: BlockPos, stage: u8) {
@@ -991,6 +938,13 @@ mod tests {
         }
     }
 
+    fn abort(pos: BlockPos) -> Outgoing {
+        Outgoing::Abort {
+            pos,
+            face: Direction::Down,
+        }
+    }
+
     fn finish(pos: BlockPos, sequence: i32) -> Outgoing {
         Outgoing::Finish {
             pos,
@@ -1044,19 +998,6 @@ mod tests {
     }
 
     #[test]
-    fn cbk_cre_004_tool_blocking_creative_break_sends_start_without_local_break() {
-        let mut world = Fake::with(&[STONE], false);
-        world.can_destroy_creative = Some(false);
-        let mut attack = Attack::default();
-        attack.tick(press(), hit(STONE), GameMode::Creative, true, &mut world);
-        assert_eq!(
-            world.take(),
-            [start(STONE, 1), Outgoing::Punch, Outgoing::Punch]
-        );
-        assert!(world.solid.contains(&STONE));
-    }
-
-    #[test]
     fn cbk_inp_001_creative_flag_controls_breaking_while_mode_controls_miss_cooldown() {
         let mut world = Fake::with(&[STONE], false);
         let mut attack = Attack::default();
@@ -1084,7 +1025,8 @@ mod tests {
         Attack::default().tick(press(), hit(STONE), GameMode::Creative, true, &mut stays);
         assert_eq!(
             stays.take(),
-            [start(STONE, 1), Outgoing::Punch, Outgoing::Punch]
+            [start(STONE, 1), Outgoing::Punch, Outgoing::Punch],
+            "the hold of the same tick swings again"
         );
     }
 
@@ -1166,17 +1108,25 @@ mod tests {
         attack.tick(hold(), pig, GameMode::Survival, false, &mut world);
         assert_eq!(world.take(), attacked);
         attack.tick(press(), pig, GameMode::Survival, false, &mut world);
-        assert_eq!(world.take(), attacked);
+        assert_eq!(world.take(), attacked, "an attack starts no miss cooldown");
     }
 
     #[test]
-    fn cbk_inp_009_adventure_press_only_punches() {
-        let mut world = Fake::with(&[STONE], false);
-        world.rates.insert(STONE, 1.0);
-        let mut attack = Attack::default();
-        attack.tick(press(), hit(STONE), GameMode::Adventure, false, &mut world);
-        assert_eq!(world.take(), [Outgoing::Punch]);
-        assert!(world.solid.contains(&STONE));
+    fn cbk_inp_009_adventure_press_only_punches_with_each_creative_flag() {
+        for creative in [false, true] {
+            let mut world = Fake::with(&[STONE], false);
+            world.rates.insert(STONE, 1.0);
+            let mut attack = Attack::default();
+            attack.tick(
+                press(),
+                hit(STONE),
+                GameMode::Adventure,
+                creative,
+                &mut world,
+            );
+            assert_eq!(world.take(), [Outgoing::Punch], "creative flag: {creative}");
+            assert!(world.solid.contains(&STONE), "creative flag: {creative}");
+        }
     }
 
     #[test]
@@ -1465,7 +1415,8 @@ mod tests {
             knock_back_attacker(&mut attacker, attack_knockback);
             assert_eq!(
                 (attacker.body.velocity, attacker.sprint0),
-                (expected, false)
+                (expected, false),
+                "sprinting: {sprinting}, attack knockback: {attack_knockback}"
             );
         }
     }
@@ -1495,58 +1446,73 @@ mod tests {
     }
 
     #[test]
-    fn cbk_srv_006_miss_press_cancels_active_break_even_under_cooldown() {
+    fn cbk_inp_006_a_press_on_a_miss_keeps_the_break_until_the_cooldown_ends() {
         let mut world = Fake::with(&[STONE], false);
         world.rates.insert(STONE, 0.25);
         let mut attack = Attack::default();
         attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
-        assert_eq!(world.crack, Some((STONE, 2)));
         world.take();
 
         attack.tick(press(), None, GameMode::Survival, false, &mut world);
-        assert_eq!(
-            world.take(),
-            [
-                Outgoing::Punch,
-                Outgoing::Abort {
-                    pos: STONE,
-                    face: Direction::Down,
-                },
-            ]
-        );
+        for _ in 0..9 {
+            attack.tick(hold(), None, GameMode::Survival, false, &mut world);
+        }
+        assert_eq!(world.take(), [Outgoing::Punch]);
+        assert_eq!(world.crack, Some((STONE, 2)));
+
+        attack.tick(hold(), None, GameMode::Survival, false, &mut world);
+        assert_eq!(world.take(), [abort(STONE)]);
         assert_eq!(world.crack, None);
-        assert_eq!(attack.current, None);
-        assert!(attack.miss_cooldown > 0);
     }
 
     #[test]
-    fn cbk_srv_006_release_aborts_even_when_using_item_or_holding_piercing_weapon() {
+    fn cbk_inp_006_an_item_in_use_or_a_piercing_weapon_postpones_the_stop_of_a_release() {
         for (using_item, piercing) in [(true, false), (false, true)] {
+            let case = format!("using_item={using_item} piercing={piercing}");
             let mut world = Fake::with(&[STONE], false);
             world.rates.insert(STONE, 0.25);
             let mut attack = Attack::default();
             attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
-            assert_eq!(world.crack, Some((STONE, 2)));
             world.take();
 
             world.using_item = using_item;
             world.piercing = piercing;
-            attack.tick(
-                AttackInput::default(),
-                hit(STONE),
-                GameMode::Survival,
-                false,
-                &mut world,
-            );
-            assert_eq!(
-                world.take(),
-                [Outgoing::Abort {
-                    pos: STONE,
-                    face: Direction::Down,
-                }],
-                "using_item={using_item} piercing={piercing}"
-            );
-            assert_eq!(world.crack, None);
+            let released = AttackInput::default();
+            attack.tick(released, hit(STONE), GameMode::Survival, false, &mut world);
+            assert_eq!(world.take(), [], "{case}");
+            assert_eq!(world.crack, Some((STONE, 2)), "{case}");
+
+            world.using_item = false;
+            world.piercing = false;
+            attack.tick(released, hit(STONE), GameMode::Survival, false, &mut world);
+            assert_eq!(world.take(), [abort(STONE)], "{case}");
+            assert_eq!(world.crack, None, "{case}");
+        }
+    }
+
+    #[test]
+    fn cbk_srv_001_a_press_on_the_current_break_keeps_its_progress() {
+        let mut world = Fake::with(&[STONE], false);
+        world.rates.insert(STONE, 0.25);
+        let mut attack = Attack::default();
+        attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
+        world.take();
+        attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
+        assert_eq!(world.take(), [Outgoing::Punch, Outgoing::Punch]);
+        assert_eq!(world.crack, Some((STONE, 5)));
+    }
+
+    #[test]
+    fn cbk_cre_006_an_attack_on_an_entity_sets_the_break_delay_with_the_creative_flag() {
+        let pig = Some(Target::Entity(EntityHit {
+            entity: Entity::PLACEHOLDER,
+            point: DVec3::ZERO,
+        }));
+        for (creative, break_delay) in [(true, BREAK_DELAY), (false, 0)] {
+            let mut attack = Attack::default();
+            let mut world = Fake::default();
+            attack.tick(press(), pig, GameMode::Survival, creative, &mut world);
+            assert_eq!(attack.break_delay, break_delay, "creative flag: {creative}");
         }
     }
 }

@@ -1,3 +1,8 @@
+#[cfg(feature = "attributes")]
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
+#[cfg(feature = "attributes")]
+use mcrs_minecraft_entity_attribute::AttributeInstances;
+
 #[must_use]
 pub fn rate(hardness: f32, miner: &Miner) -> f32 {
     if !hardness.is_finite() || hardness < 0.0 {
@@ -48,6 +53,25 @@ impl Miner {
         on_ground: true,
         eyes_in_water: false,
     };
+
+    #[cfg(feature = "attributes")]
+    #[must_use]
+    pub fn with_attributes(attributes: Option<&AttributeInstances>) -> Self {
+        let value = |attribute, missing| {
+            attributes
+                .and_then(|attributes| attributes.value(attribute))
+                .map_or(missing, |value| value as f32)
+        };
+        Self {
+            mining_efficiency: value(Attribute::MiningEfficiency, Self::DEFAULT.mining_efficiency),
+            block_break_speed: value(Attribute::BlockBreakSpeed, Self::DEFAULT.block_break_speed),
+            submerged_mining_speed: value(
+                Attribute::SubmergedMiningSpeed,
+                Self::DEFAULT.submerged_mining_speed,
+            ),
+            ..Self::DEFAULT
+        }
+    }
 }
 
 impl Default for Miner {

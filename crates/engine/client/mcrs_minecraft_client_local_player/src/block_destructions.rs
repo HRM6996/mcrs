@@ -17,7 +17,7 @@ struct BlockCrack {
     updated_tick: i64,
 }
 
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Clone, Default, Debug, PartialEq, Eq)]
 pub(crate) struct BlockDestructions {
     local: Option<BlockCrack>,
     remote: Vec<BlockCrack>,
@@ -95,14 +95,6 @@ impl BlockDestructions {
         self.local.is_none() && self.remote.is_empty()
     }
 
-    #[cfg(test)]
-    #[must_use]
-    fn winner_at(&self, pos: BlockPos) -> Option<BlockCrack> {
-        self.iter()
-            .filter(|crack| crack.pos == pos)
-            .max_by_key(|crack| (crack.stage, crack.entity_id))
-    }
-
     pub(crate) fn has_local(&self) -> bool {
         self.local.is_some()
     }
@@ -114,12 +106,6 @@ impl BlockDestructions {
     fn has_expired(&self, world_time: i64) -> bool {
         self.iter()
             .any(|crack| world_time.saturating_sub(crack.updated_tick) > EXPIRY_TICKS)
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    fn stage_at(&self, pos: BlockPos) -> Option<u8> {
-        self.winner_at(pos).map(|crack| crack.stage)
     }
 
     fn iter(&self) -> impl Iterator<Item = BlockCrack> + '_ {
@@ -169,98 +155,67 @@ mod tests {
     const A: BlockPos = BlockPos::new(1, 2, 3);
     const B: BlockPos = BlockPos::new(4, 5, 6);
 
-    #[test]
-    fn cbk_dst_002_tracks_one_crack_per_entity_and_removes_invalid_stages() {
-        let mut cracks = BlockDestructions::default();
-        cracks.apply_remote(10, A, 3, 1);
-        assert_eq!(cracks.stage_at(A), Some(3));
+    fn crack(entity_id: i32, pos: BlockPos, stage: u8, updated_tick: i64) -> BlockCrack {
+        BlockCrack {
+            entity_id,
+            pos,
+            stage,
+            updated_tick,
+        }
+    }
 
-        cracks.apply_remote(10, B, 7, 5);
-        assert_eq!(cracks.stage_at(A), None);
-        assert_eq!(cracks.stage_at(B), Some(7));
-
-        cracks.apply_remote(10, B, 10, 6);
-        assert!(cracks.is_empty());
-
-        cracks.apply_remote(10, A, 4, 7);
-        cracks.apply_remote(10, A, -1, 8);
-        assert!(cracks.is_empty());
-
-        cracks.set_local(99, A, 2, 9);
-        cracks.apply_remote(99, B, 5, 10);
-        assert_eq!(cracks.stage_at(A), None);
-        assert_eq!(cracks.stage_at(B), Some(5));
-        cracks.apply_remote(99, B, -1, 11);
-        assert!(cracks.is_empty());
-
-        cracks.apply_remote(50, A, 2, 12);
-        cracks.set_local(50, B, 6, 13);
-        assert_eq!(cracks.stage_at(A), None);
-        assert_eq!(cracks.stage_at(B), Some(6));
-        assert_eq!(cracks.iter().count(), 1);
-        cracks.clear_local();
-        assert!(cracks.is_empty());
+    fn cracks(local: Option<BlockCrack>, remote: &[BlockCrack]) -> BlockDestructions {
+        BlockDestructions {
+            local,
+            remote: remote.to_vec(),
+        }
     }
 
     #[test]
-    fn cbk_dst_003_picks_highest_stage_then_highest_entity_id() {
-        let mut cracks = BlockDestructions::default();
-        cracks.apply_remote(2, A, 5, 0);
-        cracks.apply_remote(8, A, 5, 0);
-        assert_eq!(
-            cracks.winner_at(A),
-            Some(BlockCrack {
-                entity_id: 8,
-                pos: A,
-                stage: 5,
-                updated_tick: 0,
-            })
-        );
+    fn cbk_dst_002_tracks_one_crack_per_entity_and_removes_invalid_stages() {
+        let mut got = BlockDestructions::default();
+        got.apply_remote(10, A, 3, 1);
+        assert_eq!(got, cracks(None, &[crack(10, A, 3, 1)]));
+        got.apply_remote(10, B, 7, 5);
+        assert_eq!(got, cracks(None, &[crack(10, B, 7, 5)]));
+        got.apply_remote(10, B, 10, 6);
+        assert_eq!(got, cracks(None, &[]));
 
-        cracks.set_local(1, A, 6, 0);
-        assert_eq!(
-            cracks.winner_at(A),
-            Some(BlockCrack {
-                entity_id: 1,
-                pos: A,
-                stage: 6,
-                updated_tick: 0,
-            })
-        );
+        got.apply_remote(10, A, 4, 7);
+        got.apply_remote(10, A, -1, 8);
+        assert_eq!(got, cracks(None, &[]));
+
+        got.set_local(99, A, 2, 9);
+        got.apply_remote(99, B, 5, 10);
+        assert_eq!(got, cracks(Some(crack(99, B, 5, 10)), &[]));
+        got.apply_remote(99, B, -1, 11);
+        assert_eq!(got, cracks(None, &[]));
+
+        got.apply_remote(50, A, 2, 12);
+        got.set_local(50, B, 6, 13);
+        assert_eq!(got, cracks(Some(crack(50, B, 6, 13)), &[]));
+        got.clear_local();
+        assert_eq!(got, cracks(None, &[]));
     }
 
     #[test]
     fn cbk_dst_004_expires_stale_cracks_on_twenty_tick_boundaries_only() {
+        let (stale, fresh) = (crack(1, A, 3, 100), crack(2, B, 4, 120));
         let mut app = App::new();
-        let mut cracks = BlockDestructions::default();
-        cracks.apply_remote(1, A, 3, 100);
-        cracks.apply_remote(2, B, 4, 120);
-        app.insert_resource(cracks);
+        app.insert_resource(cracks(None, &[stale, fresh]));
         app.add_systems(Update, expire_destructions);
-
-        app.insert_resource(GameTime(500));
-        app.update();
-        assert_eq!(
-            app.world().resource::<BlockDestructions>().stage_at(A),
-            Some(3)
-        );
-
-        app.insert_resource(GameTime(501));
-        app.update();
-        assert_eq!(
-            app.world().resource::<BlockDestructions>().stage_at(A),
-            Some(3)
-        );
-
-        app.insert_resource(GameTime(520));
-        app.update();
-        assert_eq!(
-            app.world().resource::<BlockDestructions>().stage_at(A),
-            None
-        );
-        assert_eq!(
-            app.world().resource::<BlockDestructions>().stage_at(B),
-            Some(4)
-        );
+        for (time, left) in [
+            (500, [stale, fresh].as_slice()),
+            (501, &[stale, fresh]),
+            (520, &[fresh]),
+        ] {
+            app.insert_resource(GameTime(time));
+            app.update();
+            assert_eq!(
+                *app.world().resource::<BlockDestructions>(),
+                cracks(None, left),
+                "at the time {time}"
+            );
+        }
     }
 }

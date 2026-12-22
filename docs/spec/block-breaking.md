@@ -180,17 +180,19 @@ nothing where the table states it.
 For the position above the height limit, the state id in the packet is 18655, and not 0.
 
 **BRK-REF-002** (`source_suggested_black_box_confirmed`, semantic). The item in the selected hotbar slot
-refuses a break in two cases:
+refuses a break in creative mode in two cases:
 
 - The `minecraft:tool` component of the item has `can_destroy_blocks_in_creative` set to false.
 - The item is the debug stick.
+
+BRK-SRV-017 states these items in survival mode.
 
 All swords, the trident and the mace have this component value. An axe, a hoe, shears, a
 spear, a pickaxe, a stick and an empty hand do not refuse a break. Only the selected hotbar slot counts.
 The other hotbar slots and the off hand have no effect.
 
-For an operator of level 2 or higher, the debug stick also selects a block property and sends a
-message. This document does not state that behaviour.
+In creative mode, for an operator of level 2 or higher, the debug stick also selects a block property
+and sends a message. This document does not state that behaviour.
 
 **BRK-REF-003** (`black_box_confirmed`, semantic). A command block, a structure block and a jigsaw
 block refuse a break when the player is not an operator. An operator breaks them. In a
@@ -527,6 +529,29 @@ exists. The observer gets the packets of BRK-SRV-006. With no dig, an abort acti
 only the acknowledgement, and the observer gets nothing. The vanilla client sends such an abort
 action when the player moves away from the block. See experiment E61.
 
+**BRK-SRV-017** (`source_suggested`, semantic). In survival mode, the server does not read
+`can_destroy_blocks_in_creative`. A sword, a trident and a mace thus break blocks. The debug stick
+refuses each survival break, but it does not refuse the dig. The speed of the debug stick is 1. The
+server gives these results with the debug stick as the main-hand item:
+
+| Event | Breaker | Observer |
+|-------|---------|----------|
+| A start action with a rate less than 1 | as in BRK-SRV-001: the dig starts | as in BRK-SRV-001 |
+| A start action with a rate of 1 or more | `block_update` with the current state, then the acknowledgement | gets nothing |
+| A finish action at the position of the dig, with a progress of 0.7 or more | `block_update` with the current state, then the acknowledgement | `block_destruction` with the progress 255 |
+| A finish action with a progress less than 0.7 | as in BRK-SRV-009: the acknowledgement only | as in BRK-SRV-009 |
+| A delayed break with a progress of 1 or more | gets nothing | the stage of BRK-SRV-009, 10 or more |
+
+These statements also apply:
+
+- A start action with a rate of 1 or more starts no dig, and does not end a dig at another position.
+- A finish action with a progress of 0.7 or more ends the dig.
+- A delayed break ends at a progress of 1 or more.
+- In each case, the block stays. Nothing drops, no exhaustion occurs, and nobody gets
+  `level_event` with type 2001.
+
+The debug stick selects no block property in survival mode, also for an operator.
+
 ### 7.3 Progress
 
 **BRK-PRG-001** (`source_suggested`, client agreement). The progress at the tick count `c` is the
@@ -597,7 +622,8 @@ earlier ticks.
 **BRK-DMG-001** (`black_box_confirmed`, semantic). After a survival break of a block with a hardness
 that is not 0, the main-hand item takes damage. The amount is the value of `damage_per_block` in the
 `minecraft:tool` component of the item. An item with no such component takes no damage. The damage
-does not need a harvest. A block with a hardness of 0 causes no damage.
+does not need a harvest. A block with a hardness of 0 causes no damage. BRK-DMG-005 states an exception
+for shears. The hardness is that of the block state at the hit position before the break.
 
 **BRK-DMG-002** (`black_box_confirmed`, semantic). When the damage of the item becomes equal to its
 maximum damage or more, the item breaks, and the main-hand slot becomes empty. The breaker and each
@@ -607,6 +633,25 @@ no sound packet: the vanilla client plays the sound for the status 47.
 
 **BRK-DMG-003** (`source_suggested_black_box_confirmed`, semantic). When the item has the Unbreaking
 enchantment of level `n`, each point of damage of BRK-DMG-001 applies with the chance `1 / (n + 1)`.
+
+**BRK-DMG-004** (`source_suggested`, semantic). The damage of BRK-DMG-001 applies one time for each
+survival break. The survival break can come from a start action (BRK-SRV-002), a finish action
+(BRK-SRV-008) or a delayed break (BRK-SRV-009). These rules also apply:
+
+- The item is the main-hand item at the time of the break. For a delayed break, this can be another
+  item than at the finish action.
+- For a block with two parts, only the hit part causes damage. A block that breaks because its support
+  is gone causes no damage.
+- An item that cannot take damage (`item-stack.md`, STK-DMG-001) does not change. An example is an
+  item with the component `minecraft:unbreakable`.
+- The harvest (BRK-PRG-003) and the loot table use the item as it was before the damage
+  (`block-loot.md`, LOOT-SRC-004). Thus a break in which the item breaks still gives the full drops and
+  the experience, with the enchantments of the item.
+- A break that the server refuses causes no damage.
+
+**BRK-DMG-005** (`source_suggested`, semantic). The item `minecraft:shears` also takes the damage of
+BRK-DMG-001 from a block with a hardness of 0, for example short grass. A block in the block tag
+`minecraft:fire` causes no damage to shears.
 
 ### 7.6 Drops and exhaustion
 

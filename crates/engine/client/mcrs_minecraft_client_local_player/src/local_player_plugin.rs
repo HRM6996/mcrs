@@ -17,8 +17,6 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 };
 
 use crate::attribute_packets;
-use crate::block_breaking::{Attack, abort_for_teleport};
-use crate::block_destructions::BlockDestructions;
 use crate::player_loading;
 use crate::walk::walk;
 use mcrs_minecraft_client_column_cache::ColumnStore;
@@ -122,29 +120,15 @@ fn accept_teleports(
         ),
         With<LocalPlayer>,
     >,
-    connection: Option<
-        Single<(
-            &mut ClientConnection,
-            &ConnectionState,
-            &mut PendingTeleports,
-        )>,
-    >,
+    connection: Option<Single<(&mut ClientConnection, &mut PendingTeleports)>>,
     look: Option<Res<LookOverride>>,
     position: Option<Res<PositionOverride>>,
-    mut attack: Option<ResMut<Attack>>,
-    mut destructions: Option<ResMut<BlockDestructions>>,
 ) {
     let Some(connection) = connection else { return };
-    let (mut connection, state, mut pending) = connection.into_inner();
+    let (mut connection, mut pending) = connection.into_inner();
     if pending.0.is_empty() {
         return;
     }
-    abort_for_teleport(
-        &mut connection,
-        *state,
-        attack.as_deref_mut(),
-        destructions.as_deref_mut(),
-    );
     let (mut transform, mut velocity, mut last_sent, mut motion, mut previous) =
         player.into_inner();
     let mut position = position.map(|position| position.0);

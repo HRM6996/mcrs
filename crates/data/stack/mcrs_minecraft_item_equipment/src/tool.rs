@@ -1,15 +1,18 @@
 use mcrs_minecraft_item_component_key::component_type::ComponentType;
 use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;
+use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_shape::Elements;
 use mcrs_minecraft_item_shape::EntrySet;
 use mcrs_minecraft_item_shape::Leaf;
 use mcrs_minecraft_item_shape::Typed;
 use mcrs_minecraft_item_shape::ValueRef;
 use mcrs_minecraft_item_shape::ValueView;
+use mcrs_minecraft_item_stack::Kind;
+use mcrs_minecraft_registries::Tags;
+use mcrs_minecraft_resource_id::Id;
 
 const RULES: u8 = 0;
 const DEFAULT_MINING_SPEED: u8 = 1;
-const DAMAGE_PER_BLOCK: u8 = 2;
 const CAN_DESTROY_BLOCKS_IN_CREATIVE: u8 = 3;
 
 const RULE_BLOCKS: u8 = 0;
@@ -19,8 +22,21 @@ const RULE_CORRECT_FOR_DROPS: u8 = 2;
 #[derive(Clone, Copy, Debug)]
 pub struct Tool<'a> {
     rules: Elements<'a>,
-    pub default_mining_speed: f32,
-    pub can_destroy_blocks_in_creative: bool,
+    default_mining_speed: f32,
+    can_destroy_blocks_in_creative: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MiningStats {
+    pub speed: f32,
+    pub correct_for_drops: bool,
+}
+
+impl MiningStats {
+    pub const EMPTY_HAND: Self = Self {
+        speed: 1.0,
+        correct_for_drops: false,
+    };
 }
 
 struct ToolRule<'a> {
@@ -81,18 +97,21 @@ impl<'a> ToolRule<'a> {
     }
 }
 
-fn matches_entry(set: EntrySet<'_>, entry_index: usize, in_tag: &impl Fn(usize) -> bool) -> bool {
+fn matches_block<R>(set: EntrySet<'_>, block: Id<R>, tags: Option<&Tags<R>>) -> bool {
     match set {
-        EntrySet::Tag(number) => usize::try_from(number).is_ok_and(in_tag),
+        EntrySet::Tag(number) => usize::try_from(number)
+            .ok()
+            .zip(tags)
+            .is_some_and(|(number, tags)| tags.contains_at(number, block)),
         EntrySet::Ids(ids) => ids
             .into_iter()
-            .any(|id| id.ok().and_then(|id| usize::try_from(id).ok()) == Some(entry_index)),
+            .any(|id| id.ok().and_then(|id| usize::try_from(id).ok()) == Some(block.index())),
     }
 }
 
 impl Tool<'_> {
     #[must_use]
-    pub fn mining_stats(self, entry_index: usize, in_tag: impl Fn(usize) -> bool) -> (f32, bool) {
+    pub fn mining_stats<R>(self, block: Id<R>, tags: Option<&Tags<R>>) -> MiningStats {
         let mut speed = None;
         let mut correct = None;
         for rule in (ToolRules {
@@ -100,7 +119,7 @@ impl Tool<'_> {
         }) {
             let needs_rule = (speed.is_none() && rule.speed.is_some())
                 || (correct.is_none() && rule.correct_for_drops.is_some());
-            if needs_rule && matches_entry(rule.blocks, entry_index, &in_tag) {
+            if needs_rule && matches_block(rule.blocks, block, tags) {
                 if speed.is_none() {
                     speed = rule.speed;
                 }
@@ -112,11 +131,21 @@ impl Tool<'_> {
                 }
             }
         }
-        (
-            speed.unwrap_or(self.default_mining_speed),
-            correct.unwrap_or(false),
-        )
+        MiningStats {
+            speed: speed.unwrap_or(self.default_mining_speed),
+            correct_for_drops: correct.unwrap_or(false),
+        }
     }
+}
+
+#[must_use]
+pub fn refuses_survival_break(item: Kind) -> bool {
+    item.0 == Item::DebugStick.id().number()
+}
+
+#[must_use]
+pub fn refuses_creative_break(item: Kind, tool: Option<Tool<'_>>) -> bool {
+    refuses_survival_break(item) || tool.is_some_and(|tool| !tool.can_destroy_blocks_in_creative)
 }
 
 impl<'a> Typed<'a> for Tool<'a> {
@@ -131,10 +160,6 @@ impl<'a> Typed<'a> for Tool<'a> {
         };
         let Ok(ValueView::Leaf(Leaf::Float(default_mining_speed))) =
             ValueView::of(record.field(DEFAULT_MINING_SPEED).ok()?)
-        else {
-            return None;
-        };
-        let Ok(ValueView::Leaf(Leaf::Int(_))) = ValueView::of(record.field(DAMAGE_PER_BLOCK).ok()?)
         else {
             return None;
         };
