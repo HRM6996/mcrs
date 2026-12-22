@@ -162,6 +162,7 @@ pub(crate) fn prepare_entities(
         }
         let Some(capacities) = capacities.filter(|_| !unfit) else {
             warn!(
+                definitions = library.definitions.len(),
                 models = library.models.len(),
                 bones = library.bones.len(),
                 variants = library.variants.len(),

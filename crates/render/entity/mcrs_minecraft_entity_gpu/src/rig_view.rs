@@ -267,7 +267,10 @@ impl RigView {
             for (index, definition) in pipelines.definitions.iter().enumerate() {
                 if let Some(pose) = &definition.pose {
                     pass.set_pipeline(pose);
-                    pass.dispatch_workgroups_indirect(&self.frame.indirect, index as u64 * 12);
+                    pass.dispatch_workgroups_indirect(
+                        &self.frame.indirect,
+                        index as u64 * crate::gpu_buffers::DISPATCH_ARGS_BYTES,
+                    );
                 }
             }
         }
@@ -282,7 +285,8 @@ impl RigView {
                     pass.set_pipeline(&definition.expand);
                     pass.dispatch_workgroups_indirect(
                         &self.frame.indirect,
-                        self.frame.indirect_layout.expand_base + index as u64 * 12,
+                        self.frame.indirect_layout.expand_base
+                            + index as u64 * crate::gpu_buffers::DISPATCH_ARGS_BYTES,
                     );
                 }
             }
@@ -332,7 +336,8 @@ impl RigView {
             pass.set_bind_group(1, array, &[]);
             pass.draw_indirect(
                 &self.frame.indirect,
-                self.frame.indirect_layout.draw_base + index as u64 * 16,
+                self.frame.indirect_layout.draw_base
+                    + index as u64 * crate::gpu_buffers::DRAW_ARGS_BYTES,
             );
         }
         pass.set_pipeline(cutout);
@@ -340,7 +345,8 @@ impl RigView {
             pass.set_bind_group(1, array, &[]);
             pass.draw_indirect(
                 &self.frame.indirect,
-                self.frame.indirect_layout.cutout_draw_base + index as u64 * 16,
+                self.frame.indirect_layout.cutout_draw_base
+                    + index as u64 * crate::gpu_buffers::DRAW_ARGS_BYTES,
             );
         }
     }

@@ -595,6 +595,26 @@ mod tests {
         for (name, value) in constants {
             assert_eq!(constant(&module, name), Some(value), "the value of {name}");
         }
+        let empty = EntityLibrary::default();
+        let definitions = empty.definitions.len().max(1) as u64;
+        let arrays = empty.arrays.len().clamp(1, MAX_ARRAYS) as u64;
+        let indirect = crate::gpu_buffers::IndirectLayout::new(definitions, arrays);
+        let indirect_constants = [
+            ("INDIRECT_EXPAND_BASE", (indirect.expand_base / 4) as i64),
+            ("INDIRECT_BUCKET_ARGS", (indirect.bucket_args / 4) as i64),
+            ("INDIRECT_DRAW_BASE", (indirect.draw_base / 4) as i64),
+            (
+                "INDIRECT_IMPOSTOR_DRAW",
+                (indirect.impostor_draw / 4) as i64,
+            ),
+            (
+                "INDIRECT_CUTOUT_DRAW_BASE",
+                (indirect.cutout_draw_base / 4) as i64,
+            ),
+        ];
+        for (name, value) in indirect_constants {
+            assert_eq!(constant(&module, name), Some(value), "the value of {name}");
+        }
     }
 
     fn check_tint_rules(label: &str, source: &str) {

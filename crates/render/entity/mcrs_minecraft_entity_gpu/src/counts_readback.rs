@@ -7,7 +7,7 @@ use wgpu::{Buffer, BufferUsages, CommandEncoder, Device, MapRangeError};
 
 use mcrs_minecraft_entity_library::MAX_ARRAYS;
 
-const FIXED_COUNTERS: usize = 24;
+const FIXED_COUNTERS: usize = 23;
 pub(crate) const COUNTER_FACES: usize = 1;
 pub(crate) const COUNTER_DROPPED: usize = 17;
 pub(crate) const COUNTER_IMPOSTORS: usize = 18;

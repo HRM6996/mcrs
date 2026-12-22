@@ -40,9 +40,14 @@ const COUNTER_CUTOUT_IMPOSTORS: u32 = 19u;
 const COUNTER_SMALL_IMPOSTORS: u32 = 20u;
 const COUNTER_VISIBLE_CLAIMED: u32 = 21u;
 const COUNTER_VISIBLE_PACKED: u32 = 22u;
-const COUNTER_VISIBLE: u32 = 24u;
+const COUNTER_VISIBLE: u32 = 23u;
 const COUNTER_VISIBLE_BASE: u32 = COUNTER_VISIBLE + DEFINITIONS;
 const COUNTER_VISIBLE_CURSOR: u32 = COUNTER_VISIBLE + 2u * DEFINITIONS;
+const INDIRECT_EXPAND_BASE: u32 = DEFINITIONS * 3u;
+const INDIRECT_BUCKET_ARGS: u32 = DEFINITIONS * 6u;
+const INDIRECT_DRAW_BASE: u32 = INDIRECT_BUCKET_ARGS + 3u;
+const INDIRECT_IMPOSTOR_DRAW: u32 = INDIRECT_DRAW_BASE + ARRAYS * 4u;
+const INDIRECT_CUTOUT_DRAW_BASE: u32 = INDIRECT_IMPOSTOR_DRAW + 12u;
 const NO_SLOT: u32 = 0xffffffffu;
 const NO_IMPOSTOR: u32 = 0xffffffffu;
 
@@ -256,10 +261,9 @@ fn bucket_visible(
 @compute @workgroup_size(1)
 fn dispatch_args() {
     let claimed = min(atomicLoad(&counters[COUNTER_VISIBLE_CLAIMED]), frame.visible_capacity);
-    let bucket = DEFINITIONS * 6u;
-    indirect[bucket] = min((claimed + WORKGROUP - 1u) / WORKGROUP, 65535u);
-    indirect[bucket + 1u] = 1u;
-    indirect[bucket + 2u] = 1u;
+    indirect[INDIRECT_BUCKET_ARGS] = min((claimed + WORKGROUP - 1u) / WORKGROUP, 65535u);
+    indirect[INDIRECT_BUCKET_ARGS + 1u] = 1u;
+    indirect[INDIRECT_BUCKET_ARGS + 2u] = 1u;
     var base = 0u;
     for (var definition = 0u; definition < DEFINITIONS; definition = definition + 1u) {
         let count = min(
@@ -272,7 +276,7 @@ fn dispatch_args() {
         indirect[definition * 3u + 1u] = 1u;
         indirect[definition * 3u + 2u] = 1u;
         let lanes = count * definitions[definition].expand_lanes;
-        let expand = DEFINITIONS * 3u + definition * 3u;
+        let expand = INDIRECT_EXPAND_BASE + definition * 3u;
         indirect[expand] = min((lanes + WORKGROUP - 1u) / WORKGROUP, 65535u);
         indirect[expand + 1u] = 1u;
         indirect[expand + 2u] = 1u;
@@ -283,38 +287,35 @@ fn dispatch_args() {
 
 @compute @workgroup_size(1)
 fn draw_args() {
-    let draw_first = DEFINITIONS * 6u + 3u;
     for (var layer_array = 0u; layer_array < ARRAYS; layer_array = layer_array + 1u) {
         let count = min(atomicLoad(&counters[COUNTER_FACES + layer_array]), frame.face_capacity);
-        let draw = draw_first + layer_array * 4u;
+        let draw = INDIRECT_DRAW_BASE + layer_array * 4u;
         indirect[draw] = 4u;
         indirect[draw + 1u] = count;
         indirect[draw + 2u] = layer_array * frame.face_capacity * 4u;
         indirect[draw + 3u] = 0u;
         let cutout = min(atomicLoad(&counters[COUNTER_CUTOUT_FACES + layer_array]), frame.face_capacity);
-        let cutout_draw = draw_first + ARRAYS * 4u + 12u + layer_array * 4u;
+        let cutout_draw = INDIRECT_CUTOUT_DRAW_BASE + layer_array * 4u;
         indirect[cutout_draw] = 4u;
         indirect[cutout_draw + 1u] = cutout;
         indirect[cutout_draw + 2u] = ((layer_array + 1u) * frame.face_capacity - cutout) * 4u;
         indirect[cutout_draw + 3u] = 0u;
     }
-    let impostor_draw = draw_first + ARRAYS * 4u;
     let impostors = min(atomicLoad(&counters[COUNTER_IMPOSTORS]), frame.slot_count);
-    indirect[impostor_draw] = impostors * 6u;
-    indirect[impostor_draw + 1u] = 1u;
-    indirect[impostor_draw + 2u] = 0u;
-    indirect[impostor_draw + 3u] = 0u;
-    indirect[impostor_draw + 4u] = min((impostors + WORKGROUP - 1u) / WORKGROUP, 65535u);
-    indirect[impostor_draw + 5u] = 1u;
-    indirect[impostor_draw + 6u] = 1u;
+    indirect[INDIRECT_IMPOSTOR_DRAW] = impostors * 6u;
+    indirect[INDIRECT_IMPOSTOR_DRAW + 1u] = 1u;
+    indirect[INDIRECT_IMPOSTOR_DRAW + 2u] = 0u;
+    indirect[INDIRECT_IMPOSTOR_DRAW + 3u] = 0u;
+    indirect[INDIRECT_IMPOSTOR_DRAW + 4u] = min((impostors + WORKGROUP - 1u) / WORKGROUP, 65535u);
+    indirect[INDIRECT_IMPOSTOR_DRAW + 5u] = 1u;
+    indirect[INDIRECT_IMPOSTOR_DRAW + 6u] = 1u;
 }
 
 @compute @workgroup_size(1)
 fn impostor_draw_args() {
-    let impostor_draw = DEFINITIONS * 6u + 3u + ARRAYS * 4u;
-    indirect[impostor_draw] = atomicLoad(&counters[COUNTER_CUTOUT_IMPOSTORS]) * 6u;
+    indirect[INDIRECT_IMPOSTOR_DRAW] = atomicLoad(&counters[COUNTER_CUTOUT_IMPOSTORS]) * 6u;
     let small = atomicLoad(&counters[COUNTER_SMALL_IMPOSTORS]);
-    let small_draw = impostor_draw + 8u;
+    let small_draw = INDIRECT_IMPOSTOR_DRAW + 8u;
     indirect[small_draw] = small * 6u;
     indirect[small_draw + 1u] = 1u;
     indirect[small_draw + 2u] = (frame.slot_count - small) * 6u;

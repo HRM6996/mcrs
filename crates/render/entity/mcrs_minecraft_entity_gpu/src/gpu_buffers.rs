@@ -46,6 +46,9 @@ pub(crate) struct IndirectLayout {
     pub(crate) bytes: u64,
 }
 
+pub(crate) const DISPATCH_ARGS_BYTES: u64 = 12;
+pub(crate) const DRAW_ARGS_BYTES: u64 = 16;
+
 impl IndirectLayout {
     pub(crate) fn new(definitions: u64, arrays: u64) -> Self {
         let expand = definitions.saturating_mul(3);
