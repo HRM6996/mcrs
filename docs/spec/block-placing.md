@@ -1045,8 +1045,9 @@ starts. Each entry has the parts of a deviation entry, with these changes:
 - **Reference**: the test of PLC-INV-003 reads the clicked block at the turn, after each earlier request
   of the tick and its cascades.
 - **Defect**: the test runs at the handling. It reads the clicked block before the turns of the tick. It
-  reads the block writes of the earlier break requests of the tick (DEV-12). It does not read the cascades of these writes, and it does not read the
-  placements of the tick.
+  reads the block writes of the earlier break requests of the tick (DEV-12). It also reads the writes of
+  the earlier debug stick requests of the tick (`debug-stick.md`, DBG-SET-001). It does not read the
+  cascades of these writes, and it does not read the placements of the tick.
 - **Cases**: each case is in adventure mode, with a held item that has the `minecraft:can_place_on`
   component.
   - An earlier placement of the tick changes the clicked block. For example, another player places

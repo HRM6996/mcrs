@@ -17,6 +17,7 @@ use mcrs_minecraft_engine_section::{RandomTickIndex, SectionIndex, Ticking, air_
 use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_engine_slots::Slots;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_inventory_player::OFF_HAND;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack::{Count, Kind};
@@ -42,7 +43,6 @@ use crate::support::{
 
 const PLACER: Uuid = Uuid::from_u128(1);
 const STONE: Kind = Kind(1);
-const OFF_HAND: usize = 40;
 
 pub(super) struct Placer {
     pub(super) anchor: Entity,
@@ -568,7 +568,7 @@ fn plc_hnd_006_a_claim_of_the_main_hand_covers_the_off_hand_of_the_same_click() 
         let stone = stone(&mut server).number();
         let world = server.world();
         let mut inventory = vec![None; world.get::<Slots>(placer.player).unwrap().len()];
-        inventory[OFF_HAND] = Some(ItemStack::new(STONE, Count::new(64).unwrap()));
+        inventory[usize::from(OFF_HAND)] = Some(ItemStack::new(STONE, Count::new(64).unwrap()));
         world
             .commands()
             .entity(placer.player)

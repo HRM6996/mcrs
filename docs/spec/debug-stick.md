@@ -310,7 +310,20 @@ not change. Experiment E6.
 This document adds no deviation. The deviation SWG-DEV-001 of `arm-swing.md` applies to the number of
 `swing_animation` packets of DBG-HND-002.
 
-### 8.2 Unresolved
+### 8.2 Known defects
+
+The entries of this part are not deviations. The rule states the behaviour that mcrs must have
+(`block-placing.md`, section 10.2). A differential test must not use these cases.
+
+| Rule | Defect of mcrs | Removal |
+|------|----------------|---------|
+| DBG-USE-006 | The stick reads the clicked block at the handling, not at its turn. It reads the direct writes of the breaks and of the earlier stick requests of the tick. It does not read their cascades or the placements of the tick. When a cascade removes the clicked block, the later write of the stick puts the block back. | The stick reads and writes the block at its turn. |
+| DBG-USE-003 | The stick has no cooldown test. | The server has item cooldowns. |
+| DBG-USE-004 | The clicked block does not act before the stick. A right click on a lever without sneak changes a property. | The server has the use of the clicked block. |
+| DBG-HND-004 | The statistic does not change. | The server has statistics. |
+| DBG-SEL-001 to DBG-SEL-005 | The left click selects no property, and it breaks the block in creative mode. | The left click of the stick exists. |
+
+### 8.3 Unresolved
 
 None.
 

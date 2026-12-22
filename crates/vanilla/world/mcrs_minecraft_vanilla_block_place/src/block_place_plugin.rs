@@ -203,6 +203,7 @@ fn request_placement(
     let passes = |stack: Entity, block: Id<Block>| {
         let can_place_on = mode.0 != GameMode::Adventure
             || writes.block(&view, clicked).is_ok_and(|state| {
+                let stored = view.block(clicked).ok();
                 adventure.allows(
                     &stacks,
                     stack,
@@ -211,7 +212,9 @@ fn request_placement(
                         dimension: dimension.0,
                         pos: clicked,
                         state,
-                        entity_current: !writes.is_pending(clicked),
+                        entity_current: stored.is_some_and(|stored| {
+                            definitions.block_index(stored) == definitions.block_index(state)
+                        }),
                     },
                 )
             });
