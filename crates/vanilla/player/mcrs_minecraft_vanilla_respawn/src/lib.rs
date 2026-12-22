@@ -3,7 +3,7 @@
 extern crate alloc;
 
 mod pending_spawn_search;
-mod place_held_joins;
+mod prepare_joins;
 mod request_respawns;
 mod respawn_command;
 mod respawn_plugin;

@@ -2,6 +2,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::system::{Query, SystemParam};
+use mcrs_minecraft_datapack::KnownPack;
 use mcrs_minecraft_engine_bridge::{Departing, SessionConnection};
 use mcrs_minecraft_engine_session::{Place, Session, SessionPlacement};
 use mcrs_minecraft_engine_shared::GameProfile;
@@ -17,25 +18,35 @@ pub enum LoginState {
     Accepted,
 }
 
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(crate) struct AwaitingConfigurationAck;
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub enum ConfigurationStep {
+    KnownPacks(Vec<KnownPack>),
+    Preparing,
+    Finishing,
+}
 
 pub(crate) fn duplicate_login_reason() -> Text {
     Text::translate("multiplayer.disconnect.duplicate_login", Vec::new())
 }
 
-pub fn client_protocol(state: ConnectionState, login: Option<&LoginState>) -> ConnectionState {
+pub fn client_protocol(
+    state: ConnectionState,
+    login: Option<&LoginState>,
+    step: Option<&ConfigurationStep>,
+) -> ConnectionState {
     match state {
         ConnectionState::Login if login == Some(&LoginState::Accepted) => {
             ConnectionState::Configuration
+        }
+        ConnectionState::Configuration if step == Some(&ConfigurationStep::Finishing) => {
+            ConnectionState::Game
         }
         state => state,
     }
 }
 
 #[derive(SystemParam)]
-pub struct SessionsById<'w, 's> {
+pub(crate) struct SessionsById<'w, 's> {
     anchors: Query<
         'w,
         's,
@@ -79,8 +90,7 @@ impl SessionsById<'_, '_> {
     ) -> bool {
         self.saving(id)
             || self.of(id).any(|(anchor, place, connection)| {
-                Some(anchor) != own
-                    && (place != Place::Unplaced || connection.is_some_and(&in_play))
+                Some(anchor) != own && (place.in_world() || connection.is_some_and(&in_play))
             })
     }
 }

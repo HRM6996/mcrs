@@ -49,7 +49,7 @@ impl Fixture {
         app.add_plugins((
             VanillaEntityPhysicsPlugin,
             VanillaEntityAttributesPlugin,
-            VanillaRespawnPlugin,
+            VanillaRespawnPlugin::default(),
         ));
         let mut server = PlayServer::start_in(
             app,

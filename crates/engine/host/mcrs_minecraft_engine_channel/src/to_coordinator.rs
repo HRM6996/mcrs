@@ -1,9 +1,6 @@
 use alloc::vec::Vec;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
-use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
-use mcrs_minecraft_engine_session::PlayerSession;
-use mcrs_minecraft_resource::ResourceKeyBuf;
 
 use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol_serverbound::serverbound::{
@@ -12,7 +9,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 
 use crate::channel_types::ToDim;
 use mcrs_minecraft_engine_bus::ColumnRequest;
-use mcrs_minecraft_engine_shared::{InboundPlayerPacket, PersistedSnapshot};
+use mcrs_minecraft_engine_shared::InboundPlayerPacket;
 
 #[derive(Message)]
 pub struct RoutedInput {
@@ -48,11 +45,4 @@ impl RoutedInput {
                     || packet.id == ServerboundCommandSuggestion::ID
             })
     }
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct JoinRequested {
-    pub session: PlayerSession,
-    pub saved_dimension: Option<ResourceKeyBuf<DimensionKey>>,
-    pub snapshot: PersistedSnapshot,
 }

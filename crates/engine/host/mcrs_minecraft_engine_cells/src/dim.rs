@@ -81,6 +81,7 @@ pub fn take_dim_outputs(world: &mut World) -> DimOutput {
 }
 
 pub fn apply_dim_edits(world: &mut World, output: DimOutput) {
+    world.write_message_batch(output.prepared);
     for edit in output.clock_edits {
         world.trigger(edit);
     }

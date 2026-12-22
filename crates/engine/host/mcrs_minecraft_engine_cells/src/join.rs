@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
@@ -10,7 +8,6 @@ use mcrs_minecraft_resource::ResourceKeyBuf;
 
 use crate::dim::DimSubAppHandle;
 use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested};
-use mcrs_minecraft_engine_shared::InboundPlayerSpawn;
 
 pub fn place_joining_players(
     mut requests: MessageReader<JoinRequested>,
@@ -35,11 +32,7 @@ pub fn place_joining_players(
         };
         placed.write(JoinPlaced {
             dim,
-            spawn: InboundPlayerSpawn {
-                session: request.session,
-                snapshot: request.snapshot.clone(),
-                dimensions: Arc::clone(dimension_list.keys()),
-            },
+            join: request.join,
         });
     }
 }

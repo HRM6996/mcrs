@@ -3,8 +3,7 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::lifecycle::Discard;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::prelude::{
-    Added, Changed, Component, Has, Local, On, Or, Populated, Query, Resource, Single, With,
-    on_message,
+    Added, Changed, Component, Has, Local, On, Or, Populated, Query, Resource, Single, on_message,
 };
 use bevy_ecs::schedule::common_conditions::any_with_component;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
@@ -21,7 +20,7 @@ use mcrs_minecraft_engine_column_lifecycle::{
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, HasSkyLight, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_section::{
-    ChunkSpawnSet, ColumnIndex, ColumnLifecycleSet, SectionIndex, SectionStage, SectionStageChanged,
+    ChunkSpawnSet, ColumnIndex, ColumnLifecycleSet, SectionStageChanged,
 };
 use mcrs_minecraft_engine_session::{
     ChunkTrackingView, Owner, PlayerViewDistance, SentChunkView, VIEW_MARGIN,
@@ -41,6 +40,7 @@ use crate::held_light::{HeldLight, RelitSections};
 use crate::hot_ticket::{
     hot_tickets_stale, raise_hot_ticket, release_hot_ticket, track_hot_tickets,
 };
+use crate::landed_columns::LandedColumns;
 use crate::light_codec::{build_delta_light_data, build_stored_light_data};
 use mcrs_minecraft_anvil::StoredColumn;
 use mcrs_minecraft_engine_bus::{
@@ -449,24 +449,6 @@ fn raise_wanted_columns(
     }
 }
 
-fn sections_landed(
-    chunk_index: &SectionIndex,
-    stages: &Query<&SectionStage>,
-    lit: Option<&Query<(), (With<BlockLight>, With<SkyLight>)>>,
-    rows: &DimensionTypeConfig,
-    column: ColumnPos,
-) -> bool {
-    let first = rows.min_y >> SectionPos::BITS;
-    (first..first + rows.section_count as i32).all(|y| {
-        chunk_index
-            .get(SectionPos::new(column.x, y, column.z))
-            .is_some_and(|section| {
-                stages.get(section) == Ok(&SectionStage::Loaded)
-                    && lit.is_none_or(|lit| lit.contains(section))
-            })
-    })
-}
-
 #[cfg_attr(
     mcrs_lint,
     expect(
@@ -475,19 +457,11 @@ fn sections_landed(
     )
 )]
 fn project_ready_columns(
-    dims: Option<
-        Single<(
-            &SectionIndex,
-            &ColumnIndex,
-            &DimensionTypeConfig,
-            &mut ColumnStreams,
-        )>,
-    >,
+    dims: Option<Single<(&ColumnIndex, &mut ColumnStreams)>>,
     mut changes: MessageReader<SectionStageChanged>,
     mut relit: MessageReader<SectionRelit>,
     positions: Query<&SectionPos>,
-    stages: Query<&SectionStage>,
-    lit: Query<(), (With<BlockLight>, With<SkyLight>)>,
+    landed: LandedColumns,
     light_gated: Option<Res<LightGated>>,
     mut awaiting_light: MessageWriter<ColumnAwaitsLight>,
     mut candidates: Local<Vec<ColumnPos>>,
@@ -497,7 +471,7 @@ fn project_ready_columns(
     let Some(dims) = dims else {
         return;
     };
-    let (chunk_index, column_index, rows, mut streams) = dims.into_inner();
+    let (column_index, mut streams) = dims.into_inner();
     for change in relit.read() {
         let Ok(pos) = positions.get(change.section) else {
             continue;
@@ -530,8 +504,11 @@ fn project_ready_columns(
             continue;
         }
         let ready = column.square(1).all(|near| {
-            let own_light = (await_light && near == column).then_some(&lit);
-            sections_landed(chunk_index, &stages, own_light, rows, near)
+            if await_light && near == column {
+                landed.lit(near)
+            } else {
+                landed.landed(near)
+            }
         });
         if !ready {
             continue;
@@ -710,7 +687,7 @@ mod tests {
         ColumnStorePlugin, PendingColumnHeightmaps, StoredColumnLandSet,
     };
     use mcrs_minecraft_engine_dimension::Dimension;
-    use mcrs_minecraft_engine_section::{ColumnSections, ColumnSlot};
+    use mcrs_minecraft_engine_section::{ColumnSections, ColumnSlot, SectionIndex};
     use mcrs_minecraft_heightmap::ColumnHeightmapSet;
 
     use super::*;

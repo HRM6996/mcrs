@@ -14,7 +14,6 @@ use mcrs_minecraft_engine_bus::{
 };
 use mcrs_minecraft_engine_player_flow::Departure;
 use mcrs_minecraft_engine_player_flow::OrderedPlayer;
-use mcrs_minecraft_engine_shared::InboundPlayerSpawn;
 
 #[derive(Message, Clone, Copy, Debug)]
 pub struct DimOpened {
@@ -73,10 +72,4 @@ pub struct Destination {
     pub key: ResourceKeyBuf<DimensionKey>,
     pub dimension_type: Id<DimensionType>,
     pub has_weather: bool,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct JoinPlaced {
-    pub dim: Entity,
-    pub spawn: InboundPlayerSpawn,
 }

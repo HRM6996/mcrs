@@ -5,14 +5,14 @@ use mcrs_minecraft_engine_session::{Place, SessionAnchors, SessionPlacement};
 use crate::dim_inputs::DimInputs;
 use mcrs_minecraft_engine_channel::{JoinPlaced, ToDim};
 
-pub fn admit_placed_players(
+pub fn prepare_placed_players(
     mut placed: MessageReader<JoinPlaced>,
     anchors: Res<SessionAnchors>,
     mut placements: Query<&mut SessionPlacement>,
     mut dim_inputs: ResMut<DimInputs>,
 ) {
-    for JoinPlaced { dim, spawn } in placed.read() {
-        let Some(anchor) = anchors.get(spawn.session) else {
+    for &JoinPlaced { dim, join } in placed.read() {
+        let Some(anchor) = anchors.get(join.session) else {
             continue;
         };
         let Ok(mut placement) = placements.get_mut(anchor) else {
@@ -21,8 +21,8 @@ pub fn admit_placed_players(
         if placement.place() != Place::Unplaced {
             continue;
         }
-        if dim_inputs.send_control(*dim, ToDim::Spawn(spawn.clone())) {
-            placement.set(Place::Joining(*dim));
+        if dim_inputs.send_control(dim, ToDim::Prepare(join)) {
+            placement.set(Place::Preparing(dim));
         }
     }
 }

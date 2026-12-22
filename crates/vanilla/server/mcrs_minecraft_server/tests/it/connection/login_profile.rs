@@ -10,11 +10,12 @@ use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_connection::run_event_loop;
 use mcrs_minecraft_engine_edge::forget_departures;
-use mcrs_minecraft_engine_login::LoginState;
-use mcrs_minecraft_engine_login::configuration::on_configuration_ack;
+use mcrs_minecraft_engine_login::configuration::ConfigurationStatePlugin;
 use mcrs_minecraft_engine_login::login::{LoginPlugin, ProxyForwarding, SingleplayerProfile};
+use mcrs_minecraft_engine_login::{ConfigurationStep, LoginState};
 use mcrs_minecraft_engine_login::{ServerProfile, ShutdownPlugin, ShutdownRequest};
 use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+use mcrs_minecraft_engine_player_flow::PlayerPersistencePlugin;
 use mcrs_minecraft_engine_session::{Place, Session, SessionPlacement};
 use mcrs_minecraft_engine_shared::{GameProfile, InboundPlayerDespawn, OpList, OpListEntry};
 use mcrs_minecraft_engine_tick::BirthClock;
@@ -49,6 +50,7 @@ use mcrs_minecraft_text::{ItemHover, Text};
 use mcrs_minecraft_vanilla_access::AccessPlugin;
 
 use crate::mock_connection;
+use crate::support::dimension_list_with_extra;
 
 const OPERATOR: Uuid = Uuid::from_u128(0x0bad_cafe_0000_4000_8000_0000_0000_0001);
 
@@ -570,7 +572,9 @@ fn a_second_login_under_a_name_leaves_a_session_that_is_not_yet_in_the_world() {
 #[test]
 fn a_session_finishing_configuration_while_another_under_its_id_plays_is_refused() {
     let mut app = server(None);
-    app.add_observer(on_configuration_ack);
+    app.add_plugins((ConfigurationStatePlugin, PlayerPersistencePlugin));
+    app.insert_resource(dimension_list_with_extra());
+    let dim = dimension(&mut app);
     let profile = GameProfile {
         id: STEVE,
         username: "Steve".to_owned(),
@@ -582,9 +586,19 @@ fn a_session_finishing_configuration_while_another_under_its_id_plays_is_refused
             profile.clone(),
             LoginState::Accepted,
             ConnectionState::Configuration,
+            ConfigurationStep::Finishing,
         ));
+        app.world_mut().flush();
+        let anchor = app
+            .world()
+            .get::<HostAnchorRef>(client.connection)
+            .unwrap()
+            .0;
+        app.world_mut()
+            .get_mut::<SessionPlacement>(anchor)
+            .unwrap()
+            .set(Place::Preparing(dim));
     }
-    app.world_mut().flush();
 
     send(&mut app, &clients[0], &ServerboundFinishConfiguration);
     send(&mut app, &clients[1], &ServerboundFinishConfiguration);

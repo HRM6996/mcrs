@@ -19,7 +19,9 @@ use crate::entity_id_ranges::EntityIdRanges;
 use crate::own_players::{OwnPlayers, report_own_players};
 use mcrs_minecraft_engine_block_update::{BlockPlaced, BlockSetRequest};
 use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
-use mcrs_minecraft_engine_channel::{CommandHandoff, DimMail, DimOpened, ForeignPlayers};
+use mcrs_minecraft_engine_channel::{
+    CommandHandoff, DimMail, DimOpened, ForeignPlayers, JoinPrepared,
+};
 use mcrs_minecraft_engine_dimension::{
     CellEntityIds, DimSpawnQueue, DimSpawnRequest, DimensionPlugins, DimensionTypeConfig,
     DimensionTypeId, HasSkyLight, HasWeather, LevelEntropy, WorldSave,
@@ -331,6 +333,7 @@ fn land_cell_sub_app(
 
 fn register_cell_messages(sub_app: &mut SubApp) {
     sub_app.add_message::<OutboundPlayerPacket>();
+    sub_app.add_message::<JoinPrepared>();
     sub_app.add_message::<InboundPlayerSpawn>();
     sub_app.add_message::<mcrs_minecraft_engine_shared::InboundPlayerDespawn>();
     sub_app.add_message::<mcrs_minecraft_engine_shared::OutboundPlayerReleased>();

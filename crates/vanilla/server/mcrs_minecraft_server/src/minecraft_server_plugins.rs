@@ -38,6 +38,7 @@ pub struct MinecraftServerPlugins {
     pub worlds: DimensionWorldsPlugin,
     pub world_gen: WorldGenPlugin,
     pub lighting: LightingPlugin,
+    pub respawn: VanillaRespawnPlugin,
     pub network: ServerNetworkPlugin,
 }
 
@@ -52,6 +53,7 @@ impl Default for MinecraftServerPlugins {
             worlds: DimensionWorldsPlugin::default(),
             world_gen: WorldGenPlugin::default(),
             lighting: LightingPlugin::default(),
+            respawn: VanillaRespawnPlugin::default(),
             network: ServerNetworkPlugin::default(),
         }
     }
@@ -107,7 +109,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaPlayerPosePlugin)
             .add(VanillaLandedFlightPlugin)
             .add(VanillaEntityAttributesPlugin)
-            .add(VanillaRespawnPlugin)
+            .add(self.respawn)
             .add(VanillaDeathDropsPlugin)
             .add(VanillaDeathMessagesPlugin)
             .add(VanillaSprintAttributePlugin)

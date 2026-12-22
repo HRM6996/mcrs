@@ -9,6 +9,7 @@ use bevy_math::DVec3;
 use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_core::{Direction, Look};
 use mcrs_minecraft_engine_bus::{BlockActionAck, PacketPayload};
+use mcrs_minecraft_engine_channel::JoinPrepared;
 use mcrs_minecraft_engine_columns::ColumnStoreLink;
 use mcrs_minecraft_engine_damage::RespawnRequest;
 use mcrs_minecraft_engine_dimension::GameRules;
@@ -71,7 +72,7 @@ fn perform_respawn_respawns_a_dead_player_at_the_world_spawn_and_ignores_a_livin
         app.add_plugins((
             VanillaEntityPhysicsPlugin,
             VanillaEntityAttributesPlugin,
-            VanillaRespawnPlugin,
+            VanillaRespawnPlugin::default(),
         ));
         let mut server = PlayServer::start(app, &[(PLAYER, 2)], 0);
         load_stone_column(&mut server);
@@ -144,7 +145,7 @@ fn overworld_and_end() -> PlayServer {
     app.add_plugins((
         VanillaEntityPhysicsPlugin,
         VanillaEntityAttributesPlugin,
-        VanillaRespawnPlugin,
+        VanillaRespawnPlugin::default(),
     ));
     let mut server = PlayServer::start_in(
         app,
@@ -344,6 +345,15 @@ struct HoldCase {
     entered: DVec3,
 }
 
+fn prepared_joins(server: &mut PlayServer) -> Vec<JoinPrepared> {
+    server
+        .app
+        .world_mut()
+        .resource_mut::<Messages<JoinPrepared>>()
+        .drain()
+        .collect()
+}
+
 #[test]
 fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_the_surface() {
     for case in [
@@ -352,14 +362,24 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
             spawn_x: 0,
             radius: 0,
             first: &[],
-            rest: &[[0, 0]],
+            rest: &[
+                [-1, -1],
+                [0, -1],
+                [1, -1],
+                [-1, 0],
+                [0, 0],
+                [1, 0],
+                [-1, 1],
+                [0, 1],
+                [1, 1],
+            ],
             entered: DVec3::new(0.5, 64.0, 0.5),
         },
         HoldCase {
             name: "spawn column between loaded corners",
             spawn_x: 1,
             radius: 15,
-            first: &[[-1, -1], [1, -1], [-1, 0], [1, 0]],
+            first: &[[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
             rest: &[[0, -1], [0, 0]],
             entered: DVec3::new(1.5, 64.0, 0.5),
         },
@@ -368,7 +388,7 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
         app.add_plugins((
             VanillaEntityPhysicsPlugin,
             VanillaEntityAttributesPlugin,
-            VanillaRespawnPlugin,
+            VanillaRespawnPlugin { join_distance: 0 },
         ));
         let mut server = PlayServer::start(app, &[], 0);
         let dim = server.dim;
@@ -390,17 +410,20 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
             position: DVec3::ZERO,
             view_distance: 2,
         };
-        let anchor = host_app::admit_unplaced(&mut server.app, dim, &arrival);
+        let anchor = host_app::prepare_unplaced(&mut server.app, dim, &arrival);
         let session = server.session_of(anchor).unwrap();
         for [x, z] in case.first {
             load_stone_column_at(&mut server, *x, *z);
         }
         let mut sent = server.ticks_all(3);
-        let before_columns = server.player_in(dim, anchor);
+        let before_columns = prepared_joins(&mut server);
 
         for [x, z] in case.rest {
             load_stone_column_at(&mut server, *x, *z);
         }
+        sent.extend(server.ticks_all(3));
+        let after_columns = prepared_joins(&mut server);
+        host_app::enter_unplaced(&mut server.app, dim, &arrival, anchor);
         sent.extend(server.ticks_all(3));
 
         let player = server.player_in(dim, anchor);
@@ -412,8 +435,13 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
                 _ => None,
             });
         assert_eq!(
-            (before_columns.is_some(), at, first_told),
-            (false, Some(case.entered), Some(case.entered)),
+            (before_columns, after_columns, at, first_told),
+            (
+                vec![],
+                vec![JoinPrepared { session }],
+                Some(case.entered),
+                Some(case.entered)
+            ),
             "{}: SAVE-PLAYER-001 and PLD-RSP-007: the join waits for every spawn column, then enters on the stone and sends no earlier position",
             case.name
         );
@@ -555,7 +583,7 @@ fn a_dead_player_cannot_act_until_its_respawn_and_the_load_window_after_it() {
         app.add_plugins((
             VanillaEntityPhysicsPlugin,
             VanillaEntityAttributesPlugin,
-            VanillaRespawnPlugin,
+            VanillaRespawnPlugin::default(),
         ));
         let mut server = PlayServer::start(app, &[(PLAYER, 2)], 0);
         load_stone_column(&mut server);
@@ -608,7 +636,7 @@ fn the_respawn_ends_a_sprint_and_a_sneak_whose_release_came_while_dead() {
     app.add_plugins((
         VanillaEntityPhysicsPlugin,
         VanillaEntityAttributesPlugin,
-        VanillaRespawnPlugin,
+        VanillaRespawnPlugin::default(),
     ));
     let mut server = PlayServer::start(app, &[(PLAYER, 2)], 0);
     load_stone_column(&mut server);
@@ -711,7 +739,7 @@ fn the_load_window_after_a_respawn_ends_60_ticks_after_the_accepted_request() {
         app.add_plugins((
             VanillaEntityPhysicsPlugin,
             VanillaEntityAttributesPlugin,
-            VanillaRespawnPlugin,
+            VanillaRespawnPlugin::default(),
         ));
         let mut server = PlayServer::start_in(
             app,

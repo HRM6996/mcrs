@@ -1,4 +1,4 @@
-use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut};
+use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::lifecycle::{Add, Discard};
 use bevy_ecs::observer::On;
 use bevy_ecs::prelude::{
@@ -16,6 +16,16 @@ pub struct HotTicket {
 }
 
 impl HotTicket {
+    #[must_use]
+    pub fn new(center: ColumnPos, radius: i32) -> Self {
+        Self { center, radius }
+    }
+
+    pub fn move_to(&mut self, wanted: Self, tickets: &mut MessageWriter<ColumnTicket>) {
+        wanted.moved_from(*self, tickets);
+        *self = wanted;
+    }
+
     fn columns(self) -> impl Iterator<Item = ColumnPos> {
         self.center.square(self.radius)
     }
@@ -76,12 +86,9 @@ pub(crate) fn track_hot_tickets(
             commands.entity(player).try_insert(wanted);
             continue;
         };
-        let old = *held;
-        if old == wanted {
-            continue;
+        if *held != wanted {
+            held.move_to(wanted, &mut tickets);
         }
-        wanted.moved_from(old, &mut tickets);
-        held.set_if_neq(wanted);
     }
 }
 

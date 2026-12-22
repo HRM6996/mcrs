@@ -361,7 +361,6 @@ mod tests {
         ))
         .add_message::<InboundPlayerSpawn>()
         .add_message::<OutboundPlayerPacket>()
-        .add_message::<OutboundPlayerAttached>()
         .insert_resource(SimulationDistance::default())
         .insert_resource(DefaultGameMode(case.default_mode))
         .insert_resource(OpList::default())

@@ -5,6 +5,7 @@ use crate::dim_outputs;
 use crate::muxer_link::MuxerLink;
 use mcrs_minecraft_engine_bridge::DimInputs;
 use mcrs_minecraft_engine_channel::{DimClosed, DimOpened};
+use mcrs_minecraft_engine_session::{Place, SessionPlacement};
 
 pub fn receive_dim_lifecycle(world: &mut World) {
     let opened: Vec<DimOpened> = world
@@ -24,6 +25,11 @@ pub fn receive_dim_lifecycle(world: &mut World) {
         }
         if let Some(mut muxer) = world.get_resource_mut::<MuxerLink>() {
             muxer.close_dim(dim);
+        }
+        for mut placement in world.query::<&mut SessionPlacement>().iter_mut(world) {
+            if placement.place() == Place::Preparing(dim) {
+                placement.set(Place::Unplaced);
+            }
         }
         dim_outputs::forget_departures(world, |departing| departing.dim == dim);
     }

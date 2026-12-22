@@ -2,29 +2,45 @@ use bevy_app::{App, FixedUpdate, Plugin, Update};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use mcrs_minecraft_engine_block::BlockSimulationSet;
-use mcrs_minecraft_engine_channel::HeldJoins;
+use mcrs_minecraft_engine_channel::PrepareJoin;
 use mcrs_minecraft_engine_damage::{DamageSet, RespawnRequest};
 use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
+use mcrs_minecraft_engine_shared::{InboundPlayerDespawn, InboundPlayerSpawn};
 use mcrs_minecraft_engine_tick::TickSet;
 
 use crate::pending_spawn_search::{PendingSpawnSearch, finish_spawn_searches};
-use crate::place_held_joins::{holds_joins, place_held_joins};
+use crate::prepare_joins::{
+    JoinDistance, JoinPreparation, begin_preparations, cancel_preparations, enter_prepared,
+    load_preparations, place_preparations, release_entered,
+};
 use crate::request_respawns::request_respawns;
 use crate::respawn_command::{RespawnCommand, on_client_command};
 
+const MAX_JOIN_DISTANCE: u8 = 32;
+
 #[derive(Clone)]
-pub(crate) struct RespawnPlugin;
+pub(crate) struct RespawnPlugin {
+    pub(crate) join_distance: u8,
+}
 
 impl Plugin for RespawnPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<HeldJoins>()
+        app.insert_resource(JoinDistance(self.join_distance.min(MAX_JOIN_DISTANCE)))
+            .add_message::<PrepareJoin>()
             .add_message::<RespawnCommand>()
             .add_message::<RespawnRequest>()
             .add_observer(on_client_command)
             .add_systems(
                 Update,
-                place_held_joins
-                    .run_if(holds_joins)
+                (
+                    release_entered.run_if(any_with_component::<JoinPreparation>),
+                    begin_preparations.run_if(on_message::<PrepareJoin>),
+                    cancel_preparations.run_if(on_message::<InboundPlayerDespawn>),
+                    place_preparations.run_if(any_with_component::<JoinPreparation>),
+                    load_preparations.run_if(any_with_component::<JoinPreparation>),
+                    enter_prepared.run_if(on_message::<InboundPlayerSpawn>),
+                )
+                    .chain()
                     .before(InboundPlayerSpawnSet),
             )
             .add_systems(

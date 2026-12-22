@@ -25,7 +25,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use crate::admission_request::{AdmissionDue, request_admission};
-pub use crate::admission_request::{AwaitingAdmission, LoginGate};
+pub use crate::admission_request::{AwaitingAdmission, LoginGate, LoginRefusal};
 use crate::login_clock::{LoginStarted, start_login_clock};
 pub use crate::login_settings::{LoginConfigError, LoginSettings};
 use crate::loopback_ops::{ServerProfile, grant_loopback_ops};
@@ -40,7 +40,7 @@ use crate::singleplayer_profile::hello_profile;
 use mcrs_minecraft_engine_tick::BirthClock;
 
 use mcrs_minecraft_engine_bridge::{Departing, HostAnchorRef, SessionBundle};
-use mcrs_minecraft_engine_session::{Place, PlayerSessionCounter};
+use mcrs_minecraft_engine_session::PlayerSessionCounter;
 use mcrs_minecraft_engine_shared::{GameProfile, OpList};
 
 #[derive(Resource, Clone, Copy, Debug)]
@@ -112,7 +112,7 @@ impl bevy_app::Plugin for LoginPlugin {
             )
                 .chain()
                 .after(mcrs_minecraft_engine_connection::run_event_loop)
-                .before(crate::configuration::request_initial_player_spawn)
+                .before(crate::join_sources::request_join_preparation)
                 .before(crate::shutdown::shutdown_system)
                 .run_if(any_with_component::<LoginStarted>),
         );
@@ -172,9 +172,6 @@ pub struct JoinRate {
 
 #[derive(Resource, Default)]
 struct JoinBuckets(HashMap<IpAddr, TokenBucket>);
-
-#[derive(Component, Debug)]
-pub struct LoginRefusal(pub Text);
 
 fn admit_awaiting_login(
     due: On<AdmissionDue>,
@@ -306,7 +303,7 @@ impl Admission<'_, '_> {
             return;
         };
         con.kick(
-            client_protocol(state, Some(&login)),
+            client_protocol(state, Some(&login), None),
             ForwardingRefusal::UnexpectedAnswer.reason(),
         );
         self.end_connection(connection);
@@ -365,7 +362,7 @@ impl Admission<'_, '_> {
                 Some((entity, con, state))
             });
             let in_play = matches!(other, Some((_, _, ConnectionState::Game)));
-            if place == Place::Unplaced && !in_play {
+            if !place.in_world() && !in_play {
                 continue;
             }
             must_wait = true;
@@ -498,7 +495,7 @@ fn end_slow_logins(
             continue;
         }
         tracing::info!(name = ?profile.map(|profile| &profile.username), "login timed out");
-        con.kick(client_protocol(state, login), slow_login_reason());
+        con.kick(client_protocol(state, login, None), slow_login_reason());
         commands.entity(connection).remove::<ServerSideConnection>();
         let (Some(LoginState::AwaitingDeparture), Some(profile)) = (login, profile) else {
             continue;

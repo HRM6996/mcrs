@@ -568,6 +568,7 @@ mcrs_minecraft_vanilla_light.workspace = true
 mcrs_minecraft_vanilla_worldgen.workspace = true
 mcrs_minecraft_vanilla_access.workspace = true
 mcrs_minecraft_vanilla_mob_ai.workspace = true
+mcrs_minecraft_vanilla_respawn.workspace = true
 bevy_diagnostic = { version = "0.20.1", optional = true }
 
 [dev-dependencies]

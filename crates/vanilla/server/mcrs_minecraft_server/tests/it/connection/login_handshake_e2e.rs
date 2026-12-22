@@ -11,9 +11,9 @@ use mcrs_minecraft_engine_bridge::{
 use mcrs_minecraft_engine_connection::InboundPacketRate;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{DimSpawnQueue, DimSpawnRequest};
-use mcrs_minecraft_engine_login::LoginState;
-use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
+use mcrs_minecraft_engine_login::configuration::ConfigurationStatePlugin;
 use mcrs_minecraft_engine_login::login::LoginPlugin;
+use mcrs_minecraft_engine_login::{ConfigurationStep, LoginState};
 use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
 use mcrs_minecraft_engine_server::take_dim_outputs;
 use mcrs_minecraft_engine_session::{Place, SessionPlacement};
@@ -40,15 +40,13 @@ fn build_join_host_app() -> App {
             .chain(),
     );
     app.add_plugins(LoginPlugin::offline());
-    app.add_systems(Update, initial_player_spawn());
+    app.add_plugins(ConfigurationStatePlugin);
 
     app
 }
 
 #[test]
 fn e2e_join_releases_joining_world() {
-    use mcrs_minecraft_protocol::ConnectionState;
-
     let mut app = build_join_host_app();
 
     let (raw, mut rx) = mock_connection::make_mock_raw_connection();
@@ -94,9 +92,18 @@ fn e2e_join_releases_joining_world() {
         });
     drain_dim_spawn_queue(&mut app);
 
-    app.world_mut()
-        .entity_mut(connection_entity)
-        .insert(ConnectionState::Game);
+    crate::host_app::start_preparation(&mut app, connection_entity);
+    for _ in 0..3 {
+        app.update();
+        take_dim_outputs(app.world_mut());
+    }
+    assert_eq!(
+        app.world().get::<ConfigurationStep>(connection_entity),
+        Some(&ConfigurationStep::Finishing),
+        "the dimension answers and the host ends the configuration"
+    );
+    while rx.try_recv().is_ok() {}
+    crate::host_app::acknowledge_configuration(&mut app, connection_entity);
 
     for _ in 0..3 {
         app.update();

@@ -301,6 +301,12 @@ impl ColumnStoreLink {
         true
     }
 
+    #[must_use]
+    pub fn can_land(&self, column: ColumnPos) -> bool {
+        !self.is_refused(column)
+            && (self.generates() || self.origin(column) == ColumnOrigin::DataLayer)
+    }
+
     pub fn is_refused(&self, column: ColumnPos) -> bool {
         self.refused.contains_key(&column)
     }

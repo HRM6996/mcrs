@@ -30,6 +30,7 @@ pub struct ServerSettings {
     pub proxy_upstreams: Vec<IpAddr>,
     pub local_packs: Vec<String>,
     pub spawn: Option<[f64; 3]>,
+    pub join_distance: Option<u8>,
 }
 
 impl Default for ServerSettings {
@@ -54,6 +55,7 @@ impl Default for ServerSettings {
             proxy_upstreams: Vec::new(),
             local_packs: Vec::new(),
             spawn: None,
+            join_distance: None,
         }
     }
 }
@@ -137,6 +139,9 @@ impl ServerSettings {
                 });
                 let spot = [at.next()??, at.next()??, at.next()??];
                 at.next().is_none().then_some(spot)
+            }),
+            join_distance: reader.read("JOIN_DISTANCE", "columns from 0 to 32", |raw| {
+                raw.parse().ok().filter(|columns| *columns <= 32)
             }),
         }
     }
@@ -240,6 +245,7 @@ mod tests {
             ("PROXY_UPSTREAMS", " 192.0.2.1, ::1 "),
             ("LOCAL_PACKS", " worldgen, ,probe "),
             ("SPAWN", " 1.5, 70 ,-3 "),
+            ("JOIN_DISTANCE", " 0 "),
         ]);
         assert_eq!(
             settings,
@@ -263,6 +269,7 @@ mod tests {
                 proxy_upstreams: vec![[192, 0, 2, 1].into(), core::net::Ipv6Addr::LOCALHOST.into()],
                 local_packs: vec!["worldgen".to_owned(), "probe".to_owned()],
                 spawn: Some([1.5, 70.0, -3.0]),
+                join_distance: Some(0),
             }
         );
         assert_eq!(rejected, ["ENABLE_STATUS"]);
@@ -282,6 +289,7 @@ mod tests {
             ("PROXY_UPSTREAMS", "192.0.2.1,localhost"),
             ("LOCAL_PACKS", "worldgen,../mcrs"),
             ("SPAWN", "1,2"),
+            ("JOIN_DISTANCE", "33"),
         ]);
         assert_eq!(settings.world_seed, u64::MAX, "an unsigned seed reads");
         assert_eq!(
@@ -305,7 +313,8 @@ mod tests {
                 "FORWARDING",
                 "PROXY_UPSTREAMS",
                 "LOCAL_PACKS",
-                "SPAWN"
+                "SPAWN",
+                "JOIN_DISTANCE"
             ]
         );
     }

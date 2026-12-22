@@ -9,12 +9,13 @@ use bevy_state::prelude::NextState;
 use mcrs_minecraft_assets::AppState;
 use mcrs_minecraft_engine_bridge::{DimInputs, HostAnchorRef, bridge_inbound_to_channel};
 use mcrs_minecraft_engine_cells::{DimCells, DimSubAppHandle, TickDimensions, TickDimensionsSet};
-use mcrs_minecraft_engine_channel::{RoutedInput, ToDim};
+use mcrs_minecraft_engine_channel::{JoinPrepared, RoutedInput, ToDim};
+use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{DimSpawnQueue, DimSpawnRequest};
 use mcrs_minecraft_engine_login::LoginState;
 use mcrs_minecraft_engine_login::login::LoginPlugin;
 use mcrs_minecraft_engine_player_flow::PersistedSnapshotExt;
-use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
+use mcrs_minecraft_engine_server::{drain_dim_spawn_queue, take_dim_outputs};
 use mcrs_minecraft_engine_session::{
     Place, PlayerSession, PlayerSessionCounter, Session, SessionPlacement,
 };
@@ -22,8 +23,9 @@ use mcrs_minecraft_engine_shared::{GameProfile, InboundPlayerSpawn, PersistedSna
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_resource::ResourceKeyBuf;
 
-use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
+use mcrs_minecraft_engine_login::configuration::ConfigurationStatePlugin;
 
+use crate::mock_connection;
 use crate::support::{self, row, rows_hold};
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use std::sync::Arc;
@@ -45,7 +47,7 @@ fn build_host_app() -> App {
     );
 
     app.add_plugins(LoginPlugin::offline());
-    app.add_systems(Update, initial_player_spawn());
+    app.add_plugins(ConfigurationStatePlugin);
 
     app
 }
@@ -56,7 +58,11 @@ fn spawn_accepted_connection(app: &mut App) -> (Entity, Entity) {
         username: "test_player".into(),
         properties: vec![],
     };
-    let connection_entity = app.world_mut().spawn_empty().id();
+    let (raw, _) = mock_connection::make_mock_raw_connection();
+    let connection_entity = app
+        .world_mut()
+        .spawn(ServerSideConnection { raw: Box::new(raw) })
+        .id();
     app.world_mut()
         .entity_mut(connection_entity)
         .insert((profile, LoginState::Accepted));
@@ -72,11 +78,13 @@ fn spawn_accepted_connection(app: &mut App) -> (Entity, Entity) {
     (connection_entity, host_anchor)
 }
 
-fn transition_to_game(app: &mut App, connection_entity: Entity) {
-    use mcrs_minecraft_protocol::ConnectionState;
-    app.world_mut()
-        .entity_mut(connection_entity)
-        .insert(ConnectionState::Game);
+fn enter_prepared_world(app: &mut App, connection: Entity, host_anchor: Entity) {
+    crate::host_app::start_preparation(app, connection);
+    app.update();
+    let session = crate::host_app::session_of(app, host_anchor).expect("session present");
+    app.world_mut().write_message(JoinPrepared { session });
+    app.update();
+    crate::host_app::acknowledge_configuration(app, connection);
 }
 
 fn live_dimension(app: &mut App, key: ResourceKeyBuf<Dimension>) -> Entity {
@@ -129,8 +137,7 @@ fn send_spawn(app: &mut App, label: Entity, spawn: InboundPlayerSpawn) {
 fn game_transition_emits_initial_spawn(app: &mut App, dim_label: Entity) {
     let (connection_entity, host_anchor) = spawn_accepted_connection(app);
 
-    transition_to_game(app, connection_entity);
-    app.update();
+    enter_prepared_world(app, connection_entity, host_anchor);
 
     let spawns = take_control(app, dim_label);
     assert_eq!(
@@ -197,8 +204,7 @@ fn join_with_live_nether_end_and_overworld(
     })
     .collect();
 
-    transition_to_game(&mut app, connection_entity);
-    app.update();
+    enter_prepared_world(&mut app, connection_entity, host_anchor);
 
     let joined = live
         .iter()
@@ -245,7 +251,7 @@ fn no_live_dim_no_spawn() {
 
     let (connection_entity, host_anchor) = spawn_accepted_connection(&mut app);
 
-    transition_to_game(&mut app, connection_entity);
+    crate::host_app::start_preparation(&mut app, connection_entity);
     app.update();
 
     let world = app.world();
@@ -327,10 +333,9 @@ fn joining_players_share_the_baked_dimension_list(
     baked: &Arc<[ResourceKeyBuf<Dimension>]>,
 ) {
     for _ in 0..2 {
-        let (connection, _) = spawn_accepted_connection(app);
-        transition_to_game(app, connection);
+        let (connection, host_anchor) = spawn_accepted_connection(app);
+        enter_prepared_world(app, connection, host_anchor);
     }
-    app.update();
 
     let lists: Vec<_> = take_control(app, dim_label)
         .into_iter()
@@ -677,7 +682,14 @@ fn a_burst_of_players_enters_the_game_in_one_tick_and_all_spawn() {
         .map(|_| spawn_accepted_connection(&mut app).0)
         .collect();
     for &connection in &connections {
-        transition_to_game(&mut app, connection);
+        crate::host_app::start_preparation(&mut app, connection);
+    }
+    for _ in 0..3 {
+        app.update();
+        take_dim_outputs(app.world_mut());
+    }
+    for &connection in &connections {
+        crate::host_app::acknowledge_configuration(&mut app, connection);
     }
     for _ in 0..3 {
         app.update();

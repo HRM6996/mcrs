@@ -14,7 +14,7 @@ use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_text::Text;
 use tokio::sync::oneshot;
 
-use crate::session_state::{LoginState, client_protocol};
+use crate::session_state::{ConfigurationStep, LoginState, client_protocol};
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShutdownRequest;
@@ -101,6 +101,7 @@ pub(crate) fn shutdown_system(
         &mut ServerSideConnection,
         &ConnectionState,
         Option<&LoginState>,
+        Option<&ConfigurationStep>,
     )>,
     departing: Query<(), With<Departing>>,
     mut commands: Commands,
@@ -116,9 +117,10 @@ pub(crate) fn shutdown_system(
         *phase = ShutdownPhase::Draining;
     }
     if matches!(*phase, ShutdownPhase::Draining) {
-        for (entity, mut side_connection, &connection_state, login) in connections.iter_mut() {
+        for (entity, mut side_connection, &connection_state, login, step) in connections.iter_mut()
+        {
             side_connection.kick(
-                client_protocol(connection_state, login),
+                client_protocol(connection_state, login, step),
                 Text::translate("multiplayer.disconnect.server_shutdown", Vec::new()),
             );
             commands.entity(entity).remove::<ServerSideConnection>();

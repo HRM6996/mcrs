@@ -304,7 +304,7 @@ fn start(case: &Case) -> (PlayServer, Entity, Entity) {
         VanillaItemEntityPlugin,
         InventoryPersistencePlugin,
         VanillaDeathDropsPlugin,
-        VanillaRespawnPlugin,
+        VanillaRespawnPlugin::default(),
     ));
     let mut server = PlayServer::start_in(
         app,

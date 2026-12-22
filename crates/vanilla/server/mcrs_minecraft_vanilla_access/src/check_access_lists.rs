@@ -29,11 +29,11 @@ pub(crate) fn kick_where(
     mut refused: impl FnMut(&GameProfile) -> bool,
 ) {
     for (connection, mut con, &state, profile, login) in connections {
-        if !refused(profile) {
+        if state == ConnectionState::Configuration || !refused(profile) {
             continue;
         }
         tracing::info!(name = %profile.username, "disconnected: {cause}");
-        con.kick(client_protocol(state, login), reason.clone());
+        con.kick(client_protocol(state, login, None), reason.clone());
         commands.entity(connection).remove::<ServerSideConnection>();
     }
 }

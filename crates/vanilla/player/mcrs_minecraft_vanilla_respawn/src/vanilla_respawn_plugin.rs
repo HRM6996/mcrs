@@ -7,7 +7,16 @@ use crate::pending_spawn_search::{
 };
 use crate::respawn_plugin::RespawnPlugin;
 
-pub struct VanillaRespawnPlugin;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VanillaRespawnPlugin {
+    pub join_distance: u8,
+}
+
+impl Default for VanillaRespawnPlugin {
+    fn default() -> Self {
+        Self { join_distance: 3 }
+    }
+}
 
 impl Plugin for VanillaRespawnPlugin {
     fn build(&self, app: &mut App) {
@@ -19,6 +28,8 @@ impl Plugin for VanillaRespawnPlugin {
         ) {
             tracing::error!("spawn search codec not registered: {err}");
         }
-        app.add_dimension_plugin(RespawnPlugin);
+        app.add_dimension_plugin(RespawnPlugin {
+            join_distance: self.join_distance,
+        });
     }
 }

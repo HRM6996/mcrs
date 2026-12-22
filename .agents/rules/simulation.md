@@ -44,6 +44,8 @@ detection set to error.
 - **`ChangeGameMode` changes the game mode of a player.** A direct write of `PlayerGameMode` sets a
   state, as a load does: the client gets the packets, but no observer of
   `GameModeChanged` runs.
+- **A fact that a packet states has no second message.** The code that routes the packet updates
+  the state, so the order of the queue is the order of the facts.
 
 ## Ticks and budgets
 

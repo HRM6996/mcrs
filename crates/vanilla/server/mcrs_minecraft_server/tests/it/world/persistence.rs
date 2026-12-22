@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
@@ -18,12 +18,13 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_entity::{ContainerData, GeneratedBlockEntity};
 use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionBundle};
 use mcrs_minecraft_engine_channel::ToDim;
+use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{
     ChangeDimensionRequest, DimensionChangeCause, Player, Transform,
 };
 use mcrs_minecraft_engine_login::ShutdownRequest;
-use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
+use mcrs_minecraft_engine_login::configuration::ConfigurationStatePlugin;
 use mcrs_minecraft_engine_player_flow::UnreadablePlayerDat;
 use mcrs_minecraft_engine_registries::install_item_table;
 use mcrs_minecraft_engine_section::{BlockEntity, BlockEntityPos, SectionIndex, SectionStage};
@@ -34,7 +35,6 @@ use mcrs_minecraft_engine_shared::{
 };
 use mcrs_minecraft_engine_slots::Slots;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_region_disk::{RegionDisk, region_dir};
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -52,6 +52,7 @@ use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
 use serde::{Deserialize, Serialize};
 
 use crate::host_app::{self, PlayServer, label_of, world as dimension_world};
+use crate::mock_connection;
 use crate::support::{dimension_list_with_extra, preset, slot_stack};
 use crate::world::world_server::{
     OVERWORLD, WorldServer, block_state, dimension_of, place, spawn_viewer, tick_until,
@@ -511,7 +512,7 @@ fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dim
     app.insert_resource(WorldSave(save_dir.clone()))
         .insert_resource(dimension_list_with_extra())
         .init_resource::<SessionAnchors>()
-        .add_systems(Update, initial_player_spawn());
+        .add_plugins(ConfigurationStatePlugin);
     let mut server = PlayServer::start_in(
         app,
         &[
@@ -525,8 +526,20 @@ fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dim
     let end = label_of(&server.app, "minecraft:the_end");
     let host = server.app.world_mut();
     let session = host.resource_mut::<PlayerSessionCounter>().next();
-    let anchor = host.spawn((profile, SessionBundle::new(session))).id();
-    host.spawn((HostAnchorRef(anchor), ConnectionState::Game));
+    let anchor = host
+        .spawn((profile.clone(), SessionBundle::new(session)))
+        .id();
+    let (raw, _) = mock_connection::make_mock_raw_connection();
+    let connection = host
+        .spawn((
+            profile,
+            HostAnchorRef(anchor),
+            ServerSideConnection { raw: Box::new(raw) },
+        ))
+        .id();
+    host_app::start_preparation(&mut server.app, connection);
+    server.ticks_all(4);
+    host_app::acknowledge_configuration(&mut server.app, connection);
     server.ticks_all(4);
 
     let player = server.player(anchor);

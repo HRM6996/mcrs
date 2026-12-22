@@ -1,6 +1,6 @@
 use crate::asset_reader_packs::AssetReaderPacks;
 use crate::item_definitions::load_items;
-use crate::known_packs::KnownPacks;
+use crate::known_packs::{EnabledFeatures, KnownPacks};
 use crate::registry_snapshot::{install_item_table, install_registries};
 use crate::world_clock_plugin::WorldClockPlugin;
 use bevy_app::{App, AppExit, Plugin, PostStartup, Update};
@@ -68,6 +68,7 @@ fn install(world: &mut World) -> Result<(), String> {
         stack,
     } = loaded;
     world.insert_resource(KnownPacks(stack.known_packs().cloned().collect()));
+    world.insert_resource(EnabledFeatures(stack.enabled_features().to_vec()));
     log_diagnostics(&diagnostics);
     tracing::info!(elapsed = ?started.elapsed(), "loaded registries");
     let synced = NetworkSnapshot::new(&registries).map_err(|error| error.to_string())?;

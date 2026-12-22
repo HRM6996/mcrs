@@ -67,7 +67,8 @@ pub fn process_disconnect(
     };
 
     let releasing = despawn_from_dim(session.0, placement.place(), dim_channels);
-    if let Some(profile) = profile
+    if placement.place().in_world()
+        && let Some(profile) = profile
         && let Some(dim) = releasing
     {
         commands.spawn(Departing {

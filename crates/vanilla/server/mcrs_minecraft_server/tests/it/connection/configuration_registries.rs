@@ -13,7 +13,7 @@ use mcrs_minecraft_engine_login::configuration::{
     start_configuration,
 };
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_engine_registries::SyncedRegistries;
+use mcrs_minecraft_engine_registries::{EnabledFeatures, SyncedRegistries};
 use mcrs_minecraft_entity::damage_type::DamageType;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::ConnectionState;
@@ -410,6 +410,7 @@ fn a_known_pack_reply_is_compared_with_the_offer_that_connection_received() {
             NetworkSnapshot::new(test_registries()).unwrap(),
         ))
         .insert_resource(known_packs())
+        .init_resource::<EnabledFeatures>()
         .insert_resource(KnownPackOffer(true))
         .add_systems(Update, start_configuration())
         .add_observer(on_known_packs_response);
@@ -481,6 +482,7 @@ fn every_join_writes_the_registry_bytes_the_load_encoded() {
         .init_state::<AppState>()
         .insert_resource(CurrentRegistries::new(registries.clone()))
         .insert_resource(known_packs())
+        .init_resource::<EnabledFeatures>()
         .insert_resource(SyncedRegistries(NetworkSnapshot::new(registries).unwrap()))
         .add_systems(Update, start_configuration())
         .add_observer(on_known_packs_response);

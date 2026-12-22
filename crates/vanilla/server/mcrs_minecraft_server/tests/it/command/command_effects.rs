@@ -28,7 +28,7 @@ fn start() -> PlayServer {
     app.add_plugins((
         VanillaEntityPhysicsPlugin,
         VanillaEntityAttributesPlugin,
-        VanillaRespawnPlugin,
+        VanillaRespawnPlugin::default(),
     ));
     let mut server = PlayServer::start(app, &[(OPERATOR, 4), (VICTIM, 4)], 0);
     load_stone_column(&mut server);

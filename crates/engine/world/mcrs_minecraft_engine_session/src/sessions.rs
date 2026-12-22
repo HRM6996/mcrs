@@ -111,6 +111,7 @@ impl SessionAnchors {
 pub enum Place {
     #[default]
     Unplaced,
+    Preparing(Entity),
     Joining(Entity),
     InDim(Entity),
 }
@@ -119,8 +120,13 @@ impl Place {
     pub fn dim(self) -> Option<Entity> {
         match self {
             Place::Unplaced => None,
-            Place::Joining(dim) | Place::InDim(dim) => Some(dim),
+            Place::Preparing(dim) | Place::Joining(dim) | Place::InDim(dim) => Some(dim),
         }
+    }
+
+    #[must_use]
+    pub fn in_world(self) -> bool {
+        matches!(self, Place::Joining(_) | Place::InDim(_))
     }
 
     pub fn attached(self) -> Option<Entity> {

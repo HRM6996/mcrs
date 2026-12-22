@@ -1,4 +1,4 @@
-use crate::session_state::AwaitingConfigurationAck;
+use crate::session_state::ConfigurationStep;
 use bevy_app::{App, Plugin};
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::component::Component;
@@ -6,7 +6,6 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::observer::On;
 use bevy_ecs::prelude::{Commands, Query, Res};
 use bevy_ecs::query::Changed;
-use bevy_ecs::query::Has;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Populated;
 use bevy_time::{Real, Time};
@@ -81,19 +80,19 @@ pub fn handle_keepalive(
         &mut ServerSideConnection,
         &ConnectionState,
         &mut KeepAlive,
-        Has<AwaitingConfigurationAck>,
+        Option<&ConfigurationStep>,
     )>,
     time: Res<Time<Real>>,
     mut commands: Commands,
 ) {
     let now = time.elapsed();
-    for (entity, mut con, conn_state, mut state, awaiting_ack) in query.iter_mut() {
+    for (entity, mut con, conn_state, mut state, step) in query.iter_mut() {
         match *state {
             KeepAlive::Awaiting { sent, .. } if now.saturating_sub(sent) >= KEEPALIVE_INTERVAL => {
                 warn!("Keepalive timeout for {}", con.remote_addr());
                 commands.entity(entity).remove::<ServerSideConnection>();
             }
-            KeepAlive::Idle { since } if awaiting_ack => {
+            KeepAlive::Idle { since } if step == Some(&ConfigurationStep::Finishing) => {
                 if now.saturating_sub(since) >= 2 * KEEPALIVE_INTERVAL {
                     warn!(
                         "{} did not acknowledge the finish of the configuration",
@@ -289,7 +288,7 @@ mod tests {
             if awaiting_ack {
                 world
                     .entity_mut(connection)
-                    .insert(AwaitingConfigurationAck);
+                    .insert(ConfigurationStep::Finishing);
             }
             world.run_system_once(handle_keepalive).unwrap();
             let outcome = match world.get::<KeepAlive>(connection) {

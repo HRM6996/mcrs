@@ -1,27 +1,26 @@
-use crate::join_sources::JoinSources;
-use crate::session_state::{AwaitingConfigurationAck, SessionsById, duplicate_login_reason};
+use crate::admission_request::request_admission;
+use crate::join_sources::{enter_world, request_join_preparation};
+use crate::session_state::{ConfigurationStep, SessionsById, duplicate_login_reason};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::component::Component;
-use bevy_ecs::message::MessageWriter;
-use bevy_ecs::prelude::{Changed, Commands, Entity, On, Query, Resource, Without, resource_exists};
+use bevy_ecs::message::MessageReader;
+use bevy_ecs::prelude::{
+    Changed, Commands, Entity, Mut, On, Query, Resource, Without, on_message, resource_exists,
+};
 use bevy_ecs::schedule::{IntoScheduleConfigs, ScheduleConfigs};
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ScheduleSystem;
-use bevy_math::DVec3;
 use bevy_state::prelude::in_state;
 use mcrs_minecraft_assets::AppState;
-use mcrs_minecraft_engine_bridge::{DimInputs, HostAnchorRef, admit_placed_players};
+use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionConnection, prepare_placed_players};
 use mcrs_minecraft_engine_cells::place_joining_players;
-use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested};
+use mcrs_minecraft_engine_channel::{JoinPlaced, JoinPrepared, JoinRequested};
 use mcrs_minecraft_engine_connection::ServerSideConnection;
-use mcrs_minecraft_engine_entity::{Rotation, Transform};
+use mcrs_minecraft_engine_dimension::DimensionList;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_engine_player_flow::PersistedSnapshotExt;
-use mcrs_minecraft_engine_player_state::ClientInfo;
-use mcrs_minecraft_engine_registries::{KnownPacks, SyncedRegistries};
-use mcrs_minecraft_engine_session::{Place, PlayerViewDistance, Session, SessionPlacement};
-use mcrs_minecraft_engine_shared::{GameProfile, PersistedError, PersistedSnapshot};
+use mcrs_minecraft_engine_registries::{EnabledFeatures, KnownPacks, SyncedRegistries};
+use mcrs_minecraft_engine_session::{Place, SessionAnchors, SessionPlacement};
+use mcrs_minecraft_engine_shared::GameProfile;
 use mcrs_minecraft_network::identity;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::common::Brand;
@@ -30,20 +29,16 @@ use mcrs_minecraft_protocol::configuration::KnownPack;
 use mcrs_minecraft_protocol::configuration::{
     ClientboundCustomPayload, ClientboundFinishConfiguration, ClientboundRegistryData,
 };
-use mcrs_minecraft_protocol::configuration::{ClientboundSelectKnownPacks, ClientboundUpdateTags};
+use mcrs_minecraft_protocol::configuration::{
+    ClientboundSelectKnownPacks, ClientboundUpdateEnabledFeatures, ClientboundUpdateTags,
+};
 use mcrs_minecraft_protocol::configuration::{
     ServerboundFinishConfiguration, ServerboundSelectKnownPacks,
 };
 use mcrs_minecraft_protocol::game::ServerboundConfigurationAcknowledged;
 use mcrs_minecraft_protocol::{EncodedBody, WritePacket};
-use mcrs_minecraft_save::RespawnData;
+use mcrs_minecraft_text::Text;
 use tracing::{debug, info};
-
-use mcrs_minecraft_engine_dimension::DimensionList;
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct AwaitingKnownPacks(Vec<mcrs_minecraft_datapack::KnownPack>);
 
 pub struct ConfigurationStatePlugin;
 
@@ -57,38 +52,18 @@ impl Plugin for ConfigurationStatePlugin {
         );
         app.add_observer(on_known_packs_response);
         app.add_observer(on_configuration_ack);
+        app.add_observer(enter_world);
         app.add_observer(on_game_configuration_ack);
         app.add_message::<JoinRequested>();
         app.add_message::<JoinPlaced>();
+        app.add_message::<JoinPrepared>();
         app.add_systems(
             Update,
-            initial_player_spawn().before(mcrs_minecraft_engine_bridge::bridge_inbound_to_channel),
+            prepare_joins()
+                .before(mcrs_minecraft_engine_bridge::bridge_inbound_to_channel)
+                .before(crate::shutdown::shutdown_system),
         );
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum JoinPose {
-    At(Transform),
-    Facing(Rotation),
-}
-
-fn join_placement(
-    snapshot: &PersistedSnapshot,
-    spawn: Option<&RespawnData>,
-    spawn_override: Option<DVec3>,
-) -> Result<JoinPose, PersistedError> {
-    let pos = snapshot.pos()?;
-    let spawn_rotation = spawn.map_or([0.0; 2], |spawn| [spawn.yaw, spawn.pitch]);
-    let [yaw, pitch] = snapshot.rotation()?.unwrap_or(spawn_rotation);
-    let rotation = Rotation::new(yaw, pitch);
-    Ok(match spawn_override.or(pos) {
-        Some(translation) => JoinPose::At(Transform {
-            translation,
-            rotation,
-        }),
-        None => JoinPose::Facing(rotation),
-    })
 }
 
 pub fn start_configuration() -> ScheduleConfigs<ScheduleSystem> {
@@ -125,10 +100,11 @@ pub fn negotiated(offered: &[mcrs_minecraft_datapack::KnownPack], reply: &[Known
 fn on_configuration_enter(
     mut query: Query<
         (Entity, &mut ServerSideConnection, &ConnectionState),
-        (Changed<ConnectionState>, Without<AwaitingKnownPacks>),
+        (Changed<ConnectionState>, Without<ConfigurationStep>),
     >,
     offer: Option<Res<KnownPackOffer>>,
     known: Res<KnownPacks>,
+    features: Res<EnabledFeatures>,
     mut commands: Commands,
 ) {
     for (entity, mut con, conn_state) in query.iter_mut() {
@@ -141,25 +117,47 @@ fn on_configuration_enter(
                 brand: identity::BRAND,
             },
         )));
+        con.write_packet(&ClientboundUpdateEnabledFeatures {
+            features: features
+                .0
+                .iter()
+                .map(|feature| feature.as_location())
+                .collect(),
+        });
         let offer = offer.as_deref().is_none_or(|offer| offer.0);
         let offered = known_pack_offer(offer, &known);
         con.write_packet(&ClientboundSelectKnownPacks {
             known_packs: offered.iter().map(offered_pack).collect(),
         });
-        commands.entity(entity).insert(AwaitingKnownPacks(offered));
+        commands
+            .entity(entity)
+            .insert(ConfigurationStep::KnownPacks(offered));
     }
 }
 
 pub fn on_known_packs_response(
     event: On<Received<ServerboundSelectKnownPacks<'static>>>,
-    mut query: Query<(Entity, &mut ServerSideConnection, &AwaitingKnownPacks)>,
+    mut connections: Query<(
+        &mut ServerSideConnection,
+        Option<&mut ConfigurationStep>,
+        Option<&HostAnchorRef>,
+    )>,
+    placements: Query<&SessionPlacement>,
     synced: Res<SyncedRegistries>,
     mut commands: Commands,
 ) {
-    let Ok((entity, mut con, AwaitingKnownPacks(offered))) = query.get_mut(event.entity) else {
+    let Ok((mut con, step, anchor)) = connections.get_mut(event.entity) else {
         return;
     };
     let Some(packs_response) = event.packet() else {
+        return;
+    };
+    let Some(mut step) = step else {
+        refuse_out_of_step(commands, event.entity, &mut con);
+        return;
+    };
+    let ConfigurationStep::KnownPacks(offered) = &*step else {
+        refuse_out_of_step(commands.reborrow(), event.entity, &mut con);
         return;
     };
 
@@ -175,56 +173,83 @@ pub fn on_known_packs_response(
     }
     con.write_packet(&EncodedBody::<ClientboundUpdateTags>::new(network.tags()));
 
-    con.write_packet(&ClientboundFinishConfiguration);
-    con.raw.check_play_moves();
-
-    commands
-        .entity(entity)
-        .remove::<AwaitingKnownPacks>()
-        .insert(AwaitingConfigurationAck);
+    let in_world = anchor
+        .and_then(|&HostAnchorRef(anchor)| placements.get(anchor).ok())
+        .is_some_and(|placement| placement.place().in_world());
+    if in_world {
+        finish(&mut con, step);
+    } else {
+        step.set_if_neq(ConfigurationStep::Preparing);
+    }
 }
 
-pub fn on_configuration_ack(
+fn finish(con: &mut ServerSideConnection, mut step: Mut<ConfigurationStep>) {
+    con.write_packet(&ClientboundFinishConfiguration);
+    con.raw.check_play_moves();
+    step.set_if_neq(ConfigurationStep::Finishing);
+}
+
+fn finish_prepared_joins(
+    mut prepared: MessageReader<JoinPrepared>,
+    anchors: Res<SessionAnchors>,
+    sessions: Query<(&SessionPlacement, &SessionConnection)>,
+    mut connections: Query<(&mut ServerSideConnection, &mut ConfigurationStep)>,
+) {
+    for join in prepared.read() {
+        let Some((placement, connection)) = anchors
+            .get(join.session)
+            .and_then(|anchor| sessions.get(anchor).ok())
+        else {
+            continue;
+        };
+        let Ok((mut con, step)) = connections.get_mut(connection.entity()) else {
+            continue;
+        };
+        if matches!(placement.place(), Place::Preparing(_))
+            && matches!(*step, ConfigurationStep::Preparing)
+        {
+            finish(&mut con, step);
+        }
+    }
+}
+
+fn refuse_out_of_step(mut commands: Commands, connection: Entity, con: &mut ServerSideConnection) {
+    con.kick(
+        ConnectionState::Configuration,
+        Text::translate("disconnect.packetError", Vec::new()),
+    );
+    commands.entity(connection).remove::<ServerSideConnection>();
+}
+
+fn on_configuration_ack(
     event: On<Received<ServerboundFinishConfiguration>>,
+    states: Query<&ConnectionState>,
     mut connections: Query<(
-        &mut ConnectionState,
-        Option<&GameProfile>,
-        Option<&HostAnchorRef>,
-        Option<&mut ServerSideConnection>,
+        &GameProfile,
+        &HostAnchorRef,
+        &mut ServerSideConnection,
+        Option<&ConfigurationStep>,
     )>,
     sessions: SessionsById,
     mut commands: Commands,
 ) {
-    let Ok((_, profile, anchor, _)) = connections.get(event.entity) else {
+    let Ok((profile, &HostAnchorRef(own), mut con, step)) = connections.get_mut(event.entity)
+    else {
         return;
     };
-    commands
-        .entity(event.entity)
-        .remove::<AwaitingConfigurationAck>();
-    let in_play = |connection| {
-        connections
-            .get(connection)
-            .is_ok_and(|(state, ..)| *state == ConnectionState::Game)
-    };
-    let duplicate = match (profile, anchor) {
-        (Some(profile), Some(&HostAnchorRef(own))) => {
-            sessions.in_world(profile.id, Some(own), in_play)
-        }
-        _ => false,
-    };
-    let Ok((mut state, _, _, con)) = connections.get_mut(event.entity) else {
-        return;
-    };
-    if !duplicate {
-        state.set_if_neq(ConnectionState::Game);
+    if !matches!(step, Some(ConfigurationStep::Finishing)) {
+        refuse_out_of_step(commands, event.entity, &mut con);
         return;
     }
-    if let Some(mut con) = con {
+    let in_play = |connection| states.get(connection) == Ok(&ConnectionState::Game);
+    if sessions.in_world(profile.id, Some(own), in_play) {
         con.kick(ConnectionState::Game, duplicate_login_reason());
+        commands
+            .entity(event.entity)
+            .remove::<ServerSideConnection>();
+        return;
     }
-    commands
-        .entity(event.entity)
-        .remove::<ServerSideConnection>();
+    request_admission(commands, event.entity, profile.clone());
 }
 
 fn on_game_configuration_ack(
@@ -238,190 +263,12 @@ fn on_game_configuration_ack(
     state.set_if_neq(ConnectionState::Configuration);
 }
 
-pub fn initial_player_spawn() -> ScheduleConfigs<ScheduleSystem> {
+fn prepare_joins() -> ScheduleConfigs<ScheduleSystem> {
     (
-        request_initial_player_spawn,
+        request_join_preparation,
         place_joining_players.run_if(resource_exists::<DimensionList>),
-        admit_placed_players,
+        prepare_placed_players,
+        finish_prepared_joins.run_if(on_message::<JoinPrepared>),
     )
         .chain()
-}
-
-pub(crate) fn request_initial_player_spawn(
-    connections: Query<(&HostAnchorRef, &ConnectionState, Option<&ClientInfo>)>,
-    sessions: Query<(&Session, &SessionPlacement, &GameProfile)>,
-    dim_inputs: Res<DimInputs>,
-    sources: JoinSources,
-    mut requests: MessageWriter<JoinRequested>,
-) {
-    if dim_inputs.is_empty() {
-        return;
-    }
-
-    for (&HostAnchorRef(host_anchor), state, info) in &connections {
-        if *state != ConnectionState::Game {
-            continue;
-        }
-        let Ok((session, placement, profile)) = sessions.get(host_anchor) else {
-            continue;
-        };
-        if placement.place() != Place::Unplaced {
-            continue;
-        }
-        let (saved_dimension, mut snapshot) = sources.load_player(profile);
-        snapshot.insert_profile(profile);
-        let spawn = sources.spawn();
-        let spawn_override = sources.spawn_override();
-        let placement = match join_placement(&snapshot, spawn, spawn_override) {
-            Ok(placement) => placement,
-            Err(err) => {
-                tracing::error!(uuid = %profile.id, "player pose not loaded, never saving it: {err}");
-                snapshot = PersistedSnapshot::unreadable();
-                snapshot.insert_profile(profile);
-                match join_placement(&snapshot, spawn, spawn_override) {
-                    Ok(placement) => placement,
-                    Err(err) => {
-                        tracing::error!(uuid = %profile.id, "no join pose for an unreadable snapshot: {err}");
-                        JoinPose::Facing(Rotation::new(0.0, 0.0))
-                    }
-                }
-            }
-        };
-        match placement {
-            JoinPose::At(transform) => snapshot.insert_transform(transform),
-            JoinPose::Facing(rotation) => snapshot.insert_rotation(rotation),
-        }
-        if let Some(info) = info {
-            snapshot.insert_client_info(info);
-            snapshot.insert_view_distance(PlayerViewDistance {
-                distance: info.view_distance,
-                vert_distance: PlayerViewDistance::default().vert_distance,
-            });
-        }
-        requests.write(JoinRequested {
-            session: session.0,
-            saved_dimension: if spawn_override.is_some() {
-                None
-            } else {
-                saved_dimension.or_else(|| spawn.map(|spawn| spawn.dimension.clone()))
-            },
-            snapshot,
-        });
-    }
-}
-
-#[cfg(test)]
-mod join_placement_tests {
-    use super::*;
-    use bevy_math::DVec3;
-
-    fn spawn() -> RespawnData {
-        RespawnData {
-            pos: [100, 64, -50],
-            yaw: 30.0,
-            pitch: -5.0,
-            ..RespawnData::default()
-        }
-    }
-
-    fn pose_snapshot(at: DVec3, rotation: Option<[f32; 2]>) -> PersistedSnapshot {
-        let [yaw, pitch] = rotation.unwrap_or_default();
-        let mut snapshot = PersistedSnapshot::default();
-        snapshot.insert_transform(Transform {
-            translation: at,
-            rotation: Rotation::new(yaw, pitch),
-        });
-        if rotation.is_none() {
-            snapshot.remove("Rotation");
-        }
-        snapshot
-    }
-
-    #[test]
-    fn a_malformed_pos_fails_the_placement_instead_of_taking_the_spawn() {
-        let mut snapshot = PersistedSnapshot::default();
-        snapshot.put(&["Pos"], &"here").unwrap();
-
-        assert!(join_placement(&snapshot, Some(&spawn()), None).is_err());
-    }
-
-    fn placed_at(pose: JoinPose) -> Transform {
-        match pose {
-            JoinPose::At(transform) => transform,
-            JoinPose::Facing(rotation) => panic!("a file with a pos joins at it, got {rotation:?}"),
-        }
-    }
-
-    #[test]
-    fn a_file_without_pos_leaves_the_position_to_the_spawn_placement() {
-        let cases = [
-            (Some(spawn()), None, [30.0, -5.0]),
-            (Some(spawn()), Some([90.0, 10.0]), [90.0, 10.0]),
-            (None, None, [0.0, 0.0]),
-        ];
-        for (spawn, rotation, expected) in cases {
-            let mut snapshot = PersistedSnapshot::default();
-            if let Some([yaw, pitch]) = rotation {
-                snapshot.insert_rotation(Rotation::new(yaw, pitch));
-            }
-
-            let placed = join_placement(&snapshot, spawn.as_ref(), None).unwrap();
-
-            assert_eq!(
-                placed,
-                JoinPose::Facing(Rotation::new(expected[0], expected[1])),
-                "SAVE-PLAYER-001: no position before the spawn placement, rotation {rotation:?} with spawn {:?}",
-                spawn.map(|spawn| spawn.pos)
-            );
-        }
-    }
-
-    #[test]
-    fn the_pos_and_the_rotation_of_a_file_come_before_the_spawn() {
-        let at = DVec3::new(1.0, 2.0, 3.0);
-        let placed = placed_at(
-            join_placement(&pose_snapshot(at, Some([90.0, 10.0])), Some(&spawn()), None).unwrap(),
-        );
-
-        assert_eq!(placed.translation, at);
-        assert_eq!(
-            [placed.rotation.yaw(), placed.rotation.pitch()],
-            [90.0, 10.0]
-        );
-    }
-
-    #[test]
-    fn a_rotation_missing_from_a_file_with_a_pos_takes_the_spawn_rotation() {
-        let at = DVec3::new(1.0, 2.0, 3.0);
-        let placed =
-            placed_at(join_placement(&pose_snapshot(at, None), Some(&spawn()), None).unwrap());
-
-        assert_eq!(placed.translation, at);
-        assert_eq!(placed.rotation.yaw(), 30.0);
-    }
-
-    #[test]
-    fn a_spawn_override_replaces_the_position_and_keeps_the_rotation() {
-        let at = DVec3::new(1.0, 2.0, 3.0);
-        let over = DVec3::new(500.0, 90.0, -40.0);
-        let placed = placed_at(
-            join_placement(
-                &pose_snapshot(at, Some([90.0, 10.0])),
-                Some(&spawn()),
-                Some(over),
-            )
-            .unwrap(),
-        );
-
-        assert_eq!(placed.translation, over);
-        assert_eq!(
-            [placed.rotation.yaw(), placed.rotation.pitch()],
-            [90.0, 10.0]
-        );
-
-        let fresh = placed_at(
-            join_placement(&PersistedSnapshot::default(), Some(&spawn()), Some(over)).unwrap(),
-        );
-        assert_eq!(fresh.translation, over);
-    }
 }

@@ -26,16 +26,18 @@ use mcrs_minecraft_engine_bridge::{
     DimInputs, DimInputsPlugin, HostAnchorRef, OutboundFlush, SessionBundle, SessionConnection,
 };
 use mcrs_minecraft_engine_cells::{DimCells, DimCellsPlugin, DimSubAppHandle};
-use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested, ToDim};
+use mcrs_minecraft_engine_channel::{JoinPlaced, JoinPose, JoinRequested, PrepareJoin, ToDim};
 use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HurtTimers};
 use mcrs_minecraft_engine_dimension::{
     DimDespawnQueue, DimSpawnQueue, DimSpawnRequest, LevelEntropy,
 };
 use mcrs_minecraft_engine_edge::{Answers, deliver_answers};
-use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+use mcrs_minecraft_engine_entity::{Player, Rotation};
+use mcrs_minecraft_engine_login::ConfigurationStep;
+use mcrs_minecraft_engine_packet_events::{PacketDispatcher, Received};
 use mcrs_minecraft_engine_player_flow::PersistedSnapshotExt;
 use mcrs_minecraft_engine_player_state::TeleportSync;
+use mcrs_minecraft_engine_registries::EnabledFeatures;
 use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
 use mcrs_minecraft_engine_server::take_dim_outputs;
 use mcrs_minecraft_engine_session::{
@@ -45,6 +47,7 @@ use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_light_engine::block_light::{BlockLightRegistry, block_light_registry};
 use mcrs_minecraft_network::Instant;
 use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_protocol::configuration::ServerboundFinishConfiguration;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol::{Decode, Encode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
@@ -101,6 +104,8 @@ pub fn make_host_app() -> App {
     app.init_resource::<DimDespawnQueue>();
     app.insert_resource(LevelEntropy(0));
     app.insert_resource(mcrs_minecraft_random::WorldSeed(0));
+    app.insert_resource(crate::support::known_packs());
+    app.init_resource::<EnabledFeatures>();
     crate::support::insert_registries(&mut app);
 
     app
@@ -426,10 +431,43 @@ pub fn admit_with_file(
     admit_snapshot(app, dim, arrival, snapshot)
 }
 
-pub fn admit_unplaced(app: &mut App, dim: Entity, arrival: &Arrival<'_>) -> Entity {
+pub fn prepare_unplaced(app: &mut App, dim: Entity, arrival: &Arrival<'_>) -> Entity {
+    let (anchor, session) = open_session(app, arrival, Place::Preparing(dim));
+    submit_to(
+        app,
+        dim,
+        ToDim::Prepare(PrepareJoin {
+            session,
+            pose: JoinPose::Facing(Rotation::new(0.0, 0.0)),
+        }),
+    );
+    anchor
+}
+
+pub fn enter_unplaced(app: &mut App, dim: Entity, arrival: &Arrival<'_>, anchor: Entity) {
     let mut snapshot = joining_snapshot(arrival);
     snapshot.remove("Pos");
-    admit_snapshot(app, dim, arrival, snapshot)
+    app.world_mut()
+        .get_mut::<SessionPlacement>(anchor)
+        .expect("the anchor has a placement")
+        .set(Place::Joining(dim));
+    let session = session_of(app, anchor).expect("the anchor has a session");
+    submit_spawn(app, dim, session, snapshot);
+}
+
+pub fn start_preparation(app: &mut App, connection: Entity) {
+    app.world_mut()
+        .entity_mut(connection)
+        .insert((ConnectionState::Configuration, ConfigurationStep::Preparing));
+}
+
+pub fn acknowledge_configuration(app: &mut App, connection: Entity) {
+    let world = app.world_mut();
+    world.trigger(Received::<ServerboundFinishConfiguration>::new(
+        connection,
+        Bytes::new(),
+    ));
+    world.flush();
 }
 
 fn joining_snapshot(arrival: &Arrival<'_>) -> PersistedSnapshot {
@@ -450,6 +488,12 @@ fn admit_snapshot(
     arrival: &Arrival<'_>,
     snapshot: PersistedSnapshot,
 ) -> Entity {
+    let (anchor, session) = open_session(app, arrival, Place::Joining(dim));
+    submit_spawn(app, dim, session, snapshot);
+    anchor
+}
+
+fn open_session(app: &mut App, arrival: &Arrival<'_>, place: Place) -> (Entity, PlayerSession) {
     let session = app
         .world_mut()
         .resource_mut::<PlayerSessionCounter>()
@@ -462,10 +506,14 @@ fn admit_snapshot(
                 username: arrival.name.into(),
                 properties: Vec::new(),
             },
-            SessionBundle::placed(session, SessionPlacement::new(Place::Joining(dim), 0)),
+            SessionBundle::placed(session, SessionPlacement::new(place, 0)),
         ))
         .id();
     app.world_mut().spawn(HostAnchorRef(anchor));
+    (anchor, session)
+}
+
+fn submit_spawn(app: &mut App, dim: Entity, session: PlayerSession, snapshot: PersistedSnapshot) {
     submit_to(
         app,
         dim,
@@ -475,7 +523,6 @@ fn admit_snapshot(
             dimensions: Vec::new().into(),
         }),
     );
-    anchor
 }
 
 pub fn replicated(packets: &[PacketPayload]) -> Vec<(i32, Vec<u8>)> {

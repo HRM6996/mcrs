@@ -104,7 +104,7 @@ fn pld_rst_002_a_creative_player_that_dies_in_flight_respawns_on_foot() {
     app.add_plugins((
         VanillaEntityPhysicsPlugin,
         VanillaEntityAttributesPlugin,
-        VanillaRespawnPlugin,
+        VanillaRespawnPlugin::default(),
     ));
     let mut server = PlayServer::start(app, &[(PLAYER, 2)], 0);
     load_stone_column(&mut server);

@@ -3,9 +3,13 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::event::EntityEvent;
 use bevy_ecs::system::Commands;
 use mcrs_minecraft_engine_shared::GameProfile;
+use mcrs_minecraft_text::Text;
 
 #[derive(Component, Debug)]
 pub struct AwaitingAdmission(pub GameProfile);
+
+#[derive(Component, Debug)]
+pub struct LoginRefusal(pub Text);
 
 #[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginGate {
