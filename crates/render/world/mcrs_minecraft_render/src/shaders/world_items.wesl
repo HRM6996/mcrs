@@ -83,13 +83,15 @@ fn sample_sprite(entry: SpriteEntry, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f3
 const CUTOUT_ALPHA: f32 = 0.1;
 
 struct VertexIn {
-    @location(0) block: vec3<i32>,
-    @location(1) offset: vec3<f32>,
-    @location(2) normal: vec3<f32>,
-    @location(3) uv: vec2<f32>,
-    @location(4) color: vec3<f32>,
-    @location(5) light: vec2<f32>,
-    @location(6) sprite: u32,
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) sprite_tint: u32,
+    @location(4) block: vec3<i32>,
+    @location(5) inst_offset: vec3<f32>,
+    @location(6) spin: vec2<f32>,
+    @location(7) light: vec2<f32>,
+    @location(8) tints: vec4<u32>,
 }
 
 struct VertexOut {
@@ -102,17 +104,39 @@ struct VertexOut {
     @location(5) @interpolate(flat) sprite: u32,
 }
 
+fn rotate_y(v: vec3<f32>, cs: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(v.x * cs.x + v.z * cs.y, v.y, -v.x * cs.y + v.z * cs.x);
+}
+
+fn unpack_tint(tints: vec4<u32>, slot: u32) -> vec3<f32> {
+    var packed: u32;
+    switch slot {
+        case 0u: { packed = tints.x; }
+        case 1u: { packed = tints.y; }
+        case 2u: { packed = tints.z; }
+        case 3u: { packed = tints.w; }
+        default: { packed = 0xFFFFFFFFu; }
+    }
+    return vec3<f32>(
+        f32((packed >> 16u) & 0xFFu),
+        f32((packed >> 8u) & 0xFFu),
+        f32(packed & 0xFFu),
+    ) / 255.0;
+}
+
 @vertex
 fn vertex(in: VertexIn) -> VertexOut {
     var out: VertexOut;
-    let relative = vec3<f32>(in.block - frame.section * i32(SECTION_SIZE)) + in.offset;
+    let relative = vec3<f32>(in.block - frame.section * i32(SECTION_SIZE))
+        + in.inst_offset
+        + rotate_y(in.position, in.spin);
     out.clip = frame.clip_from_relative * vec4<f32>(relative, 1.0);
     out.world = relative;
-    out.normal = in.normal;
+    out.normal = rotate_y(in.normal, in.spin);
     out.uv = in.uv;
-    out.color = in.color;
+    out.color = unpack_tint(in.tints, in.sprite_tint >> 16u);
     out.light = in.light;
-    out.sprite = in.sprite;
+    out.sprite = in.sprite_tint & 0xFFFFu;
     return out;
 }
 

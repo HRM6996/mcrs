@@ -24,43 +24,79 @@ use mcrs_minecraft_render_sprites::{Sprites, SpritesSystems, Words, world_shader
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct WorldItemVertex {
-    pub block: [i32; 3],
-    pub offset: [f32; 3],
+pub struct WorldItemMeshVertex {
+    pub position: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
-    pub color: [f32; 3],
+    pub sprite_tint: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct WorldItemInstance {
+    pub block: [i32; 3],
+    pub offset: [f32; 3],
+    pub spin: [f32; 2],
     pub light: [f32; 2],
-    pub sprite: u32,
+    pub tints: [u32; 4],
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorldItemBatch {
+    pub first_vertex: u32,
+    pub vertex_count: u32,
+    pub first_instance: u32,
+    pub instance_count: u32,
 }
 
 #[derive(Resource, Default)]
 pub struct WorldItems {
-    pub vertices: Vec<WorldItemVertex>,
-    pub revision: u64,
+    pub mesh_vertices: Vec<WorldItemMeshVertex>,
+    pub mesh_revision: u64,
+    pub instances: Vec<WorldItemInstance>,
+    pub batches: Vec<WorldItemBatch>,
+    pub instance_revision: u64,
 }
 
 impl WorldItems {
     pub fn clear(&mut self) {
-        if !self.vertices.is_empty() {
-            self.vertices.clear();
-            self.revision = self.revision.wrapping_add(1);
+        if !self.instances.is_empty() || !self.batches.is_empty() {
+            self.instances.clear();
+            self.batches.clear();
+            self.instance_revision = self.instance_revision.wrapping_add(1);
         }
     }
 
-    pub fn replace(&mut self, vertices: &[WorldItemVertex]) {
-        if self.vertices != vertices {
-            self.vertices.clear();
-            self.vertices.extend_from_slice(vertices);
-            self.revision = self.revision.wrapping_add(1);
+    pub fn replace_meshes(&mut self, vertices: &[WorldItemMeshVertex]) {
+        if self.mesh_vertices != vertices {
+            self.mesh_vertices.clear();
+            self.mesh_vertices.extend_from_slice(vertices);
+            self.mesh_revision = self.mesh_revision.wrapping_add(1);
+        }
+    }
+
+    pub fn replace_instances(
+        &mut self,
+        instances: &[WorldItemInstance],
+        batches: &[WorldItemBatch],
+    ) {
+        if self.instances != instances || self.batches != batches {
+            self.instances.clear();
+            self.instances.extend_from_slice(instances);
+            self.batches.clear();
+            self.batches.extend_from_slice(batches);
+            self.instance_revision = self.instance_revision.wrapping_add(1);
         }
     }
 }
 
 #[derive(Resource, Default)]
 struct ExtractedWorldItems {
-    vertices: Vec<WorldItemVertex>,
-    revision: u64,
+    mesh_vertices: Vec<WorldItemMeshVertex>,
+    mesh_revision: u64,
+    instances: Vec<WorldItemInstance>,
+    batches: Vec<WorldItemBatch>,
+    instance_revision: u64,
 }
 
 #[repr(C)]
@@ -74,7 +110,13 @@ struct WorldItemsFrame {
 }
 
 const FRAME_BYTES: u64 = size_of::<WorldItemsFrame>() as u64;
-const VERTEX_BYTES: u64 = size_of::<WorldItemVertex>() as u64;
+const MESH_VERTEX_BYTES: u64 = size_of::<WorldItemMeshVertex>() as u64;
+const INSTANCE_BYTES: u64 = size_of::<WorldItemInstance>() as u64;
+
+const _: () = {
+    assert!(MESH_VERTEX_BYTES == 36);
+    assert!(INSTANCE_BYTES == 56);
+};
 
 pub(crate) struct WorldItemsPlugin;
 
@@ -118,20 +160,30 @@ impl Plugin for WorldItemsPlugin {
 
 #[cfg_attr(mcrs_lint, mcrs::event_condition)]
 fn world_items_extract_due(main: Res<MainWorld>, extracted: Res<ExtractedWorldItems>) -> bool {
-    main.get_resource::<WorldItems>()
-        .is_some_and(|items| items.revision != extracted.revision)
+    main.get_resource::<WorldItems>().is_some_and(|items| {
+        items.mesh_revision != extracted.mesh_revision
+            || items.instance_revision != extracted.instance_revision
+    })
 }
 
 fn extract_world_items(main: Res<MainWorld>, mut extracted: ResMut<ExtractedWorldItems>) {
     let Some(items) = main.get_resource::<WorldItems>() else {
         return;
     };
-    if extracted.revision == items.revision {
-        return;
+    if extracted.mesh_revision != items.mesh_revision {
+        extracted.mesh_vertices.clear();
+        extracted
+            .mesh_vertices
+            .extend_from_slice(&items.mesh_vertices);
+        extracted.mesh_revision = items.mesh_revision;
     }
-    extracted.vertices.clear();
-    extracted.vertices.extend_from_slice(&items.vertices);
-    extracted.revision = items.revision;
+    if extracted.instance_revision != items.instance_revision {
+        extracted.instances.clear();
+        extracted.instances.extend_from_slice(&items.instances);
+        extracted.batches.clear();
+        extracted.batches.extend_from_slice(&items.batches);
+        extracted.instance_revision = items.instance_revision;
+    }
 }
 
 #[derive(Resource)]
@@ -139,21 +191,26 @@ struct WorldItemsPass {
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedRenderPipelineId,
     frame_buffer: Buffer,
-    buffer: Option<Buffer>,
-    capacity: u64,
-    revision: Option<u64>,
-    count: u32,
+    mesh_buffer: Option<Buffer>,
+    mesh_capacity: u64,
+    mesh_count: u32,
+    mesh_revision: Option<u64>,
+    instance_buffer: Option<Buffer>,
+    instance_capacity: u64,
+    instance_count: u32,
+    instance_revision: Option<u64>,
+    batches: Vec<WorldItemBatch>,
     atlas_key: Option<[TextureId; 4]>,
     bind_group: Option<BindGroup>,
 }
 
-fn vertex_buffer_layout() -> VertexBufferLayout {
+fn mesh_vertex_buffer_layout() -> VertexBufferLayout {
     VertexBufferLayout {
-        array_stride: VERTEX_BYTES,
+        array_stride: MESH_VERTEX_BYTES,
         step_mode: VertexStepMode::Vertex,
         attributes: vec![
             VertexAttribute {
-                format: VertexFormat::Sint32x3,
+                format: VertexFormat::Float32x3,
                 offset: 0,
                 shader_location: 0,
             },
@@ -163,29 +220,48 @@ fn vertex_buffer_layout() -> VertexBufferLayout {
                 shader_location: 1,
             },
             VertexAttribute {
-                format: VertexFormat::Float32x3,
+                format: VertexFormat::Float32x2,
                 offset: 24,
                 shader_location: 2,
             },
             VertexAttribute {
-                format: VertexFormat::Float32x2,
-                offset: 36,
+                format: VertexFormat::Uint32,
+                offset: 32,
                 shader_location: 3,
             },
+        ],
+    }
+}
+
+fn instance_buffer_layout() -> VertexBufferLayout {
+    VertexBufferLayout {
+        array_stride: INSTANCE_BYTES,
+        step_mode: VertexStepMode::Instance,
+        attributes: vec![
             VertexAttribute {
-                format: VertexFormat::Float32x3,
-                offset: 44,
+                format: VertexFormat::Sint32x3,
+                offset: 0,
                 shader_location: 4,
             },
             VertexAttribute {
-                format: VertexFormat::Float32x2,
-                offset: 56,
+                format: VertexFormat::Float32x3,
+                offset: 12,
                 shader_location: 5,
             },
             VertexAttribute {
-                format: VertexFormat::Uint32,
-                offset: 64,
+                format: VertexFormat::Float32x2,
+                offset: 24,
                 shader_location: 6,
+            },
+            VertexAttribute {
+                format: VertexFormat::Float32x2,
+                offset: 32,
+                shader_location: 7,
+            },
+            VertexAttribute {
+                format: VertexFormat::Uint32x4,
+                offset: 40,
+                shader_location: 8,
             },
         ],
     }
@@ -233,7 +309,7 @@ fn init_world_items(
             shader: shader.clone(),
             shader_defs: defs.clone(),
             entry_point: Some("vertex".into()),
-            buffers: vec![vertex_buffer_layout()],
+            buffers: vec![mesh_vertex_buffer_layout(), instance_buffer_layout()],
             ..default()
         },
         primitive: PrimitiveState {
@@ -262,13 +338,45 @@ fn init_world_items(
         layout,
         pipeline,
         frame_buffer: uniform_buffer("world items frame", FRAME_BYTES, &device),
-        buffer: None,
-        capacity: 0,
-        revision: None,
-        count: 0,
+        mesh_buffer: None,
+        mesh_capacity: 0,
+        mesh_count: 0,
+        mesh_revision: None,
+        instance_buffer: None,
+        instance_capacity: 0,
+        instance_count: 0,
+        instance_revision: None,
+        batches: Vec::new(),
         atlas_key: None,
         bind_group: None,
     });
+}
+
+fn upload_vertex_buffer(
+    buffer: &mut Option<Buffer>,
+    capacity: &mut u64,
+    label: &'static str,
+    bytes: &[u8],
+    device: &RenderDevice,
+    queue: &RenderQueue,
+) {
+    if bytes.is_empty() {
+        return;
+    }
+    let size = bytes.len() as u64;
+    if buffer.is_none() || *capacity < size {
+        let next = (size * 2).next_power_of_two();
+        *buffer = Some(device.create_buffer(&BufferDescriptor {
+            label: Some(label),
+            size: next,
+            usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        *capacity = next;
+    }
+    if let Some(buf) = buffer.as_ref() {
+        queue.write_buffer(buf, 0, bytes);
+    }
 }
 
 fn prepare_world_items(
@@ -279,27 +387,38 @@ fn prepare_world_items(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
 ) {
-    if pass.revision != Some(extracted.revision) {
-        pass.revision = Some(extracted.revision);
-        pass.count = extracted.vertices.len() as u32;
-        let bytes: &[u8] = bytemuck::cast_slice(extracted.vertices.as_slice());
-        if !bytes.is_empty() {
-            if pass.buffer.is_none() || pass.capacity < bytes.len() as u64 {
-                let capacity = (bytes.len() as u64 * 2).next_power_of_two();
-                pass.buffer = Some(device.create_buffer(&BufferDescriptor {
-                    label: Some("world items vertices"),
-                    size: capacity,
-                    usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-                pass.capacity = capacity;
-            }
-            if let Some(buffer) = &pass.buffer {
-                queue.write_buffer(buffer, 0, bytes);
-            }
+    let pass = &mut *pass;
+    if pass.mesh_revision != Some(extracted.mesh_revision) {
+        pass.mesh_revision = Some(extracted.mesh_revision);
+        pass.mesh_count = u32::try_from(extracted.mesh_vertices.len()).unwrap_or(0);
+        if pass.mesh_count > 0 {
+            upload_vertex_buffer(
+                &mut pass.mesh_buffer,
+                &mut pass.mesh_capacity,
+                "world items meshes",
+                bytemuck::cast_slice(extracted.mesh_vertices.as_slice()),
+                &device,
+                &queue,
+            );
         }
     }
-    if pass.count > 0
+    if pass.instance_revision != Some(extracted.instance_revision) {
+        pass.instance_revision = Some(extracted.instance_revision);
+        pass.instance_count = u32::try_from(extracted.instances.len()).unwrap_or(0);
+        pass.batches.clear();
+        pass.batches.extend_from_slice(&extracted.batches);
+        if pass.instance_count > 0 {
+            upload_vertex_buffer(
+                &mut pass.instance_buffer,
+                &mut pass.instance_capacity,
+                "world items instances",
+                bytemuck::cast_slice(extracted.instances.as_slice()),
+                &device,
+                &queue,
+            );
+        }
+    }
+    if !pass.batches.is_empty()
         && let Some(WorldFrameView(view)) = frame_view.as_deref()
     {
         let shade_table = shade.map_or(0, |shade| face_shade::shader_index(shade.0));
@@ -353,12 +472,13 @@ fn draw_world_items(
     timestamps: Res<PassTimestamps>,
     mut ctx: RenderContext,
 ) {
-    if pass.count == 0 {
+    if pass.batches.is_empty() || pass.mesh_count == 0 || pass.instance_count == 0 {
         return;
     }
-    let (Some(frame), Some(buffer), Some(bind_group), Some(pipeline)) = (
+    let (Some(frame), Some(mesh_buffer), Some(instance_buffer), Some(bind_group), Some(pipeline)) = (
         frame.as_deref(),
-        pass.buffer.as_ref(),
+        pass.mesh_buffer.as_ref(),
+        pass.instance_buffer.as_ref(),
         pass.bind_group.as_ref(),
         cache.get_render_pipeline(pass.pipeline),
     ) else {
@@ -374,6 +494,24 @@ fn draw_world_items(
     );
     render.set_render_pipeline(pipeline);
     render.set_bind_group(0, bind_group, &[]);
-    render.set_vertex_buffer(0, buffer.slice(..));
-    render.draw(0..pass.count, 0..1);
+    render.set_vertex_buffer(0, mesh_buffer.slice(..));
+    for batch in &pass.batches {
+        let (Some(v_end), Some(i_end)) = (
+            batch.first_vertex.checked_add(batch.vertex_count),
+            batch.first_instance.checked_add(batch.instance_count),
+        ) else {
+            continue;
+        };
+        if batch.vertex_count == 0
+            || batch.instance_count == 0
+            || v_end > pass.mesh_count
+            || i_end > pass.instance_count
+        {
+            continue;
+        }
+        let start = u64::from(batch.first_instance) * INSTANCE_BYTES;
+        let end = start + u64::from(batch.instance_count) * INSTANCE_BYTES;
+        render.set_vertex_buffer(1, instance_buffer.slice(start..end));
+        render.draw(batch.first_vertex..v_end, 0..batch.instance_count);
+    }
 }
