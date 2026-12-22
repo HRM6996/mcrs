@@ -580,8 +580,22 @@ to 0.
 
 ## 11. Intentional deviations
 
-See DMG-DEV-003 of `entity-damage.md`. It records the one deviation of this document, in
-ENV-FIR-010.
+DMG-DEV-003 of `entity-damage.md` records the deviation in ENV-FIR-010.
+
+### ENV-DEV-001: The values of the base entity tick of a player leave in the same tick
+
+- **Rule:** ENV-AIR-001, ENV-AIR-003.
+- **Reference:** a player does its base entity tick after the updates of the tick. The changed air
+  supply of a player leaves in the next tick, one tick after the event 67. The other values that this
+  tick changes, for example the health in the entity data, follow the same rule.
+- **mcrs:** the updates of a tick leave after all changes of that tick. The changed air supply, the
+  health and the event 67 leave in the same tick.
+- **Reason:** one place sends all values of an entity. A delay of one tick needs a second copy of
+  each value, and the copy has no other use.
+- **Visible to the client:** yes. The client gets each value one tick earlier. The sequence of the
+  values does not change.
+- **Bug reference:** none.
+- **Test:** a differential test compares the sequence of the values. It accepts a shift of one tick.
 
 ## 12. Experiments
 

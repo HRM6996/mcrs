@@ -165,9 +165,9 @@ temporal fact. A command is truth with one source.
 | `StepOutcome` | `mcrs_minecraft_engine_entity_motion_state` | `spawn_body`; the pass | temporal fact of one step |
 | `Movers` (resource) | same | cleared at the start of a tick; each writer of a body appends, so an entity can occur twice; the reader sorts and removes the duplicates once | materialized work queue |
 | `BodyGrid` (resource) | `mcrs_minecraft_body_grid` | the rebuild | materialized derived |
-| `Health`, `HurtTimers`, `Dying` | `mcrs_minecraft_engine_damage` | the apply of the hits; `apply_health_requests`; `count_timers`; `count_player_timers`; `clamp_health` | truth |
+| `Health`, `HurtTimers`, `Dying` | `mcrs_minecraft_engine_damage` | the apply of the hits; `apply_health_requests`; `count_timers`; `cool_players`; `count_player_timers`; `clamp_health` | truth |
 | `HitRecord` | same | the apply of the hits | truth |
-| `Air` | same | the air step, with its feature | truth |
+| `Air` | `mcrs_minecraft_damage`; `Health` of the damage plugin requires it | the air step, with its feature; `apply_health_requests` | truth |
 | the timer work list | same | the apply of the hits, `apply_health_requests` and the insert hook of `HurtTimers` add; the count systems remove | materialized |
 | the immunity table by entity type | same | one system, when the registries change | materialized derived |
 | `Attributes` (holds `AttributeInstances`) | `mcrs_minecraft_engine_mob_attributes` | `apply_attribute_edit` | truth |
@@ -221,9 +221,11 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
    writes only its own components, and appends to the outbox.
 8. **`Simulate`, drain**: one system moves the outbox to the hit list. It despawns the removed
    bodies in one batch, sorted by key, so the entity ids do not depend on the count of threads.
-9. **`WorldWrite`**: the block phases first. Then `DamageSet::Collect` to `DamageSet::Report`, and
-   `count_player_timers` in `DamageSet::PlayerCount` with no freeze gate (DMG-PLR-002). Then the
-   body, player and health requests apply, before `Project`.
+9. **`WorldWrite`**: the block phases first. Then `DamageSet::Collect` to `DamageSet::Apply`
+   for the hits of the pass. Then the tick of each player with no freeze gate (DMG-PLR-002):
+   `DamageSet::PlayerCooldown`, `DamageSet::PlayerCollect` to `DamageSet::PlayerApply`, and
+   `DamageSet::PlayerCount`. Then `DamageSet::Report`. Then the body, player and health
+   requests apply, before `Project`.
 10. **Merge point**: the grants of the AI proposals (AIT-CPL-002) and the claim arbitration
     (PHY-CMP-017). They are not requests, and this RFD does not design them.
 11. **`Project` and `Output`**: replication, as RFD 57 states.
@@ -301,11 +303,12 @@ tag.
 - The hits keep their filter sets on the resource: `DamageSet::PacketFilter` and
   `DamageSet::Filter`.
 
-**Report sets.** Only a run of the apply of the hits writes `Died` and `Damaged`. Each such run has
-its own report set directly after it.
+**Report sets.** Only a run of the apply of the hits writes `Died` and `Damaged`. Each such run
+has a report set after it.
 
-- The runs are three: the packet phase with `DamageSet::PacketReport`, `WorldWrite` with
-  `DamageSet::Report`, and each run of `CommandSettle` with its report set.
+- The packet phase has `DamageSet::PacketReport`, and each run of `CommandSettle` has its own set.
+- `WorldWrite` has two runs, `DamageSet::Apply` and `DamageSet::PlayerApply`, and one report set,
+  `DamageSet::Report`, after both. A reader then sees all facts of the step in one place.
 - A system of a report set has a run condition on its message, never on the hit list.
 - A reader in several report sets keeps one `MessageCursor` in a resource of its crate. Two
   `MessageReader` instances read each fact two times.
@@ -355,7 +358,7 @@ reader of the health.
 - The dying test is `Has<Dying>`, for the pass, the AI and the pose.
 - The timers are counts, not end ticks. The save keeps counts (DMG-HIT-006), and a body that does
   not tick must not count.
-- Each counter has one function in `mcrs_minecraft_damage`. Two systems call them, and each visits
+- Each counter has one function in `mcrs_minecraft_damage`. Three systems call them, and each visits
   only the timer work list.
 - `count_timers` skips a body with `MotionHold`. It has the same tick test as the pass.
 - `max_health` is one function. `clamp_health` reads `AttributeChanged` and lowers the health in
@@ -368,9 +371,12 @@ The order of one tick follows DMG-ORD-001, DMG-DTH-003 and DMG-PLR-002:
 
 1. The health requests, then the packet hits.
 2. `count_timers` for each entity that is not a player: hurt time, damage cooldown, death time.
-3. The apply of `WorldWrite`, then `DamageSet::Report`.
-4. `count_player_timers` for each player: damage cooldown, hurt time, death time.
-5. The reset of a respawn, then `clamp_health`.
+3. The apply of the hits of the pass.
+4. `cool_players` for each player: damage cooldown.
+5. The apply of the own hits of the players.
+6. `count_player_timers` for each player: hurt time, death time.
+7. `DamageSet::Report`.
+8. The reset of a respawn, then `clamp_health`.
 
 A body that is not a player and has a death time of 20 or more does no step. The pass appends its
 removal before the kernel runs (PHY-ORD-019). A player is removed from its viewers when its death
@@ -560,8 +566,10 @@ A planned feature follows these rules:
   owner crate with the feature.
 - `Air` is an owned component of the damage plugin. `Health` requires it, and a health request
   resets it. The air step pushes the drowning hit.
-- A hit of the base entity tick gets one more run of the apply of the hits, before the pass. That
-  run has its own report set.
+- A hit of the base entity tick of a player is written in `DamageSet::PlayerCollect` and applies in
+  `DamageSet::PlayerApply`.
+- A hit of the base entity tick of an entity that is not a player gets one more run of the apply of
+  the hits, before the pass. That run has its own report set.
 - The fluid contact has one place for each entity and one writer crate for each kind of entity.
   The damage plugin names no component of the motion plugin. Its shape follows the one position.
 - Footstep, swim and splash facts are the message `StepFact`. The pass, the player motion plugin
