@@ -1,13 +1,15 @@
-use bevy_app::{App, Last};
+use bevy_app::{App, Last, Plugin};
 use bevy_ecs::entity::Entity;
+use bevy_ecs::observer::On;
+use bevy_ecs::system::Local;
 use bevy_math::{DVec3, IVec3, Vec3};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_support::SupportAndConnections;
 use mcrs_minecraft_core::{Direction, Look};
-use mcrs_minecraft_engine_block::BlockRules;
+use mcrs_minecraft_engine_block::{BlockRules, UseItemOnCheck};
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
-use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
+use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, DimensionTypeConfig, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_item::HolderCommandsExt;
 use mcrs_minecraft_engine_player_state::TeleportSync;
@@ -471,4 +473,78 @@ fn plc_rep_001_a_server_without_the_placement_plugin_places_nothing() {
     assert!(answer.watcher.is_empty());
     let air = super::block_support::block_at(&mut server, dimension, above);
     assert_eq!(air, BlockStateId::AIR);
+}
+
+fn claim_first(mut check: On<UseItemOnCheck>, mut done: Local<bool>) {
+    if !*done {
+        *done = check.event_mut().claim();
+    }
+}
+
+#[derive(Clone)]
+struct ClaimFirst;
+
+impl Plugin for ClaimFirst {
+    fn build(&self, app: &mut App) {
+        app.add_observer(claim_first);
+    }
+}
+
+fn claiming_app() -> App {
+    let mut app = placing_app();
+    app.add_dimension_plugin(ClaimFirst);
+    app
+}
+
+#[test]
+fn a_claim_stops_only_the_claimed_click() {
+    for (case, face, placed_y) in [
+        ("a click with the same fields", Direction::Up, 65),
+        ("a click on another face", Direction::East, 64),
+    ] {
+        let (mut server, placer, ground) = placer_in(claiming_app(), on_the_ground);
+        let stone = stone(&mut server).number();
+        let world = server.world();
+        world.get_mut::<PlayerGameMode>(placer.player).unwrap().0 = GameMode::Survival;
+        let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+        world.entity_mut(stack).insert(Count::new(2).unwrap());
+
+        server.queue(placer.anchor, &use_on(ground, Direction::Up, 0));
+        let answer = send(&mut server, &placer, &use_on(ground, face, 0));
+
+        assert_eq!(
+            answer.watcher,
+            [format!("block_update {placed_y} {stone}")],
+            "{case}"
+        );
+        let world = server.world();
+        let held = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
+        assert_eq!(world.get::<Count>(held).copied(), Count::new(1), "{case}");
+    }
+}
+
+#[test]
+fn a_claimed_click_at_the_height_limit_gets_the_refresh_and_no_message() {
+    let top = |config: &DimensionTypeConfig| {
+        BlockPos::new(10, config.min_y + config.height as i32 - 1, 8)
+    };
+    let (mut server, placer, ground) = placer_in(claiming_app(), top);
+    let stone = stone(&mut server).number();
+    let void_air = server
+        .world()
+        .resource::<Blocks>()
+        .default_state("minecraft:void_air")
+        .unwrap()
+        .number();
+
+    let answer = send(&mut server, &placer, &use_on(ground, Direction::Up, 4));
+
+    assert_eq!(
+        answer.placer,
+        [
+            format!("block_update {} {stone}", ground.y),
+            format!("block_update {} {void_air}", ground.y + 1),
+            "ack 4".to_owned(),
+        ]
+    );
 }
