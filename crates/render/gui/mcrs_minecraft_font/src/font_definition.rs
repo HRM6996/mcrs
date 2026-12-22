@@ -490,7 +490,7 @@ impl BitmapPage {
         let (cell_width, cell_height) = (width / columns, height / rows);
         let Some((page_width, page_height)) = NonZero::new(width)
             .zip(NonZero::new(height))
-            .filter(|_| cell_width != 0 && cell_height != 0 && spec.height > 0)
+            .filter(|_| cell_width != 0 && cell_height != 0)
         else {
             return Err(FontError::Grid {
                 texture: spec.file.clone(),
@@ -506,7 +506,7 @@ impl BitmapPage {
                 let min = UVec2::new(column as u32 * cell_width, row as u32 * cell_height);
                 let texels = URect::from_corners(min, min + UVec2::new(cell_width, cell_height));
                 let ink = ink_width(&pixels, width, texels);
-                let advance = (0.5 + ink as f32 * scale).floor() + 1.0;
+                let advance = (0.5 + ink as f32 * scale).trunc() + 1.0;
                 cells.insert(ch, Cell { texels, advance });
             }
         }
