@@ -307,11 +307,11 @@ enum Outcome {
     Unavailable,
 }
 
-fn assert_metadata_outcomes(cases: &[(&str, Option<&str>, Outcome)]) {
+fn assert_metadata_outcomes(pack_type: PackType, cases: &[(&str, Option<&str>, Outcome)]) {
     for &(name, meta, ref outcome) in cases {
         let pack = AvailablePack::zip("p.zip", meta.map(|m| m.as_bytes().to_vec()));
         let SelectedStack { stack, diagnostics } = pack_stack(
-            PackType::Data,
+            pack_type,
             &selection(&["vanilla", "file/p.zip"], &[]),
             &[AvailablePack::vanilla(), pack],
             &features(None),
@@ -338,137 +338,368 @@ fn assert_metadata_outcomes(cases: &[(&str, Option<&str>, Outcome)]) {
             about_pack.iter().all(|d| d.level() == Level::Warning),
             "{name}: {about_pack:?}"
         );
-        assert_eq!(&observed, outcome, "{name}");
+        assert_eq!(&observed, outcome, "{pack_type:?}: {name}");
     }
 }
 
 #[test]
 fn pack_metadata_shape_decides_availability() {
-    assert_metadata_outcomes(&[
-        (
-            "an unknown feature makes the pack unavailable",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122},"features":{"enabled":["t:none"]}}"#,
+    assert_metadata_outcomes(
+        PackType::Data,
+        &[
+            (
+                "an unknown feature makes the pack unavailable",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122},"features":{"enabled":["t:none"]}}"#,
+                ),
+                Outcome::Unavailable,
             ),
-            Outcome::Unavailable,
-        ),
-        ("invalid JSON", Some("{"), Outcome::Unavailable),
-        (
-            "a root that is not an object",
-            Some("[]"),
-            Outcome::Unavailable,
-        ),
-        (
-            "no pack section",
-            Some(r#"{"filter":{"block":[]}}"#),
-            Outcome::Unavailable,
-        ),
-        (
-            "an invalid description",
-            Some(r#"{"pack":{"description":null,"min_format":122,"max_format":122}}"#),
-            Outcome::Unavailable,
-        ),
-        ("a zip without metadata", None, Outcome::Unavailable),
-        (
-            "unknown fields are ignored",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122,"zzz":1},"zzz":{}}"#,
+            ("invalid JSON", Some("{"), Outcome::Unavailable),
+            (
+                "a root that is not an object",
+                Some("[]"),
+                Outcome::Unavailable,
             ),
-            Outcome::Available,
-        ),
-        (
-            "a repeated key fails to parse",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122},"pack":{"description":"y"}}"#,
+            (
+                "no pack section",
+                Some(r#"{"filter":{"block":[]}}"#),
+                Outcome::Unavailable,
             ),
-            Outcome::Unavailable,
-        ),
-        (
-            "a features section that is not a list",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122},"features":{"enabled":3}}"#,
+            (
+                "an invalid description",
+                Some(r#"{"pack":{"description":null,"min_format":122,"max_format":122}}"#),
+                Outcome::Unavailable,
             ),
-            Outcome::Unavailable,
-        ),
-        (
-            "an overlay directory with a slash",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122},"overlays":{"entries":[{"directory":"a/b","min_format":122,"max_format":122}]}}"#,
+            ("a zip without metadata", None, Outcome::Unavailable),
+            (
+                "unknown fields are ignored",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122,"zzz":1},"zzz":{}}"#,
+                ),
+                Outcome::Available,
             ),
-            Outcome::Unavailable,
-        ),
-        (
-            "an overlay without a format is skipped",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122},"overlays":{"entries":[{"directory":"o"}]}}"#,
+            (
+                "a repeated key fails to parse",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122},"pack":{"description":"y"}}"#,
+                ),
+                Outcome::Unavailable,
             ),
-            Outcome::OverlaySkipped,
-        ),
-        (
-            "an overlay with only legacy formats applies",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122},"overlays":{"entries":[{"directory":"o","formats":122}]}}"#,
+            (
+                "a features section that is not a list",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122},"features":{"enabled":3}}"#,
+                ),
+                Outcome::Unavailable,
             ),
-            Outcome::Available,
-        ),
-    ]);
+            (
+                "an overlay directory with a slash",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122},"overlays":{"entries":[{"directory":"a/b","min_format":122,"max_format":122}]}}"#,
+                ),
+                Outcome::Unavailable,
+            ),
+            (
+                "an overlay without a format is skipped",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122},"overlays":{"entries":[{"directory":"o"}]}}"#,
+                ),
+                Outcome::OverlaySkipped,
+            ),
+            (
+                "an overlay with only formats above the last legacy format",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122},"overlays":{"entries":[{"directory":"o","formats":122}]}}"#,
+                ),
+                Outcome::Unavailable,
+            ),
+        ],
+    );
 }
 
 #[test]
 fn pack_format_range_decides_compatibility_warning() {
-    assert_metadata_outcomes(&[
-        (
-            "an out of range pack is still available",
-            Some(r#"{"pack":{"description":"x","min_format":[100],"max_format":[110]}}"#),
-            Outcome::Available,
-        ),
-        (
-            "a minimum without a maximum warns",
-            Some(r#"{"pack":{"description":"x","min_format":[122,1]}}"#),
-            Outcome::AvailableWithWarning,
-        ),
-        (
-            "a legacy range above 81 warns",
-            Some(
-                r#"{"pack":{"description":"x","min_format":122,"max_format":122,"supported_formats":[1,200]}}"#,
+    assert_metadata_outcomes(
+        PackType::Data,
+        &[
+            (
+                "an out of range pack is still available",
+                Some(r#"{"pack":{"description":"x","min_format":[100],"max_format":[110]}}"#),
+                Outcome::Available,
             ),
-            Outcome::AvailableWithWarning,
-        ),
-        (
-            "a minimum above the maximum warns",
-            Some(r#"{"pack":{"description":"x","min_format":122,"max_format":100}}"#),
-            Outcome::AvailableWithWarning,
-        ),
-        (
-            "a legacy format alone is available",
-            Some(r#"{"pack":{"description":"x","pack_format":15}}"#),
-            Outcome::Available,
-        ),
-        (
-            "a format above 81 alone warns",
-            Some(r#"{"pack":{"description":"x","pack_format":100}}"#),
-            Outcome::AvailableWithWarning,
-        ),
-        (
-            "a range reaching 81 without legacy fields warns",
-            Some(r#"{"pack":{"description":"x","min_format":80,"max_format":122}}"#),
-            Outcome::AvailableWithWarning,
-        ),
-        (
-            "a range reaching 81 with legacy fields is available",
-            Some(
-                r#"{"pack":{"description":"x","min_format":80,"max_format":122,"pack_format":90,"supported_formats":[80,122]}}"#,
+            (
+                "a minimum without a maximum warns",
+                Some(r#"{"pack":{"description":"x","min_format":[122,1]}}"#),
+                Outcome::AvailableWithWarning,
             ),
-            Outcome::Available,
-        ),
-        (
-            "a pack format outside the range warns",
-            Some(
-                r#"{"pack":{"description":"x","min_format":100,"max_format":110,"pack_format":120}}"#,
+            (
+                "a legacy range above 81 warns",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":122,"max_format":122,"supported_formats":[1,200]}}"#,
+                ),
+                Outcome::AvailableWithWarning,
             ),
-            Outcome::AvailableWithWarning,
+            (
+                "a minimum above the maximum warns",
+                Some(r#"{"pack":{"description":"x","min_format":122,"max_format":100}}"#),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "a legacy format alone is available",
+                Some(r#"{"pack":{"description":"x","pack_format":15}}"#),
+                Outcome::Available,
+            ),
+            (
+                "a format above 81 alone warns",
+                Some(r#"{"pack":{"description":"x","pack_format":100}}"#),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "a range reaching 81 without legacy fields warns",
+                Some(r#"{"pack":{"description":"x","min_format":80,"max_format":122}}"#),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "a range reaching 81 with legacy fields is available",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":80,"max_format":122,"pack_format":90,"supported_formats":[80,122]}}"#,
+                ),
+                Outcome::Available,
+            ),
+            (
+                "a pack format outside the range warns",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":100,"max_format":110,"pack_format":120}}"#,
+                ),
+                Outcome::AvailableWithWarning,
+            ),
+        ],
+    );
+}
+
+const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 20] = [
+    (
+        "no format field",
+        Some(r#"{"pack":{"description":"x","zzz":1}}"#),
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "a format field of a wrong type",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100,"pack_format":"100"}}"#,
         ),
-    ]);
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "supported formats in reverse order",
+        Some(r#"{"pack":{"description":"x","pack_format":20,"supported_formats":[30,20]}}"#),
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "supported formats with a pack format",
+        Some(
+            r#"{"pack":{"description":"x","pack_format":20,"supported_formats":{"min_inclusive":15,"max_inclusive":30}}}"#,
+        ),
+        Outcome::Available,
+    ),
+    (
+        "supported formats without a pack format",
+        Some(r#"{"pack":{"description":"x","supported_formats":[15,30]}}"#),
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "supported formats that do not start at the minimum",
+        Some(
+            r#"{"pack":{"description":"x","min_format":20,"max_format":100,"pack_format":30,"supported_formats":[21,100]}}"#,
+        ),
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "supported formats that end below the maximum",
+        Some(
+            r#"{"pack":{"description":"x","min_format":20,"max_format":100,"pack_format":30,"supported_formats":[20,40]}}"#,
+        ),
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "a pack format below 15 beside a range",
+        Some(
+            r#"{"pack":{"description":"x","min_format":10,"max_format":100,"pack_format":14,"supported_formats":[10,100]}}"#,
+        ),
+        Outcome::AvailableWithWarning,
+    ),
+    (
+        "a range below 15 with a pack format of 15",
+        Some(
+            r#"{"pack":{"description":"x","min_format":10,"max_format":100,"pack_format":15,"supported_formats":[10,100]}}"#,
+        ),
+        Outcome::Available,
+    ),
+    (
+        "a pack format below 15 alone",
+        Some(r#"{"pack":{"description":"x","pack_format":14}}"#),
+        Outcome::Available,
+    ),
+    (
+        "an overlay that breaks a rule outside the current format",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"o","min_format":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an overlay with formats that no overlay needs",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"o","min_format":100,"max_format":100,"formats":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an overlay without formats beside a legacy one",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"q","formats":[15,30]},{"directory":"o","min_format":100,"max_format":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "each overlay has formats beside a legacy one",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"q","formats":[15,30]},{"directory":"o","min_format":100,"max_format":100,"formats":100}]}}"#,
+        ),
+        Outcome::Available,
+    ),
+    (
+        "an overlay without a format field beside a legacy one",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"q","formats":[15,30]},{"directory":"o","pack_format":1}]}}"#,
+        ),
+        Outcome::OverlaySkipped,
+    ),
+    (
+        "an overlay without a directory",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"min_format":100,"max_format":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an invalid directory without a format field",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"a/b"}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an overlays section without entries",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{}}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "an overlay that is not an object",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[1]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "a broken pack section beside a broken overlay",
+        Some(
+            r#"{"pack":{"description":"x","zzz":1},"overlays":{"entries":[{"directory":"o","min_format":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+];
+
+#[test]
+fn format_rules_decide_the_outcome_for_both_pack_types() {
+    assert_metadata_outcomes(PackType::Data, &SHARED_FORMAT_ROWS);
+    assert_metadata_outcomes(PackType::Resource, &SHARED_FORMAT_ROWS);
+    assert_metadata_outcomes(
+        PackType::Data,
+        &[
+            (
+                "a pack format of 70 alone",
+                Some(r#"{"pack":{"description":"x","pack_format":70}}"#),
+                Outcome::Available,
+            ),
+            (
+                "a range from 70 without legacy fields",
+                Some(r#"{"pack":{"description":"x","min_format":70,"max_format":100}}"#),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "supported formats above a range from 70",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":70,"max_format":100,"pack_format":70,"supported_formats":[70,100]}}"#,
+                ),
+                Outcome::Available,
+            ),
+            (
+                "supported formats that end at 81",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":20,"max_format":100,"pack_format":30,"supported_formats":[20,81]}}"#,
+                ),
+                Outcome::Available,
+            ),
+            (
+                "supported formats that end at 64",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":20,"max_format":100,"pack_format":30,"supported_formats":[20,64]}}"#,
+                ),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "an overlay with formats up to 81",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"o","formats":[15,81]}]}}"#,
+                ),
+                Outcome::Available,
+            ),
+        ],
+    );
+    assert_metadata_outcomes(
+        PackType::Resource,
+        &[
+            (
+                "a pack format of 70 alone",
+                Some(r#"{"pack":{"description":"x","pack_format":70}}"#),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "a range from 70 without legacy fields",
+                Some(r#"{"pack":{"description":"x","min_format":70,"max_format":100}}"#),
+                Outcome::Available,
+            ),
+            (
+                "supported formats above a range from 70",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":70,"max_format":100,"pack_format":70,"supported_formats":[70,100]}}"#,
+                ),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "supported formats that end at 81",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":20,"max_format":100,"pack_format":30,"supported_formats":[20,81]}}"#,
+                ),
+                Outcome::AvailableWithWarning,
+            ),
+            (
+                "supported formats that end at 64",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":20,"max_format":100,"pack_format":30,"supported_formats":[20,64]}}"#,
+                ),
+                Outcome::Available,
+            ),
+            (
+                "an overlay with formats up to 81",
+                Some(
+                    r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"o","formats":[15,81]}]}}"#,
+                ),
+                Outcome::Unavailable,
+            ),
+        ],
+    );
 }
 
 #[test]
