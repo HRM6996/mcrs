@@ -181,8 +181,8 @@ These facts are measured at commit `f406832b5`.
 - The users of `vanilla_worldgen` are `mcrs_minecraft_server`, `mcrs_minecraft_client` and
   `mcrs`. Each holds the set today. The client names `vanilla_worldgen` in the feature
   `singleplayer`, which also names `mcrs_minecraft_server`.
-- `attribute.rs` writes the message `AttributeEdit`, and a plugin of `engine_mob_attributes`
-  reads it. `Worlds::set_game_mode` calls `engine_player`. `list.rs` reads the players of the
+- `attribute.rs` triggers the event `AttributeEdit`, and a plugin of `engine_mob_attributes`
+  applies it. `Worlds::set_game_mode` calls `engine_player`. `list.rs` reads the players of the
   command targets and `JoinLimits`.
 - `vanilla_worldgen` has 14 entries. One is `generation_tests.rs`.
 - The registration is free of the crate: a plugin of each crate calls `add_command` and
