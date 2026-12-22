@@ -629,7 +629,8 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic.
 - **Inputs:** an image that a model, an entity, the sky or the GUI uses, and its winning file.
 - **Behavior:**
   1. An image is **unreadable** when its winning file is not a valid PNG image, or when the image
-     is larger than the graphics device permits. The image of a sprite is also unreadable when its
+     is larger than the graphics device permits. An image with more than 67108864 pixels
+     (8192 × 8192) is also unreadable. The client reads the size before it decodes the pixels. The image of a sprite is also unreadable when its
      texture metadata has a content error (RPL-META-002).
   2. Each use of an unreadable image shows the missing texture. No other image changes.
   3. A use of an image that no pack holds shows the missing texture.
@@ -801,7 +802,8 @@ square (RPL-DEV-009). Confidence: medium.
      without the glint does not change.
   5. One pixel of a background texture is one GUI unit. The client draws only the pixels of the
      source rectangle that the rule of the screen states (CCS-LAY-002 of
-     `client-container-screen.md`).
+     `client-container-screen.md`). It draws nothing for the part of that rectangle that is outside
+     the image.
 
 Provenance: `source_suggested` for items 2 to 4; `design` for items 1 and 5. Kind: semantic for
 items 2 to 4, deviation for item 1 (RPL-DEV-012) and item 5 (RPL-DEV-013). Confidence: medium.
@@ -1115,7 +1117,8 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 - **Rule:** RPL-TEX-001, item 1, for the image that is too large; RPL-TEX-003, items 5 and 6.
 - **Reference:** an animation has no limit of its length. When the sprites of one atlas do not fit
   in the largest texture of the graphics device, the load of all resource packs fails. An image
-  that is larger than the device permits can stop the load or the client.
+  that is larger than the device permits can stop the load or the client. The reference has no
+  limit of 67108864 pixels.
 - **Reason:** a limit must remove one sprite, not the whole atlas. The limit of 2048 is greater
   than the length of each vanilla animation.
 - **Visible to the client:** yes, only with a pack that is over a limit. With mcrs, the player sees

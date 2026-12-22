@@ -6,6 +6,7 @@ use mcrs_minecraft_datapack::{
 };
 
 use crate::pack_error::PackError;
+use crate::png_error::PngError;
 use crate::rgba_image::RgbaImage;
 
 const PACK_METADATA: &str = "pack.mcmeta";
@@ -192,24 +193,23 @@ impl PackFiles {
     }
 
     pub fn image(&self, path: &str) -> Result<RgbaImage, PackError> {
-        let file = self.winning(path)?;
-        RgbaImage::decode_png(&file.bytes).map_err(|error| PackError::Image {
-            path: path.to_owned(),
-            pack: self.pack_id(file).to_owned(),
-            error,
-        })
+        self.decoded(path, RgbaImage::decode_png)
     }
 
     pub fn image_within(&self, path: &str, limit: u32) -> Result<RgbaImage, PackError> {
-        let image = self.image(path)?;
-        if image.width.max(image.height) <= limit {
-            return Ok(image);
-        }
-        Err(PackError::ImageTooLarge {
+        self.decoded(path, |bytes| RgbaImage::decode_png_within(bytes, limit))
+    }
+
+    fn decoded(
+        &self,
+        path: &str,
+        decode: impl Fn(&[u8]) -> Result<RgbaImage, PngError>,
+    ) -> Result<RgbaImage, PackError> {
+        let file = self.winning(path)?;
+        decode(&file.bytes).map_err(|error| PackError::Image {
             path: path.to_owned(),
-            pack: self.pack_id(self.winning(path)?).to_owned(),
-            size: (image.width, image.height),
-            limit,
+            pack: self.pack_id(file).to_owned(),
+            error,
         })
     }
 
@@ -247,10 +247,10 @@ impl PackFiles {
     }
 
     #[must_use]
-    pub fn metadata(&self, texture: &str) -> Option<&[u8]> {
+    pub fn metadata(&self, texture: &str) -> Option<&StackFile> {
         let texture_pack = self.stack(texture).last()?.pack;
         let metadata = self.stack(&format!("{texture}{TEXTURE_METADATA}")).last()?;
-        (metadata.pack >= texture_pack).then_some(metadata.bytes.as_slice())
+        (metadata.pack >= texture_pack).then_some(metadata)
     }
 }
 
@@ -316,7 +316,10 @@ mod tests {
         ];
         for (packs, expected) in cases {
             assert_eq!(
-                stacked(packs, None).files.metadata(TEXTURE),
+                stacked(packs, None)
+                    .files
+                    .metadata(TEXTURE)
+                    .map(|file| file.bytes.as_slice()),
                 expected.map(str::as_bytes),
                 "{packs:?}"
             );

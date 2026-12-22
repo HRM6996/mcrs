@@ -53,17 +53,14 @@ impl Frame {
 }
 
 pub fn read(pack: &ResourceSet, png: &str) -> Result<Option<Animation>, SpriteError> {
-    let Some(bytes) = pack.files().metadata(png) else {
+    let files = pack.files();
+    let Some(metadata) = files.metadata(png) else {
         return Ok(None);
     };
-    from_json(bytes).map_err(|error| {
-        let path = format!("{png}.mcmeta");
-        let pack = pack.files().data_pack(&path);
-        SpriteError::Animation {
-            pack: pack.map_or_else(String::new, |pack| pack.id.to_owned()),
-            path,
-            message: error.to_string(),
-        }
+    from_json(&metadata.bytes).map_err(|error| SpriteError::Animation {
+        path: format!("{png}.mcmeta"),
+        pack: files.pack_id(metadata).to_owned(),
+        message: error.to_string(),
     })
 }
 

@@ -56,23 +56,13 @@ fn is_skin_size(width: u32, height: u32) -> bool {
     width == SKIN_SIDE && (height == SKIN_SIDE || height == SKIN_SIDE / 2)
 }
 
-fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    let header = bytes.strip_prefix(SIGNATURE)?.get(4..)?;
-    let (kind, size) = header.split_first_chunk::<4>()?;
-    let (width, size) = size.split_first_chunk::<4>()?;
-    let (height, _) = size.split_first_chunk::<4>()?;
-    (kind == b"IHDR").then(|| (u32::from_be_bytes(*width), u32::from_be_bytes(*height)))
-}
-
 impl SkinImage {
     pub fn from_png(bytes: &[u8]) -> Result<Self, SkinError> {
-        if let Some((width, height)) = png_size(bytes)
-            && !is_skin_size(width, height)
-        {
-            return Err(SkinError::Size { width, height });
-        }
-        let image = RgbaImage::decode_png(bytes).map_err(SkinError::Decode)?;
+        let image =
+            RgbaImage::decode_png_within(bytes, SKIN_SIDE).map_err(|error| match error {
+                PngError::Size { width, height, .. } => SkinError::Size { width, height },
+                error => SkinError::Decode(error),
+            })?;
         Self::from_rgba(image.width, image.height, image.rgba)
     }
 
@@ -161,6 +151,8 @@ mod tests {
         let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
         bytes.extend_from_slice(&65_536u32.to_be_bytes());
         bytes.extend_from_slice(&65_536u32.to_be_bytes());
+        bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+        bytes.extend_from_slice(&0x6c84_30e3u32.to_be_bytes());
         assert_eq!(
             SkinImage::from_png(&bytes),
             Err(SkinError::Size {

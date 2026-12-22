@@ -341,11 +341,12 @@ impl Loading<'_> {
 
     fn sprite(&mut self, name: &'static str, limit: u32) -> Option<Scaling> {
         let path = texture_path(name);
-        let scaling = Scaling::read(self.pack.metadata(&path))
+        let metadata = self.pack.metadata(&path);
+        let scaling = Scaling::read(metadata.map(|file| file.bytes.as_slice()))
             .inspect_err(|error| {
-                let pack = self.pack.data_pack(&path).map_or("", |pack| pack.id);
+                let pack = metadata.map_or("", |file| self.pack.pack_id(file));
                 error!(
-                    "GUI image minecraft:{name}: the metadata of {path} of the pack {pack}: {error}"
+                    "GUI image minecraft:{name}: the metadata of {path} in the pack {pack}: {error}"
                 );
             })
             .ok();
@@ -358,31 +359,10 @@ impl Loading<'_> {
     fn background(&mut self, name: &'static str, path: &str, extent: UVec2) {
         let image = self.read(name, path, IMAGE_LIMIT).map_or_else(
             || RgbaImage::missing().resized(extent.x, extent.y),
-            |image| {
-                let extent = extent.min(UVec2::new(image.width, image.height));
-                RgbaImage {
-                    rgba: crop(&image.rgba, image.width, extent.x, extent.y),
-                    width: extent.x,
-                    height: extent.y,
-                }
-            },
+            |image| image.canvas(extent.x, extent.y),
         );
         self.keep(name, Some(image));
     }
-}
-
-pub(crate) fn crop(pixels: &[u8], stride: u32, width: u32, height: u32) -> Vec<u8> {
-    let stride = stride as usize * 4;
-    let width = width as usize * 4;
-    (0..height as usize)
-        .flat_map(|row| {
-            pixels
-                .get(row * stride..row * stride + width)
-                .into_iter()
-                .flatten()
-                .copied()
-        })
-        .collect()
 }
 
 #[cfg(test)]
