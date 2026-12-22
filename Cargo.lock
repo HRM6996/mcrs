@@ -8091,6 +8091,7 @@ version = "0.5.8"
 dependencies = [
  "bevy",
  "mcrs_minecraft_client_jar",
+ "mcrs_minecraft_codec",
  "mcrs_minecraft_fixtures",
  "mcrs_minecraft_font",
  "mcrs_minecraft_item",

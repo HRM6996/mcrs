@@ -1,4 +1,3 @@
-mod gui_atlas_error;
 mod gui_atlas_layout;
 mod gui_atlas_load;
 mod gui_images;
@@ -8,7 +7,6 @@ mod inflate_zip;
 mod sprite;
 mod stitch_request;
 
-pub use gui_atlas_error::GuiAtlasError;
 pub use gui_atlas_layout::GuiAtlasLayout;
 pub use gui_atlas_load::{
     BLANK, GUI_TEXTURES, GuiAtlasParts, GuiImageHandles, build_gui_atlas, load_gui_atlas,

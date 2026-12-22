@@ -41,7 +41,6 @@ pub fn gui_atlas(requests: &StitchRequests) -> GuiAtlasParts {
         corpus_font(),
         requests,
     )
-    .unwrap()
 }
 
 #[must_use]

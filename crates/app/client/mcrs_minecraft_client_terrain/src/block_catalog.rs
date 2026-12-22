@@ -55,7 +55,7 @@ pub fn load_gui_atlas(
     }
     if let Err(reason) = load_gui(&pack, &requests, commands.reborrow()) {
         *failed = true;
-        error!("cannot load the GUI, so it stays off: {reason}");
+        error!("cannot load the text of the GUI and of the world: {reason}");
     }
 }
 
@@ -74,15 +74,13 @@ fn load_gui(
     for notice in &loaded.notices {
         warn!("{notice}");
     }
-    let font = loaded.font;
-    mcrs_minecraft_gui_atlas::load_gui_atlas(pack, &font, requests, commands.reborrow())
-        .map_err(|error| error.to_string())?;
+    mcrs_minecraft_gui_atlas::load_gui_atlas(pack, &loaded.font, requests, commands.reborrow());
+    commands.insert_resource(loaded.font);
     let translations =
         ClientLanguage::load(pack).map_err(|error| format!("the translations: {error}"))?;
     for error in &translations.skipped {
         warn!("{error}");
     }
-    commands.insert_resource(font);
     commands.insert_resource(translations.language);
     Ok(())
 }
