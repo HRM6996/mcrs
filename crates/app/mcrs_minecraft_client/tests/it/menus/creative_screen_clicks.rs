@@ -713,7 +713,11 @@ fn add_input(app: &mut App) {
         scale: GUI_SCALE,
         ..GuiConfig::default()
     })
-    .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
+    .insert_resource(
+        ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+            .unwrap()
+            .language,
+    )
     .init_resource::<SentActions>()
     .init_resource::<JustPressed>()
     .add_systems(Update, record_just_pressed)

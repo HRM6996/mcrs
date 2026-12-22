@@ -206,10 +206,13 @@ fn load_assets(
             RenderAssetUsages::default(),
         );
         image.sampler = ImageSampler::nearest();
-        let language = ClientLanguage::load(pack.files()).map_err(|error| error.to_string())?;
+        let translations = ClientLanguage::load(pack.files()).map_err(|error| error.to_string())?;
+        for error in &translations.skipped {
+            warn!("{error}");
+        }
         Ok::<_, String>(TextAssets {
             font,
-            language,
+            language: translations.language,
             page,
             image: images.add(image),
         })

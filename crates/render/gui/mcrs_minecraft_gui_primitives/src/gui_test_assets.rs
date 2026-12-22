@@ -73,8 +73,11 @@ pub fn corpus_font() -> &'static Font {
 
 #[must_use]
 pub fn corpus_language() -> &'static ClientLanguage {
-    static LANGUAGE: LazyLock<ClientLanguage> =
-        LazyLock::new(|| ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap());
+    static LANGUAGE: LazyLock<ClientLanguage> = LazyLock::new(|| {
+        ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+            .unwrap()
+            .language
+    });
     &LANGUAGE
 }
 

@@ -9,7 +9,7 @@ use crate::pack_error::PackError;
 
 const PACK_METADATA: &str = "pack.mcmeta";
 const TEXTURE_METADATA: &str = ".mcmeta";
-const DEPRECATED_LANGUAGE: &str = "minecraft/lang/deprecated.json";
+pub const DEPRECATED_LANGUAGE: &str = "minecraft/lang/deprecated.json";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackFile {

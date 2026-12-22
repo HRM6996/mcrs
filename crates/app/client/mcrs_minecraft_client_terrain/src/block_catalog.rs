@@ -76,10 +76,13 @@ fn load_gui(
     let font = loaded.font;
     mcrs_minecraft_gui_atlas::load_gui_atlas(pack, &font, requests, commands.reborrow())
         .map_err(|error| error.to_string())?;
-    let language =
+    let translations =
         ClientLanguage::load(pack).map_err(|error| format!("the translations: {error}"))?;
+    for error in &translations.skipped {
+        warn!("{error}");
+    }
     commands.insert_resource(font);
-    commands.insert_resource(language);
+    commands.insert_resource(translations.language);
     Ok(())
 }
 

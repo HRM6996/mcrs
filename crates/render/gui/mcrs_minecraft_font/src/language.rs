@@ -2,23 +2,79 @@ use core::error::Error;
 use core::fmt;
 
 use crate::font::Span;
-use mcrs_minecraft_lang::{EN_US, FormatError, Language, Piece, template_pieces};
-use mcrs_minecraft_resource_pack::{PackError, PackFiles};
+use mcrs_minecraft_datapack::VANILLA_PACK;
+use mcrs_minecraft_lang::{DeprecatedKeys, EN_US, FormatError, Language, Piece, template_pieces};
+use mcrs_minecraft_resource_pack::{DEPRECATED_LANGUAGE, PackError, PackFiles, StackFile};
 use mcrs_minecraft_text::{Text, TextTypes};
 use mcrs_minecraft_text_flatten::TextHost;
 
+const LANGUAGE_CODE: &str = "en_us";
+const GAME_NAMESPACE: &str = "minecraft";
+const PROTECTED_KEYS: [&str; 2] = ["menu.custom_options", "menu.custom_screen_info"];
+
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct ClientLanguage(Language);
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct LoadedLanguage {
+    pub language: ClientLanguage,
+    pub skipped: Vec<LanguageError>,
+}
+
+fn is_protected(key: &str) -> bool {
+    PROTECTED_KEYS.iter().any(|prefix| key.starts_with(prefix))
+}
+
 impl ClientLanguage {
-    pub fn load(pack: &PackFiles) -> Result<Self, LanguageError> {
-        Language::from_json(pack.read(EN_US).map_err(LanguageError::Pack)?)
-            .map(Self)
-            .map_err(|error| LanguageError::Json {
-                file: EN_US.to_owned(),
-                reason: error.to_string(),
+    pub fn load(pack: &PackFiles) -> Result<LoadedLanguage, PackError> {
+        let mut stacks: Vec<(String, &[StackFile])> = pack
+            .stacks("lang", "json")
+            .filter_map(|(id, stack)| {
+                let (namespace, code) = id.split_once(':')?;
+                (code == LANGUAGE_CODE).then(|| (namespace.to_owned(), stack))
             })
+            .collect();
+        if stacks.is_empty() {
+            return Err(PackError::Missing {
+                path: EN_US.to_owned(),
+            });
+        }
+        stacks.sort_by(|(left, _), (right, _)| {
+            (left != GAME_NAMESPACE, left).cmp(&(right != GAME_NAMESPACE, right))
+        });
+        let mut language = Language::default();
+        let mut skipped = Vec::new();
+        for (namespace, stack) in stacks {
+            for file in stack {
+                match Language::from_json(&file.bytes) {
+                    Ok(mut entries) => {
+                        if !file.is_base() {
+                            entries.retain_keys(|key| !is_protected(key));
+                        }
+                        language.extend(entries);
+                    }
+                    Err(error) => skipped.push(LanguageError {
+                        file: format!("{namespace}/lang/{LANGUAGE_CODE}.json"),
+                        pack: pack.pack_id(file).to_owned(),
+                        reason: error.to_string(),
+                    }),
+                }
+            }
+        }
+        match pack.deprecated_language().map(DeprecatedKeys::from_json) {
+            Some(Ok(deprecated)) => language.retire(&deprecated),
+            Some(Err(error)) => skipped.push(LanguageError {
+                file: DEPRECATED_LANGUAGE.to_owned(),
+                pack: VANILLA_PACK.to_owned(),
+                reason: error.to_string(),
+            }),
+            None => {}
+        }
+        Ok(LoadedLanguage {
+            language: Self(language),
+            skipped,
+        })
     }
 
     pub fn contains(&self, key: &str) -> bool {
@@ -72,18 +128,16 @@ impl TextHost for ClientLanguage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum LanguageError {
-    Pack(PackError),
-    Json { file: String, reason: String },
+pub struct LanguageError {
+    pub file: String,
+    pub pack: String,
+    pub reason: String,
 }
 
 impl fmt::Display for LanguageError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Pack(error) => write!(formatter, "{error}"),
-            Self::Json { file, reason } => write!(formatter, "{file}: {reason}"),
-        }
+        let Self { file, pack, reason } = self;
+        write!(formatter, "{file} of the pack {pack} is ignored: {reason}")
     }
 }
 
@@ -99,7 +153,9 @@ impl ClientLanguage {
         use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
         static LANGUAGE: std::sync::LazyLock<ClientLanguage> = std::sync::LazyLock::new(|| {
-            ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap()
+            ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+                .unwrap()
+                .language
         });
         &LANGUAGE
     }
@@ -107,6 +163,10 @@ impl ClientLanguage {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use mcrs_minecraft_resource_pack::{PackContents, StackedFiles};
+
     use super::*;
 
     const WHITE: u32 = 0xFFFF_FFFF;
@@ -144,5 +204,150 @@ mod tests {
             ]
         );
         assert_eq!(language.get("missing.key"), "missing.key");
+    }
+
+    fn pack(id: &str, files: &[(&str, &str)]) -> PackContents {
+        PackContents {
+            id: id.to_owned(),
+            files: files
+                .iter()
+                .map(|(path, text)| (format!("assets/{path}"), text.as_bytes().to_vec()))
+                .collect(),
+        }
+    }
+
+    const FOO: &str = "foo/lang/en_us.json";
+    const A_B: &str = "a-b/lang/en_us.json";
+    const A: &str = "a/lang/en_us.json";
+    struct Case {
+        packs: &'static [&'static [(&'static str, &'static str)]],
+        entries: &'static [(&'static str, &'static str)],
+        skipped: &'static [(&'static str, &'static str)],
+    }
+
+    fn stacked(packs: &[&[(&str, &str)]]) -> PackFiles {
+        let mut packs = packs
+            .iter()
+            .enumerate()
+            .map(|(index, files)| pack(&format!("pack{index}"), files));
+        let base = packs.next().unwrap().files;
+        let StackedFiles { files, diagnostics } = PackFiles::from_packs(base, packs.collect());
+        assert_eq!(diagnostics, []);
+        files
+    }
+
+    fn language(entries: &[(&str, &str)]) -> ClientLanguage {
+        let entries: BTreeMap<&str, &str> = entries.iter().copied().collect();
+        ClientLanguage::from_json(&serde_json::to_vec(&entries).unwrap())
+    }
+
+    #[test]
+    fn the_language_files_of_packs_and_namespaces_combine() {
+        let cases = [
+            Case {
+                packs: &[
+                    &[(EN_US, r#"{"a":"A0","b":"B0"}"#)],
+                    &[(EN_US, r#"{"a":"A1","c":"C1"}"#)],
+                ],
+                entries: &[("a", "A1"), ("b", "B0"), ("c", "C1")],
+                skipped: &[],
+            },
+            Case {
+                packs: &[
+                    &[(EN_US, r#"{"a":"base"}"#), (FOO, r#"{"a":"foo"}"#)],
+                    &[(EN_US, r#"{"a":"above"}"#)],
+                ],
+                entries: &[("a", "foo")],
+                skipped: &[],
+            },
+            Case {
+                packs: &[&[(A_B, r#"{"a":"a-b"}"#), (A, r#"{"a":"a"}"#)]],
+                entries: &[("a", "a-b")],
+                skipped: &[],
+            },
+            Case {
+                packs: &[
+                    &[(EN_US, r#"{"a":"A0","b":"B0"}"#)],
+                    &[(EN_US, r#"{"a":"A1","b":null}"#)],
+                    &[(EN_US, r#"{"b":"B2"}"#)],
+                ],
+                entries: &[("a", "A0"), ("b", "B2")],
+                skipped: &[(EN_US, "pack1")],
+            },
+            Case {
+                packs: &[
+                    &[(EN_US, r#"{"a":"A0"}"#)],
+                    &[(FOO, "")],
+                    &[(EN_US, "[]")],
+                    &[(EN_US, r#"{"a":{}}"#)],
+                    &[(EN_US, r#"{"a":[]}"#)],
+                ],
+                entries: &[("a", "A0")],
+                skipped: &[
+                    (EN_US, "pack2"),
+                    (EN_US, "pack3"),
+                    (EN_US, "pack4"),
+                    (FOO, "pack1"),
+                ],
+            },
+            Case {
+                packs: &[&[(EN_US, r#"{"a": 1.50 ,"b":-1e2,"c":true,"d":"\u0041\n"}"#)]],
+                entries: &[("a", "1.50"), ("b", "-1e2"), ("c", "true"), ("d", "A\n")],
+                skipped: &[],
+            },
+            Case {
+                packs: &[
+                    &[(EN_US, r#"{"menu.custom_options":"O","menu.custom":"C"}"#)],
+                    &[(
+                        EN_US,
+                        r#"{"menu.custom_options":"X","menu.custom_screen_info.title":"X","menu.custom":"D"}"#,
+                    )],
+                ],
+                entries: &[("menu.custom_options", "O"), ("menu.custom", "D")],
+                skipped: &[],
+            },
+            Case {
+                packs: &[
+                    &[
+                        (EN_US, r#"{"old":"0","new":"n","gone":"g","same":"s"}"#),
+                        (
+                            DEPRECATED_LANGUAGE,
+                            r#"{"removed":["gone"],"renamed":{"old":"new","same":"same","absent":"dropped"}}"#,
+                        ),
+                    ],
+                    &[
+                        (EN_US, r#"{"old":"1","new":"n1","gone":"g1","dropped":"d"}"#),
+                        (DEPRECATED_LANGUAGE, r#"{"removed":["same"],"renamed":{}}"#),
+                    ],
+                ],
+                entries: &[("new", "1"), ("same", "s")],
+                skipped: &[],
+            },
+            Case {
+                packs: &[&[(EN_US, r#"{"a":"A0"}"#), (DEPRECATED_LANGUAGE, "{}")]],
+                entries: &[("a", "A0")],
+                skipped: &[(DEPRECATED_LANGUAGE, VANILLA_PACK)],
+            },
+        ];
+        for (number, case) in cases.into_iter().enumerate() {
+            let loaded = ClientLanguage::load(&stacked(case.packs)).unwrap();
+            assert_eq!(loaded.language, language(case.entries), "case {number}");
+            let skipped: Vec<(&str, &str)> = loaded
+                .skipped
+                .iter()
+                .map(|error| (error.file.as_str(), error.pack.as_str()))
+                .collect();
+            assert_eq!(skipped, case.skipped, "case {number}");
+        }
+    }
+
+    #[test]
+    fn packs_without_a_language_file_have_no_language() {
+        assert_eq!(
+            ClientLanguage::load(&PackFiles::default()).unwrap_err(),
+            PackError::Missing {
+                path: EN_US.to_owned()
+            }
+        );
     }
 }

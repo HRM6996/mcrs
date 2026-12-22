@@ -7,7 +7,7 @@ mod rgba_image;
 
 pub use missing_texture::{MISSING_SIZE, missing_pixels};
 pub use pack_error::PackError;
-pub use pack_files::{PackContents, PackFiles, StackFile, StackedFiles};
+pub use pack_files::{DEPRECATED_LANGUAGE, PackContents, PackFiles, StackFile, StackedFiles};
 pub use pack_path::pack_path;
 pub use png_error::PngError;
 pub use rgba_image::RgbaImage;

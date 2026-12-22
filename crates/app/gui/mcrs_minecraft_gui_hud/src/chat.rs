@@ -518,7 +518,9 @@ mod tests {
                 .insert_resource(lines)
                 .insert_resource(GuiTick(20))
                 .insert_resource(
-                    ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap(),
+                    ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+                        .unwrap()
+                        .language,
                 )
                 .insert_resource(GuiConfig {
                     scale: 1,

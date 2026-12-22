@@ -23,7 +23,11 @@ use mcrs_minecraft_gui_primitives::gui_test_assets::{self, ATLAS, GUI};
 
 pub fn menu_app() -> App {
     let mut app = menu_app_without_assets();
-    app.insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap());
+    app.insert_resource(
+        ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+            .unwrap()
+            .language,
+    );
     gui_test_assets::insert_gui_assets(app.world_mut(), &ATLAS);
     app
 }

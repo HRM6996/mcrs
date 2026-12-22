@@ -23,7 +23,7 @@ pub use font_glyph::{
 pub use font_notice::FontNotice;
 pub use font_unihex::InflatedFile;
 pub use glyph_cache::{CELL, CELL_BYTES, COLUMNS, GlyphCache, ROWS, SLOTS, cell_origin};
-pub use language::{ClientLanguage, LanguageError};
+pub use language::{ClientLanguage, LanguageError, LoadedLanguage};
 pub use span_events::SpanEvents;
 pub use text::{Wrap, argb, row_texts, text_spans, text_spans_with_events, wrap};
 pub use unihex_error::UnihexError;

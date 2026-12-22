@@ -420,7 +420,11 @@ mod tests {
         insert_gui_assets(app.world_mut());
         app.insert_resource(items)
             .insert_resource(CurrentRegistries::new(test_registries().clone()))
-            .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
+            .insert_resource(
+                ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+                    .unwrap()
+                    .language,
+            )
             .insert_resource(GuiConfig {
                 scale: 1,
                 ..GuiConfig::default()
