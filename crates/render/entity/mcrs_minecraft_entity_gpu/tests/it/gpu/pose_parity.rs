@@ -459,6 +459,12 @@ pub(super) fn compare_with_cpu<'a>(
             for ((bone, gpu_local), cpu_local) in
                 baked.bones.iter().zip(&gpu_locals).zip(&cpu_locals)
             {
+                assert!(
+                    gpu_local.is_finite() && cpu_local.is_finite(),
+                    "{} bone {}: gpu {gpu_local:?}, cpu {cpu_local:?}",
+                    found.case.model,
+                    bone.name,
+                );
                 let (ratio, difference) = compare(
                     &decompose(*gpu_local, bone.pivot),
                     &decompose(*cpu_local, bone.pivot),

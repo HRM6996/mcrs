@@ -327,8 +327,10 @@ The class of a channel does not change after load. The specifications do not fix
 a channel. They fix only the result: `docs/spec/entity-animation.md`, EANIM-GPU-003, gives the
 one pose tolerance that every path must meet.
 
-A variable that a `Pure` channel reads, and that `pre_animation` writes with a pure expression,
-is inlined into the channel. Any other variable is a scalar pose input.
+A variable that a `Pure` channel reads is a scalar pose input. A `scale` axis that reads a variable
+is `State`: the input record replaces a value that is not finite with `0.0`, and a scale of 0 hides
+the bone. An `anim_time_update` that reads a variable runs on the CPU, because a later expression
+of the same frame can write that variable.
 
 ### 10.2 Pose inputs
 
@@ -345,12 +347,14 @@ comes from:
 | `tick`, `tick_pt` | the input record | one `f32` |
 | `—` | not a pose input; a channel that reads it is `State` | — |
 
-The input record of `docs/entity-render.md`, section 4.5, holds three kinds of value, one
+The input record of `docs/entity-render.md`, section 4.5, holds these values, one
 `f32` each:
 
 - a query of the kind `tick` or `tick_pt` that a `Pure` channel reads;
 - a script variable (`variable.*`) that a `Pure` channel reads;
-- the result of a `State` channel axis.
+- the result of a `State` channel axis;
+- the weight of each `animate` entry that names a clip, when the definition has an input record;
+- the time of a clip that has a `loop_delay` or a CPU `anim_time_update`.
 
 The rules for the input record:
 
@@ -362,10 +366,14 @@ The rules for the input record:
 - The CPU batch VM computes the `State` results in each frame for each visible entity, with the
   skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame
   in which the value changes. The GPU does not interpolate a slot.
-- A definition with no `State` channel, no `Pure` channel reading a `tick` or `tick_pt` query or
-  a script variable, no positive or non-constant `start_delay` or `loop_delay`, no CPU
-  `anim_time_update`, and no animation controller has no input record. The pig is such a
-  definition.
+- A definition has an input record when one of these conditions is true:
+  - it has a `State` channel;
+  - it has a `Pure` channel that reads a `tick` or `tick_pt` query or a script variable;
+  - it has an `animate` weight or a `blend_weight` that is not constant;
+  - it has a `start_delay` or a `loop_delay` that is positive or not constant;
+  - it has a CPU `anim_time_update`;
+  - it has an animation controller.
+- The pig has no input record.
 
 ### 10.3 Domain risk and division
 

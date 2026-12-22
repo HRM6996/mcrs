@@ -74,7 +74,12 @@ impl InputLayout {
             .map(|input| input.value)
     }
 
-    fn state_axes(&self, entry: usize, bone: usize, kind: ChannelKind) -> [Option<usize>; 3] {
+    pub(crate) fn state_axes(
+        &self,
+        entry: usize,
+        bone: usize,
+        kind: ChannelKind,
+    ) -> [Option<usize>; 3] {
         self.channels
             .iter()
             .find(|channel| channel.entry == entry && channel.bone == bone && channel.kind == kind)
@@ -277,6 +282,13 @@ fn collect_inputs(
     }
 }
 
+fn reads_variable(program: &PureProgram) -> bool {
+    program
+        .inputs()
+        .iter()
+        .any(|input| matches!(input, PureInput::Variable(_)))
+}
+
 fn is_non_positive_constant(expression: &Expression) -> bool {
     expression
         .as_constant()
@@ -327,15 +339,11 @@ fn scan_clip_channels(
         if palette_of_bone.get(clip_bone.bone).is_none() {
             continue;
         }
-        for (kind, channel) in [
-            (ChannelKind::Rotation, &clip_bone.rotation),
-            (ChannelKind::Position, &clip_bone.position),
-            (ChannelKind::Scale, &clip_bone.scale),
-        ] {
+        for (kind, channel) in ChannelKind::of(clip_bone) {
             let Some(channel) = channel else {
                 continue;
             };
-            let state_axes = scan_channel(rig, channel, written_in_channels, scan);
+            let state_axes = scan_channel(rig, kind, channel, written_in_channels, scan);
             if state_axes.iter().any(|&flag| flag) {
                 scan.pending_channels.push(PendingChannel {
                     entry: entry_index,
@@ -350,6 +358,7 @@ fn scan_clip_channels(
 
 fn scan_channel(
     rig: &Rig,
+    kind: ChannelKind,
     channel: &Channel,
     written_in_channels: &[VariableSlot],
     scan: &mut InputScan,
@@ -363,12 +372,16 @@ fn scan_channel(
                 .flatten()
             {
                 match classify_expr(rig, expr, written_in_channels) {
-                    ExprClass::State => {
+                    ExprClass::Pure(program)
+                        if kind != ChannelKind::Scale || !reads_variable(&program) =>
+                    {
+                        pure_programs.push((axis, program));
+                    }
+                    ExprClass::Pure(_) | ExprClass::State => {
                         if let Some(flag) = state_axes.get_mut(axis) {
                             *flag = true;
                         }
                     }
-                    ExprClass::Pure(program) => pure_programs.push((axis, program)),
                     ExprClass::Constant => {}
                 }
             }
@@ -501,7 +514,12 @@ fn input_layout(
         let mut needs_cpu_time = false;
         if let TimeUpdate::Expression(expression) = &clip.time_update {
             let class = classify_expr(rig, expression, written_in_channels);
-            needs_cpu_time = reads_anim_time(rig, expression) || matches!(class, ExprClass::State);
+            needs_cpu_time = reads_anim_time(rig, expression)
+                || match &class {
+                    ExprClass::State => true,
+                    ExprClass::Pure(program) => reads_variable(program),
+                    ExprClass::Constant => false,
+                };
             if !needs_cpu_time
                 && !has_loop_delay
                 && let ExprClass::Pure(program) = class
@@ -610,6 +628,9 @@ impl Generator<'_> {
                 continue;
             };
             let rest = self.rest.get(palette).copied().unwrap_or(Vec3::ZERO);
+            if clip_bone.relative_to_entity {
+                let _ = writeln!(body, "    relative_to_entity[{palette}] = true;");
+            }
             if clip.override_previous {
                 let _ = writeln!(
                     body,
@@ -619,11 +640,7 @@ impl Generator<'_> {
                     let _ = writeln!(body, "    scale[{palette}] = vec3<f32>(1.0);");
                 }
             }
-            for (kind, channel) in [
-                (ChannelKind::Rotation, &clip_bone.rotation),
-                (ChannelKind::Position, &clip_bone.position),
-                (ChannelKind::Scale, &clip_bone.scale),
-            ] {
+            for (kind, channel) in ChannelKind::of(clip_bone) {
                 let Some(channel) = channel else {
                     continue;
                 };

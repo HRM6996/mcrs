@@ -312,7 +312,8 @@ its start.
   4. `this` in an expression of a channel is the value of that axis of that channel of the
      bone before the instance applies it. The value is in file space.
   5. A sample that is not finite on an axis changes nothing on that axis. On a GPU, the pose pass clamps each sampled value to `[−1e6, 1e6]`. A NaN gives an unspecified finite value in that range. (`molang.md`,
-     MOL-NUM-005, item 7).
+     MOL-NUM-005, item 7). A variable that is not finite is `0.0` in a rotation or position channel
+     that runs on a GPU (MOL-NUM-005, item 4). In a scale channel, item 5 applies with no exception.
   6. After the last instance, the client converts the pose to internal space
      (`entity-geometry.md`, EGEO-SPACE-002). The bone transform (EGEO-POSE-001) uses it.
 - **Postconditions:** the order of two instances changes the pose only through `this` and
@@ -336,8 +337,9 @@ Kind: semantic. Confidence: medium.
      the `animate` entry, the weight of each state entry on the path, the cross-fade factor
      of each state on the path (EANIM-CTRL-003), and the `blend_weight` of the clip.
   5. The client evaluates each weight expression in each frame. An absent weight is 1.
-  6. An instance with a weight of 0 is not in the play list. Its channels are not evaluated.
-- **Postconditions:** each instance in the play list has a weight that is not 0.
+  6. An instance with a weight that is 0 or not finite is not in the play list. Its channels are
+     not evaluated.
+- **Postconditions:** each instance in the play list has a finite weight that is not 0.
 
 Provenance: `documentation`. Kind: semantic. Confidence: high.
 

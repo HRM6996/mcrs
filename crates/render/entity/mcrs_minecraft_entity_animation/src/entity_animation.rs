@@ -27,7 +27,8 @@ pub enum ChannelKind {
 }
 
 impl ChannelKind {
-    fn of(clip_bone: &ClipBone) -> [(Self, Option<&Channel>); 3] {
+    #[must_use]
+    pub fn of(clip_bone: &ClipBone) -> [(Self, Option<&Channel>); 3] {
         [
             (Self::Rotation, clip_bone.rotation.as_ref()),
             (Self::Position, clip_bone.position.as_ref()),
@@ -361,7 +362,7 @@ impl EntityAnimation {
             ) else {
                 continue;
             };
-            if instance.weight == 0.0 {
+            if instance.weight == 0.0 || !instance.weight.is_finite() {
                 continue;
             }
             let Some(time) = instance.sample_time(clip) else {

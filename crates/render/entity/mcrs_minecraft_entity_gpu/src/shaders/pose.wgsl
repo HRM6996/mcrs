@@ -6,6 +6,7 @@ const NO_INPUT: u32 = 0xffffffffu;
 var<private> rotation: array<vec3<f32>, PALETTE>;
 var<private> position: array<vec3<f32>, PALETTE>;
 var<private> scale: array<vec3<f32>, PALETTE>;
+var<private> relative_to_entity: array<bool, PALETTE>;
 
 struct PoseContext {
     input: u32,
@@ -70,12 +71,14 @@ fn write_model_bones(model: ModelRecord, first: u32) {
         var turn = vec3<f32>(bone.rest_x, bone.rest_y, bone.rest_z);
         var offset = vec3<f32>(0.0);
         var size = vec3<f32>(bone.scale_x, bone.scale_y, bone.scale_z);
+        var relative = false;
         if (palette < PALETTE) {
             let animated = rotation[palette];
             turn = turn + vec3<f32>(-animated.x, -animated.y, animated.z);
             let moved = position[palette];
             offset = vec3<f32>(-moved.x, moved.y, moved.z);
             size = size * scale[palette];
+            relative = relative_to_entity[palette];
         }
         let pivot = vec3<f32>(bone.pivot_x, bone.pivot_y, bone.pivot_z);
         let turned = rotation_z(turn.z) * rotation_y(turn.y) * rotation_x(turn.x);
@@ -91,7 +94,12 @@ fn write_model_bones(model: ModelRecord, first: u32) {
         } else {
             let parent_linear = read_linear(first + parent);
             let parent_translation = read_translation(first + parent);
-            write_rows(first + index, parent_linear * linear, parent_linear * translation + parent_translation);
+            if (relative) {
+                let placed = parent_linear * (offset + pivot) + parent_translation;
+                write_rows(first + index, linear, placed - linear * pivot);
+            } else {
+                write_rows(first + index, parent_linear * linear, parent_linear * translation + parent_translation);
+            }
         }
     }
 }
@@ -149,6 +157,7 @@ fn pose(@builtin(global_invocation_id) id: vec3<u32>) {
         rotation[palette] = vec3<f32>(0.0);
         position[palette] = vec3<f32>(0.0);
         scale[palette] = vec3<f32>(1.0);
+        relative_to_entity[palette] = false;
     }
     pose_offsets(ctx);
 

@@ -64,12 +64,8 @@ pub fn input_record(
     }
     if !layout.channels.is_empty() {
         animation.sample_channels(rig, vm, &layout.rest, pose, |entry, bone, kind, sample| {
-            let Some(channel) = layout.channels.iter().find(|channel| {
-                channel.entry == entry && channel.bone == bone && channel.kind == kind
-            }) else {
-                return;
-            };
-            for (slot, raw) in channel.axes.into_iter().zip(sample) {
+            let axes = layout.state_axes(entry, bone, kind);
+            for (slot, raw) in axes.into_iter().zip(sample) {
                 if let Some(value) = slot.and_then(|at| record.values.get_mut(at)) {
                     *value = state_value(kind, raw);
                 }

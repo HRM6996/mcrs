@@ -13,7 +13,7 @@ use wgpu::CommandEncoderDescriptor;
 use super::pose_parity::{CaseQueries, Inputs, PoseCase, Slot, TICK, compare_with_cpu};
 use crate::support;
 
-struct TrackA1Case {
+struct MolangInputCase {
     name: &'static str,
     entity: &'static str,
     geometry: &'static str,
@@ -22,8 +22,8 @@ struct TrackA1Case {
     walk_speed: f32,
 }
 
-const TRACK_A1_CASES: [TrackA1Case; 6] = [
-    TrackA1Case {
+const MOLANG_INPUT_CASES: [MolangInputCase; 10] = [
+    MolangInputCase {
         name: "pure_variables",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:vars","geometry":{"default":"geometry.vars"},"textures":{"default":"t"},"animations":{"a":"animation.vars.a"},"scripts":{"initialize":["v.bias = 12.5;"],"pre_animation":["v.swing = q.modified_move_speed * 20.0;"],"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
         geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.vars","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
@@ -31,7 +31,7 @@ const TRACK_A1_CASES: [TrackA1Case; 6] = [
         ticks: &[0.0, 10.0],
         walk_speed: 0.5,
     },
-    TrackA1Case {
+    MolangInputCase {
         name: "state_channels_mixed_and_write",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:state","geometry":{"default":"geometry.state"},"textures":{"default":"t"},"animations":{"pure":"animation.state.pure","mix":"animation.state.mix","reader":"animation.state.reader"},"scripts":{"animate":["pure","mix","reader"]},"render_controllers":["controller.render.t"]}}}"#,
         geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.state","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
@@ -39,7 +39,7 @@ const TRACK_A1_CASES: [TrackA1Case; 6] = [
         ticks: &[0.0, 20.0],
         walk_speed: 0.4,
     },
-    TrackA1Case {
+    MolangInputCase {
         name: "non_finite_state_rotation_and_scale",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:nonfinite","geometry":{"default":"geometry.nf"},"textures":{"default":"t"},"animations":{"a":"animation.nf.a"},"scripts":{"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
         geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.nf","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
@@ -47,7 +47,7 @@ const TRACK_A1_CASES: [TrackA1Case; 6] = [
         ticks: &[0.0, 40.0, 220.0],
         walk_speed: 0.0,
     },
-    TrackA1Case {
+    MolangInputCase {
         name: "start_and_loop_delays",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:delay","geometry":{"default":"geometry.delay"},"textures":{"default":"t"},"animations":{"s":"animation.delay.s","l":"animation.delay.l"},"scripts":{"animate":["s","l"]},"render_controllers":["controller.render.t"]}}}"#,
         geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.delay","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
@@ -55,7 +55,7 @@ const TRACK_A1_CASES: [TrackA1Case; 6] = [
         ticks: &[0.0, 4.0, 12.0, 22.0, 28.0, 36.0, 42.0],
         walk_speed: 0.5,
     },
-    TrackA1Case {
+    MolangInputCase {
         name: "constant_weight_time_update_expression",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:time_expr","geometry":{"default":"geometry.te"},"textures":{"default":"t"},"animations":{"a":"animation.te.a"},"scripts":{"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
         geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.te","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
@@ -63,7 +63,7 @@ const TRACK_A1_CASES: [TrackA1Case; 6] = [
         ticks: &[0.0, 10.0, 25.0],
         walk_speed: 0.0,
     },
-    TrackA1Case {
+    MolangInputCase {
         name: "catmullrom_mixed_override_once_and_hold",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:catmull","geometry":{"default":"geometry.cm"},"textures":{"default":"t"},"animations":{"base":"animation.cm.base","ov":"animation.cm.ov","hold":"animation.cm.hold"},"scripts":{"animate":["base","ov","hold"]},"render_controllers":["controller.render.t"]}}}"#,
         geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.cm","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
@@ -71,12 +71,44 @@ const TRACK_A1_CASES: [TrackA1Case; 6] = [
         ticks: &[0.0, 5.0, 15.0, 25.0],
         walk_speed: 0.5,
     },
+    MolangInputCase {
+        name: "clip_time_reads_a_variable_written_later",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:clip_time_reads_a_variable_written_later","geometry":{"default":"geometry.clip_time_reads_a_variable_written_later"},"textures":{"default":"t"},"animations":{"a":"animation.clip_time_reads_a_variable_written_later.a","b":"animation.clip_time_reads_a_variable_written_later.b"},"scripts":{"pre_animation":["v.t = q.life_time;"],"animate":["a",{"b":"v.t = 0; return 1;"}]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.clip_time_reads_a_variable_written_later","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.clip_time_reads_a_variable_written_later.a":{"loop":true,"animation_length":4.0,"anim_time_update":"v.t","bones":{"root":{"rotation":{"0.0":[0,0,0],"4.0":[80,0,0]}}}},"animation.clip_time_reads_a_variable_written_later.b":{"loop":true,"bones":{"root":{"position":[0,1,0]}}}}}"#,
+        ticks: &[0.0, 20.0, 50.0],
+        walk_speed: 0.0,
+    },
+    MolangInputCase {
+        name: "non_finite_variable_in_scale",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:non_finite_variable_in_scale","geometry":{"default":"geometry.non_finite_variable_in_scale"},"textures":{"default":"t"},"animations":{"a":"animation.non_finite_variable_in_scale.a"},"scripts":{"pre_animation":["v.s = math.sqrt(q.life_time - 10);"],"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.non_finite_variable_in_scale","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.non_finite_variable_in_scale.a":{"loop":true,"bones":{"root":{"scale":"v.s"}}}}}"#,
+        ticks: &[0.0, 280.0],
+        walk_speed: 0.0,
+    },
+    MolangInputCase {
+        name: "non_finite_blend_weight",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:non_finite_blend_weight","geometry":{"default":"geometry.non_finite_blend_weight"},"textures":{"default":"t"},"animations":{"a":"animation.non_finite_blend_weight.a","b":"animation.non_finite_blend_weight.b"},"scripts":{"animate":["a","b"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.non_finite_blend_weight","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.non_finite_blend_weight.a":{"loop":true,"blend_weight":"math.sqrt(q.life_time - 5)","bones":{"root":{"rotation":[30,0,0]}}},"animation.non_finite_blend_weight.b":{"loop":true,"bones":{"root":{"rotation":["this * 0.5 + (v.unset ?? 5)",0,0]}}}}}"#,
+        ticks: &[0.0, 120.0],
+        walk_speed: 0.0,
+    },
+    MolangInputCase {
+        name: "rotation_relative_to_entity",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:rotation_relative_to_entity","geometry":{"default":"geometry.rotation_relative_to_entity"},"textures":{"default":"t"},"animations":{"a":"animation.rotation_relative_to_entity.a","b":"animation.rotation_relative_to_entity.b"},"scripts":{"animate":["a","b"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.rotation_relative_to_entity","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,4,0],"cubes":[{"origin":[-1,0,-1],"size":[2,8,2],"uv":[0,0]}]},{"name":"head","parent":"root","pivot":[0,8,1],"cubes":[{"origin":[-1,8,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.rotation_relative_to_entity.a":{"loop":true,"bones":{"root":{"rotation":[40,0,20],"position":[1,2,0]}}},"animation.rotation_relative_to_entity.b":{"loop":true,"bones":{"head":{"relative_to":{"rotation":"entity"},"rotation":[10,"q.life_time * 10",0],"position":[0,1,0]}}}}}"#,
+        ticks: &[0.0, 40.0],
+        walk_speed: 0.0,
+    },
 ];
 
-const TRACK_A1_CONTROLLER: &str = r#"{"render_controllers":{"controller.render.t":{"geometry":"Geometry.default","textures":["Texture.default"]}}}"#;
+const MOLANG_INPUT_CONTROLLER: &str = r#"{"render_controllers":{"controller.render.t":{"geometry":"Geometry.default","textures":["Texture.default"]}}}"#;
 
 struct TickInput<'a> {
-    case: &'a TrackA1Case,
+    case: &'a MolangInputCase,
     entity: &'a mcrs_minecraft_entity_library::PackEntity,
     animation: EntityAnimation,
     vm: ScalarVm,
@@ -90,17 +122,17 @@ fn the_gpu_pose_matches_cpu_for_variables_state_channels_and_delays() {
     let Some(gpu) = support::Gpu::new() else {
         panic!("no adapter: the GPU pose parity needs a GPU");
     };
-    for case in &TRACK_A1_CASES {
-        assert_track_a1_case(&gpu, case);
+    for case in &MOLANG_INPUT_CASES {
+        assert_molang_input_case(&gpu, case);
     }
 }
 
-fn assert_track_a1_case(gpu: &support::Gpu, case: &TrackA1Case) {
+fn assert_molang_input_case(gpu: &support::Gpu, case: &MolangInputCase) {
     let pack = EntityPack::load([
         ("entity/case.entity.json", case.entity),
         ("geometry/case.json", case.geometry),
         ("animations/case.animation.json", case.animations),
-        ("render_controllers/case.json", TRACK_A1_CONTROLLER),
+        ("render_controllers/case.json", MOLANG_INPUT_CONTROLLER),
     ]);
     assert!(
         pack.diagnostics.is_empty(),

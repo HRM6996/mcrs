@@ -219,12 +219,14 @@ The input record holds the values that the CPU computes and the GPU channels rea
 
 - up to thirty-two `f32` values (128 B). Each value is a query of the pose input kind `tick` or
   `tick_pt` that a `Pure` channel reads, a script variable (`variable.*`) that a `Pure` channel
-  reads, or the result of a `State` channel axis (`docs/molang.md`, section 10.2);
+  reads, the result of a `State` channel axis, the weight of an `animate` entry, or the time of a
+  clip that the CPU computes (`docs/molang.md`, section 10.2);
 - four clip slots, each with a clip id `u16`, a flags word `u16` and a start time `f32`, a value
   of `C` (32 B).
 
 A mob gets an input record only when its client entity definition needs one: it has a `State`
-channel, a `Pure` channel that reads a `tick` or `tick_pt` query or a script variable, a
+channel, a `Pure` channel that reads a `tick` or `tick_pt` query or a script variable, a weight
+that is not constant, a
 `start_delay` or `loop_delay`, a CPU `anim_time_update`, or an animation controller.
 The pig needs none of these. Its channels read only the tick record, the state record and the
 clock.
