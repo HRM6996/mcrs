@@ -1,6 +1,7 @@
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::schedule::common_conditions::resource_exists_and_changed;
+use bevy_ecs::schedule::common_conditions::{resource_exists, resource_exists_and_changed};
+use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_engine_damage::{DamagePlugin, DamageSet};
 use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -22,7 +23,9 @@ impl Plugin for DrowningPlugin {
                 bake_drowning_types
                     .run_if(resource_exists_and_changed::<CurrentRegistries>)
                     .in_set(TickSet::DomainInput),
-                tick_player_air.in_set(DamageSet::PlayerCollect),
+                tick_player_air
+                    .run_if(resource_exists::<Blocks>)
+                    .in_set(DamageSet::PlayerCollect),
             ),
         );
     }

@@ -1,5 +1,6 @@
 use crate::definition::{BlockDefinitions, FluidState};
 use glam::{DVec3, IVec3};
+use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_core::Direction;
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -19,12 +20,15 @@ pub fn fluid_height(defs: &BlockDefinitions, fluid: FluidState, above: BlockStat
     }
 }
 
-pub fn in_water(
+pub fn camera_in_water(
     defs: &BlockDefinitions,
-    point: DVec3,
+    camera: DVec3,
     read: impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> bool {
-    water_surface(defs, BlockPos::from(point), &read).is_some_and(|surface| point.y < surface)
+    let cell = BlockPos::from(camera);
+    read(cell)
+        .and_then(|state| water_surface(defs, cell, state, &read))
+        .is_some_and(|surface| camera.y < surface)
 }
 
 pub fn body_in_water(
@@ -38,7 +42,11 @@ pub fn body_in_water(
     (first.y..=last.y)
         .flat_map(|y| (first.z..=last.z).map(move |z| (y, z)))
         .flat_map(|(y, z)| (first.x..=last.x).map(move |x| BlockPos::new(x, y, z)))
-        .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| surface >= min.y))
+        .any(|cell| {
+            read(cell)
+                .and_then(|state| water_surface(defs, cell, state, &read))
+                .is_some_and(|surface| surface >= min.y)
+        })
 }
 
 pub fn eyes_in_water(
@@ -46,19 +54,43 @@ pub fn eyes_in_water(
     eye: DVec3,
     read: impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> bool {
+    let at_eye = read(BlockPos::from(eye)).unwrap_or(BlockStateId::AIR);
+    water_covers(defs, eye, at_eye, &read)
+}
+
+pub fn eyes_submerged(
+    defs: &BlockDefinitions,
+    eye: DVec3,
+    read: impl Fn(BlockPos) -> Option<BlockStateId>,
+) -> Option<bool> {
+    let at_eye = read(BlockPos::from(eye))?;
+    let in_bubble_column = defs.block_index(at_eye) == Some(Block::BubbleColumn.id());
+    Some(!in_bubble_column && water_covers(defs, eye, at_eye, &read))
+}
+
+fn water_covers(
+    defs: &BlockDefinitions,
+    eye: DVec3,
+    at_eye: BlockStateId,
+    read: &impl Fn(BlockPos) -> Option<BlockStateId>,
+) -> bool {
     let cell = BlockPos::from(eye);
-    [cell, cell - IVec3::Y]
-        .into_iter()
-        .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| eye.y <= surface))
+    let below = cell - IVec3::Y;
+    let covers = |cell, state| {
+        water_surface(defs, cell, state, read).is_some_and(|surface| eye.y <= surface)
+    };
+    covers(cell, at_eye)
+        || (eye.y <= f64::from(cell.y) && read(below).is_some_and(|state| covers(below, state)))
 }
 
 fn water_surface(
     defs: &BlockDefinitions,
     cell: BlockPos,
+    state: BlockStateId,
     read: &impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> Option<f64> {
     let water = defs
-        .state(read(cell)?)
+        .state(state)
         .fluid
         .filter(|held| held.fluid == Fluid::Water.id())?;
     let above = read(cell + IVec3::Y).unwrap_or(BlockStateId::AIR);

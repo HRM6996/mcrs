@@ -1,7 +1,7 @@
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_block::in_water;
+use mcrs_minecraft_block::eyes_in_water;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
 use mcrs_minecraft_client_session::{LocalPlayer, LocalPlayerSpawned};
@@ -79,7 +79,7 @@ pub(crate) fn tick_underwater_vision(
 ) {
     let (physics, motion, game_mode, mut ticks, mut eye_in_water) = player.into_inner();
     let eye = physics.translation + DVec3::Y * f64::from(eye_height(motion));
-    let now = EyeInWater(in_water(&blocks, eye, |pos| store.block(pos).ok()));
+    let now = EyeInWater(eyes_in_water(&blocks, eye, |pos| store.block(pos).ok()));
     eye_in_water.set_if_neq(now);
     let next = next_vision_ticks(ticks.0, now, watcher_of(game_mode));
     ticks.set_if_neq(UnderwaterVisionTicks(next));

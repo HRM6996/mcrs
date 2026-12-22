@@ -123,12 +123,6 @@ impl ImmunityTable {
 
     fn baked(registries: Option<&CurrentRegistries>) -> Self {
         let mut rows = vec![DamageTags::empty(); EntityType::ALL.len()];
-        let fall_immune = registries.and_then(|registries| {
-            let tags = registries.tags::<EntityType>()?;
-            let tag = tags.id(entity_type_tag_keys::FALL_DAMAGE_IMMUNE)?;
-            let entries = registries.entries::<EntityType>()?;
-            Some((tags, tag, entries))
-        });
         for &entity_type in EntityType::ALL {
             let Some(row) = rows.get_mut(entity_type.id().number() as usize) else {
                 continue;
@@ -136,12 +130,12 @@ impl ImmunityTable {
             if EntityTypeData::of(entity_type).is_some_and(|kind| kind.fire_immune) {
                 *row = row.union(DamageTags::IS_FIRE);
             }
-            let fall = fall_immune.as_ref().is_some_and(|(tags, tag, entries)| {
-                entries
-                    .by_name(entity_type.location())
-                    .is_some_and(|id| tags.contains(*tag, id))
-            });
-            if fall {
+            if registries.is_some_and(|registries| {
+                registries.is_tagged(
+                    entity_type.location(),
+                    entity_type_tag_keys::FALL_DAMAGE_IMMUNE,
+                )
+            }) {
                 *row = row.union(DamageTags::IS_FALL);
             }
         }

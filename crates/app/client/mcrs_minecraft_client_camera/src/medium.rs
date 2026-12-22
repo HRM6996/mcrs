@@ -1,7 +1,7 @@
 use crate::camera_distance::{NEAR_PLANE, near_plane_half_height};
 use bevy::math::{DVec3, IVec3};
 use mcrs_minecraft_block::definition::BlockDefinitions;
-use mcrs_minecraft_block::{fluid_height, in_water};
+use mcrs_minecraft_block::{camera_in_water, fluid_height};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_fog::CameraMedium;
@@ -22,7 +22,7 @@ pub(crate) fn detect_medium(
     frame: NearPlaneFrame,
     read: impl Fn(BlockPos) -> BlockStateId,
 ) -> CameraMedium {
-    if in_water(blocks, frame.position, |pos| Some(read(pos))) {
+    if camera_in_water(blocks, frame.position, |pos| Some(read(pos))) {
         return CameraMedium::Water;
     }
     let h = f64::from(near_plane_half_height(f32::from(frame.option_fov_degrees)));

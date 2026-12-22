@@ -16,14 +16,14 @@ use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
 use mcrs_minecraft_engine_player_state::PlayerSprinting;
 use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_registries::{WorldClockPlugin, install_item_table};
-use mcrs_minecraft_engine_tick::{BirthClock, PaceEdit, TickPace};
+use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_attribute::InstanceEdit;
 use mcrs_minecraft_environment::AdvanceTime;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_network::Instant;
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Bounded, Decode, Packet, VarInt};
+use mcrs_minecraft_protocol::{Bounded, Decode, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundDamageEvent, ClientboundSetEntityMotion,
 };
@@ -42,7 +42,7 @@ use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, HealthView, PlayServer, replicated, sent_to};
+use crate::host_app::{self, HealthView, PlayServer, decoded, own_bodies, sent_to};
 use crate::mob::mob_replication::mob_entities;
 use crate::mob::pig_watch::{PigWatch, add_pig_watch};
 
@@ -241,14 +241,6 @@ impl Arena {
 struct Attack {
     seen: Vec<PacketPayload>,
     after_hit: Option<HealthView>,
-}
-
-fn decoded<P: Packet + for<'a> Decode<'a>>(packets: &[PacketPayload]) -> Vec<P> {
-    replicated(packets)
-        .into_iter()
-        .filter(|(id, _)| *id == P::ID)
-        .map(|(_, bytes)| P::decode(&mut bytes.as_slice()).unwrap())
-        .collect()
 }
 
 fn assert_pushed_away(
@@ -487,11 +479,7 @@ fn goal_pnc_001_a_hit_before_the_tick_records_the_game_time_of_the_last_tick() {
         let (pig, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
         arena.server.app.insert_resource(GameTime(GAME_TIME));
         if frozen {
-            let mut pace = TickPace::new(20);
-            pace.edit(PaceEdit::Freeze);
-            pace.begin_tick();
-            arena.server.app.insert_resource(pace.state());
-            arena.server.app.insert_resource(pace);
+            arena.server.freeze();
         }
         let _ = arena.server.ticks_all(2);
         match writer {
@@ -561,18 +549,9 @@ fn the_server_accepts_or_refuses_an_attack() {
             assert_pushed_away(&mut arena, case.name, id, near, summoned, &to_bob);
         }
         if let Target::Bob { pvp: true, gait } = case.target {
-            let pushed = to_bob
-                .iter()
-                .filter_map(|payload| match payload {
-                    PacketPayload::OwnEntityState(bytes) => {
-                        let mut bytes = bytes.as_ref();
-                        let id = VarInt::decode(&mut bytes).unwrap().0;
-                        (id == ClientboundSetEntityMotion::ID)
-                            .then(|| ClientboundSetEntityMotion::decode(&mut bytes).unwrap())
-                    }
-                    _ => None,
-                })
+            let pushed = own_bodies::<ClientboundSetEntityMotion>(&to_bob)
                 .next()
+                .map(|mut body| ClientboundSetEntityMotion::decode(&mut body).unwrap())
                 .expect("bob receives his knockback")
                 .velocity
                 .0
@@ -733,11 +712,7 @@ fn a_knockback_in_a_frozen_tick_moves_the_velocity_and_reaches_the_viewers() {
     arena.set_mode(arena.alice_player, GameMode::Survival);
     let near = DVec3::new(6.5, 64.0, 10.5);
     let (pig, id) = arena.summon_pig(near, Summoned::Ai);
-    let mut pace = TickPace::new(20);
-    pace.edit(PaceEdit::Freeze);
-    pace.begin_tick();
-    arena.server.app.insert_resource(pace.state());
-    arena.server.app.insert_resource(pace);
+    arena.server.freeze();
     let _ = arena.server.ticks_all(2);
     let body = |arena: &mut Arena| *arena.server.world().get::<Body>(pig).unwrap().state();
     let before = body(&mut arena);
@@ -796,11 +771,7 @@ fn a_pig_with_a_full_knockback_resistance_from_an_edit_keeps_its_velocity() {
         Attribute::KnockbackResistance,
         InstanceEdit::SetBase(1.0),
     ));
-    let mut pace = TickPace::new(20);
-    pace.edit(PaceEdit::Freeze);
-    pace.begin_tick();
-    arena.server.app.insert_resource(pace.state());
-    arena.server.app.insert_resource(pace);
+    arena.server.freeze();
     let _ = arena.server.ticks_all(2);
     let body = |arena: &mut Arena| *arena.server.world().get::<Body>(pig).unwrap().state();
     let before = body(&mut arena);
@@ -902,20 +873,13 @@ fn the_saved_motion_of_a_player_does_not_change_the_knockback() {
     );
     let packets = arena.server.ticks_all(2);
     let bob_packets = host_app::sent_to(arena.server.session_of(arena.bob).unwrap(), packets);
-    let sent_velocity = bob_packets
-        .iter()
-        .find_map(|packet| {
-            let PacketPayload::OwnEntityState(bytes) = packet else {
-                return None;
-            };
-            let mut rest: &[u8] = bytes;
-            let id = VarInt::decode(&mut rest).ok()?;
-            if id.0 != ClientboundSetEntityMotion::ID {
-                return None;
-            }
-            ClientboundSetEntityMotion::decode(&mut rest)
-                .ok()
-                .map(|motion| motion.velocity.0)
+    let sent_velocity = own_bodies::<ClientboundSetEntityMotion>(&bob_packets)
+        .next()
+        .map(|mut body| {
+            ClientboundSetEntityMotion::decode(&mut body)
+                .unwrap()
+                .velocity
+                .0
         })
         .expect("bob must receive knockback velocity");
     let expected = DVec3::new(-DEFAULT_KNOCKBACK, 0.4, 0.0);

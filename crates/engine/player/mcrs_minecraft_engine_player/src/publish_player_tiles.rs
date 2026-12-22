@@ -71,9 +71,8 @@ pub fn publish_player_tiles(
                 &mcrs_minecraft_pose::Pose,
                 &ShiftKey,
                 &PlayerSprinting,
-                Option<&Health>,
+                Option<(&Health, &Air)>,
                 Option<&Dying>,
-                Option<&Air>,
             ),
             Has<HiddenPlayer>,
         ),
@@ -91,7 +90,7 @@ pub fn publish_player_tiles(
         game_mode,
         announce,
         attributes,
-        (&body_pose, &shift, &sprinting, health, dying, air),
+        (&body_pose, &shift, &sprinting, vitals, dying),
         hidden,
     ) in &mut players
     {
@@ -119,7 +118,7 @@ pub fn publish_player_tiles(
                         pose: pose(&transform),
                         game_mode,
                         attributes: attributes.map(stored_attributes).unwrap_or_default(),
-                        entries: pose_entries(body_pose, shift, sprinting, health, dying, air),
+                        entries: pose_entries(body_pose, shift, sprinting, vitals, dying),
                     })
                     .into(),
                 ),

@@ -95,7 +95,7 @@ impl TagTable {
             .unwrap_or_default()
     }
 
-    fn contains(&self, number: usize, id: usize) -> bool {
+    pub(crate) fn contains(&self, number: usize, id: usize) -> bool {
         self.tag(number).is_some_and(|tag| tag.row.contains(id))
     }
 }

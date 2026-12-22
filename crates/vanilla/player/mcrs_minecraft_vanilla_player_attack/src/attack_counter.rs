@@ -14,8 +14,8 @@ use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_game_mode::PlayerGameMode;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPunch;
 
-use crate::birth_tick::birth_tick;
 use crate::ignores_attacks::ignores_attacks;
+use mcrs_minecraft_engine_tick::birth_tick;
 
 pub(crate) fn start_counting(
     added: On<Add<AttackCounter>>,

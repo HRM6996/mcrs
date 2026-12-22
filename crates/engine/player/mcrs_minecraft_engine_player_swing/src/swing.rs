@@ -10,7 +10,7 @@ use bevy_ecs::system::{Query, Res, ResMut};
 use mcrs_minecraft_damage::DyingState;
 use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
+use mcrs_minecraft_engine_tick::{BirthClock, TickSet, birth_tick};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_protocol_field::Hand;
@@ -144,7 +144,7 @@ fn apply_player_swings(
     )>,
     mut pending: Option<ResMut<PendingPlayerSwings>>,
 ) {
-    let now = clock.map_or(0, |clock| clock.0);
+    let now = birth_tick(clock.as_deref());
     for &request in requests.read() {
         let Ok((mode, effects, dying, mut swing)) = players.get_mut(request.player) else {
             continue;

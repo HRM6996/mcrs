@@ -214,6 +214,7 @@ not have it, so an app counts each tick one time. On the client, the own player 
   3. `DamageSet::PlayerCount`: `count_player_timers` decreases the `hurt_time` and advances the
      `death_time`.
   4. `DamageSet::Report`: the readers of `Damaged` and `Died` see the hits of both runs.
+     `PlayerDeathSet::Describe` follows this set. A reader never names one run of the hits.
 - `DamageSet::Requests` follows `DamageSet::Report`. There `apply_health_requests` applies the
   reset of a respawn.
 

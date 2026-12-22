@@ -27,7 +27,7 @@ use mcrs_minecraft_protocol_field::LpVec3;
 use mcrs_minecraft_replication::MobSignal;
 
 use crate::attack_knockback::{AttackHit, AttackKnockbacks};
-use crate::birth_tick::birth_tick;
+use mcrs_minecraft_engine_tick::birth_tick;
 
 const MAX_EXHAUSTION: f32 = 40.0;
 

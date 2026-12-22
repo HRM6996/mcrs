@@ -25,7 +25,6 @@ use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_entity_key::WriterKey;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode};
-use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 
 use crate::Damaged;
 use crate::Died;
@@ -61,20 +60,6 @@ pub struct Defences<'w, 's> {
     >,
 }
 
-const PLAYER_DAMAGE_RULES: [(GameRule, DamageTags); 4] = [
-    (GameRule::FallDamage, DamageTags::IS_FALL),
-    (GameRule::FireDamage, DamageTags::IS_FIRE),
-    (GameRule::DrowningDamage, DamageTags::IS_DROWNING),
-    (GameRule::FreezeDamage, DamageTags::IS_FREEZING),
-];
-
-fn disabled_damage(rules: &GameRules) -> DamageTags {
-    PLAYER_DAMAGE_RULES
-        .into_iter()
-        .filter(|(rule, _)| !rules.is_on(*rule))
-        .fold(DamageTags::empty(), |tags, (_, tag)| tags.union(tag))
-}
-
 impl Defences<'_, '_> {
     #[must_use]
     pub fn of(&self, target: Entity) -> TargetDefences<'_> {
@@ -91,7 +76,7 @@ impl Defences<'_, '_> {
         if entity_type == Some(&EntityType::Player)
             && let Some(rules) = &self.rules
         {
-            immune = immune.union(disabled_damage(rules));
+            immune = immune.union(DamageTags::switched_off(|rule| rules.is_on(rule)));
         }
         let mut gate = HitGate::new(immune);
         gate.ability_invulnerable = mode.is_some_and(|mode| Abilities::new(mode.0).invulnerable);

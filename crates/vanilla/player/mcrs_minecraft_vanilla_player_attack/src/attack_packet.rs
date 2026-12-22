@@ -38,12 +38,12 @@ use mcrs_minecraft_text::Text;
 
 use crate::attack_knockback::{AttackHit, AttackKnockback, AttackKnockbacks};
 use crate::attack_target::{Target, TargetClass, Targets};
-use crate::birth_tick::birth_tick;
 use crate::held_kind::{HeldStack, is_sword};
 use crate::ignores_attacks::ignores_attacks;
 use crate::surroundings::Surroundings;
 use crate::sweep::{Sweep, slow_enough, sweep_amount};
 use crate::{attack_amount, in_attack_reach};
+use mcrs_minecraft_engine_tick::birth_tick;
 
 const FULL_STRENGTH: f32 = 0.9;
 const HALF_TICK: f32 = 0.5;

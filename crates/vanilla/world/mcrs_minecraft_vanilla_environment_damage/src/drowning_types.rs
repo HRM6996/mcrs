@@ -19,15 +19,7 @@ pub(crate) fn bake_drowning_types(
 ) {
     types.set_if_neq(DrowningTypes {
         damage_type: damage_type_id(&registries, DROWN),
-        player_breathes_water: player_breathes_water(&registries).unwrap_or(false),
+        player_breathes_water: registries
+            .is_tagged(EntityType::Player.location(), CAN_BREATHE_UNDER_WATER),
     });
-}
-
-fn player_breathes_water(registries: &CurrentRegistries) -> Option<bool> {
-    let tags = registries.tags::<EntityType>()?;
-    let tag = tags.id(CAN_BREATHE_UNDER_WATER)?;
-    let player = registries
-        .entries::<EntityType>()?
-        .by_name(EntityType::Player.location())?;
-    Some(tags.contains(tag, player))
 }

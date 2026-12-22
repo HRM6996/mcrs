@@ -1,5 +1,14 @@
 use alloc::vec::Vec;
 
+use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
+
+const SWITCHES: [(GameRule, DamageTags); 4] = [
+    (GameRule::FallDamage, DamageTags::IS_FALL),
+    (GameRule::FireDamage, DamageTags::IS_FIRE),
+    (GameRule::DrowningDamage, DamageTags::IS_DROWNING),
+    (GameRule::FreezeDamage, DamageTags::IS_FREEZING),
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DamageTags(u16);
 
@@ -33,6 +42,14 @@ impl DamageTags {
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+
+    #[must_use]
+    pub fn switched_off(is_on: impl Fn(GameRule) -> bool) -> Self {
+        SWITCHES
+            .into_iter()
+            .filter(|&(rule, _)| !is_on(rule))
+            .fold(Self::empty(), |tags, (_, tag)| tags.union(tag))
     }
 }
 

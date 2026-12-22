@@ -43,6 +43,7 @@ use mcrs_minecraft_engine_server::take_dim_outputs;
 use mcrs_minecraft_engine_session::{
     Owner, Place, PlayerSession, PlayerSessionCounter, Session, SessionAnchors, SessionPlacement,
 };
+use mcrs_minecraft_engine_tick::{PaceEdit, TickPace};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_light_engine::block_light::{BlockLightRegistry, block_light_registry};
 use mcrs_minecraft_network::Instant;
@@ -227,6 +228,14 @@ pub struct PlayServer {
 }
 
 impl PlayServer {
+    pub fn freeze(&mut self) {
+        let mut pace = TickPace::new(20);
+        pace.edit(PaceEdit::Freeze);
+        pace.begin_tick();
+        self.app.insert_resource(pace.state());
+        self.app.insert_resource(pace);
+    }
+
     pub fn start(app: App, ops: &[(Uuid, u8)], default_level: u8) -> Self {
         let overworld = [("minecraft:overworld", "minecraft:overworld")];
         Self::start_in(app, &overworld, ops, default_level)
@@ -544,6 +553,27 @@ pub fn replicated(packets: &[PacketPayload]) -> Vec<(i32, Vec<u8>)> {
         }
     }
     out
+}
+
+pub fn decoded<P: Packet + for<'a> Decode<'a>>(packets: &[PacketPayload]) -> Vec<P> {
+    replicated(packets)
+        .into_iter()
+        .filter(|(id, _)| *id == P::ID)
+        .map(|(_, bytes)| P::decode(&mut bytes.as_slice()).unwrap())
+        .collect()
+}
+
+pub fn own_body<P: Packet>(packet: &PacketPayload) -> Option<&[u8]> {
+    let PacketPayload::OwnEntityState(bytes) = packet else {
+        return None;
+    };
+    let mut rest: &[u8] = bytes;
+    let id = VarInt::decode(&mut rest).unwrap();
+    (id.0 == P::ID).then_some(rest)
+}
+
+pub fn own_bodies<P: Packet>(packets: &[PacketPayload]) -> impl Iterator<Item = &[u8]> {
+    packets.iter().filter_map(own_body::<P>)
 }
 
 pub fn sent_to(session: PlayerSession, packets: Vec<OutboundPlayerPacket>) -> Vec<PacketPayload> {

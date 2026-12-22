@@ -1,4 +1,5 @@
 use mcrs_minecraft_entity_key::KeyedStream;
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 
 const MAX_AIR: i16 = 300;
 const REFILL_STEP: i16 = 4;
@@ -21,6 +22,25 @@ pub enum Breath {
 pub enum AirStep {
     Breathes,
     Drowns,
+}
+
+impl Breath {
+    #[must_use]
+    pub fn under_water(
+        has_effect: impl Fn(MobEffect) -> bool,
+        cannot_drown: bool,
+        oxygen_bonus: f64,
+    ) -> Self {
+        if has_effect(MobEffect::WaterBreathing) || has_effect(MobEffect::ConduitPower) {
+            Self::Refill
+        } else if has_effect(MobEffect::BreathOfTheNautilus) {
+            Self::Hold
+        } else if cannot_drown {
+            Self::Refill
+        } else {
+            Self::Drain { oxygen_bonus }
+        }
+    }
 }
 
 impl Default for Air {

@@ -12,12 +12,11 @@ use mcrs_minecraft_engine_host::BirthClockPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
 use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_section::WorldViewMut;
-use mcrs_minecraft_engine_tick::{PaceEdit, TickPace};
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
+use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundDamageEvent, ClientboundEntityEvent, ClientboundHurtAnimation,
     ClientboundSetEntityData,
@@ -34,7 +33,7 @@ use mcrs_minecraft_volume::BlockVolumeMut;
 use mcrs_voxel::BlockPos;
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, PlayServer};
+use crate::host_app::{self, PlayServer, decoded, own_bodies};
 
 const FEET: DVec3 = DVec3::new(4.5, 64.0, 4.5);
 
@@ -117,18 +116,9 @@ impl Arena {
 }
 
 fn air_updates(packets: &[PacketPayload]) -> Vec<i32> {
-    packets
-        .iter()
-        .filter_map(|packet| {
-            let PacketPayload::OwnEntityState(bytes) = packet else {
-                return None;
-            };
-            let mut rest: &[u8] = bytes;
-            let id = VarInt::decode(&mut rest).ok()?;
-            if id.0 != ClientboundSetEntityData::ID {
-                return None;
-            }
-            let data = ClientboundSetEntityData::decode(&mut rest).ok()?;
+    own_bodies::<ClientboundSetEntityData>(packets)
+        .filter_map(|mut body| {
+            let data = ClientboundSetEntityData::decode(&mut body).unwrap();
             data.metadata.0.iter().find_map(|entry| {
                 (entry.index == AIR_SUPPLY).then_some(match entry.value {
                     MetaDataValue::VarInt(value) => value.0,
@@ -150,22 +140,17 @@ fn health_updates(packets: &[PacketPayload]) -> Vec<f32> {
 }
 
 fn has_drown_event(packets: &[PacketPayload], entity_id: i32) -> bool {
-    host_app::replicated(packets).into_iter().any(|(id, body)| {
-        let mut rest: &[u8] = &body;
-        id == ClientboundEntityEvent::ID
-            && ClientboundEntityEvent::decode(&mut rest).is_ok_and(|event| {
-                event.entity_id == entity_id && event.entity_status == ClientboundEntityEvent::DROWN
-            })
-    })
+    decoded::<ClientboundEntityEvent>(packets)
+        .iter()
+        .any(|event| {
+            event.entity_id == entity_id && event.entity_status == ClientboundEntityEvent::DROWN
+        })
 }
 
 fn has_damage_event(packets: &[PacketPayload], entity_id: i32) -> bool {
-    host_app::replicated(packets).into_iter().any(|(id, body)| {
-        let mut rest: &[u8] = &body;
-        id == ClientboundDamageEvent::ID
-            && ClientboundDamageEvent::decode(&mut rest)
-                .is_ok_and(|event| event.entity_id.0 == entity_id)
-    })
+    decoded::<ClientboundDamageEvent>(packets)
+        .iter()
+        .any(|event| event.entity_id.0 == entity_id)
 }
 
 #[test]
@@ -282,11 +267,7 @@ fn a_frozen_game_still_drains_player_air() {
     let _ = arena.tick_packets(5);
     assert_eq!(arena.air(), 295);
 
-    let mut pace = TickPace::new(20);
-    pace.edit(PaceEdit::Freeze);
-    pace.begin_tick();
-    arena.server.app.insert_resource(pace.state());
-    arena.server.app.insert_resource(pace);
+    arena.server.freeze();
     let _ = arena.tick_packets(10);
     assert_eq!(arena.air(), 285);
 }

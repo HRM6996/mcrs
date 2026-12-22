@@ -6,21 +6,7 @@ use mcrs_minecraft_resource::TagKey;
 
 #[must_use]
 pub fn immune(registries: &Registries, entity_type: EntityType, kind: MobEffect) -> bool {
-    let Some(tag) = immunity_tag(kind) else {
-        return false;
-    };
-    let Some(tags) = registries.tags::<EntityType>() else {
-        return false;
-    };
-    let Some(tag) = tags.id(tag) else {
-        return false;
-    };
-    let Some(entries) = registries.entries::<EntityType>() else {
-        return false;
-    };
-    entries
-        .by_name(entity_type.location())
-        .is_some_and(|id| tags.contains(tag, id))
+    immunity_tag(kind).is_some_and(|tag| registries.is_tagged(entity_type.location(), tag))
 }
 
 fn immunity_tag(kind: MobEffect) -> Option<TagKey<'static, EntityType>> {

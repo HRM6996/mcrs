@@ -16,7 +16,7 @@ use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
 
-use crate::birth_tick::birth_tick;
+use mcrs_minecraft_engine_tick::birth_tick;
 
 #[derive(QueryData)]
 pub(crate) struct HeldStack {

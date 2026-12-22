@@ -36,9 +36,8 @@ pub(crate) fn publish_pose(
             &Pose,
             &ShiftKey,
             &PlayerSprinting,
-            Option<&Health>,
+            Option<(&Health, &Air)>,
             Option<&Dying>,
-            Option<&Air>,
             &mut OwnPoseEntries,
             Option<&Replicated>,
         ),
@@ -47,10 +46,10 @@ pub(crate) fn publish_pose(
     mut writer: MessageWriter<OutboundPlayerPacket>,
     mut events: Option<ResMut<TileEvents>>,
 ) {
-    for (&Owner(session), &pose, &shift, &sprinting, health, dying, air, mut own, replicated) in
+    for (&Owner(session), &pose, &shift, &sprinting, vitals, dying, mut own, replicated) in
         &mut players
     {
-        let entries = pose_entries(pose, shift, sprinting, health, dying, air);
+        let entries = pose_entries(pose, shift, sprinting, vitals, dying);
         let changed = entries.changed_from(&own.0);
         if changed.is_empty() {
             continue;
@@ -76,9 +75,8 @@ pub(crate) fn pose_entries(
     pose: Pose,
     shift: ShiftKey,
     sprinting: PlayerSprinting,
-    health: Option<&Health>,
+    vitals: Option<(&Health, &Air)>,
     dying: Option<&Dying>,
-    air: Option<&Air>,
 ) -> PlayerEntries {
     let mut entries = PlayerEntries {
         pose,
@@ -90,10 +88,8 @@ pub(crate) fn pose_entries(
     if sprinting.is_sprinting() {
         entries.shared_flags |= SHARED_FLAG_SPRINT;
     }
-    if let Some(air) = air {
+    if let Some((health, air)) = vitals {
         entries.air_supply = air.ticks();
-    }
-    if let Some(health) = health {
         entries.health = health.state().health;
         if dying.is_some_and(Dying::died) {
             entries.pose = Pose::Dying;

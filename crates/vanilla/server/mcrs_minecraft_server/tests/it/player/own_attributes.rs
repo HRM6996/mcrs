@@ -35,7 +35,7 @@ use mcrs_minecraft_server::{
     VanillaCreativeRangePlugin, VanillaEntityAttributesPlugin, VanillaSprintAttributePlugin,
 };
 
-use crate::host_app::{self, Arrival, PlayServer, label_of, replicated, sent_to};
+use crate::host_app::{self, Arrival, PlayServer, label_of, own_body, replicated, sent_to};
 use crate::world::world_server::OVERWORLD;
 
 #[derive(Debug, PartialEq)]
@@ -52,12 +52,7 @@ struct OwnUpdate {
 }
 
 fn own_update(packet: &PacketPayload) -> Option<OwnUpdate> {
-    let PacketPayload::OwnEntityState(bytes) = packet else {
-        return None;
-    };
-    let mut rest: &[u8] = bytes;
-    let id = VarInt::decode(&mut rest).unwrap();
-    (id.0 == ClientboundUpdateAttributes::ID).then(|| decode_update(rest))
+    own_body::<ClientboundUpdateAttributes>(packet).map(decode_update)
 }
 
 fn decode_update(mut rest: &[u8]) -> OwnUpdate {

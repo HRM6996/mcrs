@@ -6162,6 +6162,8 @@ dependencies = [
  "mcrs_minecraft_attribute_key",
  "mcrs_minecraft_entity_attribute",
  "mcrs_minecraft_entity_key",
+ "mcrs_minecraft_game_rule_key",
+ "mcrs_minecraft_mob_effect_key",
  "mcrs_minecraft_trig",
 ]
 
@@ -6623,7 +6625,6 @@ dependencies = [
  "mcrs_minecraft_entity_tick",
  "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_game_mode",
- "mcrs_minecraft_game_rule_key",
  "mcrs_minecraft_motion_state",
  "mcrs_minecraft_registries",
  "mcrs_minecraft_registry_fixtures",
@@ -12049,7 +12050,6 @@ dependencies = [
  "bevy_ecs",
  "mcrs_minecraft_attribute_key",
  "mcrs_minecraft_block",
- "mcrs_minecraft_block_key",
  "mcrs_minecraft_damage",
  "mcrs_minecraft_engine_block",
  "mcrs_minecraft_engine_damage",
@@ -12065,7 +12065,6 @@ dependencies = [
  "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_mob_effect",
- "mcrs_minecraft_mob_effect_key",
  "mcrs_minecraft_registries",
  "mcrs_minecraft_replication",
  "mcrs_minecraft_volume",

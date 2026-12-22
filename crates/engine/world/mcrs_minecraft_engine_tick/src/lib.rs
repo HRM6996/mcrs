@@ -14,6 +14,7 @@ mod tick_state;
 mod tick_timing;
 
 pub use birth_clock::BirthClock;
+pub use birth_clock::birth_tick;
 pub use command_settle::CommandSettle;
 pub use command_settle::SettleSet;
 pub use game_pause::GamePause;
