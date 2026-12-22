@@ -54,7 +54,7 @@ impl Arena {
             VanillaEntityAttributesPlugin,
             VanillaDeathMessagesPlugin,
             VanillaEnvironmentDamagePlugin,
-            VanillaRespawnPlugin,
+            VanillaRespawnPlugin::default(),
         ));
         let mut server = PlayServer::start_in(
             app,
@@ -295,7 +295,7 @@ fn a_frozen_game_still_drains_player_air() {
 fn oxygen_bonus_reduces_air_drain_probability_and_keeps_refill() {
     let mut arena = Arena::start();
     let entity_id = player_network_id(arena.session);
-    arena.server.world().write_message(AttributeEdit::instance(
+    arena.server.world().trigger(AttributeEdit::instance(
         arena.player,
         Attribute::OxygenBonus,
         InstanceEdit::Put(InstanceModifier::new(
