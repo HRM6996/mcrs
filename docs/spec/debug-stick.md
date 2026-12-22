@@ -317,7 +317,7 @@ The entries of this part are not deviations. The rule states the behaviour that 
 
 | Rule | Defect of mcrs | Removal |
 |------|----------------|---------|
-| DBG-USE-006 | The stick reads the clicked block at the handling, not at its turn. It reads the direct writes of the breaks and of the earlier stick requests of the tick. It does not read their cascades or the placements of the tick. When a cascade removes the clicked block, the later write of the stick puts the block back. | The stick reads and writes the block at its turn. |
+| DBG-USE-006 | The stick reads the clicked block at the handling, not at its turn. It reads the direct writes of the breaks and of the earlier stick requests of the tick. It does not read their cascades or the placements of the tick. When a cascade or a placement changes the clicked block before the turn, the stick writes nothing, but the user still gets the message and the swing of the click. | The stick reads and writes the block at its turn. |
 | DBG-USE-003 | The stick has no cooldown test. | The server has item cooldowns. |
 | DBG-USE-004 | The clicked block does not act before the stick. A right click on a lever without sneak changes a property. | The server has the use of the clicked block. |
 | DBG-HND-004 | The statistic does not change. | The server has statistics. |

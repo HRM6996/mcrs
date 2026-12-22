@@ -44,7 +44,7 @@ applies them later in the tick. These defects followed:
 ### A placement is a kernel message
 
 The kernel message `Set` carries one `WriteKind`, defined in `mcrs_minecraft_block_behaviour`. The
-kinds are `Set` and `Adapt`. The kernel message `FollowUp` writes no block, so it is no `WriteKind`.
+kinds are `Set`, `Adapt` and `Replace`. The kernel message `FollowUp` writes no block, so it is no `WriteKind`.
 `BlockSetRequest` carries a `RequestKind`: a `WriteKind` or a `FollowUp`. The two share one Bevy
 message, because their order in a tick decides the order of the updates. A placement is the kernel
 message `Place`. It carries the clicked position, a `WriteId`, the cascade limit and an index into
@@ -60,6 +60,11 @@ property from the neighbours. That calculation does not read a listed calculated
 `up` comes from the calculated sides. It reads the listed properties that are not calculated, such as
 `facing` of a gate. The placed state of a placement goes through the same calculation as an `Adapt` with an empty set,
 followed by the support test (CON-RUN-006).
+
+`Replace { expected }` writes only when the position holds the expected state at the turn of the write.
+Else the result is the refusal `StateChanged`. A sender that reads the state at the handling uses it, so
+the write does not put back a block that a cascade removed. The debug stick is the one sender. Its
+message and its swing do not wait for the outcome.
 
 `BlockBehaviour::place` and `BlockBehaviour::adapt_state` are two hooks. The vanilla implementation
 calls one function of the connections for both, so a placement and an `Adapt` with an empty set give
@@ -155,7 +160,8 @@ one `WriteOutcome { id, pos, result }` to `StepOutput::outcomes`, with the targe
 is `Written { state, changed }` or `Refused(reason)`.
 `state` is the state that the world holds after the write, so it differs from the written state when a
 callback replaced it. The reasons are `Unloaded`, `OutsideWorld`, `NotWritable` (the section is
-readable but this shard does not write it), `NotPlaceable`, `Unsupported` and `Obstructed`. The engine sends each outcome as the message
+readable but this shard does not write it), `NotPlaceable`, `Unsupported`, `Obstructed` and
+`StateChanged` (the write is a `Replace`, and the position holds another state). The engine sends each outcome as the message
 `BlockWriteOutcome` of `mcrs_minecraft_engine_block_update`. Each sender takes its ids from the
 resource `WriteIds` of that crate, so an id is unique across the senders of a tick.
 

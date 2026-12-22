@@ -55,12 +55,14 @@ impl BlockSetRequest {
         }
     }
 
-    pub fn set_keeping_shape(
+    pub fn replace_keeping_shape(
         dimension: Entity,
         pos: impl Into<BlockPos>,
+        expected: BlockStateId,
         new_state: BlockStateId,
     ) -> Self {
         Self {
+            kind: RequestKind::Write(WriteKind::Replace { expected }),
             flags: BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE,
             ..Self::set(dimension, pos, new_state)
         }

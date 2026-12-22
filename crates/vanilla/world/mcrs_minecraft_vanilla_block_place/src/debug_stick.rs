@@ -119,9 +119,10 @@ fn use_debug_stick(
     else {
         return;
     };
-    writes.write(BlockSetRequest::set_keeping_shape(
+    writes.write(BlockSetRequest::replace_keeping_shape(
         dimension.0,
         clicked,
+        state,
         new_state,
     ));
     packets.write_batch(overlay(
