@@ -466,8 +466,8 @@ with Escape (MENU-DEV-015). Kind: semantic; deviation for step 5. Confidence: me
      client answers them in the pause (MENU-PAUSE-012, step 3). Thus a pause of each length
      causes no timeout.
   9. Before the server sends `login` to the host, it runs no game tick. In that time, it handles
-     the login and the configuration of the host. It also loads the columns of the spawn
-     placement (`persistence.md`, SAVE-DEV-007). This wait is not a pause, and step 5 does not
+     the login and the configuration of the host. The configuration includes the spawn
+     preparation (`login.md`, LOGIN-JOIN-002). This wait is not a pause, and step 5 does not
      apply to it. A screen that pauses in this time, for example a dialog of the configuration
      phase, starts no pause and no save.
   10. From the `login` of the host, only the screens of the client pause the server. The level
@@ -478,8 +478,7 @@ with Escape (MENU-DEV-015). Kind: semantic; deviation for step 5. Confidence: me
   is the game time of the pause.
 
 Provenance: `source_suggested`; `design` for step 8, because the reference sends no
-`keep_alive` to the host, and for the column load of step 9 (SAVE-DEV-007). Kind: semantic; wire
-for step 7. Confidence: medium.
+`keep_alive` to the host. Kind: semantic; wire for step 7. Confidence: medium.
 
 ### MENU-PAUSE-012: The client in a pause
 

@@ -103,6 +103,10 @@ and with an `expires` time are unresolved (U3).
 **BAN-JOIN-006** (`black_box_confirmed`, semantic). The server checks a player ban before an address
 ban. This rule rests on one observation.
 
+A player can get a ban between its login and its entry to the world. `login.md`, LOGIN-JOIN-006,
+states the second check and its packet. The rules of this section give the reasons for that check
+also.
+
 **BAN-JOIN-007** (`black_box_confirmed`, semantic). An address ban does not stop the STATUS protocol.
 
 ## 3. Expiry

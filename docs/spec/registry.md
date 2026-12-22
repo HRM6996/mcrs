@@ -1038,7 +1038,7 @@ Provenance: `source_suggested`. Confidence: medium. Experiment: on a
   4. One `minecraft:registry_data` (clientbound 7) per synced registry, in the order of REG-NET-004.
   5. `minecraft:update_tags` (clientbound 14).
 
-  Later configuration packets, and finally `minecraft:finish_configuration`, follow. Other packets that do not concern registries can come before step 2, for example the brand and server links. A server can also send a `commands` packet in this state (CMDP-PKT-003 of `commands-packet.md`).
+  Later configuration packets, and finally `minecraft:finish_configuration`, follow. LOGIN-JOIN-001 of `login.md` states all the steps of this state and their order. Other packets that do not concern registries can come before step 2, for example the brand and server links. A server can also send a `commands` packet in this state (CMDP-PKT-003 of `commands-packet.md`).
 - **Ordering constraints:**
   - No registry data is sent before the client answers. The server cannot know which entries to leave out until then.
   - All registry data packets come before the update tags packet. This is the order the game's server sends; the vanilla client itself only collects both until `finish_configuration` (REG-NET-007), so it does not depend on this order.

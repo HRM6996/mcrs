@@ -1855,10 +1855,10 @@ mode of the world then gives these positions:
 - adventure: the height fix of `0 0 0`;
 - spectator: `0.5 0 0.5`.
 
-The join finds the position before the player enters the play phase. The server keeps the
-connection in the configuration phase until the spawn placement ends. The server loads or
-generates the columns that the spawn placement reads (PLD-RSP-007). The first position that the client receives is
-the result. The server sends no other position before it.
+The join finds the position in the configuration phase, before the player enters the play phase.
+`login.md`, LOGIN-JOIN-002, states this spawn preparation. It also states the columns that the
+server loads for each join, with or without `Pos`. The first position that the client receives is
+the position of this paragraph (LOGIN-JOIN-004). The server sends no other position before it.
 
 ### Living entity keys
 
@@ -2014,8 +2014,8 @@ player, and a later save does not overwrite that file. The game writes over an u
 
 Provenance: `source_suggested` for the layout, `design` for the snapshot and the unreadable file.
 `source_suggested_black_box_confirmed` for the position of a player with no player file:
-experiments PLD-E1 to PLD-E5 and PLD-E7 of `player-death.md`, section 13. `source_suggested` for
-the wait in the configuration phase. Kind: file format and semantic. Confidence: high.
+experiments PLD-E1 to PLD-E5 and PLD-E7 of `player-death.md`, section 13. The provenance of the wait
+in the configuration phase is in LOGIN-JOIN-002. Kind: file format and semantic. Confidence: high.
 
 ## SAVE-OWNERSHIP-001: Ownership and eviction
 
@@ -2168,21 +2168,6 @@ and `flock` attempts of E2 ran by hand with a script, and the fixture does not h
   enters near the centre of the border, not near `spawn.pos`.
 - **Bug reference:** `none`.
 - **Test:** a differential test does not compare a join with `spawn.pos` outside the world border.
-
-### SAVE-DEV-007: A join waits for the spawn columns in the play phase
-
-- **Rule:** SAVE-PLAYER-001, paragraph "Default position".
-- **Reference:** the join loads or generates the columns of the spawn placement before the play
-  phase. The tick of the server waits for these columns.
-- **Reason:** the tick of mcrs never waits. The server ends the configuration phase first. The
-  dimension then keeps the join until the columns of the spawn placement are loaded. A dimension
-  with no world generator does not keep the join. It uses the bottom centre of `S`.
-- **Visible to the client:** yes. The client is in the play phase and receives no `login` packet
-  until the spawn placement ends. The first position that it receives is the result. In a
-  dimension with no world generator, a new player enters at the bottom centre of `S`.
-- **Bug reference:** `none`.
-- **Test:** a differential test does not compare the time from the end of the configuration
-  phase to the `login` packet.
 
 ### SAVE-DEV-008: An unchanged column is not written again
 

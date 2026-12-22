@@ -146,6 +146,8 @@ Provenance: `black_box_confirmed`. Kind: semantic. Confidence: high.
   is not an operator.
 - **Behavior:** the server sends `login_disconnect` with the translation key
   `multiplayer.disconnect.not_whitelisted`.
+- **Behavior:** the server does the whitelist check again when the player enters the world.
+  `login.md`, LOGIN-JOIN-006, states this check and its packet.
 
 Provenance: `black_box_confirmed`. Kind: semantic. Confidence: high.
 

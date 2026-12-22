@@ -29,7 +29,7 @@ This document states only what a client, a server or a packet capture can see.
   **threshold**, **compression**, **cipher layer**: as `compression.md`, section
   0.1, defines them.
 - **State**: the packet table that applies to a direction. The states in this
-  document are HANDSHAKE, LOGIN and CONFIGURATION.
+  document are HANDSHAKE, LOGIN, CONFIGURATION and PLAY.
 - **Handshake**: the first serverbound packet of a connection, `intention`, in the
   HANDSHAKE state.
 - **Intent**: the field of `intention` that selects the next state.
@@ -111,6 +111,16 @@ This document states only what a client, a server or a packet capture can see.
   sides of the compression switch point in one direction.
 - **Terminal packet**: a packet after which the receiver decodes no more frames
   in the current state (LOGIN-PKT-005).
+- **Entry**: the step in which a connection goes from CONFIGURATION to PLAY and the player comes
+  into the world (LOGIN-JOIN-004).
+- **Spawn preparation**: the step of CONFIGURATION in which the server finds the position of the
+  player and loads the entry columns (LOGIN-JOIN-002).
+- **Prepared position**, **prepared dimension**, **prepared rotation**: the results of the spawn
+  preparation.
+- **Entry columns**: the columns near the prepared position that LOGIN-JOIN-002 states.
+- **Join distance**: a setting of the server, in columns (LOGIN-JOIN-002).
+- **Column**: as `generation-stages.md`, section 0.1, defines it.
+- **Online player**: as `command-list.md` defines it.
 - **Tick**: one step of the server game loop. A server that is not overloaded runs
   20 ticks in one second.
 
@@ -156,8 +166,11 @@ This document uses the provenance labels of `registry.md`, section 0.3.
 | `LOGIN-OTH` | disconnect, custom queries, cookies, timeouts |
 | `LOGIN-ERR` | errors and edge cases |
 | `LOGIN-SES` | the HTTP calls to the session server, and the account of the client |
+| `LOGIN-JOIN` | the steps of CONFIGURATION and the entry to PLAY |
 | `LOGIN-SES-DEV` | intentional deviations from the rules of the session calls |
 | `LOGIN-HS-DEV` | intentional deviations from the rules of the handshake |
+| `LOGIN-JOIN-DEV` | intentional deviations from the rules of the entry to PLAY |
+| `LOGIN-JOIN-E` | the experiments of section 14 |
 
 ### 0.6 Scope
 
@@ -169,11 +182,15 @@ In scope:
 - the server inputs that change them;
 - the key exchange of both key forms, with the keys, the digests and the failures;
 - the join request and the has-joined request, and the source of the access token;
-- the texts of a close by the server, in each state (LOGIN-OTH-005).
+- the texts of a close by the server, in each state (LOGIN-OTH-005);
+- the order of the steps of CONFIGURATION, the spawn preparation and the entry to PLAY, up to the
+  `login` packet.
 
 Out of scope:
 
-- the STATUS state, and the CONFIGURATION state after its first frame;
+- the STATUS state;
+- the content of the registry packets of CONFIGURATION (`registry.md`, section 8);
+- the fields and the order of the PLAY packets that follow `login`;
 - the way in which an embedder gets or renews an access token, for example the launcher
   sign-in;
 - the other calls to the session server and to the web services of the game, for example the
@@ -1537,7 +1554,238 @@ log, a packet or a disconnect reason can reach other people. Kind: semantic. Con
 
 ---
 
-## 12. Intentional deviations
+## 12. From CONFIGURATION to PLAY
+
+A client that ends LOGIN enters CONFIGURATION. The server finds the position of the player and
+loads the columns near it before the end of CONFIGURATION. The rules of this section state the
+order of the steps, the wait and the entry to PLAY.
+
+### LOGIN-JOIN-001: Steps of CONFIGURATION
+
+- **Observer:** the vanilla client and a packet capture, through the order of the packets.
+- **Behavior:** after LOGIN, the server does the steps of this table in this order. A step starts
+  only after the end of the step before it.
+
+| # | Step | Packets of the server | End of the step |
+|---|------|-----------------------|-----------------|
+| 1 | server data | `custom_payload` on the channel `minecraft:brand`, then `server_links` when the server has links | at once |
+| 2 | registries | the packets of `registry.md`, REG-NET-001. The server waits for `select_known_packs` in this step | after `update_tags` |
+| 3 | code of conduct, only when the server has one | `code_of_conduct` with the text | `accept_code_of_conduct` from the client |
+| 4 | resource pack, only when the server has one | `resource_pack_push` | a final `resource_pack` answer from the client |
+| 5 | spawn preparation | none | LOGIN-JOIN-002 |
+| 6 | entry | `finish_configuration` | `finish_configuration` from the client (LOGIN-JOIN-004) |
+
+- **Behavior:** the results `accepted` and `downloaded` of a `resource_pack` answer are not final.
+  Each other result is final. When the server requires the pack and the client declines it, the
+  server sends `disconnect` with `multiplayer.requiredTexturePrompt.disconnect`.
+- **Behavior:** the server can start the spawn preparation before the end of steps 1 to 4. No
+  observer can see this start, so its time has the kind unspecified. The server sends
+  `finish_configuration` only after the end of all the steps 1 to 5.
+- **Behavior:** the server sends `keep_alive` in each step before step 6 (LOGIN-JOIN-005).
+
+Provenance: `source_suggested_black_box_confirmed` for the order: experiments LOGIN-JOIN-E1 and
+LOGIN-JOIN-E2. `source_suggested` for `server_links` and for the disconnect of step 4. Kind: wire.
+Confidence: high.
+
+### LOGIN-JOIN-002: Spawn preparation
+
+- **Observer:** the player, through the position at the entry and the time before the entry. A
+  console command also sees the columns that are loaded.
+- **Behavior:** the server does the spawn preparation for each join. A player with a saved
+  position also gets it.
+- **Behavior:** the spawn preparation has these steps:
+  1. The server reads the player file. SAVE-PLAYER-001 of `persistence.md`, paragraph "Default
+     position", gives the prepared dimension and the prepared rotation.
+  2. The server finds the prepared position. It is `Pos` of the player file. When `Pos` is
+     absent, it is the result of the spawn placement (`player-death.md`, PLD-RSP-005).
+  3. The server loads the entry columns from the save. It generates each entry column that the
+     save does not hold.
+  4. The spawn preparation ends when each entry column has the status `minecraft:full`
+     (`generation-stages.md`) and has its light.
+- **Behavior:** a saved `Pos` is the prepared position with no change. The server does not test
+  it against the blocks or the world border.
+- **Behavior:** the entry columns are a square of 7 by 7 columns. The column of the prepared
+  position is its centre. The view distance does not change the size.
+- **Extension:** the join distance `N` sets the size of the square. The square has `2N + 1` by
+  `2N + 1` columns. `N` is a whole number from 0 to 32. The default is 3, which gives the square of
+  the game.
+- **Behavior:** the wait has no time limit. The server continues to answer the other connections
+  and to run its ticks during the wait.
+- **Edge cases:** a dimension of an embedder can have no world generator. The server then does not
+  wait for a column that the save does not hold. When `Pos` is absent in such a dimension, the
+  prepared position is the bottom centre of `S` (`persistence.md`, "Default position").
+
+Provenance: `source_suggested_black_box_confirmed` for the saved position, the absent `Pos` and the
+size of the square: experiments LOGIN-JOIN-E1, LOGIN-JOIN-E2 and LOGIN-JOIN-E3. `source_suggested`
+for the light and the time limit. `design` for the edge case. Reason: no later event gives a column
+to a dimension with no world generator, so a wait would not end. Kind: semantic. Confidence: high.
+
+### LOGIN-JOIN-003: Entry columns stay loaded
+
+- **Observer:** a console command that reads a block, and the player, through the ground at the
+  entry.
+- **Behavior:** the server keeps each entry column loaded from step 3 of LOGIN-JOIN-002 until the
+  player is in the world. This includes the wait for `finish_configuration` from the client.
+- **Behavior:** after the entry, the view of the player keeps the columns loaded. No entry column
+  leaves memory between the two.
+- **Behavior:** the spawn preparation does not make a column tick. An entity or a block of an entry
+  column ticks only when another cause makes the column tick, for example another player.
+- **Behavior:** while the spawn placement tests candidates, the server can release the columns of a
+  candidate that it refused.
+- **Behavior:** when the connection closes before the entry, the server no longer keeps the
+  entry columns. The time of this release has the kind unspecified. It is at most 20 ticks after the
+  close.
+
+Provenance: `source_suggested_black_box_confirmed` for the wait and the release: experiments
+LOGIN-JOIN-E2, LOGIN-JOIN-E3, LOGIN-JOIN-E4 and LOGIN-JOIN-E9. `source_suggested` for the ticks of
+a column. Kind: semantic. Confidence: medium.
+
+### LOGIN-JOIN-004: Entry to PLAY
+
+- **Observer:** the vanilla client, through the first packets of PLAY. The client makes its world
+  from `login`, and no packet of PLAY before `login` has a world.
+- **Behavior:** the entry has these steps:
+  1. When all the steps before it have ended, the server sends `finish_configuration`.
+  2. The server sends no other packet until the client answers with `finish_configuration`. This
+     includes `keep_alive`.
+  3. The server does the checks of LOGIN-JOIN-006.
+  4. The server puts the player into the world, at the prepared position, dimension and rotation.
+  5. The server sends `login` as the first PLAY packet. The other packets of a join follow it.
+- **Behavior:** no PLAY packet comes before `login`, with one exception: the `disconnect` packet
+  of LOGIN-JOIN-006 or LOGIN-JOIN-007. A packet for all the players, for example a chat message or
+  a `player_info_update`, does not go to a connection before its `login`.
+- **Behavior:** the first `player_position` after `login` holds the prepared position.
+- **Behavior:** the other data of the player, for example the inventory, is the content of the
+  player file at step 4, not at the spawn preparation. Another connection of the same player can
+  enter and leave between the two. A stale inventory would then double the items. The prepared
+  position, dimension and rotation replace those of the player file.
+- **Behavior:** the player becomes an online player in step 4. Before step 4, the player list, the
+  join message, the player count of the status and the selectors do not include it.
+- **Behavior:** the server does not find the position again in step 4. A change of these values
+  after the spawn preparation has no effect on the prepared position:
+  - the blocks at the position;
+  - `spawn`;
+  - the game rule `respawn_radius`;
+  - the world border.
+- **Behavior:** the time from `finish_configuration` of the client to `login` has the kind
+  unspecified. It is at most 20 ticks.
+- **Edge cases:** when the client does not answer `finish_configuration`, the server closes the
+  connection. It does this 15 seconds or more after its own `finish_configuration`, and at the
+  latest after 30 seconds. A packet of the server before this close has the kind unspecified.
+
+Provenance: `source_suggested_black_box_confirmed` for the order, the prepared position, and the
+close with no answer: experiments LOGIN-JOIN-E1 to LOGIN-JOIN-E4. `source_suggested` for the game
+rule, the world border and the player file at step 4. `design` for the limit of 20 ticks: a longer
+wait would be a second wait that the spawn preparation is there to prevent. Kind: wire for the
+order, semantic for the other lines. Confidence: high.
+
+### LOGIN-JOIN-005: `keep_alive` before the entry
+
+- **Observer:** the vanilla client. It closes a connection that gives no byte for 30 seconds
+  (LOGIN-OTH-004), so a long spawn preparation needs `keep_alive`.
+- **Behavior:** the server starts a timer when the connection enters CONFIGURATION. Each time
+  the timer gets to 15 seconds, the server does one of these actions and starts the timer again:
+  - when the client answered the last `keep_alive`, or when there was none, it sends `keep_alive`
+    with a new id;
+  - when the last `keep_alive` has no answer, it sends `disconnect` with `disconnect.timeout`.
+- **Behavior:** the client answers with a `keep_alive` that holds the same id. For an answer with
+  another id, and for an answer to no `keep_alive`, the server sends `disconnect` with
+  `disconnect.timeout`.
+- **Behavior:** the timer runs in each step before the entry, and also during the spawn
+  preparation.
+- **Behavior:** the timer of PLAY starts at the entry. The first `keep_alive` of PLAY comes 15
+  seconds after `login`.
+
+Provenance: `source_suggested_black_box_confirmed` for the times and the two closes: experiments
+LOGIN-JOIN-E3 and LOGIN-JOIN-E5. `source_suggested` for an answer to no `keep_alive` and for the
+timer in the spawn preparation. Kind: semantic. Confidence: high.
+
+### LOGIN-JOIN-006: Checks at the entry
+
+- **Observer:** a player, through the text of the disconnect screen.
+- **Behavior:** LOGIN-SEQ-002 does the checks of a login. CONFIGURATION can be long, and the lists
+  can change in that time. The server thus does these checks again after it receives
+  `finish_configuration` from the client. The first check that fails refuses the player.
+
+| # | The player is refused when | Reason |
+|---|----------------------------|--------|
+| 1 | a player with the same profile id is online | `multiplayer.disconnect.duplicate_login` |
+| 2 | the player has a ban | `bans.md`, BAN-JOIN-002 and BAN-JOIN-003 |
+| 3 | the whitelist check refuses the player | `whitelist.md`, WL-JOIN-002 |
+| 4 | the client address has a ban | `bans.md`, BAN-JOIN-005 |
+
+- **Behavior:** a refusal is the `disconnect` packet of PLAY, with no `login` before it. The server
+  then closes the connection.
+- **Behavior:** two connections with the same profile id can be in CONFIGURATION at the same time.
+  The first one that enters PLAY stays. The other one gets the refusal of row 1.
+- **Behavior:** a ban or a change of the whitelist does not close a connection in CONFIGURATION.
+  The connection gets the refusal at the entry.
+- **Behavior:** the server does not check the player limit again. The connection holds its slot
+  from the login (`connection-limits.md`, LIM-FULL-001 and section 7).
+
+Provenance: `source_suggested_black_box_confirmed` for rows 1 to 3 and the packet: experiment
+LOGIN-JOIN-E6. `source_suggested` for row 4. `design` for the player limit
+(`connection-limits.md`). Kind: semantic. Confidence: high.
+
+### LOGIN-JOIN-007: Failures before the entry
+
+- **Observer:** a player, through the text of the disconnect screen.
+- **Behavior:** in each case of this table, the server sends `disconnect` with the reason, and then
+  closes the connection.
+
+| Case | Packet of the state | Reason |
+|------|---------------------|--------|
+| a step of LOGIN-JOIN-001 fails, for example the load of an entry column | CONFIGURATION | `multiplayer.disconnect.configuration_error` |
+| the client sends the answer of a step that is not the current step, for example an early `finish_configuration` | CONFIGURATION | `disconnect.packetError` |
+| the server cannot put the player into the world | PLAY | `multiplayer.disconnect.invalid_player_data` |
+
+- **Edge cases:** an unreadable player file is not a failure. It gives the default player
+  (`persistence.md`, SAVE-PLAYER-001).
+
+Provenance: `source_suggested_black_box_confirmed` for the second row: experiment LOGIN-JOIN-E8.
+`source_suggested` for the other rows. Kind: semantic. Confidence: medium.
+
+### LOGIN-JOIN-008: Close before the entry
+
+- **Observer:** the other players, a console command, and the save.
+- **Behavior:** when the connection closes before step 4 of LOGIN-JOIN-004, the server stops the
+  spawn preparation. The player was never in the world, so these are true:
+  - no player gets a join message or a leave message;
+  - the server writes no player file. A player file that exists keeps its content;
+  - the server releases the entry columns (LOGIN-JOIN-003).
+- **Behavior:** a column that the spawn preparation generated can stay in the save.
+- **Behavior:** a later join of the same player does a new spawn preparation.
+- **Behavior:** when the server stops, it closes each connection in CONFIGURATION with the reason
+  of `persistence.md`, SAVE-SHUTDOWN-001, step 1. It does not wait for the end of a spawn
+  preparation. When the server already sent `finish_configuration`, the packet is the `disconnect`
+  of PLAY. This is the one exception to step 2 of LOGIN-JOIN-004. LOGIN-JOIN-DEV-001 records the
+  difference from the game.
+
+Provenance: `source_suggested_black_box_confirmed` for the player file, the messages and the
+columns: experiments LOGIN-JOIN-E4 and LOGIN-JOIN-E9. `design` for the reason at a server stop.
+Kind: semantic. Confidence: high.
+
+### LOGIN-JOIN-009: Return from PLAY to CONFIGURATION
+
+- **Observer:** the vanilla client. It leaves its world at `start_configuration` and makes a new
+  world at the next `login`.
+- **Inputs:** a user of the library asks the server to move a player from PLAY to CONFIGURATION.
+- **Behavior:** the server does these steps:
+  1. It removes the player from the world, as for a player that leaves. It saves the player.
+  2. It sends `start_configuration` as the last PLAY packet.
+  3. It waits for `configuration_acknowledged`. It then does the steps of LOGIN-JOIN-001.
+- **Behavior:** the spawn preparation runs again. It uses the player data of step 1, so the
+  prepared position is the position at the departure.
+- **Behavior:** LOGIN-JOIN-004 to LOGIN-JOIN-008 apply again. The client gets a new `login`, and
+  the checks at the entry run again.
+
+Provenance: `source_suggested`. `registry.md`, REG-NET-001, states the repeat of the registry
+packets. Kind: semantic. Confidence: medium. The game has no command in a release that starts this
+return, so section 14 has no experiment for it.
+
+---
+
+## 13. Intentional deviations
 
 ### LOGIN-SES-DEV-001: One limit for the whole answer body
 
@@ -1590,9 +1838,59 @@ log, a packet or a disconnect reason can reach other people. Kind: semantic. Con
 - **Bug reference:** none.
 - **Test:** a differential test ignores the argument of the reason.
 
+### LOGIN-JOIN-DEV-001: A server stop sends a reason in CONFIGURATION
+
+- **Rule:** LOGIN-JOIN-008.
+- **Reference:** a server that stops sends `disconnect` only to the players in PLAY. A connection in
+  CONFIGURATION gets no packet. It closes when the process ends. A stop in a spawn preparation can
+  also fail with an internal error that keeps the process alive. Experiment LOGIN-JOIN-E10 shows
+  both cases.
+- **Reason:** a player who waits for a join must see why the connection ended. A stop must always end
+  the process (`persistence.md`, SAVE-SHUTDOWN-001).
+- **Visible to the client:** yes. The disconnect screen shows "Server closed" in place of a text
+  about a lost connection.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a connection in CONFIGURATION at a server stop.
+
+### LOGIN-JOIN-DEV-002: An unreadable entry column does not stop the join
+
+- **Rule:** LOGIN-JOIN-007, first row.
+- **Reference:** a failure to load an entry column ends the connection with
+  `multiplayer.disconnect.configuration_error`.
+- **Behavior:** the spawn preparation does not wait for a column whose saved data the server refuses
+  to read. The player enters, and the client gets no data for that column.
+- **Reason:** the server never replaces a column that it cannot read, so the failure stays until an
+  operator repairs the save. A disconnect would lock the player out of the server for that time.
+- **Visible to the client:** yes. The client shows an empty column in place of the disconnect screen.
+- **Bug reference:** none.
+- **Test:** a differential test does not use a save with an unreadable column near the player.
+
 ---
 
-## 13. Unresolved
+## 14. Experiments
+
+`tools/vanilla-server/experiments/configuration-join/join.py` runs these experiments on one vanilla
+server. The server generates a new world with the seed `42` and the view distance `4`. It has a code
+of conduct, a resource pack that is not required, and a player limit of 1. The clients are scripted.
+A probe reads one block with `execute if block` in the column of a position. It also reads one block
+in each of the columns that are 3, 4 and 5 columns away from it on both axes.
+
+| Id | Actions | Result | Rules |
+|----|---------|--------|-------|
+| LOGIN-JOIN-E1 | A new player joins. The client waits 3 seconds before it answers `code_of_conduct`, and 3 seconds before it declines the resource pack. | The server sends `custom_payload`, `update_enabled_features` and `select_known_packs`. After the answer, it sends the registry packets, `update_tags` and `code_of_conduct`. It sends `resource_pack_push` only after `accept_code_of_conduct`. It sends `finish_configuration` about one second after the answer to the resource pack. After the answer of the client, the first PLAY packet is `login`. `player_position` follows with a surface position. | LOGIN-JOIN-001, LOGIN-JOIN-002, LOGIN-JOIN-004 |
+| LOGIN-JOIN-E2 | Move the player of E1 to `200000 200 200000`, and kick it. The player joins again. The client answers `finish_configuration` after 6 seconds. Probe the position before the answer. | The order is the same as in E1. `finish_configuration` comes about one second after the answer to the resource pack. The probe finds the columns at the distances 0 and 3 loaded, and the columns at the distances 4 and 5 not loaded. The first PLAY packet is `login`, and `player_position` holds the saved position. | LOGIN-JOIN-001 to LOGIN-JOIN-004 |
+| LOGIN-JOIN-E3 | Set `respawn_radius` to 0 and the world spawn to `100000 100 100000`. A new player joins. The client answers `finish_configuration` after 6 seconds. Before the answer, probe the position, fill the columns of the position with stone, and set the world spawn to `0 100 0`. | The probe gives the result of E2. The player enters inside the stone at `100000.5 63 100000.5`, the position from before the changes. The first `keep_alive` of PLAY comes 15 seconds after `login`. | LOGIN-JOIN-002 to LOGIN-JOIN-005 |
+| LOGIN-JOIN-E4 | Set the world spawn to `300000 100 300000`. A new player joins, and the client does not answer `finish_configuration`. Probe the position 4 seconds after the close. | The server closes the connection 15 seconds after `finish_configuration`. The client gets no packet between the two. The probe finds no column loaded. There is no player file and no join message. | LOGIN-JOIN-003, LOGIN-JOIN-004, LOGIN-JOIN-008 |
+| LOGIN-JOIN-E5 | Three clients do not answer `select_known_packs`. The first one answers no `keep_alive`, and sends a `custom_payload` after 8 seconds. The second one answers each `keep_alive`. The third one answers with another id. | Each client gets the first `keep_alive` 15 seconds after the start of CONFIGURATION. The first client gets `disconnect` with `disconnect.timeout` 15 seconds later. The second client gets a `keep_alive` each 15 seconds and stays. The third client gets `disconnect` with `disconnect.timeout` directly after its answer. | LOGIN-JOIN-005 |
+| LOGIN-JOIN-E6 | Four clients get to `finish_configuration` and wait. Two of them have the same name. Ban the first client, and let it answer. Set the whitelist on, let the second client answer, and set the whitelist off. Let the two clients with the same name answer, one after the other. | No client gets a packet from the ban or from the whitelist change. The first client gets the PLAY `disconnect` with `multiplayer.disconnect.banned.reason`. The second client gets it with `multiplayer.disconnect.not_whitelisted`. The third client gets `login`. The fourth client gets the PLAY `disconnect` with `multiplayer.disconnect.duplicate_login`, and the third client stays. No refused client gets `login`. | LOGIN-JOIN-006 |
+| LOGIN-JOIN-E7 | Two clients get to `finish_configuration` and wait. Let them answer one after the other. | The first client enters. The second client gets the PLAY `disconnect` with `multiplayer.disconnect.server_full`. | `connection-limits.md`, section 7 |
+| LOGIN-JOIN-E8 | A client sends `finish_configuration` in place of the answer to `select_known_packs`. | The client gets the CONFIGURATION `disconnect` with `disconnect.packetError`. | LOGIN-JOIN-007 |
+| LOGIN-JOIN-E9 | Set the world spawn to `400000 100 400000`. A new player joins. The client closes the connection 0.3 seconds after its answer to the resource pack, before `finish_configuration`. Probe the position 4 seconds later. | The probe finds no column loaded. There is no player file, no join message and no leave message. | LOGIN-JOIN-003, LOGIN-JOIN-008 |
+| LOGIN-JOIN-E10 | One client does not answer `select_known_packs`. Set the world spawn to `500000 100 500000`. A second client joins and is in the spawn preparation. Run `stop`. | The two clients get no packet. In one run, the server saves the world and exits, and the connections close when the process ends. In another run, the stop fails with an internal error, and the process still runs 30 seconds later. | LOGIN-JOIN-DEV-001 |
+
+---
+
+## 15. Unresolved
 
 - **LQ-02: Handshake decode errors in 26.3** (LOGIN-HS-001). It is not confirmed
   whether a 26.3 server sends any bytes before it closes the connection on an
