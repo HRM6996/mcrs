@@ -101,6 +101,7 @@ mod tests {
     use mcrs_minecraft_core::Direction;
     use mcrs_minecraft_resource_pack::{PackError, RgbaImage};
     use mcrs_minecraft_resource_set::sprite_atlas::MISSING_SPRITE;
+    use mcrs_minecraft_resource_set::sprite_atlas::SpriteLimits;
     use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
     #[test]
@@ -237,7 +238,7 @@ mod tests {
             let (pack, definitions) = (ResourceSet::corpus().unwrap(), corpus());
             let mut catalog = empty();
             let states: Vec<u16> = (0..definitions.state_count() as u16).collect();
-            catalog.sprites.load_atlases(pack);
+            catalog.sprites.load_atlases(pack, SpriteLimits::default());
             extend(pack, &mut catalog, definitions, &states);
             assert_eq!(catalog.failures, []);
             let baked = bake_all(pack, &mut catalog.sprites).unwrap();

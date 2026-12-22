@@ -91,6 +91,13 @@ pub enum Surface {
 }
 
 impl BlockEntityModels {
+    pub(crate) fn textures(&self) -> impl Iterator<Item = &str> {
+        self.blocks
+            .values()
+            .flat_map(|block| &block.layers)
+            .map(|layer| layer.texture.as_str())
+    }
+
     pub fn from_files(files: &HashMap<String, Vec<u8>>) -> LoadedBlockEntityModels {
         let mut models = Self::default();
         let ReadGeometries {

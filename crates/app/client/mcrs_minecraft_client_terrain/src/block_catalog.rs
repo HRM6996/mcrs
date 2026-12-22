@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use bevy::render::renderer::RenderDevice;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_model::block_catalog::{self, Catalog};
@@ -13,6 +14,7 @@ use mcrs_minecraft_render_sprites::{Animation, AtlasUpdate, STILL, SpriteUpload}
 use mcrs_minecraft_render_terrain::{Upload, Uploads};
 use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 use mcrs_minecraft_resource_set::atlas::SpriteMark;
+use mcrs_minecraft_resource_set::sprite_atlas::SpriteLimits;
 
 #[derive(Resource)]
 pub struct BlockCatalog {
@@ -104,6 +106,7 @@ impl BlockCatalog {
         &mut self,
         pack: &ActiveResourceSet,
         definitions: &Blocks,
+        limits: SpriteLimits,
         pool: &'static AsyncComputeTaskPool,
     ) {
         let Some(mut catalog) = self.catalog.take() else {
@@ -117,7 +120,7 @@ impl BlockCatalog {
         self.items_baked = true;
         self.baking = Some(pool.spawn(async move {
             if bake_items_too {
-                catalog.sprites.load_atlases(&pack);
+                catalog.sprites.load_atlases(&pack, limits);
             }
             block_catalog::extend(&pack, &mut catalog, &definitions, &states);
             let items = if bake_items_too {
@@ -235,6 +238,7 @@ pub(crate) fn bake_catalog(
     uploads: Res<Uploads>,
     pack: Res<ActiveResourceSet>,
     definitions: Res<Blocks>,
+    device: Option<Res<RenderDevice>>,
     mut commands: Commands,
 ) {
     let catalog = &mut *catalog;
@@ -247,7 +251,14 @@ pub(crate) fn bake_catalog(
         }
     }
     if catalog.baking.is_none() && (!catalog.to_bake.is_empty() || !catalog.items_baked) {
-        catalog.start_baking(&pack, &definitions, AsyncComputeTaskPool::get());
+        let limits = device.map_or_else(SpriteLimits::default, |device| {
+            let limits = device.limits();
+            SpriteLimits {
+                side: limits.max_texture_dimension_2d,
+                layers: limits.max_texture_array_layers as usize,
+            }
+        });
+        catalog.start_baking(&pack, &definitions, limits, AsyncComputeTaskPool::get());
     }
 }
 

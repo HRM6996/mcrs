@@ -178,6 +178,11 @@ impl Atlases {
         }
         found
     }
+
+    pub(crate) fn sprites(&self, pack: &ResourceSet) -> BTreeMap<String, Origin<'_>> {
+        let sources = self.0.iter().flat_map(|atlas| &atlas.sources);
+        sources.flat_map(|source| source.sprites(pack)).collect()
+    }
 }
 
 impl Atlas {
@@ -327,6 +332,55 @@ impl SpriteSource {
                 }
                 Self::Paletted(sprites)
             }
+        }
+    }
+
+    fn sprites(&self, pack: &ResourceSet) -> Vec<(String, Origin<'_>)> {
+        match self {
+            Self::Directory { source, prefix } => pack
+                .files()
+                .stacks(&format!("textures/{source}"), "png")
+                .filter_map(|(id, _)| {
+                    let (namespace, rest) = id.split_once(':')?;
+                    let texture = format!("{namespace}/textures/{source}/{rest}.png");
+                    Some((
+                        format!("{namespace}:{prefix}{rest}"),
+                        Origin::Texture(texture),
+                    ))
+                })
+                .collect(),
+            Self::Single { name, texture } => {
+                vec![(name.to_string(), Origin::Texture(texture.clone()))]
+            }
+            Self::Paletted(sprites) => sprites
+                .iter()
+                .map(|(name, Permutation { texture, mapping })| {
+                    let origin =
+                        mapping
+                            .as_ref()
+                            .map_or(Origin::Missing, |mapping| Origin::Permuted {
+                                texture,
+                                mapping,
+                            });
+                    (name.clone(), origin)
+                })
+                .collect(),
+            Self::Unstitch {
+                texture,
+                divisor,
+                regions,
+            } => regions
+                .iter()
+                .map(|region| {
+                    let origin = Origin::Region {
+                        texture,
+                        region,
+                        divisor: *divisor,
+                    };
+                    (region.sprite.to_string(), origin)
+                })
+                .collect(),
+            Self::Filter { .. } => Vec::new(),
         }
     }
 

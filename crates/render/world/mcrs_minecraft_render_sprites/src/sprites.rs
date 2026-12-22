@@ -75,6 +75,7 @@ impl Sprites {
             belt: &mut *staged.belt,
             staging: &mut staging,
             used: 0,
+            written: 0,
         };
         let SpriteUpload {
             atlases,
@@ -86,7 +87,7 @@ impl Sprites {
         for (index, (slot, update)) in self.atlases.iter_mut().zip(atlases).enumerate() {
             rebound |= writer.apply(index, slot, update)?;
         }
-        let mut spent = writer.used as usize;
+        let mut spent = writer.written as usize;
         let bytes: &[u8] = bytemuck::cast_slice(table);
         let offset = u64::from(*table_from) * size_of::<SpriteEntry>() as u64;
         self.table.stage(offset, bytes, staged);

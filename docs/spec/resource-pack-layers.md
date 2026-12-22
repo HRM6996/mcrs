@@ -630,9 +630,11 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic.
 - **Inputs:** an image that a model, an entity, the sky or the GUI uses, and its winning file.
 - **Behavior:**
   1. An image is **unreadable** when its winning file is not a valid PNG image, or when the image
-     is larger than the graphics device permits. An image with more than 67108864 pixels
-     (8192 × 8192) is also unreadable. The client reads the size before it decodes the pixels. The image of a sprite is also unreadable when its
-     texture metadata has a content error (RPL-META-002).
+     is larger than the graphics device permits. An image of a block or an item is not unreadable
+     for its width or height (RPL-TEX-003, item 6). An image with more than 67108864 pixels
+     (8192 × 8192) is also unreadable. The client reads the size before it decodes the pixels. The
+     image of a sprite is also unreadable when its texture metadata has a content error
+     (RPL-META-002).
   2. Each use of an unreadable image shows the missing texture. No other image changes.
   3. A use of an image that no pack holds shows the missing texture.
   4. The load of the resource packs continues, and each pack stays active. The client reports the
@@ -702,17 +704,27 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
   5. The **length** of an animation is the sum of the times of its frames, divided by the greatest
      common divisor of these times. A sprite with a length greater than 2048 shows the missing
      texture.
-  6. When the client has no space for a sprite, that sprite shows the missing texture. The sprites
+  6. The client selects the resolutions of the block and item sprites from the image sizes of all
+     packs, before it draws a sprite. When the client does not keep the resolution of a sprite, it
+     draws the sprite at the next higher resolution that it keeps. When there is no higher
+     resolution, it draws the sprite at the highest one.
+  7. The block and item sprites have at most 268435456 pixels together. When the packs have more,
+     the client divides the highest resolution by two until the sprites fit. The highest
+     resolution is at most 4096 pixels, and at most the limit of the graphics device.
+  8. When the client has no space for a sprite, that sprite shows the missing texture. The sprites
      that have space do not change. The missing texture always has space.
-  7. For items 1, 2, 5 and 6, the client reports the name of the sprite and the reason. The load
-     continues, and each pack stays active.
-- **Edge cases:** which sprites have no space is unspecified. It can depend on the order in which
-  the client uses the textures.
+  9. When the GUI images and the font pages do not fit in the largest texture of the graphics
+     device, the largest image has no space. A glyph of a font page with no space shows the missing
+     glyph.
+  10. For items 1, 2, 5, 8 and 9, the client reports the name of the sprite and the reason. The
+      load continues, and each pack stays active.
+- **Edge cases:** which block and item sprites have no space in item 8 is unspecified. It can depend
+  on the order in which the client uses the textures.
 - **Example:** an animation with the times 2, 6 and 2 has the length 10 / 2 = 5. An animation with
   the times 1 and 4000 has the length 4001, so its sprite shows the missing texture.
 
-Provenance: `source_suggested` for items 1 to 4; `design` for items 5 to 7 and the edge case.
-Kind: semantic for items 1 to 4, deviation for items 5 and 6 (RPL-DEV-006). Confidence: medium.
+Provenance: `source_suggested` for items 1 to 4; `design` for items 5 to 10 and the edge case.
+Kind: semantic for items 1 to 4, deviation for items 5 to 9 (RPL-DEV-006). Confidence: medium.
 
 ### RPL-TEX-004: No pack changes the missing texture
 
@@ -1115,7 +1127,8 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 
 ### RPL-DEV-006: Limits of the space for sprites
 
-- **Rule:** RPL-TEX-001, item 1, for the image that is too large; RPL-TEX-003, items 5 and 6.
+- **Rule:** RPL-TEX-001, item 1, for the image that is too large; RPL-TEX-003, items 5
+  to 9.
 - **Reference:** an animation has no limit of its length. When the sprites of one atlas do not fit
   in the largest texture of the graphics device, the load of all resource packs fails. An image
   that is larger than the device permits can stop the load or the client. The reference has no
@@ -1123,7 +1136,7 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 - **Reason:** a limit must remove one sprite, not the whole atlas. The limit of 2048 is greater
   than the length of each vanilla animation.
 - **Visible to the client:** yes, only with a pack that is over a limit. With mcrs, the player sees
-  the missing texture for the sprites that have no space.
+  the missing texture for the sprites that have no space, and some sprites with fewer details.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare a pack that is over a limit.
 

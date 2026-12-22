@@ -547,6 +547,7 @@ fn missing_model(sprites: &SpriteRegistry) -> Result<BakedItemModel, ModelBakeEr
 mod tests {
     use super::*;
     use mcrs_minecraft_resource_set::sprite_atlas::SpriteAtlas;
+    use mcrs_minecraft_resource_set::sprite_atlas::SpriteLimits;
 
     #[test]
     fn an_id_out_of_range_names_no_model() {
@@ -628,7 +629,7 @@ mod tests {
         fn every_item_of_the_corpus_bakes() {
             let pack = ResourceSet::corpus().unwrap();
             let mut sprites = SpriteRegistry::default();
-            sprites.load_atlases(pack);
+            sprites.load_atlases(pack, SpriteLimits::default());
             let BakedItems {
                 models,
                 problems,
@@ -657,7 +658,7 @@ mod tests {
         fn a_model_with_one_transform_is_baked_once_and_identity_reuses_the_plain_model() {
             let pack = ResourceSet::corpus().unwrap();
             let mut sprites = SpriteRegistry::default();
-            sprites.load_atlases(pack);
+            sprites.load_atlases(pack, SpriteLimits::default());
             let mut baker = Baker {
                 pack,
                 resolver: ModelResolver::new(pack.files()),
