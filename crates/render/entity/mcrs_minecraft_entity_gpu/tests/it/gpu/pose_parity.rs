@@ -419,6 +419,10 @@ fn write_case(
 pub(super) struct Slot<'a> {
     pub(super) case: &'a PoseCase,
     pub(super) entity: &'a PackEntity,
+    pub(super) layers: Vec<DrawnLayer>,
+}
+
+pub(super) struct DrawnLayer {
     pub(super) geometry: usize,
     pub(super) reference: Vec<Affine3A>,
 }
@@ -444,45 +448,51 @@ pub(super) fn compare_with_cpu<'a>(
         let base = definition * capacities.full_rigs as usize;
         for &[slot, first_bone] in &visible[base..base + count] {
             let found = &slots[&slot];
-            let baked = found.entity.geometries[found.geometry].as_ref().unwrap();
-            let gpu_transforms: Vec<Affine3A> = (0..baked.bones.len())
-                .map(|bone| {
-                    let at = (first_bone as usize + bone) * 3;
-                    let [r0, r1, r2] = [bones[at], bones[at + 1], bones[at + 2]].map(Vec4::from);
-                    Affine3A::from_cols_array(&[
-                        r0.x, r1.x, r2.x, r0.y, r1.y, r2.y, r0.z, r1.z, r2.z, r0.w, r1.w, r2.w,
-                    ])
-                })
-                .collect();
-            let parents: Vec<Option<usize>> = baked.bones.iter().map(|bone| bone.parent).collect();
-            let gpu_locals = locals(&gpu_transforms, &parents);
-            let cpu_locals = locals(&found.reference, &parents);
-            for ((bone, gpu_local), cpu_local) in
-                baked.bones.iter().zip(&gpu_locals).zip(&cpu_locals)
-            {
-                assert!(
-                    gpu_local.is_finite() && cpu_local.is_finite(),
-                    "{} bone {}: gpu {gpu_local:?}, cpu {cpu_local:?}",
-                    found.case.model,
-                    bone.name,
-                );
-                let (ratio, difference) = compare(
-                    &decompose(*gpu_local, bone.pivot),
-                    &decompose(*cpu_local, bone.pivot),
-                );
-                assert!(
-                    ratio <= 1.0,
-                    "{} / {} {:?} bone {}: {difference:?}\ngpu {gpu_local:?}\ncpu {cpu_local:?}",
-                    found.case.model,
-                    found.case.layer,
-                    found.case.inputs.clip_start_ticks,
-                    bone.name,
-                );
-                worst = worst.max(ratio);
-                errors
-                    .entry(found.case.model.as_str())
-                    .or_default()
-                    .max(difference);
+            let mut first_bone = first_bone as usize;
+            for layer in &found.layers {
+                let baked = found.entity.geometries[layer.geometry].as_ref().unwrap();
+                let gpu_transforms: Vec<Affine3A> = (0..baked.bones.len())
+                    .map(|bone| {
+                        let at = (first_bone + bone) * 3;
+                        let [r0, r1, r2] =
+                            [bones[at], bones[at + 1], bones[at + 2]].map(Vec4::from);
+                        Affine3A::from_cols_array(&[
+                            r0.x, r1.x, r2.x, r0.y, r1.y, r2.y, r0.z, r1.z, r2.z, r0.w, r1.w, r2.w,
+                        ])
+                    })
+                    .collect();
+                let parents: Vec<Option<usize>> =
+                    baked.bones.iter().map(|bone| bone.parent).collect();
+                let gpu_locals = locals(&gpu_transforms, &parents);
+                let cpu_locals = locals(&layer.reference, &parents);
+                for ((bone, gpu_local), cpu_local) in
+                    baked.bones.iter().zip(&gpu_locals).zip(&cpu_locals)
+                {
+                    assert!(
+                        gpu_local.is_finite() && cpu_local.is_finite(),
+                        "{} bone {}: gpu {gpu_local:?}, cpu {cpu_local:?}",
+                        found.case.model,
+                        bone.name,
+                    );
+                    let (ratio, difference) = compare(
+                        &decompose(*gpu_local, bone.pivot),
+                        &decompose(*cpu_local, bone.pivot),
+                    );
+                    assert!(
+                        ratio <= 1.0,
+                        "{} / {} {:?} bone {}: {difference:?}\ngpu {gpu_local:?}\ncpu {cpu_local:?}",
+                        found.case.model,
+                        found.case.layer,
+                        found.case.inputs.clip_start_ticks,
+                        bone.name,
+                    );
+                    worst = worst.max(ratio);
+                    errors
+                        .entry(found.case.model.as_str())
+                        .or_default()
+                        .max(difference);
+                }
+                first_bone += baked.bones.len();
             }
             seen += 1;
         }
@@ -550,8 +560,10 @@ fn the_gpu_pose_of_each_case_agrees_with_the_cpu_animation() {
             Slot {
                 case,
                 entity,
-                geometry,
-                reference,
+                layers: vec![DrawnLayer {
+                    geometry,
+                    reference,
+                }],
             },
         );
     }

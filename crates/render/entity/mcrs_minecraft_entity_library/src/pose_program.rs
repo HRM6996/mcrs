@@ -9,15 +9,23 @@ use mcrs_minecraft_entity_model::BakedGeometry;
 use mcrs_molang::{Expression, QuerySlot, VariableSlot};
 use mcrs_molang_gpu::{ChannelClass, InputRange, PureInput, PureProgram};
 
-use crate::records::{CLIP_SLOTS, INPUT_VALUES};
+use crate::records::INPUT_VALUES;
 
 pub(crate) const SAMPLE_LIMIT: f32 = 1.0e6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntryInputs {
     pub weight: Option<usize>,
-    pub clip: Option<usize>,
-    pub time: Option<usize>,
+    pub time: ClipTime,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipTime {
+    Clock,
+    Expression,
+    Start(usize),
+    Value(usize),
+    Unread,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,10 +69,7 @@ impl InputLayout {
         !self.queries.is_empty()
             || !self.variables.is_empty()
             || !self.channels.is_empty()
-            || self
-                .entries
-                .iter()
-                .any(|entry| entry.weight.is_some() || entry.clip.is_some() || entry.time.is_some())
+            || self.entries.iter().any(|entry| entry.weight.is_some())
     }
 
     fn query_value(&self, slot: QuerySlot) -> Option<usize> {
@@ -240,30 +245,19 @@ fn clip_keyframes(clip: &Clip) -> impl Iterator<Item = &Keyframe> {
         .flat_map(|channel| &channel.keyframes)
 }
 
-fn clip_expressions(clip: &Clip) -> impl Iterator<Item = &Expression> {
-    let time = match &clip.time_update {
-        TimeUpdate::Expression(expression) => Some(expression),
-        TimeUpdate::Clock => None,
-    };
-    clip_keyframes(clip)
-        .flat_map(|keyframe| keyframe.pre.iter().chain(&keyframe.post))
-        .chain(time)
+fn reads_anim_time(rig: &Rig, program: &PureProgram) -> bool {
+    program.inputs().iter().any(|input| match *input {
+        PureInput::Query(slot) => rig.slot_query(slot) == Some(EntityQuery::AnimTime),
+        _ => false,
+    })
 }
 
-fn reads_clock(rig: &Rig, clip: &Clip) -> bool {
-    clip.length > 0.0
-        || clip_keyframes(clip).any(|keyframe| keyframe.time > 0.0)
-        || clip_expressions(clip).any(|expression| reads_anim_time(rig, expression))
-}
-
-fn reads_anim_time(rig: &Rig, expression: &Expression) -> bool {
-    let mut reads = false;
-    ChannelClass::of(expression, |slot| {
-        let query = rig.slot_query(slot)?;
-        reads |= query == EntityQuery::AnimTime;
-        input_range(query)
-    });
-    reads
+fn varies_with_time(channel: &Channel) -> bool {
+    match channel.keyframes.as_slice() {
+        [] => false,
+        [key] => key.pre != key.post,
+        _ => true,
+    }
 }
 
 fn collect_inputs(
@@ -275,11 +269,7 @@ fn collect_inputs(
     for input in program.inputs() {
         match *input {
             PureInput::Query(slot) => {
-                if let Some(query) = rig.slot_query(slot)
-                    && pose_input(query).is_none()
-                    && is_cpu_input(query)
-                    && !queries.contains(&slot)
-                {
+                if is_record_query(rig, slot) && !queries.contains(&slot) {
                     queries.push(slot);
                 }
             }
@@ -291,11 +281,17 @@ fn collect_inputs(
     }
 }
 
-fn reads_variable(program: &PureProgram) -> bool {
-    program
-        .inputs()
-        .iter()
-        .any(|input| matches!(input, PureInput::Variable(_)))
+fn is_record_query(rig: &Rig, slot: QuerySlot) -> bool {
+    rig.slot_query(slot)
+        .is_some_and(|query| pose_input(query).is_none() && is_cpu_input(query))
+}
+
+fn reads_input_record(rig: &Rig, program: &PureProgram) -> bool {
+    program.inputs().iter().any(|input| match *input {
+        PureInput::Query(slot) => is_record_query(rig, slot),
+        PureInput::Variable(_) => true,
+        _ => false,
+    })
 }
 
 fn is_non_positive_constant(expression: &Expression) -> bool {
@@ -326,8 +322,8 @@ struct PendingChannel {
 }
 
 struct EntryPlan {
-    has_loop_delay: bool,
-    needs_cpu_time: bool,
+    cpu_time: bool,
+    reads_time: bool,
 }
 
 struct InputScan {
@@ -343,7 +339,8 @@ fn scan_clip_channels(
     palette_of_bone: &[usize],
     written_in_channels: &[VariableSlot],
     scan: &mut InputScan,
-) {
+) -> bool {
+    let mut reads_time = false;
     for (bone_index, clip_bone) in clip.bones.iter().enumerate() {
         if palette_of_bone.get(clip_bone.bone).is_none() {
             continue;
@@ -352,7 +349,9 @@ fn scan_clip_channels(
             let Some(channel) = channel else {
                 continue;
             };
-            let state_axes = scan_channel(rig, kind, channel, written_in_channels, scan);
+            let (state_axes, channel_reads_time) =
+                scan_channel(rig, kind, channel, written_in_channels, scan);
+            reads_time |= channel_reads_time;
             if state_axes.iter().any(|&flag| flag) {
                 scan.pending_channels.push(PendingChannel {
                     entry: entry_index,
@@ -363,6 +362,7 @@ fn scan_clip_channels(
             }
         }
     }
+    reads_time
 }
 
 fn scan_channel(
@@ -371,7 +371,7 @@ fn scan_channel(
     channel: &Channel,
     written_in_channels: &[VariableSlot],
     scan: &mut InputScan,
-) -> [bool; 3] {
+) -> ([bool; 3], bool) {
     let mut state_axes = [false; 3];
     let mut pure_programs = Vec::new();
     for keyframe in &channel.keyframes {
@@ -382,7 +382,7 @@ fn scan_channel(
             {
                 match classify_expr(rig, expr, written_in_channels) {
                     ExprClass::Pure(program)
-                        if kind != ChannelKind::Scale || !reads_variable(&program) =>
+                        if kind != ChannelKind::Scale || !reads_input_record(rig, &program) =>
                     {
                         pure_programs.push((axis, program));
                     }
@@ -396,12 +396,14 @@ fn scan_channel(
             }
         }
     }
+    let mut reads_time = varies_with_time(channel) && state_axes.contains(&false);
     for (axis, program) in pure_programs {
         if !state_axes.get(axis).copied().unwrap_or(false) {
+            reads_time |= reads_anim_time(rig, &program);
             collect_inputs(rig, &program, &mut scan.queries, &mut scan.variables);
         }
     }
-    state_axes
+    (state_axes, reads_time)
 }
 
 fn assign_layout(
@@ -412,33 +414,28 @@ fn assign_layout(
     scan: InputScan,
 ) -> Result<InputLayout, PoseProgramError> {
     let mut layout = InputLayout::default();
-    let (mut values, mut clips) = (0usize, 0usize);
+    let mut values = 0usize;
     for (entry, plan) in rig.animate.iter().zip(plans) {
         let mut inputs = EntryInputs {
             weight: None,
-            clip: None,
-            time: None,
+            time: ClipTime::Unread,
         };
         if let (Some(plan), AnimateTarget::Clip(clip_id)) = (plan, entry.target)
             && let Some(clip) = rig.clips.get(clip_id)
-            && needs_input
         {
-            inputs.weight = Some(values);
-            values += 1;
-            match &clip.time_update {
-                TimeUpdate::Clock if plan.has_loop_delay => {
-                    inputs.time = Some(values);
-                    values += 1;
-                }
-                TimeUpdate::Clock if reads_clock(rig, clip) => {
-                    inputs.clip = Some(clips);
-                    clips += 1;
-                }
-                TimeUpdate::Expression(_) if plan.needs_cpu_time || plan.has_loop_delay => {
-                    inputs.time = Some(values);
-                    values += 1;
-                }
-                _ => {}
+            if needs_input {
+                inputs.weight = Some(values);
+                values += 1;
+            }
+            inputs.time = match &clip.time_update {
+                _ if needs_input && !plan.reads_time => ClipTime::Unread,
+                _ if plan.cpu_time => ClipTime::Value(values),
+                TimeUpdate::Expression(_) => ClipTime::Expression,
+                TimeUpdate::Clock if needs_input => ClipTime::Start(values),
+                TimeUpdate::Clock => ClipTime::Clock,
+            };
+            if matches!(inputs.time, ClipTime::Value(_) | ClipTime::Start(_)) {
+                values += 1;
             }
         }
         layout.entries.push(inputs);
@@ -481,9 +478,9 @@ fn assign_layout(
             })
             .collect();
     }
-    if values > INPUT_VALUES || clips > CLIP_SLOTS {
+    if values > INPUT_VALUES {
         return Err(PoseProgramError(format!(
-            "{}: {values} input values and {clips} clip slots are more than an input record holds",
+            "{}: {values} input values are more than an input record holds",
             rig.identifier
         )));
     }
@@ -537,23 +534,20 @@ fn input_layout(
         let has_loop_delay = clip.loop_mode == LoopMode::Loop
             && clip.length > 0.0
             && !is_non_positive_constant(&clip.loop_delay);
-        let mut needs_cpu_time = false;
-        if let TimeUpdate::Expression(expression) = &clip.time_update {
-            let class = classify_expr(rig, expression, written_in_channels);
-            needs_cpu_time = reads_anim_time(rig, expression)
-                || match &class {
-                    ExprClass::State => true,
-                    ExprClass::Pure(program) => reads_variable(program),
-                    ExprClass::Constant => false,
-                };
-            if !needs_cpu_time
-                && !has_loop_delay
-                && let ExprClass::Pure(program) = class
-            {
-                collect_inputs(rig, &program, &mut scan.queries, &mut scan.variables);
-            }
-        }
-        scan_clip_channels(
+        let cpu_time = has_loop_delay
+            || match &clip.time_update {
+                TimeUpdate::Clock => false,
+                TimeUpdate::Expression(expression) => {
+                    match classify_expr(rig, expression, written_in_channels) {
+                        ExprClass::State => true,
+                        ExprClass::Pure(program) => {
+                            reads_anim_time(rig, &program) || reads_input_record(rig, &program)
+                        }
+                        ExprClass::Constant => false,
+                    }
+                }
+            };
+        let reads_time = scan_clip_channels(
             rig,
             clip,
             entry_index,
@@ -561,13 +555,11 @@ fn input_layout(
             written_in_channels,
             &mut scan,
         );
-        needs_input |= !has_constant_weight(&entry.weight, &clip.blend_weight)
-            || has_start_delay
-            || has_loop_delay
-            || needs_cpu_time;
+        needs_input |=
+            !has_constant_weight(&entry.weight, &clip.blend_weight) || has_start_delay || cpu_time;
         plans.push(Some(EntryPlan {
-            has_loop_delay,
-            needs_cpu_time,
+            cpu_time,
+            reads_time,
         }));
     }
     needs_input |=
@@ -618,16 +610,16 @@ impl Generator<'_> {
         let _ = writeln!(body, "    // {}", clip.identifier);
         let _ = writeln!(body, "    {{\n    let w = {weight};");
         body.push_str("    if (w != 0.0 && w == w) {\n");
-        let time = match (&clip.time_update, layout.clip, layout.time) {
-            (_, _, Some(value)) => format!("input_value(ctx, {value}u)"),
-            (TimeUpdate::Clock, Some(slot), None) => {
-                format!("(ctx.clock - clip_start(ctx, {slot}u)) / 20.0")
+        let time = match (layout.time, &clip.time_update) {
+            (ClipTime::Value(value), _) => format!("input_value(ctx, {value}u)"),
+            (ClipTime::Start(value), _) => {
+                format!("(ctx.clock - input_value(ctx, {value}u)) / 20.0")
             }
-            (TimeUpdate::Clock, None, None) => "ctx.clock / 20.0".to_owned(),
-            (TimeUpdate::Expression(expression), None, None) => {
+            (ClipTime::Expression, TimeUpdate::Expression(expression)) => {
                 self.scalar(expression, "0.0", "0.0", &clip.identifier)?
             }
-            (TimeUpdate::Expression(_), Some(_), None) => "0.0".to_owned(),
+            (ClipTime::Unread, _) => "0.0".to_owned(),
+            (ClipTime::Clock | ClipTime::Expression, _) => "ctx.clock / 20.0".to_owned(),
         };
         let _ = writeln!(body, "    var anim_time = {time};");
         let length = clip.length;

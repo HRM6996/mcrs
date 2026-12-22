@@ -2,8 +2,8 @@ use glam::Vec3;
 use mcrs_minecraft_entity_animation::{AnimateTarget, ChannelKind, EntityAnimation, Pose, Rig};
 use mcrs_molang_vm::ScalarVm;
 
-use crate::pose_program::{InputLayout, SAMPLE_LIMIT};
-use crate::records::{CLIP_PLAYING, ClipSlot, InputRecord, StateRecord};
+use crate::pose_program::{ClipTime, InputLayout, SAMPLE_LIMIT};
+use crate::records::{InputRecord, StateRecord};
 
 #[derive(Clone, Copy, Debug)]
 pub struct InputFrame<'a> {
@@ -27,6 +27,7 @@ pub fn input_record(
         clock,
     } = frame;
     let mut record = InputRecord::default();
+    let mut samples_state = false;
     for (index, (entry, inputs)) in rig.animate.iter().zip(&layout.entries).enumerate() {
         let clip = match entry.target {
             AnimateTarget::Clip(clip) => rig.clips.get(clip),
@@ -35,25 +36,26 @@ pub fn input_record(
         let (Some(clip), Some(instance)) = (clip, animation.instance(index)) else {
             continue;
         };
-        let plays = instance.sample_time(clip).is_some();
-        let weight = if plays { instance.weight } else { 0.0 };
+        let plays = instance.weight.is_finite()
+            && instance.weight != 0.0
+            && instance.sample_time(clip).is_some();
+        if !plays {
+            continue;
+        }
         if let Some(value) = inputs.weight.and_then(|at| record.values.get_mut(at)) {
-            *value = if weight.is_finite() { weight } else { 0.0 };
+            *value = instance.weight;
         }
-        if let Some(value) = inputs.time.and_then(|at| record.values.get_mut(at)) {
-            *value = if plays { instance.time } else { 0.0 };
+        let time = match inputs.time {
+            ClipTime::Start(at) => Some((at, clock - instance.time * 20.0)),
+            ClipTime::Value(at) => Some((at, instance.time)),
+            ClipTime::Clock | ClipTime::Expression | ClipTime::Unread => None,
+        };
+        if let Some((at, time)) = time
+            && let Some(value) = record.values.get_mut(at)
+        {
+            *value = time;
         }
-        if let Some(slot) = inputs.clip.and_then(|at| record.clips.get_mut(at)) {
-            *slot = ClipSlot {
-                clip: index as u16,
-                flags: if plays { CLIP_PLAYING } else { 0 },
-                start: if plays {
-                    clock - instance.time * 20.0
-                } else {
-                    0.0
-                },
-            };
-        }
+        samples_state |= layout.channels.iter().any(|channel| channel.entry == index);
     }
     for input in &layout.queries {
         if let Some(value) = record.values.get_mut(input.value) {
@@ -74,7 +76,7 @@ pub fn input_record(
                 .unwrap_or(0.0);
         }
     }
-    if !layout.channels.is_empty() {
+    if samples_state {
         let rest = |bone: usize| {
             state
                 .drawn_models()

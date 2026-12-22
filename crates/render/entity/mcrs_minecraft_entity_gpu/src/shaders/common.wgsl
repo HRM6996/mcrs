@@ -67,8 +67,7 @@ const STATE_STOPPED: u32 = 32u;
 const STATE_HIDDEN_SHIFT: u32 = 16u;
 
 struct InputRecord {
-    values: array<f32, 32>,
-    clips: array<vec2<u32>, 4>,
+    values: array<f32, 40>,
 }
 
 struct ModelRecord {

@@ -70,24 +70,18 @@ pub const STATE_HIDDEN_SHIFT: u32 = 16;
 pub const HIDEABLE_ENTRIES: usize = 16;
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct InputRecord {
     pub values: [f32; INPUT_VALUES],
-    pub clips: [ClipSlot; CLIP_SLOTS],
 }
 
-pub const INPUT_VALUES: usize = 32;
-pub const CLIP_SLOTS: usize = 4;
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
-pub struct ClipSlot {
-    pub clip: u16,
-    pub flags: u16,
-    pub start: f32,
+impl Default for InputRecord {
+    fn default() -> Self {
+        Self::zeroed()
+    }
 }
 
-pub const CLIP_PLAYING: u16 = 1;
+pub const INPUT_VALUES: usize = 40;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]

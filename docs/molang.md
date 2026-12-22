@@ -332,11 +332,14 @@ The class of a channel does not change after load. The specifications do not fix
 a channel. They fix only the result: `docs/spec/entity-animation.md`, EANIM-GPU-003, gives the
 one pose tolerance that every path must meet.
 
-A variable that a `Pure` channel reads is a scalar pose input. A `scale` axis that reads a variable
-is `State`: the input record replaces a value that is not finite with `0.0`, and a scale of 0 hides
-the bone. An `anim_time_update` that reads a variable runs on the CPU, because a later expression
-of the same frame can write that variable. A constant that is not finite is also `State`, because
-the client must ignore the sample of that axis.
+A variable that a `Pure` channel reads is a scalar pose input. The input record holds `0.0` in
+place of a value that is not finite. These rules follow:
+
+- A `scale` axis that reads a value of the input record is `State`. A scale of 0 hides the bone.
+- An `anim_time_update` that reads a value of the input record runs on the CPU. A time that is not
+  finite must keep the previous time. A later expression of the same frame can also write the
+  variable.
+- A constant that is not finite is `State`. The client must ignore the sample of that axis.
 
 ### 10.2 Pose inputs
 
@@ -348,7 +351,7 @@ comes from:
 | Kind | Source | Input slot |
 |---|---|---|
 | `lerp`, `alerp`, `walk` | the tick record of `docs/entity-render.md`, section 4.1: body yaw, head yaw, head pitch, walk position and speed. The record holds the current values. The GPU keeps the previous record and interpolates the two with the partial tick | none |
-| `time` | the entity clock `C` of `docs/entity-render.md`, section 4.2, and the start values of the state record and the clip slots, which are values of `C` | none |
+| `time` | the entity clock `C` of `docs/entity-render.md`, section 4.2, the start values of the state record, and the start times of the clips. The start values and the start times are values of `C` | none |
 | `frame` | the frame uniforms | none |
 | `tick`, `tick_pt` | the input record | one `f32` |
 | `—` | not a pose input; a channel that reads it is `State` | — |
@@ -360,14 +363,17 @@ The input record of `docs/entity-render.md`, section 4.5, holds these values, on
 - a script variable (`variable.*`) that a `Pure` channel reads;
 - the result of a `State` channel axis;
 - the weight of each `animate` entry that names a clip, when the definition has an input record;
+- the start time of each clip that uses the entity clock, when the definition has an input record;
 - the time of a clip that has a `loop_delay` or a CPU `anim_time_update`.
+
+A clip has no start time and no time in the record when the GPU does not read its time.
 
 The rules for the input record:
 
-- An entity type has at most 32 input slots (`INPUT_VALUES = 32`). An `f16` cannot hold a time or
+- An entity type has at most 40 input slots (`INPUT_VALUES = 40`). An `f16` cannot hold a time or
   a distance within the pose tolerance, so each slot is an `f32`.
-- A client entity definition that needs more than 32 slots does not use the GPU pose: the CPU
-  computes its whole pose on every path, as on the Minimal path. The loader logs this one time
+- A client entity definition that needs more than 40 slots does not use the GPU pose.
+  The CPU computes its whole pose on every path, as on the Minimal path. The loader logs this one time
   for each definition.
 - The CPU batch VM computes the `State` results in each frame for each visible entity, with the
   skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame

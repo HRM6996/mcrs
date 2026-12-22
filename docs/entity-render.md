@@ -217,19 +217,19 @@ expression with the value `''`.
 
 The input record holds the values that the CPU computes and the GPU channels read:
 
-- up to thirty-two `f32` values (128 B). Each value is a query of the pose input kind `tick` or
-  `tick_pt` that a `Pure` channel reads, a script variable (`variable.*`) that a `Pure` channel
-  reads, the result of a `State` channel axis, the weight of an `animate` entry, or the time of a
-  clip that the CPU computes (`docs/molang.md`, section 10.2);
-- four clip slots, each with a clip id `u16`, a flags word `u16` and a start time `f32`, a value
-  of `C` (32 B).
+- a query of the pose input kind `tick` or `tick_pt` that a `Pure` channel reads;
+- a script variable (`variable.*`) that a `Pure` channel reads;
+- the result of a `State` channel axis;
+- the weight of an `animate` entry;
+- the start time of a clip, a value of `C`;
+- the time of a clip that the CPU computes.
 
-A mob gets an input record only when its client entity definition needs one: it has a `State`
-channel, a `Pure` channel that reads a `tick` or `tick_pt` query or a script variable, a weight
-that is not constant, a
-`start_delay` or `loop_delay`, a CPU `anim_time_update`, or an animation controller.
-The pig needs none of these. Its channels read only the tick record, the state record and the
-clock.
+Each value is one `f32`. The record holds at most 40 values, and all kinds share this limit.
+Section 10.2 of `docs/molang.md` states the rules.
+
+A mob gets an input record only when its client entity definition needs one. The same section
+lists the conditions. The pig needs no input record. Its channels read only the tick record, the
+state record and the clock.
 
 The CPU batch VM evaluates the `State` channels, the scripts, the animation controllers and the
 render controllers in each frame, for each visible mob. It skips an evaluation when no input of
@@ -242,8 +242,8 @@ a controller during a transition or a cross-fade) runs in each frame, also for a
 visible. For another mob that is not visible, the CPU can skip the evaluation. It brings the mob
 up to date before the next draw of the mob, or before a CPU reader needs the values.
 
-A controller writes the clip slots when its state changes. A cross-fade needs only the start
-time and the duration, so the GPU computes the weight.
+A controller writes the start times of its clips when its state changes. A cross-fade needs only
+the start time and the duration, so the GPU computes the weight.
 
 ### 4.6 Light
 

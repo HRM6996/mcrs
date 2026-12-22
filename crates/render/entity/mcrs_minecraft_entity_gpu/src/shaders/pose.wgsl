@@ -32,13 +32,6 @@ fn input_value(ctx: PoseContext, index: u32) -> f32 {
     return inputs[ctx.input].values[index];
 }
 
-fn clip_start(ctx: PoseContext, index: u32) -> f32 {
-    if (ctx.input == NO_INPUT) {
-        return 0.0;
-    }
-    return bitcast<f32>(inputs[ctx.input].clips[index].y);
-}
-
 fn catmull_rom(p0: vec3<f32>, p1: vec3<f32>, p2: vec3<f32>, p3: vec3<f32>, alpha: f32) -> vec3<f32> {
     let alpha2 = alpha * alpha;
     let alpha3 = alpha2 * alpha;

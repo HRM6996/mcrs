@@ -312,9 +312,12 @@ its start.
   4. `this` in an expression of a channel is the value of that axis of that channel of the
      bone before the instance applies it. The value is in file space. When an entity draws more
      than one layer, the rest rotation is that of the first drawn layer that has the bone.
-  5. A sample that is not finite on an axis changes nothing on that axis. On a GPU, the pose pass clamps each sampled value to `[−1e6, 1e6]`. A NaN gives an unspecified finite value in that range. (`molang.md`,
-     MOL-NUM-005, item 7). A variable that is not finite is `0.0` in a rotation or position channel
-     that runs on a GPU (MOL-NUM-005, item 4). In a scale channel, item 5 applies with no exception.
+  5. A sample that is not finite on an axis changes nothing on that axis. Two exceptions
+     apply to a channel that runs on a GPU:
+     - An overflow gives an unspecified finite value in `[−1e6, 1e6]` (`molang.md`, MOL-NUM-005,
+       items 6 and 7).
+     - A variable or a query that is not finite is `0.0` in a rotation or position channel
+       (MOL-NUM-005, item 4). This exception does not apply to a scale channel.
   6. After the last instance, the client converts the pose to internal space
      (`entity-geometry.md`, EGEO-SPACE-002). The bone transform (EGEO-POSE-001) uses it.
 - **Postconditions:** the order of two instances changes the pose only through `this` and

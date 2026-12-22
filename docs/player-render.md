@@ -136,9 +136,9 @@ view when it draws no terrain.
 ### 4.4 Pose layers for emotes
 
 A pose layer is a component of one entity that names clips and their start times. The input
-record has four clip slots for each entity today. A layer needs clips that load after the pack,
-and a pose program that reads a clip slot for each bone of the palette. A layer of a format
-with its own parents needs those parents as data of the clip. All of this is new code in the
+record holds the start times of the clips of the definition today. A layer needs clips that load
+after the pack, and a pose program that reads a start time for each bone of the palette. A layer
+of a format with its own parents needs those parents as data of the clip. All of this is new code in the
 pose program and the clip tables. The bone names and the pivots that a layer addresses are
 final (CPR-MODEL-002, CPR-MODEL-005). `PlayerModel` selects the pivots of the model. `PlayerSkin`
 and `host_living_entity` have no part in the pose. A bend adds lower bones and one channel, and

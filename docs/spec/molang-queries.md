@@ -201,7 +201,7 @@ Provenance: `design`. Kind: semantic. Confidence: high.
      They use no input slot. The values of the kinds `time` and `frame` use no input slot.
   4. Each `tick` and `tick_pt` value, and each result of a channel that runs on the CPU, takes
      one `f32` input slot of the subject. The design note `docs/molang.md`, section 10.2,
-     states the limit of 32 input slots.
+     states the limit of 40 input slots.
 - **Postconditions:** a GPU evaluation and a CPU evaluation of the same query give the same
   value within the pose tolerance (`entity-animation.md`, EANIM-GPU-003).
 
