@@ -10,7 +10,7 @@ use core::num::NonZero;
 use mcrs_minecraft_mesh_format::pack::{MAX_SPRITE_ARRAYS, MAX_SPRITES};
 use mcrs_minecraft_mesh_format::pass::Pass;
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_pack::pack_path;
+use mcrs_minecraft_resource_pack::{RgbaImage, common_side, pack_path};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -329,7 +329,7 @@ impl SpriteRegistry {
         } else {
             &sequence.frames
         };
-        let side = common_side(frame, frames.len()).ok_or_else(|| SpriteError::TooLarge {
+        let side = sprite_side(frame, frames.len()).ok_or_else(|| SpriteError::TooLarge {
             id: id.to_owned(),
             frame,
             frames: frames.len(),
@@ -345,11 +345,17 @@ impl SpriteRegistry {
         array
             .layers
             .extend(std::iter::repeat_n(opacity, frames.len()));
-        let factors = (array.size / frame.0, array.size / frame.1);
-        if factors == (1, 1) {
+        if frame == (array.size, array.size) {
             array.pixels.extend_from_slice(&pixels);
         } else {
-            array.pixels.extend(scale_up(&pixels, frame.0, factors));
+            let steps = frames.len() as u32;
+            let strip = RgbaImage {
+                rgba: pixels,
+                width: frame.0,
+                height: frame.1 * steps,
+            };
+            let scaled = strip.resized(array.size, array.size * steps);
+            array.pixels.extend_from_slice(&scaled.rgba);
         }
         let animation = (!sequence.frames.is_empty()).then(|| {
             self.animations.push(Animation {
@@ -393,11 +399,11 @@ impl SpriteRegistry {
     }
 }
 
-fn common_side((width, height): (u32, u32), frames: usize) -> Option<u32> {
-    let side = width
-        .checked_div(anim::gcd(width, height))?
-        .checked_mul(height)?;
-    fits_budget(side, frames).then_some(side)
+fn sprite_side((width, height): (u32, u32), frames: usize) -> Option<u32> {
+    let texels = MAX_SPRITE_TEXELS.checked_div(frames as u64)?;
+    let limit = u32::try_from(texels.isqrt()).unwrap_or(u32::MAX);
+    let side = common_side([width, height], limit);
+    (side <= limit).then_some(side)
 }
 
 fn fits_budget(side: u32, frames: usize) -> bool {
@@ -462,24 +468,6 @@ fn opacity_of(pixels: &[u8]) -> Opacity {
         (false, true) => Opacity::Cutout,
         (false, false) => Opacity::Translucent,
     }
-}
-
-fn scale_up(
-    pixels: &[u8],
-    width: u32,
-    (across, down): (u32, u32),
-) -> impl Iterator<Item = u8> + '_ {
-    pixels
-        .as_chunks::<4>()
-        .0
-        .chunks((width as usize).max(1))
-        .flat_map(move |texels| {
-            let wide = texels
-                .iter()
-                .flat_map(move |texel| std::iter::repeat_n(texel, across as usize))
-                .flatten();
-            std::iter::repeat_n(wide, down as usize).flatten().copied()
-        })
 }
 
 impl SpriteArray {
@@ -635,7 +623,7 @@ impl From<Opacity> for Pass {
 
 #[cfg(test)]
 mod tests {
-    use mcrs_minecraft_resource_pack::{RgbaImage, missing_pixels};
+    use mcrs_minecraft_resource_pack::missing_pixels;
 
     use super::*;
     use crate::atlas_sources::permutation_count;
@@ -677,13 +665,6 @@ mod tests {
         registry.arrays[3].layers = vec![Opacity::Solid; ARRAY_LAYERS];
         assert_eq!(registry.array_with_room("b", 16, 1).unwrap().0, 1);
         assert!(registry.array_with_room("c", 20, 1).is_err());
-    }
-
-    #[test]
-    fn scaling_up_repeats_every_texel_on_both_axes() {
-        let pixels: Vec<u8> = (0..4u8).flat_map(|texel| [texel; 4]).collect();
-        let scaled: Vec<u8> = scale_up(&pixels, 2, (2, 2)).step_by(4).collect();
-        assert_eq!(scaled, [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3]);
     }
 
     #[test]
@@ -1017,7 +998,7 @@ mod tests {
     #[test]
     fn a_sprite_is_the_whole_image_or_its_whole_frames_or_the_missing_texture() {
         type Frames = Option<((u32, u32), &'static [(u32, u32)])>;
-        let cases: [((u32, u32), &str, Frames); 22] = [
+        let cases: [((u32, u32), &str, Frames); 24] = [
             ((32, 16), "", Some(((32, 16), &[(0, 0)]))),
             ((16, 32), "", Some(((16, 32), &[(0, 0)]))),
             ((6, 4), "", Some(((6, 4), &[(0, 0)]))),
@@ -1059,7 +1040,13 @@ mod tests {
                 r#"{"frames":[{"index":0,"time":4294967295},{"index":1,"time":4294967294}]}"#,
                 None,
             ),
-            ((200, 199), "", None),
+            ((200, 199), "", Some(((200, 199), &[(0, 0)]))),
+            (
+                (199, 200),
+                "{\"height\":100}",
+                Some(((199, 100), &[(0, 0), (0, 100)])),
+            ),
+            ((16, 32), "[]", None),
         ];
         for (size, animation, expected) in cases {
             let label = format!("{size:?} {animation}");
@@ -1097,7 +1084,8 @@ mod tests {
             for (frame, (left, top)) in frames.iter().zip(origins) {
                 for (at, texel) in (0..).zip(frame.as_chunks::<4>().0) {
                     let (x, y) = (at % side, at / side);
-                    let pixel = [left + x * width / side, top + y * height / side];
+                    let nearest = |at: u32, length: u32| (2 * at + 1) * length / (2 * side);
+                    let pixel = [left + nearest(x, width), top + nearest(y, height)];
                     assert_eq!(
                         *texel,
                         [pixel[0] as u8, pixel[1] as u8, 0, 255],

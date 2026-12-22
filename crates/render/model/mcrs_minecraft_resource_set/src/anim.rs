@@ -1,5 +1,7 @@
 use core::num::NonZero;
 
+use mcrs_minecraft_codec::ObjectOnly;
+use mcrs_minecraft_resource_pack::gcd;
 use serde::Deserialize;
 
 use crate::atlas::ARRAY_LAYERS;
@@ -8,7 +10,7 @@ use crate::sprite_error::SpriteError;
 
 #[derive(Deserialize)]
 struct File {
-    animation: Option<Animation>,
+    animation: Option<ObjectOnly<Animation>>,
 }
 
 #[derive(Deserialize)]
@@ -30,17 +32,22 @@ fn one_tick() -> NonZero<u32> {
 #[serde(untagged)]
 enum Frame {
     Index(u32),
-    Timed {
-        index: u32,
-        time: Option<NonZero<u32>>,
-    },
+    Timed(ObjectOnly<TimedFrame>),
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct TimedFrame {
+    index: u32,
+    time: Option<NonZero<u32>>,
 }
 
 impl Frame {
     fn step(&self, default: NonZero<u32>) -> (u32, u32) {
         match *self {
             Frame::Index(index) => (index, default.get()),
-            Frame::Timed { index, time } => (index, time.unwrap_or(default).get()),
+            Frame::Timed(ObjectOnly(TimedFrame { index, time })) => {
+                (index, time.unwrap_or(default).get())
+            }
         }
     }
 }
@@ -49,14 +56,20 @@ pub fn read(pack: &ResourceSet, png: &str) -> Result<Option<Animation>, SpriteEr
     let Some(bytes) = pack.files().metadata(png) else {
         return Ok(None);
     };
-    from_json(bytes).map_err(|error| SpriteError::Animation {
-        path: format!("{png}.mcmeta"),
-        message: error.to_string(),
+    from_json(bytes).map_err(|error| {
+        let path = format!("{png}.mcmeta");
+        let pack = pack.files().data_pack(&path);
+        SpriteError::Animation {
+            pack: pack.map_or_else(String::new, |pack| pack.id.to_owned()),
+            path,
+            message: error.to_string(),
+        }
     })
 }
 
 fn from_json(bytes: &[u8]) -> Result<Option<Animation>, serde_json::Error> {
-    serde_json::from_slice::<File>(bytes).map(|file| file.animation)
+    let ObjectOnly(file) = serde_json::from_slice::<ObjectOnly<File>>(bytes)?;
+    Ok(file.animation.map(|ObjectOnly(animation)| animation))
 }
 
 impl Animation {
@@ -135,10 +148,6 @@ pub struct Unrolled {
     pub frames: Vec<u32>,
     pub frametime: u32,
     pub absent: Vec<u32>,
-}
-
-pub(crate) fn gcd(a: u32, b: u32) -> u32 {
-    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 #[cfg(test)]

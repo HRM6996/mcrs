@@ -1,4 +1,4 @@
-use mcrs_minecraft_resource_pack::{MISSING_SIZE, RgbaImage, missing_pixels};
+use mcrs_minecraft_resource_pack::{MISSING_SIZE, missing_pixels};
 
 use crate::anim;
 use crate::resource_set::ResourceSet;
@@ -30,11 +30,7 @@ impl Source {
         texture: &str,
         atlas: SpriteAtlas,
     ) -> Result<Self, SpriteError> {
-        let image =
-            RgbaImage::decode_png(pack.read(texture)?).map_err(|error| SpriteError::Decode {
-                path: texture.to_owned(),
-                error,
-            })?;
+        let image = pack.files().image(texture)?;
         Ok(Self {
             data: image.rgba,
             width: image.width,

@@ -99,7 +99,7 @@ pub fn corpus_blocks() -> &'static mcrs_minecraft_block::definition::Blocks {
 mod tests {
     use super::*;
     use mcrs_minecraft_core::Direction;
-    use mcrs_minecraft_resource_pack::RgbaImage;
+    use mcrs_minecraft_resource_pack::{PackError, RgbaImage};
     use mcrs_minecraft_resource_set::atlas::MISSING_SPRITE;
     use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
@@ -173,10 +173,11 @@ mod tests {
             ),
             (
                 "block/undecodable",
-                SpriteError::Decode {
+                SpriteError::Pack(PackError::Image {
                     path: "minecraft/textures/block/undecodable.png".to_owned(),
+                    pack: "vanilla".to_owned(),
                     error: RgbaImage::decode_png(b"not a png").unwrap_err(),
-                },
+                }),
             ),
         ];
         let stone = ResourceSet::corpus().unwrap().get(STONE).unwrap().to_vec();

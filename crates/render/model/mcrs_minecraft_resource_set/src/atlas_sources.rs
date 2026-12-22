@@ -5,7 +5,7 @@ use mcrs_minecraft_datapack::Pattern;
 use mcrs_minecraft_resource::{
     DEFAULT_NAMESPACE, InvalidResourceLocation, ResourceLocation, ResourceLocationBuf,
 };
-use mcrs_minecraft_resource_pack::{RgbaImage, pack_path};
+use mcrs_minecraft_resource_pack::pack_path;
 use serde::Deserialize;
 
 use crate::atlas::MISSING_SPRITE;
@@ -455,8 +455,7 @@ struct Palette(Vec<u32>);
 impl Palette {
     fn load(pack: &ResourceSet, id: &ResourceLocationBuf) -> Result<Self, SpriteError> {
         let path = pack_path(id.as_location(), "textures/palettes", "png");
-        let image = RgbaImage::decode_png(pack.read(&path)?)
-            .map_err(|error| SpriteError::Decode { path, error })?;
+        let image = pack.files().image(&path)?;
         Ok(Self(
             image.rgba.as_chunks::<4>().0.iter().map(argb).collect(),
         ))

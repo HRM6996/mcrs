@@ -1,5 +1,3 @@
-use mcrs_minecraft_resource_pack::RgbaImage;
-
 use crate::resource_set::ResourceSet;
 use crate::sprite_error::SpriteError;
 
@@ -58,10 +56,7 @@ impl Colormap {
 }
 
 fn read(pack: &ResourceSet, path: &str) -> Result<Vec<[u8; 4]>, SpriteError> {
-    let image = RgbaImage::decode_png(pack.read(path)?).map_err(|error| SpriteError::Decode {
-        path: path.to_owned(),
-        error,
-    })?;
+    let image = pack.files().image(path)?;
     Ok(image.rgba.as_chunks::<4>().0.to_vec())
 }
 

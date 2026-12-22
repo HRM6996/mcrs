@@ -84,10 +84,11 @@ pub fn derive_tints(
 ) -> Option<(BiomeTints, Vec<String>)> {
     let registry = registries.registry::<BiomeFile>()?;
     let mut unreadable = Vec::new();
-    let mut colormap = |kind| Colormap::load(pack, kind, &mut unreadable);
-    let grass_map = colormap(ColormapKind::Grass);
-    let foliage_map = colormap(ColormapKind::Foliage);
-    let dry_foliage_map = colormap(ColormapKind::DryFoliage);
+    let colormap = |kind, errors: &mut _| Colormap::load(pack, kind, errors);
+    let grass_map = colormap(ColormapKind::Grass, &mut unreadable);
+    unreadable.clear();
+    let foliage_map = colormap(ColormapKind::Foliage, &mut unreadable);
+    let dry_foliage_map = colormap(ColormapKind::DryFoliage, &mut unreadable);
     let mut failures: Vec<String> = unreadable.iter().map(ToString::to_string).collect();
     let tints: Arc<[BiomeTint]> = registry
         .iter()

@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use mcrs_minecraft_resource::InvalidResourceLocation;
-use mcrs_minecraft_resource_pack::{PackError, PngError};
+use mcrs_minecraft_resource_pack::PackError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -10,11 +10,8 @@ pub enum SpriteError {
     Pack(PackError),
     Animation {
         path: String,
+        pack: String,
         message: String,
-    },
-    Decode {
-        path: String,
-        error: PngError,
     },
     NotInPack {
         path: String,
@@ -54,10 +51,11 @@ impl fmt::Display for SpriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SpriteError::Pack(error) => error.fmt(f),
-            SpriteError::Animation { path, message } => {
-                write!(f, "cannot parse {path}: {message}")
-            }
-            SpriteError::Decode { path, error } => write!(f, "cannot decode {path}: {error}"),
+            SpriteError::Animation {
+                path,
+                pack,
+                message,
+            } => write!(f, "cannot parse {path} of the pack {pack}: {message}"),
             SpriteError::NotInPack { path } => write!(f, "{path} is not in the resource pack"),
             SpriteError::TooManySprites { id, limit } => {
                 write!(f, "{id} would be sprite {limit}, past what a face can name")
