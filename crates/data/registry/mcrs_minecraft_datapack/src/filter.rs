@@ -1,4 +1,5 @@
 use fancy_regex::Regex;
+use mcrs_minecraft_codec::ObjectOnly;
 use serde::Deserialize;
 
 use crate::lenient::Lenient;
@@ -10,7 +11,7 @@ pub(crate) struct Filter {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(try_from = "PatternSource")]
+#[serde(try_from = "ObjectOnly<PatternSource>")]
 pub struct Pattern {
     namespace: Option<Regex>,
     path: Option<Regex>,
@@ -18,7 +19,7 @@ pub struct Pattern {
 
 #[derive(Deserialize)]
 pub(crate) struct FilterSection {
-    block: Vec<PatternSource>,
+    block: Vec<ObjectOnly<PatternSource>>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -58,10 +59,10 @@ fn any_matches<'p>(
     patterns.try_fold(false, |found, pattern| Ok(found || matches(pattern, text)?))
 }
 
-impl TryFrom<PatternSource> for Pattern {
+impl TryFrom<ObjectOnly<PatternSource>> for Pattern {
     type Error = PatternError;
 
-    fn try_from(source: PatternSource) -> Result<Self, PatternError> {
+    fn try_from(ObjectOnly(source): ObjectOnly<PatternSource>) -> Result<Self, PatternError> {
         Ok(Self {
             namespace: compile(source.namespace)?,
             path: compile(source.path)?,
@@ -76,8 +77,8 @@ impl Pattern {
 }
 
 impl Filter {
-    pub(crate) fn compile(section: &Lenient<FilterSection>) -> Result<Self, String> {
-        let Lenient::Valid(section) = section else {
+    pub(crate) fn compile(section: &Lenient<ObjectOnly<FilterSection>>) -> Result<Self, String> {
+        let Lenient::Valid(ObjectOnly(section)) = section else {
             return Err("the filter section is malformed".to_owned());
         };
         let patterns = section

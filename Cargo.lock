@@ -6166,6 +6166,7 @@ version = "0.5.8"
 dependencies = [
  "fancy-regex",
  "mcrs_minecraft_client_jar",
+ "mcrs_minecraft_codec",
  "mcrs_minecraft_core",
  "mcrs_minecraft_resource",
  "serde",

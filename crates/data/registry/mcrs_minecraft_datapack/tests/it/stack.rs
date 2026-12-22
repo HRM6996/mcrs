@@ -703,6 +703,53 @@ const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 34] = [
     ),
 ];
 
+const ARRAY_ROWS: [(&str, Option<&str>, Outcome); 7] = [
+    (
+        "an array in place of the root",
+        Some(r#"[{"description":"x","min_format":100,"max_format":100}]"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "an array in place of the pack section",
+        Some(r#"{"pack":["x",null,null,100,100]}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "an array in place of the features section",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"features":[[]]}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "an array in place of the overlays section",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":[[]]}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "an array in place of an overlay entry",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[["o",null,100,100]]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an array in place of the filter section",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":[[]]}"#),
+        Outcome::FilterIgnored,
+    ),
+    (
+        "an array in place of a filter pattern",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":{"block":[["foo","a"]]}}"#,
+        ),
+        Outcome::FilterIgnored,
+    ),
+];
+
+#[test]
+fn an_array_in_place_of_an_object_is_malformed() {
+    assert_metadata_outcomes(PackType::Data, &ARRAY_ROWS);
+}
+
 #[test]
 fn format_rules_decide_the_outcome_for_both_pack_types() {
     assert_metadata_outcomes(PackType::Data, &SHARED_FORMAT_ROWS);

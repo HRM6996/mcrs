@@ -8,6 +8,7 @@ mod int_array;
 mod java_integer;
 mod lenient;
 mod non_empty;
+mod object_only;
 mod unique_entries;
 mod validate;
 
@@ -23,5 +24,6 @@ pub use int_array::IntArray;
 pub use java_integer::{Number, int_value};
 pub use lenient::Lenient;
 pub use non_empty::NonEmpty;
+pub use object_only::ObjectOnly;
 pub use unique_entries::unique_entries;
 pub use validate::Validate;

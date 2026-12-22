@@ -1,5 +1,6 @@
 use std::fmt;
 
+use mcrs_minecraft_codec::ObjectOnly;
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use serde::de::{self, IgnoredAny, Visitor};
@@ -32,19 +33,19 @@ fn current(pack_type: PackType) -> Format {
 
 pub(crate) struct Metadata {
     pub(crate) features: Vec<ResourceLocationBuf>,
-    pub(crate) filter: Option<Lenient<FilterSection>>,
+    pub(crate) filter: Option<Lenient<ObjectOnly<FilterSection>>>,
     pub(crate) overlays: Vec<String>,
 }
 
 #[derive(Deserialize)]
 struct Root {
-    pack: PackSection,
+    pack: ObjectOnly<PackSection>,
     #[serde(default, deserialize_with = "not_null")]
-    features: Option<FeaturesSection>,
+    features: Option<ObjectOnly<FeaturesSection>>,
     #[serde(default, deserialize_with = "not_null")]
-    filter: Option<Lenient<FilterSection>>,
+    filter: Option<Lenient<ObjectOnly<FilterSection>>>,
     #[serde(default, deserialize_with = "not_null")]
-    overlays: Option<OverlaysSection>,
+    overlays: Option<ObjectOnly<OverlaysSection>>,
 }
 
 fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
@@ -70,7 +71,7 @@ struct FeaturesSection {
 
 #[derive(Deserialize)]
 struct OverlaysSection {
-    entries: Vec<OverlayEntry>,
+    entries: Vec<ObjectOnly<OverlayEntry>>,
 }
 
 #[derive(Deserialize)]
@@ -277,11 +278,14 @@ struct Overlays {
     skipped: Vec<String>,
 }
 
-fn overlays(entries: Vec<OverlayEntry>, pack_type: PackType) -> Result<Overlays, String> {
+fn overlays(
+    entries: Vec<ObjectOnly<OverlayEntry>>,
+    pack_type: PackType,
+) -> Result<Overlays, String> {
     let last_legacy = last_legacy(pack_type);
     let mut declared = Vec::new();
     let mut skipped = Vec::new();
-    for entry in entries {
+    for ObjectOnly(entry) in entries {
         let name = &entry.directory.0;
         let formats = Lenient::get(&entry.formats, "formats")
             .map_err(|reason| format!("overlay {name}: {reason}"))?;
@@ -331,9 +335,9 @@ pub(crate) fn read(
     known_features: &[ResourceLocationBuf],
     diagnostics: &mut Vec<PackDiagnostic>,
 ) -> Result<Metadata, String> {
-    let root: Root = read_json(bytes).map_err(|e| e.message)?;
+    let ObjectOnly(root): ObjectOnly<Root> = read_json(bytes).map_err(|e| e.message)?;
 
-    let features = root.features.map(|f| f.enabled).unwrap_or_default();
+    let features = root.features.map(|f| f.0.enabled).unwrap_or_default();
     let unknown: Vec<&str> = features
         .iter()
         .filter(|feature| !known_features.contains(feature))
@@ -343,10 +347,10 @@ pub(crate) fn read(
         return Err(format!("unknown features {}", unknown.join(", ")));
     }
 
-    let entries = root.overlays.map(|o| o.entries).unwrap_or_default();
+    let entries = root.overlays.map(|o| o.0.entries).unwrap_or_default();
     let overlays = overlays(entries, pack_type)?;
 
-    if let Err(reason) = check_pack_formats(&root.pack, last_legacy(pack_type)) {
+    if let Err(reason) = check_pack_formats(&root.pack.0, last_legacy(pack_type)) {
         diagnostics.push(PackDiagnostic::UnknownCompatibility {
             pack: pack.to_owned(),
             reason,
