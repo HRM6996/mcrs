@@ -17,14 +17,13 @@ use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack_saved::read_saved;
 use mcrs_minecraft_item_table::ItemTable;
-use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_protocol::client_information::ClientInformation;
 use mcrs_minecraft_protocol::client_information::{
     ChatMode, DisplayedSkinParts, MainArm, ParticleStatus,
 };
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Bounded, Decode, Packet, VarInt};
+use mcrs_minecraft_protocol::{Bounded, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSwingAnimation;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
@@ -47,7 +46,7 @@ use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_voxel::{BlockPos, ColumnPos};
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, PlayServer, label_of, replicated, sent_to};
+use crate::host_app::{self, PlayServer, decoded, label_of, replicated, sent_to};
 
 const ALICE: Uuid = Uuid::from_u128(101);
 const BOB: Uuid = Uuid::from_u128(202);
@@ -102,24 +101,15 @@ fn step_and_collect(
 }
 
 fn extract_swings(packets: &[PacketPayload]) -> Vec<ObservedSwing> {
-    let mut out = Vec::new();
-    for packet in packets {
-        if matches!(packet, PacketPayload::Replication(_)) {
-            for (id, bytes) in replicated(std::slice::from_ref(packet)) {
-                if id == ClientboundSwingAnimation::ID {
-                    let mut slice: &[u8] = &bytes;
-                    let swing = ClientboundSwingAnimation::decode(&mut slice).unwrap();
-                    out.push(ObservedSwing {
-                        entity_id: swing.entity_id.0,
-                        hand: swing.hand,
-                        animation: swing.animation,
-                        duration: swing.duration.0,
-                    });
-                }
-            }
-        }
-    }
-    out
+    decoded::<ClientboundSwingAnimation>(packets)
+        .into_iter()
+        .map(|swing| ObservedSwing {
+            entity_id: swing.entity_id.0,
+            hand: swing.hand,
+            animation: swing.animation,
+            duration: swing.duration.0,
+        })
+        .collect()
 }
 
 fn extract_order(packets: &[PacketPayload]) -> Vec<&'static str> {
@@ -194,28 +184,6 @@ fn join_pair(server: &mut PlayServer) -> JoinedPair {
         alice_entity: server.player(alice),
         bob_entity: server.player(bob),
     }
-}
-
-fn push_effect(
-    server: &mut PlayServer,
-    player: Entity,
-    kind: MobEffect,
-    amplifier: u8,
-    duration: u32,
-) {
-    let effect = Effect::new(
-        kind,
-        amplifier,
-        EffectDuration::Ticks(duration),
-        EffectFlags {
-            ambient: false,
-            visible: false,
-            icon: false,
-        },
-    );
-    let mut effects = ActiveEffects::default();
-    let _ = effects.add(effect, |_| true, &mut Vec::new());
-    server.world().entity_mut(player).insert(effects);
 }
 
 #[test]
@@ -387,13 +355,7 @@ fn swg_item_components_effects_and_cooldowns() {
     );
 
     server.queue(pair.alice, &ServerboundSetCarriedItem { slot: 3 });
-    push_effect(
-        &mut server,
-        pair.alice_entity,
-        MobEffect::MiningFatigue,
-        1,
-        10,
-    );
+    server.push_effect(pair.alice_entity, MobEffect::MiningFatigue, 1, 10);
     server.queue(pair.alice, &ServerboundPunch);
     assert_eq!(
         swings_for(&mut server, pair.bob)[0].duration,

@@ -19,9 +19,9 @@ use mcrs_minecraft_engine_shared::{EditOps, GameProfile, PlayerFlying, PlayerOpL
 use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClock};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol::client_information::ChatMode;
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntity, ClientboundChangeDifficulty, ClientboundChunkCacheRadius,
@@ -410,13 +410,12 @@ fn new_dimension_observer_sees_mover_with_network_id_no_list_update() {
     let packets = server.ticks_all(3);
 
     let greeter = server.session_of(greeter).unwrap();
-    let entered: Vec<VarInt> = host_app::replicated(&host_app::sent_to(greeter, packets.clone()))
-        .into_iter()
-        .filter(|(id, _)| *id == ClientboundAddEntity::ID)
-        .map(|(_, body)| ClientboundAddEntity::decode(&mut body.as_slice()).unwrap())
-        .filter(|add| add.uuid == walker)
-        .map(|add| add.id)
-        .collect();
+    let entered: Vec<VarInt> =
+        host_app::decoded::<ClientboundAddEntity>(&host_app::sent_to(greeter, packets.clone()))
+            .into_iter()
+            .filter(|add| add.uuid == walker)
+            .map(|add| add.id)
+            .collect();
     assert_eq!(
         entered,
         [VarInt(network_id)],
@@ -424,15 +423,9 @@ fn new_dimension_observer_sees_mover_with_network_id_no_list_update() {
     );
     let mover = server.session_of(anchor).unwrap();
     assert!(
-        host_app::replicated(&host_app::sent_to(mover, packets.clone()))
-            .into_iter()
-            .filter(|(id, _)| *id == ClientboundAddEntity::ID)
-            .any(|(_, body)| {
-                ClientboundAddEntity::decode(&mut body.as_slice())
-                    .unwrap()
-                    .uuid
-                    == greeter_uuid
-            }),
+        host_app::decoded::<ClientboundAddEntity>(&host_app::sent_to(mover, packets.clone()))
+            .iter()
+            .any(|add| add.uuid == greeter_uuid),
         "the walker subscribes to the tiles of the new dimension and sees the greeter"
     );
     assert!(

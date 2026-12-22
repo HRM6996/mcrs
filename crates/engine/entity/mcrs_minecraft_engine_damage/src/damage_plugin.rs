@@ -67,10 +67,17 @@ impl Plugin for HurtTimerCountPlugin {
         );
         app.configure_sets(
             FixedUpdate,
-            (DamageSet::PlayerCooldown, DamageSet::PlayerCount)
+            (
+                DamageSet::PlayerCooldown,
+                DamageSet::PlayerCollect,
+                DamageSet::PlayerFilter,
+                DamageSet::PlayerApply,
+                DamageSet::PlayerCount,
+            )
                 .chain()
-                .in_set(GameTickSystems),
+                .in_set(DamageSet::PlayerTick),
         );
+        app.configure_sets(FixedUpdate, DamageSet::PlayerTick.in_set(GameTickSystems));
         app.add_systems(
             FixedUpdate,
             (
@@ -137,11 +144,7 @@ impl Plugin for DamagePlugin {
                 DamageSet::Collect,
                 DamageSet::Filter,
                 DamageSet::Apply,
-                DamageSet::PlayerCooldown,
-                DamageSet::PlayerCollect,
-                DamageSet::PlayerFilter,
-                DamageSet::PlayerApply,
-                DamageSet::PlayerCount,
+                DamageSet::PlayerTick,
                 DamageSet::Report,
             )
                 .chain()

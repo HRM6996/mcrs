@@ -210,15 +210,15 @@ not have it, so an app counts each tick one time. On the client, the own player 
   `DamageSet::PacketReport` and before the AI and the motion pass. It is the base entity tick of
   that entity (DMG-HIT-006, DMG-DTH-003). It skips an entity with `MotionHold`.
 - A player counts in two parts of each server tick (DMG-PLR-002). The own hits of the player apply
-  between the two parts. These sets run in this order in `TickSet::WorldWrite`, after
-  `DamageSet::Apply`:
+  between the two parts. `DamageSet::PlayerTick` runs in `TickSet::WorldWrite`, between
+  `DamageSet::Apply` and `DamageSet::Report`. It holds these sets, in this order:
   1. `DamageSet::PlayerCooldown`: `cool_players` decreases the `damage_cooldown`.
   2. `DamageSet::PlayerCollect`, `DamageSet::PlayerFilter` and `DamageSet::PlayerApply`: the hits
      of the base entity tick of a player, for example the drowning hit.
   3. `DamageSet::PlayerCount`: `count_player_timers` decreases the `hurt_time` and advances the
-     `death_time`.
-  4. `DamageSet::Report`: the readers of `Damaged` and `Died` see the hits of both runs.
-     `PlayerDeathSet::Describe` follows this set. A reader never names one run of the hits.
+     `death_time`. The effect tick of a player follows this set, inside `DamageSet::PlayerTick`.
+- In `DamageSet::Report`, the readers of `Damaged` and `Died` see the hits of both runs.
+  `PlayerDeathSet::Describe` follows this set. A reader never names one run of the hits.
 - `DamageSet::Requests` follows `DamageSet::Report`. There `apply_health_requests` applies the
   reset of a respawn.
 

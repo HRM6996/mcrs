@@ -222,7 +222,8 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
 8. **`Simulate`, drain**: one system moves the outbox to the hit list. It despawns the removed
    bodies in one batch, sorted by key, so the entity ids do not depend on the count of threads.
 9. **`WorldWrite`**: the block phases first. Then `DamageSet::Collect` to `DamageSet::Apply`
-   for the hits of the pass. Then the tick of each player with no freeze gate (DMG-PLR-002):
+   for the hits of the pass. Then `DamageSet::PlayerTick`, the tick of each player with no freeze
+   gate (DMG-PLR-002):
    `DamageSet::PlayerCooldown`, `DamageSet::PlayerCollect` to `DamageSet::PlayerApply`, and
    `DamageSet::PlayerCount`. Then the effect tick of each player (EFX-TCK-001). Then
    `DamageSet::Report`. Then the body, player and health

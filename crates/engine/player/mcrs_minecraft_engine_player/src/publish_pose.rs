@@ -82,6 +82,7 @@ pub(crate) fn pose_entries(
 ) -> PlayerEntries {
     let mut entries = PlayerEntries {
         pose,
+        air: air.copied().unwrap_or_default(),
         ..PlayerEntries::default()
     };
     if shift.0 {
@@ -89,9 +90,6 @@ pub(crate) fn pose_entries(
     }
     if sprinting.is_sprinting() {
         entries.shared_flags |= SHARED_FLAG_SPRINT;
-    }
-    if let Some(&air) = air {
-        entries.air = air;
     }
     if let Some(health) = health {
         entries.health = health.state().health;

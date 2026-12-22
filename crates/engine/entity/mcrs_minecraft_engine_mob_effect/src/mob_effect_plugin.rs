@@ -34,6 +34,12 @@ impl Plugin for MobEffectPlugin {
         app.add_message::<EffectChanged>();
         app.add_message::<RespawnRequest>();
         app.add_message::<PlayerEnteredWorld>();
+        app.configure_sets(
+            FixedUpdate,
+            DamageSet::PlayerTick
+                .in_set(TickSet::WorldWrite)
+                .in_set(GameTickSystems),
+        );
         app.add_systems(
             FixedUpdate,
             (
@@ -48,10 +54,8 @@ impl Plugin for MobEffectPlugin {
                     clear_removed_player_effects,
                 )
                     .run_if(any_with_component::<ActiveEffects>)
-                    .in_set(TickSet::WorldWrite)
-                    .in_set(GameTickSystems)
-                    .after(DamageSet::PlayerCount)
-                    .before(DamageSet::Report),
+                    .in_set(DamageSet::PlayerTick)
+                    .after(DamageSet::PlayerCount),
                 (
                     clear_respawned_player_effects.run_if(on_message::<RespawnRequest>),
                     apply_effect_edits.run_if(on_message::<EffectEdit>),

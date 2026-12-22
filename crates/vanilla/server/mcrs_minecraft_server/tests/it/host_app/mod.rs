@@ -46,6 +46,8 @@ use mcrs_minecraft_engine_session::{
 use mcrs_minecraft_engine_tick::{PaceEdit, TickPace};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_light_engine::block_light::{BlockLightRegistry, block_light_registry};
+use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_network::Instant;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::configuration::ServerboundFinishConfiguration;
@@ -53,6 +55,7 @@ use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol::{Decode, Encode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
+use mcrs_minecraft_text::Text;
 use mcrs_minecraft_vanilla_light::LightingPlugin;
 
 pub fn add_assets(app: &mut App) {
@@ -395,6 +398,18 @@ impl PlayServer {
     pub fn set_game_mode(&mut self, player: Entity, mode: GameMode) {
         self.world().get_mut::<PlayerGameMode>(player).unwrap().0 = mode;
     }
+
+    pub fn push_effect(&mut self, player: Entity, kind: MobEffect, amplifier: u8, duration: u32) {
+        let effect = Effect::new(
+            kind,
+            amplifier,
+            EffectDuration::Ticks(duration),
+            EffectFlags::default(),
+        );
+        let mut effects = ActiveEffects::default();
+        let _ = effects.add(effect, |_| true, &mut Vec::new());
+        self.world().entity_mut(player).insert(effects);
+    }
 }
 
 pub fn tick(app: &mut App) -> Vec<OutboundPlayerPacket> {
@@ -585,6 +600,25 @@ pub fn health_updates(packets: &[PacketPayload]) -> Vec<f32> {
         .iter()
         .filter_map(|packet| match packet {
             PacketPayload::SetHealth(health) => Some(health.health),
+            _ => None,
+        })
+        .collect()
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Kill {
+    pub id: i32,
+    pub message: Text,
+}
+
+pub fn kills(packets: &[PacketPayload]) -> Vec<Kill> {
+    packets
+        .iter()
+        .filter_map(|payload| match payload {
+            PacketPayload::PlayerCombatKill(packet) => Some(Kill {
+                id: packet.player_id.0,
+                message: packet.message.to_text().unwrap(),
+            }),
             _ => None,
         })
         .collect()

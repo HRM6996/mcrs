@@ -16,7 +16,6 @@ use mcrs_minecraft_engine_section::WorldViewMut;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
-use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -30,12 +29,13 @@ use mcrs_minecraft_server::{
     VanillaDeathMessagesPlugin, VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin,
     VanillaEnvironmentDamagePlugin,
 };
+use mcrs_minecraft_text::Text;
 use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
 use mcrs_minecraft_volume::BlockVolumeMut;
 use mcrs_voxel::BlockPos;
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, PlayServer, decoded, health_updates, own_bodies};
+use crate::host_app::{self, Kill, PlayServer, decoded, health_updates, kills, own_bodies};
 
 const FEET: DVec3 = DVec3::new(4.5, 64.0, 4.5);
 
@@ -186,17 +186,12 @@ fn survival_player_drowns_after_320_ticks_and_refills_out_of_water() {
     arena.submerge_eyes(Block::Water);
     arena.set_air(-19);
     let death_packets = arena.tick_packets(201);
-    let expected = mcrs_minecraft_text::Text::translate(
-        "death.attack.drown",
-        vec![mcrs_minecraft_text::Text::text("diver")],
-    );
-    assert!(
-        death_packets.iter().any(|packet| matches!(
-            packet,
-            PacketPayload::PlayerCombatKill(kill)
-                if kill.message.to_text().ok().as_ref() == Some(&expected)
-        )),
-        "drowning death emits death.attack.drown"
+    assert_eq!(
+        kills(&death_packets),
+        vec![Kill {
+            id: entity_id,
+            message: Text::translate("death.attack.drown", vec![Text::text("diver")]),
+        }]
     );
     arena.server.queue(
         arena.conn,
@@ -248,19 +243,9 @@ fn water_breathing_protects_for_each_tick_of_its_duration() {
     const DURATION: u32 = 5;
     let mut arena = Arena::start();
     arena.submerge_eyes(Block::Water);
-    let mut effects = ActiveEffects::default();
-    let _ = effects.add(
-        Effect::new(
-            MobEffect::WaterBreathing,
-            0,
-            EffectDuration::Ticks(DURATION),
-            EffectFlags::default(),
-        ),
-        |_| true,
-        &mut Vec::new(),
-    );
-    let player = arena.player;
-    arena.server.world().entity_mut(player).insert(effects);
+    arena
+        .server
+        .push_effect(arena.player, MobEffect::WaterBreathing, 0, DURATION);
 
     let _ = arena.tick_packets(DURATION as usize);
     assert_eq!(arena.air(), 300);

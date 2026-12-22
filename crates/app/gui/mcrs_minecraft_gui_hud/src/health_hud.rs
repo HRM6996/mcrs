@@ -110,7 +110,7 @@ impl Plugin for HealthHudPlugin {
                 .run_if(resource_changed::<GuiTick>.and_then(health_hud_behind))
                 .after(LocalPlayerTick)
                 .before(DamageSet::Count)
-                .before(DamageSet::PlayerCooldown),
+                .before(DamageSet::PlayerTick),
         );
         app.add_systems(
             PostUpdate,

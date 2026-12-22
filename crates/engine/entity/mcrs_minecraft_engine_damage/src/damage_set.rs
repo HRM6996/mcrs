@@ -11,6 +11,7 @@ pub enum DamageSet {
     Collect,
     Filter,
     Apply,
+    PlayerTick,
     PlayerCooldown,
     PlayerCollect,
     PlayerFilter,

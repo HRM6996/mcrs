@@ -3,6 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::{QueryData, With, Without};
 use bevy_ecs::system::{Populated, Res, ResMut};
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block::eyes_in_water;
 use mcrs_minecraft_block_key::block_keys::Block;
@@ -55,10 +56,10 @@ impl BreatherItem<'_, '_> {
         };
         let body = self.body.dimensions();
         let eye = body.eye(self.transform.translation);
-        let in_bubble_column = view
-            .block(BlockPos::from(eye))
-            .is_ok_and(|state| blocks.block_index(state) == Some(Block::BubbleColumn.id()));
-        !in_bubble_column && eyes_in_water(blocks, eye, body.width, |pos| view.block(pos).ok())
+        eyes_in_water(blocks, eye, body.width, |pos| view.block(pos).ok())
+            && !view
+                .block(BlockPos::from(eye))
+                .is_ok_and(|state| blocks.block_index(state) == Some(Block::BubbleColumn.id()))
     }
 }
 
@@ -78,13 +79,12 @@ pub(crate) fn tick_player_air(
         } else {
             under_water
         };
+        let oxygen_bonus = player
+            .attributes
+            .and_then(|attributes| attributes.instances().value(Attribute::OxygenBonus))
+            .unwrap_or(0.0);
         let mut air = *player.air;
-        let step = air.breathe(
-            breath,
-            player.attributes.map(Attributes::instances),
-            player.uuid,
-            clock.0,
-        );
+        let step = air.breathe(breath, oxygen_bonus, player.uuid, clock.0);
         player.air.set_if_neq(air);
         if step == AirStep::Breathes {
             continue;

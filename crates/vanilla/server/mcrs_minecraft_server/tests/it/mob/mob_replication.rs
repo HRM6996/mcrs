@@ -47,7 +47,7 @@ use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, Arrival, PlayServer, health_updates, sent_to};
+use crate::host_app::{self, Arrival, Kill, PlayServer, health_updates, kills, sent_to};
 use crate::packet_viewer::PacketViewer;
 use crate::support::chats;
 
@@ -860,25 +860,6 @@ fn describe_plugin(app: &mut App) {
         FixedUpdate,
         describe_deaths.in_set(PlayerDeathSet::Describe),
     );
-}
-
-#[derive(Debug, PartialEq)]
-struct Kill {
-    id: i32,
-    message: WireText,
-}
-
-fn kills(packets: &[PacketPayload]) -> Vec<Kill> {
-    packets
-        .iter()
-        .filter_map(|payload| match payload {
-            PacketPayload::PlayerCombatKill(packet) => Some(Kill {
-                id: packet.player_id.0,
-                message: packet.message.to_text().unwrap(),
-            }),
-            _ => None,
-        })
-        .collect()
 }
 
 fn hurt_animations(packets: &[PacketPayload]) -> Vec<i32> {
