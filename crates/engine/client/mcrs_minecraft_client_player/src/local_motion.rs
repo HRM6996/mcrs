@@ -83,25 +83,10 @@ pub(crate) fn on_local_player_spawned(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Flight {
-    Grounded,
-    Flying,
-}
-
-#[must_use]
-pub(crate) fn flight_after_change(mode: GameMode, flight: Flight) -> bool {
-    match mode {
-        GameMode::Survival | GameMode::Adventure => false,
-        GameMode::Creative => flight == Flight::Flying,
-        GameMode::Spectator => true,
-    }
-}
-
 impl LocalMotion {
     pub(crate) fn spawned(mode: GameMode, position: DVec3) -> Self {
         Self(PlayerState {
-            flight0: flight_after_change(mode, Flight::Grounded),
+            flight0: mode.always_flies(),
             ..PlayerState::new(position)
         })
     }

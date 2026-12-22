@@ -11392,6 +11392,7 @@ dependencies = [
  "mcrs_minecraft_nbt_serde",
  "mcrs_minecraft_network",
  "mcrs_minecraft_network_server",
+ "mcrs_minecraft_player_file_fixtures",
  "mcrs_minecraft_player_holders",
  "mcrs_minecraft_player_motion_state",
  "mcrs_minecraft_player_tick",

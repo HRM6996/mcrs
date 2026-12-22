@@ -75,6 +75,7 @@ mod mob {
 mod player {
     mod death_drops;
     mod death_messages;
+    mod flight;
     mod inventory;
     mod own_attributes;
     mod player_attack;

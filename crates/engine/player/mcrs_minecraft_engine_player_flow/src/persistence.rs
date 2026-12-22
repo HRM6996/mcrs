@@ -13,7 +13,7 @@ use mcrs_minecraft_engine_mob_attributes::{
     Attributes, CarriedPlayerAttributes, SavedPlayerAttributes,
 };
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -313,7 +313,7 @@ impl PersistedForm<PlayerViewDistance> for ViewDistance {
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Abilities {
+struct SavedAbilities {
     invulnerable: bool,
     flying: bool,
     mayfly: bool,
@@ -326,7 +326,7 @@ struct Abilities {
     walk_speed: f32,
 }
 
-impl Default for Abilities {
+impl Default for SavedAbilities {
     fn default() -> Self {
         Self {
             invulnerable: false,
@@ -340,10 +340,17 @@ impl Default for Abilities {
     }
 }
 
-#[derive(Component, Clone, Copy)]
-struct ReadAbilities {
-    abilities: Abilities,
-    mode: Option<GameMode>,
+impl From<SavedAbilities> for Abilities {
+    fn from(saved: SavedAbilities) -> Self {
+        Self {
+            invulnerable: saved.invulnerable,
+            may_fly: saved.mayfly,
+            instant_build: saved.instabuild,
+            may_build: saved.may_build,
+            flying_speed: saved.fly_speed,
+            walking_speed: saved.walk_speed,
+        }
+    }
 }
 
 fn capture_abilities(
@@ -357,21 +364,19 @@ fn capture_abilities(
     ) else {
         return Ok(None);
     };
-    let read = world.get::<ReadAbilities>(player).copied();
-    let derived = ClientboundPlayerAbilities::new(mode.0, flying.0);
-    let read_abilities = read.map_or_else(Abilities::default, |read| read.abilities);
-    let mayfly = match read {
-        Some(read) if read.mode == Some(mode.0) => read_abilities.mayfly || derived.may_fly,
-        _ => derived.may_fly,
-    };
-    mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&Abilities {
-        invulnerable: derived.invulnerable,
-        flying: derived.flying,
-        mayfly,
-        instabuild: derived.instant_build,
-        may_build: !mode.0.is_block_placing_restricted(),
-        fly_speed: read_abilities.fly_speed,
-        walk_speed: read_abilities.walk_speed,
+    let abilities = world
+        .get::<Abilities>(player)
+        .copied()
+        .unwrap_or_else(|| Abilities::new(mode.0));
+    let given = abilities.changed_to(mode.0);
+    mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&SavedAbilities {
+        invulnerable: given.invulnerable,
+        flying: mode.flying_after_change(flying.0),
+        mayfly: abilities.may_fly || given.may_fly,
+        instabuild: given.instant_build,
+        may_build: given.may_build,
+        fly_speed: given.flying_speed,
+        walk_speed: given.walking_speed,
     })
     .map(Some)
     .map_err(|source| PersistedError::Encode {
@@ -381,15 +386,11 @@ fn capture_abilities(
 }
 
 fn apply_abilities(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
-    let abilities: Abilities = decode(ABILITIES_KEY, tag)?;
-    let mode = world.get::<PlayerGameMode>(player).map(|mode| mode.0);
+    let saved: SavedAbilities = decode(ABILITIES_KEY, tag)?;
     world
         .get_entity_mut(player)
         .map_err(|_| PersistedError::NoEntity(player))?
-        .insert((
-            PlayerFlying(abilities.flying),
-            ReadAbilities { abilities, mode },
-        ));
+        .insert((PlayerFlying(saved.flying), Abilities::from(saved)));
     Ok(())
 }
 
@@ -667,21 +668,14 @@ impl PersistedSnapshotExt for PersistedSnapshot {
 }
 
 pub(crate) fn game_mode(snapshot: &PersistedSnapshot) -> PlayerGameMode {
-    saved_game_mode(snapshot)
-        .map(PlayerGameMode)
+    get_logged::<GameType>(snapshot, GAME_TYPE_KEYS)
+        .and_then(|form| form.into_value().ok())
         .unwrap_or_default()
 }
 
-pub(crate) fn saved_game_mode(snapshot: &PersistedSnapshot) -> Option<GameMode> {
-    get_logged::<GameType>(snapshot, GAME_TYPE_KEYS)
-        .and_then(|form| form.into_value().ok())
-        .map(|PlayerGameMode(mode)| mode)
-}
-
-pub(crate) fn flying(snapshot: &PersistedSnapshot) -> PlayerFlying {
-    PlayerFlying(
-        get_logged::<Abilities>(snapshot, ABILITIES_KEYS).is_some_and(|abilities| abilities.flying),
-    )
+pub(crate) fn abilities_packet(snapshot: &PersistedSnapshot) -> ClientboundPlayerAbilities {
+    let saved = get_logged::<SavedAbilities>(snapshot, ABILITIES_KEYS).unwrap_or_default();
+    ClientboundPlayerAbilities::new(saved.into(), game_mode(snapshot).0, saved.flying)
 }
 
 pub(crate) fn op_level(snapshot: &PersistedSnapshot) -> PlayerOpLevel {
@@ -1484,12 +1478,12 @@ mod tests {
     }
 
     #[test]
-    fn the_saved_game_mode_is_absent_without_a_game_type() {
+    fn a_snapshot_without_a_game_type_gives_the_default_game_mode() {
         let mut snapshot = PersistedSnapshot::default();
-        assert_eq!(saved_game_mode(&snapshot), None);
+        assert_eq!(game_mode(&snapshot), PlayerGameMode::default());
 
         snapshot.put(GAME_TYPE_KEYS, &2).unwrap();
 
-        assert_eq!(saved_game_mode(&snapshot), Some(GameMode::ALL[2]));
+        assert_eq!(game_mode(&snapshot), PlayerGameMode(GameMode::ALL[2]));
     }
 }

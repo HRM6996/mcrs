@@ -520,14 +520,11 @@ pub struct ClientboundPlayerAbilities {
 
 impl ClientboundPlayerAbilities {
     #[must_use]
-    pub fn new(mode: GameMode, requested_flying: bool) -> Self {
-        let abilities = Abilities::new(mode);
+    pub fn new(abilities: Abilities, mode: GameMode, was_flying: bool) -> Self {
+        let abilities = abilities.changed_to(mode);
         Self {
             invulnerable: abilities.invulnerable,
-            flying: match mode {
-                GameMode::Spectator => true,
-                _ => requested_flying && abilities.may_fly,
-            },
+            flying: mode.flying_after_change(was_flying),
             may_fly: abilities.may_fly,
             instant_build: abilities.instant_build,
             flying_speed: abilities.flying_speed,

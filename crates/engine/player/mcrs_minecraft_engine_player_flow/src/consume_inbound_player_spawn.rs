@@ -6,6 +6,7 @@ use crate::op_level::AnnouncedOpLevel;
 use crate::persistence;
 use crate::persistence::PersistedSnapshotExt;
 use bevy_ecs::bundle::Bundle;
+use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
@@ -28,7 +29,7 @@ use mcrs_minecraft_engine_shared::{
     SavedSpawn, SpawnOverride,
 };
 use mcrs_minecraft_entity_key::EntityUuid;
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -41,11 +42,12 @@ use tracing::{debug, info};
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct AnnounceJoin;
 
-#[derive(Bundle, Default)]
+#[derive(Bundle)]
 struct PlayerBundle {
     teleport_state: TeleportSync,
     view_distance: PlayerViewDistance,
     game_mode: PlayerGameMode,
+    abilities: Abilities,
     flying: PlayerFlying,
     op_level: PlayerOpLevel,
     listed_game_mode: ListedGameMode,
@@ -122,10 +124,6 @@ pub(crate) fn consume_inbound_player_spawn(
         if let Some(info) = client_info {
             commands.entity(new_entity).insert(info);
         }
-        let joined = spawn.snapshot.clone();
-        commands.queue(move |world: &mut World| {
-            persistence::apply_join_snapshot(world, new_entity, &joined);
-        });
         let session = spawn.session;
         let wire_id = player_network_id(session);
         let spawn_pos = arrival.transform.translation;
@@ -164,23 +162,26 @@ pub(crate) fn consume_inbound_player_spawn(
                 },
             },
         ));
-        let flying = spawn_override.is_some() || persistence::flying(&spawn.snapshot).0;
-        enter_level_packets(
-            session,
-            op_level,
-            arrival.position_packet(login_teleport_id),
-            join_flight(
-                commands.reborrow(),
-                new_entity,
-                &spawn.snapshot,
-                &default_game_mode,
-                flying,
-            ),
-            level.level_info(),
-            |packet| {
-                packet_writer.write(packet);
-            },
-        );
+        let joined = spawn.snapshot.clone();
+        let position = arrival.position_packet(login_teleport_id);
+        let level_info = level.level_info();
+        let spawns_in_air = spawn_override.is_some();
+        commands.queue(move |world: &mut World| {
+            persistence::apply_join_snapshot(world, new_entity, &joined);
+            let Some(abilities) = join_abilities(world, new_entity, spawns_in_air) else {
+                return;
+            };
+            enter_level_packets(
+                session,
+                op_level,
+                position,
+                abilities,
+                level_info,
+                |packet| {
+                    world.write_message(packet);
+                },
+            );
+        });
         announced_levels.write(OpLevelAnnounced {
             player: new_entity,
             session,
@@ -203,19 +204,18 @@ fn join_transform(snapshot: &PersistedSnapshot, saved_spawn: Option<&SavedSpawn>
     }
 }
 
-fn join_flight(
-    mut commands: Commands,
+fn join_abilities(
+    world: &mut World,
     player: Entity,
-    snapshot: &PersistedSnapshot,
-    default_mode: &DefaultGameMode,
-    flying: bool,
-) -> ClientboundPlayerAbilities {
-    let mode = persistence::saved_game_mode(snapshot).unwrap_or(default_mode.0);
-    let abilities = ClientboundPlayerAbilities::new(mode, flying);
-    commands
-        .entity(player)
-        .insert(PlayerFlying(abilities.flying));
-    abilities
+    spawns_in_air: bool,
+) -> Option<ClientboundPlayerAbilities> {
+    let mut player = world.get_entity_mut(player).ok()?;
+    let mode = player.get::<PlayerGameMode>()?.0;
+    let abilities = *player.get::<Abilities>()?;
+    let mut flying = player.get_mut::<PlayerFlying>()?;
+    let packet = ClientboundPlayerAbilities::new(abilities, mode, spawns_in_air || flying.0);
+    flying.set_if_neq(PlayerFlying(packet.flying));
+    Some(packet)
 }
 
 fn login_packet(
@@ -262,11 +262,15 @@ fn spawn_player_entity(
             },
             PlayerBundle {
                 game_mode: PlayerGameMode(game_mode),
+                abilities: Abilities::new(game_mode),
+                flying: PlayerFlying::default(),
                 op_level,
                 listed_game_mode: ListedGameMode(game_mode),
                 announced_op_level: AnnouncedOpLevel(op_level),
                 view_distance,
-                ..Default::default()
+                teleport_state: TeleportSync::default(),
+                file_state: PlayerFileState::default(),
+                marker: Player,
             },
             SentChunkView::default(),
             AnnounceJoin,
@@ -283,13 +287,34 @@ mod tests {
     use bevy_ecs::message::Messages;
     use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
     use mcrs_minecraft_engine_bus::GameTime;
-    use mcrs_minecraft_engine_dimension::WorldSave;
+    use mcrs_minecraft_engine_player_state::GameModePlugin;
     use mcrs_minecraft_engine_session::PlayerSession;
-    use mcrs_minecraft_engine_shared::{CaptureCause, PersistedRegistry};
-    use mcrs_minecraft_nbt::nbt_tag::NbtTag;
-    use mcrs_minecraft_player_file_fixtures::{temp_world_dir, test_profile};
+    use mcrs_minecraft_engine_shared::PersistedRegistry;
+    use mcrs_minecraft_nbt::nbt_tag::{NbtCompound, NbtTag};
+    use mcrs_minecraft_player_file_fixtures::test_profile;
     use mcrs_minecraft_resource_id::Id;
-    use mcrs_minecraft_save::{player_dat_path, read_player_dat, write_player_dat};
+    use mcrs_minecraft_save::PlayerDat;
+
+    const GROUNDED: ClientboundPlayerAbilities = ClientboundPlayerAbilities {
+        invulnerable: false,
+        flying: false,
+        may_fly: false,
+        instant_build: false,
+        flying_speed: 0.2,
+        walking_speed: 0.3,
+    };
+    const CREATIVE: ClientboundPlayerAbilities = ClientboundPlayerAbilities {
+        invulnerable: true,
+        may_fly: true,
+        instant_build: true,
+        ..GROUNDED
+    };
+    const SPECTATOR: ClientboundPlayerAbilities = ClientboundPlayerAbilities {
+        invulnerable: true,
+        flying: true,
+        may_fly: true,
+        ..GROUNDED
+    };
 
     struct Case {
         name: &'static str,
@@ -297,26 +322,41 @@ mod tests {
         saved_mode: GameMode,
         saved_flying: bool,
         spawn_override: Option<DVec3>,
-        expected_flying: bool,
+        unreadable_uuid: bool,
+        expected: ClientboundPlayerAbilities,
     }
 
-    fn join_app(
-        dir: &std::path::Path,
-        default_mode: GameMode,
-        spawn_override: Option<DVec3>,
-    ) -> App {
+    impl Case {
+        const fn saved(
+            name: &'static str,
+            mode: GameMode,
+            saved_flying: bool,
+            expected: ClientboundPlayerAbilities,
+        ) -> Self {
+            Self {
+                name,
+                default_mode: mode,
+                saved_mode: mode,
+                saved_flying,
+                spawn_override: None,
+                unreadable_uuid: false,
+                expected,
+            }
+        }
+    }
+
+    fn join_app(case: &Case) -> App {
         let mut app = App::new();
-        app.add_plugins(crate::PlayerFlowPlugin)
+        app.add_plugins((crate::PlayerFlowPlugin, GameModePlugin))
             .add_message::<InboundPlayerSpawn>()
             .add_message::<OutboundPlayerPacket>()
             .add_message::<OutboundPlayerAttached>()
-            .insert_resource(WorldSave(dir.to_owned()))
             .insert_resource(SimulationDistance::default())
-            .insert_resource(DefaultGameMode(default_mode))
+            .insert_resource(DefaultGameMode(case.default_mode))
             .insert_resource(OpList::default())
             .insert_resource(DefaultOpLevel::default())
             .insert_resource(GameTime::default());
-        if let Some(pos) = spawn_override {
+        if let Some(pos) = case.spawn_override {
             app.insert_resource(SpawnOverride(pos));
         }
         app.world_mut().spawn((
@@ -327,137 +367,111 @@ mod tests {
         app
     }
 
-    fn save_snapshot(
-        dir: &std::path::Path,
-        profile: &GameProfile,
-        registry: &PersistedRegistry,
-        saved_mode: GameMode,
-        saved_flying: bool,
-    ) -> PersistedSnapshot {
-        let mut saving = App::new();
-        saving
-            .add_plugins(persistence::PlayerPersistencePlugin)
-            .insert_resource(WorldSave(dir.to_owned()));
-        let player = saving
-            .world_mut()
-            .spawn((
-                profile.clone(),
-                Transform::default(),
-                PlayerGameMode(GameMode::Creative),
-                PlayerFlying(saved_flying),
-            ))
-            .id();
-        persistence::write_player(saving.world_mut(), player, CaptureCause::Autosave);
-        if saved_mode != GameMode::Creative {
-            let mut dat = read_player_dat(dir, profile.id).unwrap().unwrap();
-            dat.root.put("playerGameType", NbtTag::Int(saved_mode.id()));
-            write_player_dat(dir, profile.id, &dat).unwrap();
+    fn snapshot(case: &Case, registry: &PersistedRegistry) -> PersistedSnapshot {
+        let mut abilities = NbtCompound::new();
+        abilities.put_byte("flying", i8::from(case.saved_flying));
+        abilities.put_float("flySpeed", 0.2);
+        abilities.put_float("walkSpeed", 0.3);
+        let mut dat = PlayerDat::default();
+        dat.root.put("abilities", NbtTag::Compound(abilities));
+        dat.root
+            .put("playerGameType", NbtTag::Int(case.saved_mode.id()));
+        if case.unreadable_uuid {
+            dat.root.put_string("UUID", "not four ints".to_owned());
         }
-        let dat = read_player_dat(dir, profile.id).unwrap().unwrap();
-        let path = player_dat_path(dir, profile.id);
-        let mut snapshot = PersistedSnapshot::from_dat(&dat, registry, &path).unwrap();
-        snapshot.insert_profile(profile);
+        let mut snapshot =
+            PersistedSnapshot::from_dat(&dat, registry, std::path::Path::new("player.dat"))
+                .unwrap();
+        snapshot.insert_profile(&test_profile());
         snapshot
     }
 
-    fn run_case(case: &Case) {
-        let dir = temp_world_dir().unwrap();
-        let profile = test_profile();
-        let mut app = join_app(&dir, case.default_mode, case.spawn_override);
-        let snapshot = save_snapshot(
-            &dir,
-            &profile,
-            app.world().resource::<PersistedRegistry>(),
-            case.saved_mode,
-            case.saved_flying,
-        );
-        app.world_mut().write_message(InboundPlayerSpawn {
-            session: PlayerSession(1),
-            snapshot,
-            dimensions: std::sync::Arc::from([OVERWORLD.to_buf()]),
-        });
-        app.update();
-
-        let packet_flying = app
-            .world()
-            .resource::<Messages<OutboundPlayerPacket>>()
-            .iter_current_update_messages()
-            .find_map(|packet| match packet.data {
-                PacketPayload::PlayerAbilities(abilities) => Some(abilities.flying),
-                _ => None,
-            });
-        assert_eq!(packet_flying, Some(case.expected_flying), "{}", case.name);
-        let entity_flying = app
-            .world_mut()
-            .query_filtered::<&PlayerFlying, With<Player>>()
-            .single(app.world())
-            .unwrap();
-        assert_eq!(entity_flying.0, case.expected_flying, "{}", case.name);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
     #[test]
-    fn cmd_gm_007_join_restores_saved_flight_clamped_by_game_mode() {
+    fn cmd_gm_007_the_join_tells_the_abilities_that_the_player_has() {
         let cases = [
+            Case::saved(
+                "creative in flight",
+                GameMode::Creative,
+                true,
+                ClientboundPlayerAbilities {
+                    flying: true,
+                    ..CREATIVE
+                },
+            ),
+            Case::saved("creative on foot", GameMode::Creative, false, CREATIVE),
+            Case::saved("survival in flight", GameMode::Survival, true, GROUNDED),
+            Case::saved("adventure in flight", GameMode::Adventure, true, GROUNDED),
+            Case::saved("spectator on foot", GameMode::Spectator, false, SPECTATOR),
             Case {
-                name: "creative saved flying stays flying",
-                default_mode: GameMode::Creative,
-                saved_mode: GameMode::Creative,
-                saved_flying: true,
-                spawn_override: None,
-                expected_flying: true,
-            },
-            Case {
-                name: "creative saved flying overrides survival default",
                 default_mode: GameMode::Survival,
-                saved_mode: GameMode::Creative,
-                saved_flying: true,
-                spawn_override: None,
-                expected_flying: true,
+                ..Case::saved(
+                    "creative in flight, survival by default",
+                    GameMode::Creative,
+                    true,
+                    ClientboundPlayerAbilities {
+                        flying: true,
+                        ..CREATIVE
+                    },
+                )
             },
             Case {
-                name: "creative saved grounded stays grounded",
-                default_mode: GameMode::Creative,
-                saved_mode: GameMode::Creative,
-                saved_flying: false,
-                spawn_override: None,
-                expected_flying: false,
-            },
-            Case {
-                name: "creative spawn override enables flight",
-                default_mode: GameMode::Creative,
-                saved_mode: GameMode::Creative,
-                saved_flying: false,
                 spawn_override: Some(DVec3::new(0.0, 80.0, 0.0)),
-                expected_flying: true,
+                ..Case::saved(
+                    "creative on foot, spawn override",
+                    GameMode::Creative,
+                    false,
+                    ClientboundPlayerAbilities {
+                        flying: true,
+                        ..CREATIVE
+                    },
+                )
             },
             Case {
-                name: "survival clamps saved flying to false",
                 default_mode: GameMode::Survival,
-                saved_mode: GameMode::Survival,
-                saved_flying: true,
-                spawn_override: None,
-                expected_flying: false,
-            },
-            Case {
-                name: "adventure clamps saved flying to false",
-                default_mode: GameMode::Adventure,
-                saved_mode: GameMode::Adventure,
-                saved_flying: true,
-                spawn_override: None,
-                expected_flying: false,
-            },
-            Case {
-                name: "spectator forces flying true",
-                default_mode: GameMode::Spectator,
-                saved_mode: GameMode::Spectator,
-                saved_flying: false,
-                spawn_override: None,
-                expected_flying: true,
+                unreadable_uuid: true,
+                ..Case::saved(
+                    "a file that fails before the game mode",
+                    GameMode::Creative,
+                    true,
+                    ClientboundPlayerAbilities {
+                        flying_speed: 0.05,
+                        walking_speed: 0.1,
+                        ..GROUNDED
+                    },
+                )
             },
         ];
         for case in &cases {
-            run_case(case);
+            let mut app = join_app(case);
+            let snapshot = snapshot(case, app.world().resource::<PersistedRegistry>());
+            app.world_mut().write_message(InboundPlayerSpawn {
+                session: PlayerSession(1),
+                snapshot,
+                dimensions: std::sync::Arc::from([OVERWORLD.to_buf()]),
+            });
+            app.update();
+
+            let told: Vec<ClientboundPlayerAbilities> = app
+                .world_mut()
+                .resource_mut::<Messages<OutboundPlayerPacket>>()
+                .drain()
+                .filter_map(|packet| match packet.data {
+                    PacketPayload::PlayerAbilities(abilities) => Some(abilities),
+                    _ => None,
+                })
+                .collect();
+            assert!(!told.is_empty(), "{}", case.name);
+            assert!(
+                told.iter().all(|told| *told == case.expected),
+                "{}: {told:?}",
+                case.name
+            );
+            let flying = app
+                .world_mut()
+                .query_filtered::<&PlayerFlying, With<Player>>()
+                .single(app.world())
+                .unwrap();
+            assert_eq!(*flying, PlayerFlying(case.expected.flying), "{}", case.name);
         }
     }
 }

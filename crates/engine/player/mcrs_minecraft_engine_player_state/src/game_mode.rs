@@ -79,6 +79,7 @@ fn send_game_mode(
         (
             &PlayerGameMode,
             &mut ListedGameMode,
+            &mut Abilities,
             &mut PlayerFlying,
             &Owner,
         ),
@@ -86,22 +87,24 @@ fn send_game_mode(
     >,
     mut writer: MessageWriter<OutboundPlayerPacket>,
 ) {
-    for (mode, listed, mut flying, &Owner(session)) in &mut players {
+    for (mode, listed, mut abilities, mut flying, &Owner(session)) in &mut players {
         if !listed
             .map_unchanged(|listed| &mut listed.0)
             .set_if_neq(mode.0)
         {
             continue;
         }
-        let abilities = ClientboundPlayerAbilities::new(mode.0, flying.0);
-        flying.set_if_neq(PlayerFlying(abilities.flying));
+        let next = abilities.changed_to(mode.0);
+        abilities.set_if_neq(next);
+        let packet = ClientboundPlayerAbilities::new(next, mode.0, flying.0);
+        flying.set_if_neq(PlayerFlying(packet.flying));
         writer.write(to(
             session,
             PacketPayload::GameEvent(ClientboundGameEvent {
                 game_event: GameEventKind::ChangeGameMode(mode.0),
             }),
         ));
-        writer.write(to(session, PacketPayload::PlayerAbilities(abilities)));
+        writer.write(to(session, PacketPayload::PlayerAbilities(packet)));
     }
 }
 

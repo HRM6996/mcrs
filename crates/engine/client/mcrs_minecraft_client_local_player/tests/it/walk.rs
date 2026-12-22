@@ -192,7 +192,7 @@ mod wire {
     use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
     use mcrs_minecraft_protocol_serverbound::serverbound::{
         ServerboundAcceptTeleportation, ServerboundClientTickEnd, ServerboundMovePlayerPos,
-        ServerboundPlayerInput, ServerboundPlayerLoaded,
+        ServerboundPlayerAbilities, ServerboundPlayerInput, ServerboundPlayerLoaded,
     };
     use mcrs_voxel::ColumnPos;
 
@@ -259,6 +259,70 @@ mod wire {
                 body: vec![0x20],
             }],
             "only the first tick has a change"
+        );
+    }
+
+    #[test]
+    fn phy_inp_018_each_flight_that_the_player_starts_or_ends_goes_to_the_server_before_the_input()
+    {
+        let session = session(DVec3::new(8.5, FLOOR_TOP, 2.5));
+        let Joined {
+            mut app,
+            mut server,
+            connection,
+        } = joined(session.app).unwrap();
+        receive(&mut app, connection, &login(GameMode::Creative).unwrap()).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
+        let jump = MovementInput {
+            jump: true,
+            ..MovementInput::EMPTY
+        };
+        let descend = MovementInput {
+            shift: true,
+            ..MovementInput::EMPTY
+        };
+        let mut ticks = 0;
+        for input in [MovementInput::EMPTY, jump, MovementInput::EMPTY, jump]
+            .into_iter()
+            .chain(std::iter::repeat_n(descend, 20))
+        {
+            app.insert_resource(input);
+            app.world_mut().run_schedule(FixedUpdate);
+            ticks += 1;
+        }
+        app.update();
+
+        let sent = frames_before_tick_ends(
+            &mut server,
+            ticks,
+            &[ServerboundPlayerAbilities::ID, ServerboundPlayerInput::ID],
+        )
+        .unwrap();
+        let abilities: Vec<&SentFrame> = sent
+            .iter()
+            .filter(|frame| frame.id == ServerboundPlayerAbilities::ID)
+            .collect();
+        assert_eq!(
+            abilities
+                .iter()
+                .map(|frame| &frame.body[..])
+                .collect::<Vec<_>>(),
+            [[2_u8], [0]],
+            "one packet for the start and one for the landing: {sent:?}"
+        );
+        assert_eq!(
+            abilities[0].tick_end, 3,
+            "the second press starts the flight"
+        );
+        let in_takeoff: Vec<i32> = sent
+            .iter()
+            .filter(|frame| frame.tick_end == 3)
+            .map(|frame| frame.id)
+            .collect();
+        assert_eq!(
+            in_takeoff,
+            [ServerboundPlayerAbilities::ID, ServerboundPlayerInput::ID],
+            "MVC-PKT-010"
         );
     }
 

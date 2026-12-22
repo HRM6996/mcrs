@@ -12,7 +12,6 @@ use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionAnchors, Sessio
 use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
-use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
 
 fn placed_anchor(host: &World, session: PlayerSession, source: Entity) -> Option<Entity> {
     host.get_resource::<SessionAnchors>()
@@ -95,7 +94,7 @@ fn announce(host: &mut World, anchor: Entity, destination: Destination, departur
         session,
         carried.op_level(),
         departure.arrival.position_packet(teleport_id),
-        ClientboundPlayerAbilities::new(carried.game_mode(), carried.flying().0),
+        carried.abilities(),
         LevelInfo::new(time, weather, tick_state),
         |packet| packet_delivery::deliver(host, packet),
     );
