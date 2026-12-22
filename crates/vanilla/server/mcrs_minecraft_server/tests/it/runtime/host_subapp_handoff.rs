@@ -82,7 +82,12 @@ fn enter_prepared_world(app: &mut App, connection: Entity, host_anchor: Entity) 
     crate::host_app::start_preparation(app, connection);
     app.update();
     let session = crate::host_app::session_of(app, host_anchor).expect("session present");
-    app.world_mut().write_message(JoinPrepared { session });
+    let dim = app
+        .world()
+        .get::<SessionPlacement>(host_anchor)
+        .and_then(|placement| placement.place().dim())
+        .expect("a dimension prepares the join");
+    app.world_mut().write_message(JoinPrepared { dim, session });
     app.update();
     crate::host_app::acknowledge_configuration(app, connection);
 }

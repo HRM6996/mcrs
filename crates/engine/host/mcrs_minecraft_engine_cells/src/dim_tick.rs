@@ -26,8 +26,8 @@ use mcrs_minecraft_engine_column_streams::{ColumnRequests, HotTicket};
 use mcrs_minecraft_engine_columns::{
     ColumnProduction, ColumnStoreInput, ColumnStoreLink, ColumnStoreOutput, GenerationWant,
 };
-use mcrs_minecraft_engine_dimension::RunningDimensions;
 use mcrs_minecraft_engine_dimension::{CellEntityIds, EntityIdRange, GameRules};
+use mcrs_minecraft_engine_dimension::{DimensionLabel, RunningDimensions};
 use mcrs_minecraft_engine_player_flow::OrderedPlayer;
 use mcrs_minecraft_engine_player_flow::PlayerSaveQueue;
 use mcrs_minecraft_engine_player_flow::{Departure, PlayerTransfer};
@@ -301,6 +301,7 @@ fn drain_into<M: Message>(world: &mut World, out: &mut Vec<M>) {
 }
 
 pub(crate) fn drain_dim_inbox(
+    label: Res<DimensionLabel>,
     mut inbox: ResMut<DimInbox>,
     mut prepares: Option<ResMut<Messages<PrepareJoin>>>,
     mut prepared: ResMut<Messages<JoinPrepared>>,
@@ -320,6 +321,7 @@ pub(crate) fn drain_dim_inbox(
                 }
                 None => {
                     prepared.write(JoinPrepared {
+                        dim: label.0,
                         session: join.session,
                     });
                 }

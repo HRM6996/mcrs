@@ -5,6 +5,7 @@ use glam::DVec3;
 use mcrs_minecraft_collision_table::BlockWorld;
 use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_engine_column_streams::HotTicket;
+use mcrs_minecraft_engine_columns::ColumnStoreLink;
 use mcrs_minecraft_engine_dimension::{Dimension, DimensionLabel, DimensionTypeConfig, GameRules};
 use mcrs_minecraft_engine_dimension::{RunningDimension, RunningDimensions};
 use mcrs_minecraft_engine_entity::{Rotation, Transform};
@@ -68,6 +69,7 @@ pub(crate) struct SpawnSite<'w, 's> {
         With<Dimension>,
     >,
     world: WorldView<'w, 's>,
+    store: Option<Res<'w, ColumnStoreLink>>,
     columns: Query<
         'w,
         's,
@@ -163,9 +165,14 @@ impl SpawnSite<'_, '_> {
             return false;
         };
         self.join_columns().columns().all(|column| {
-            index
-                .get(&column)
-                .is_some_and(|slot| self.columns.contains(slot.entity))
+            let refused = self
+                .store
+                .as_deref()
+                .is_some_and(|store| store.is_refused(column));
+            refused
+                || index
+                    .get(&column)
+                    .is_some_and(|slot| self.columns.contains(slot.entity))
         })
     }
 

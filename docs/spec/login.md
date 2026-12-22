@@ -1865,6 +1865,19 @@ return, so section 14 has no experiment for it.
 - **Bug reference:** none.
 - **Test:** a differential test does not use a save with an unreadable column near the player.
 
+### LOGIN-JOIN-DEV-003: No removal of the player at a return to CONFIGURATION
+
+- **Rule:** LOGIN-JOIN-009.
+- **Reference:** the server removes the player from the world before CONFIGURATION, and the client
+  gets a new `login` at the next entry.
+- **Behavior:** the player stays in its dimension. The server sends `finish_configuration` directly
+  after the registry packets, and it sends no new `login`.
+- **Reason:** no part of the server starts this return. A user of the library must not start it
+  until the server removes the player first.
+- **Visible to the client:** yes, when a user of the library sends `start_configuration`.
+- **Bug reference:** none.
+- **Test:** no test can compare it, because the game has no command that starts the return.
+
 ---
 
 ## 14. Experiments

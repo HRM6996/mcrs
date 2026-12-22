@@ -12,6 +12,7 @@ use mcrs_minecraft_engine_column_lifecycle::{
 };
 use mcrs_minecraft_engine_column_streams::{HotTicket, LandedColumns};
 use mcrs_minecraft_engine_columns::ColumnStoreLink;
+use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_entity::{Rotation, Transform};
 use mcrs_minecraft_engine_player_flow::PersistedSnapshotExt;
 use mcrs_minecraft_engine_session::{DimPlayerIndex, PlayerSession};
@@ -38,17 +39,15 @@ impl JoinDistance {
 pub(crate) struct JoinPreparation {
     session: PlayerSession,
     stage: Stage,
-    left: Vec<AwaitedColumn>,
+    unready: Vec<ColumnPos>,
+    lighting: Vec<ColumnPos>,
 }
 
 impl JoinPreparation {
     fn load(&mut self, at: Transform, distance: JoinDistance) {
         self.stage = Stage::Loading(at);
         let columns = ColumnPos::from(at.translation).square(i32::from(distance.0));
-        self.left.extend(columns.map(|column| AwaitedColumn {
-            column,
-            awaits: Awaits::Blocks,
-        }));
+        self.unready.extend(columns);
     }
 }
 
@@ -58,18 +57,6 @@ enum Stage {
     Loading(Transform),
     Ready(Transform),
     Entered,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct AwaitedColumn {
-    column: ColumnPos,
-    awaits: Awaits,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Awaits {
-    Blocks,
-    Light,
 }
 
 pub(crate) fn begin_preparations(
@@ -82,7 +69,8 @@ pub(crate) fn begin_preparations(
         let mut preparation = JoinPreparation {
             session,
             stage: Stage::Placing(pose.rotation()),
-            left: Vec::with_capacity(distance.column_count()),
+            unready: Vec::with_capacity(distance.column_count()),
+            lighting: Vec::with_capacity(distance.column_count()),
         };
         let hold = match pose {
             JoinPose::At(at) => {
@@ -142,6 +130,7 @@ pub(crate) fn load_preparations(
     mut preparations: Query<&mut JoinPreparation>,
     store: Option<Res<ColumnStoreLink>>,
     light_gated: Option<Res<LightGated>>,
+    label: Res<DimensionLabel>,
     columns: LandedColumns,
     mut settled: MessageReader<ColumnLightSettled>,
     mut awaiting_light: MessageWriter<ColumnAwaitsLight>,
@@ -150,39 +139,33 @@ pub(crate) fn load_preparations(
     let can_land = |column| store.as_deref().is_some_and(|store| store.can_land(column));
     for &ColumnLightSettled(lit) in settled.read() {
         for mut preparation in &mut preparations {
-            preparation
-                .left
-                .retain(|wait| wait.column != lit || wait.awaits != Awaits::Light);
+            preparation.lighting.retain(|&column| column != lit);
         }
     }
     for mut preparation in &mut preparations {
         let Stage::Loading(at) = preparation.stage else {
             continue;
         };
-        preparation.left.retain_mut(|wait| {
-            let column = wait.column;
-            if wait.awaits == Awaits::Light {
-                return true;
+        while let Some(&column) = preparation.unready.last() {
+            if can_land(column) {
+                let mut around = column.square(1).filter(|&near| can_land(near));
+                if !around.all(|near| columns.landed(near)) {
+                    break;
+                }
+                if light_gated.is_some() && column.square(1).all(can_land) {
+                    if !columns.lit(column) {
+                        break;
+                    }
+                    awaiting_light.write(ColumnAwaitsLight(column));
+                    preparation.lighting.push(column);
+                }
             }
-            if !can_land(column) {
-                return false;
-            }
-            let mut around = column.square(1).filter(|&near| can_land(near));
-            if !around.all(|near| columns.landed(near)) {
-                return true;
-            }
-            if light_gated.is_none() || !column.square(1).all(can_land) {
-                return false;
-            }
-            if columns.lit(column) {
-                awaiting_light.write(ColumnAwaitsLight(column));
-                wait.awaits = Awaits::Light;
-            }
-            true
-        });
-        if preparation.left.is_empty() {
+            preparation.unready.pop();
+        }
+        if preparation.unready.is_empty() && preparation.lighting.is_empty() {
             preparation.stage = Stage::Ready(at);
             prepared.write(JoinPrepared {
+                dim: label.0,
                 session: preparation.session,
             });
         }

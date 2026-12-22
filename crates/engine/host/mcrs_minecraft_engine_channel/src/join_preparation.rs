@@ -29,6 +29,7 @@ pub struct PrepareJoin {
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinPrepared {
+    pub dim: Entity,
     pub session: PlayerSession,
 }
 

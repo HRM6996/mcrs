@@ -1,6 +1,8 @@
 use crate::admission_request::request_admission;
 use crate::join_sources::{enter_world, request_join_preparation};
-use crate::session_state::{ConfigurationStep, SessionsById, duplicate_login_reason};
+use crate::session_state::{
+    ConfigurationStep, SessionsById, client_protocol, duplicate_login_reason,
+};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::message::MessageReader;
@@ -153,11 +155,11 @@ pub fn on_known_packs_response(
         return;
     };
     let Some(mut step) = step else {
-        refuse_out_of_step(commands, event.entity, &mut con);
+        refuse_out_of_step(commands, event.entity, &mut con, None);
         return;
     };
     let ConfigurationStep::KnownPacks(offered) = &*step else {
-        refuse_out_of_step(commands.reborrow(), event.entity, &mut con);
+        refuse_out_of_step(commands.reborrow(), event.entity, &mut con, Some(&*step));
         return;
     };
 
@@ -205,7 +207,7 @@ fn finish_prepared_joins(
         let Ok((mut con, step)) = connections.get_mut(connection.entity()) else {
             continue;
         };
-        if matches!(placement.place(), Place::Preparing(_))
+        if placement.place() == Place::Preparing(join.dim)
             && matches!(*step, ConfigurationStep::Preparing)
         {
             finish(&mut con, step);
@@ -213,9 +215,14 @@ fn finish_prepared_joins(
     }
 }
 
-fn refuse_out_of_step(mut commands: Commands, connection: Entity, con: &mut ServerSideConnection) {
+fn refuse_out_of_step(
+    mut commands: Commands,
+    connection: Entity,
+    con: &mut ServerSideConnection,
+    step: Option<&ConfigurationStep>,
+) {
     con.kick(
-        ConnectionState::Configuration,
+        client_protocol(ConnectionState::Configuration, None, step),
         Text::translate("disconnect.packetError", Vec::new()),
     );
     commands.entity(connection).remove::<ServerSideConnection>();
@@ -238,7 +245,7 @@ fn on_configuration_ack(
         return;
     };
     if !matches!(step, Some(ConfigurationStep::Finishing)) {
-        refuse_out_of_step(commands, event.entity, &mut con);
+        refuse_out_of_step(commands, event.entity, &mut con, step);
         return;
     }
     let in_play = |connection| states.get(connection) == Ok(&ConnectionState::Game);

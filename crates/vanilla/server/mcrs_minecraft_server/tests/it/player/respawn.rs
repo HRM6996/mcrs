@@ -438,7 +438,7 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
             (before_columns, after_columns, at, first_told),
             (
                 vec![],
-                vec![JoinPrepared { session }],
+                vec![JoinPrepared { dim, session }],
                 Some(case.entered),
                 Some(case.entered)
             ),
