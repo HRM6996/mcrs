@@ -1,5 +1,7 @@
 use crate::block_break::{eye_position, in_reach, reach};
 use crate::use_item_on_request::{UseItemOnCheck, UseItemOnRequest, UseItemOnState, UseRefusal};
+use bevy_ecs::change_detection::DetectChangesMut;
+use bevy_ecs::component::Component;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::system::{Commands, Query};
@@ -11,6 +13,7 @@ use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_player_state::{PlayerBody, TeleportSync, UnloadedClient};
 use mcrs_minecraft_engine_section::WorldView;
+use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundUseItemOn;
 use mcrs_minecraft_volume::Volume;
 
@@ -23,6 +26,9 @@ type UserItem<'a> = (
     &'a Transform,
     Option<&'a TeleportSync>,
 );
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MainHandClaimed(bool);
 
 pub(crate) fn handle_use_item_on(
     on: On<Received<ServerboundUseItemOn>>,
@@ -53,11 +59,24 @@ pub(crate) fn handle_use_item_on(
 }
 
 fn settle_use(world: &mut World, mut request: UseItemOnRequest) {
+    let covered = request.hand == Hand::Off
+        && world
+            .get::<MainHandClaimed>(request.entity)
+            .is_some_and(|main_hand| main_hand.0);
     if request.state == UseItemOnState::Open {
         let mut check = UseItemOnCheck { request };
-        world.trigger_ref(&mut check);
-        world.flush();
+        if covered {
+            let _ = check.claim();
+        } else {
+            world.trigger_ref(&mut check);
+            world.flush();
+        }
         request = check.request;
+    }
+    if request.hand == Hand::Main
+        && let Some(mut main_hand) = world.get_mut::<MainHandClaimed>(request.entity)
+    {
+        main_hand.set_if_neq(MainHandClaimed(request.state == UseItemOnState::Claimed));
     }
     world.write_message(request);
     world.trigger(request);

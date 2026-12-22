@@ -42,6 +42,7 @@ use crate::support::{
 
 const PLACER: Uuid = Uuid::from_u128(1);
 const STONE: Kind = Kind(1);
+const OFF_HAND: usize = 40;
 
 pub(super) struct Placer {
     pub(super) anchor: Entity,
@@ -221,14 +222,19 @@ pub(super) fn send(
         Out::Ack(ack) if ack.session == placer.session => Some(format!("ack {}", ack.sequence)),
         _ => None,
     };
-    let watcher_gets = |out: &Out| match out {
-        Out::Change(change) => describe(&change.payload),
-        _ => None,
-    };
     Answer {
         placer: out.iter().filter_map(placer_gets).collect(),
-        watcher: out.iter().filter_map(watcher_gets).collect(),
+        watcher: watched_in(&out),
     }
+}
+
+fn watched_in(out: &[Out]) -> Vec<String> {
+    out.iter()
+        .filter_map(|out| match out {
+            Out::Change(change) => describe(&change.payload),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(super) fn on_the_ground(_: &DimensionTypeConfig) -> BlockPos {
@@ -524,6 +530,70 @@ fn a_claim_stops_only_the_claimed_click() {
         let world = server.world();
         let held = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
         assert_eq!(world.get::<Count>(held).copied(), Count::new(1), "{case}");
+    }
+}
+
+#[test]
+fn plc_hnd_006_a_claim_of_the_main_hand_covers_the_off_hand_of_the_same_click() {
+    const MAIN: Hand = Hand::Main;
+    const OFF: Hand = Hand::Off;
+    for (case, requests, placed) in [
+        (
+            "an empty main hand",
+            &[(MAIN, 1, false), (OFF, 2, false)][..],
+            false,
+        ),
+        (
+            "an item in the main hand",
+            &[(MAIN, 1, false), (OFF, 3, false)],
+            false,
+        ),
+        (
+            "the off hand in a later tick",
+            &[(MAIN, 1, true), (OFF, 3, false)],
+            false,
+        ),
+        (
+            "the off hand of the next click",
+            &[
+                (MAIN, 1, false),
+                (OFF, 3, false),
+                (MAIN, 4, false),
+                (OFF, 5, false),
+            ],
+            true,
+        ),
+    ] {
+        let (mut server, placer, ground) = placer_in(claiming_app(), on_the_ground);
+        let stone = stone(&mut server).number();
+        let world = server.world();
+        let mut inventory = vec![None; world.get::<Slots>(placer.player).unwrap().len()];
+        inventory[OFF_HAND] = Some(ItemStack::new(STONE, Count::new(64).unwrap()));
+        world
+            .commands()
+            .entity(placer.player)
+            .load_inventory(inventory);
+        world.flush();
+
+        let mut watched = Vec::new();
+        for &(hand, sequence, tick_ends) in requests {
+            let request = ServerboundUseItemOn {
+                hand,
+                ..use_on(ground, Direction::Up, sequence)
+            };
+            if tick_ends {
+                watched.extend(send(&mut server, &placer, &request).watcher);
+            } else {
+                server.queue(placer.anchor, &request);
+            }
+        }
+        watched.extend(watched_in(&ticks(&mut server, 2)));
+
+        let expected: Vec<String> = placed
+            .then(|| format!("block_update 65 {stone}"))
+            .into_iter()
+            .collect();
+        assert_eq!(watched, expected, "{case}");
     }
 }
 
