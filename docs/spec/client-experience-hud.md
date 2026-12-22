@@ -436,8 +436,8 @@ cell of each tier. Kind: layout. Confidence: medium.
   - The period of the cycle is `4π` client ticks, which is 0.63 seconds at 20 ticks per second.
 
 Provenance: `source_suggested_black_box_confirmed` for the change of the red, green and blue
-channels over time (CXH-EXP-007). `source_suggested` for the exact formulas and for the alpha. Kind:
-layout. Confidence: medium.
+channels over time (CXH-EXP-007). `source_suggested` for the exact formulas and for the alpha. `design`
+for the exact sine (CXH-DEV-003). Kind: layout; deviation for the sine. Confidence: medium.
 
 ### CXH-ORB-003: Billboard transform, quad geometry, light and shadow
 
@@ -504,6 +504,15 @@ medium.
 - **Bug reference:** none.
 - **Test:** a differential test has a first packet with the progress 0.0. It ignores the shared bar
   for 100 client ticks after the first gain.
+
+### CXH-DEV-003: The colour of the orb uses the exact sine
+
+- **Rule:** CXH-ORB-002, step 1.
+- **Reference:** the vanilla client uses an approximation of the sine.
+- **Reason:** the colour has no effect on the game state, and the difference is not visible.
+- **Visible to the client:** yes. The red or the blue channel differs by 1 of 255 at most.
+- **Bug reference:** none.
+- **Test:** a differential test accepts a difference of 1 in the red and the blue channel of the tint.
 
 ---
 
@@ -607,6 +616,4 @@ Result: the bar shows for the levels 12, 0, −1 and −3. It does not show for 
 
 ## 9. Unresolved
 
-- **U2 (Sine of the orb colour)**: the vanilla client uses an approximation of the sine in
-  CXH-ORB-002. An exact `f32` sine changes the red or the blue channel by 1 at most. Decide whether
-  the exact sine is acceptable.
+None.
