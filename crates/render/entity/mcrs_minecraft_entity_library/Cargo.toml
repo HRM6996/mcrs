@@ -33,3 +33,10 @@ mcrs_minecraft_resource_pack.workspace = true
 mcrs_molang.workspace = true
 mcrs_molang_gpu.workspace = true
 mcrs_molang_vm.workspace = true
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "input_record"
+harness = false

@@ -13,8 +13,8 @@ use crate::draw_targets::DrawTargets;
 use crate::figure_targets::FigureTargets;
 use crate::gpu_layouts::Layouts;
 use mcrs_minecraft_entity_library::{
-    EntityLibrary, IMPOSTOR_ELEVATIONS, IMPOSTOR_SMALL_HEIGHT, IMPOSTOR_TILE, IMPOSTOR_VIEWS,
-    IMPOSTOR_YAWS, MAX_ARRAYS,
+    DefinitionTables, EntityLibrary, IMPOSTOR_ELEVATIONS, IMPOSTOR_SMALL_HEIGHT, IMPOSTOR_TILE,
+    IMPOSTOR_VIEWS, IMPOSTOR_YAWS, MAX_ARRAYS, PoseProgram,
 };
 
 const COMMON: &str = include_str!("shaders/common.wgsl");
@@ -111,13 +111,7 @@ impl Pipelines {
             .enumerate()
             .map(|(index, definition)| {
                 let pose = definition.program.as_ref().ok().map(|program| {
-                    let source = header.clone()
-                        + mcrs_molang_gpu::LIBRARY
-                        + &program.wgsl
-                        + &POSE
-                            .replace("#{PALETTE}", &definition.palette.len().max(1).to_string())
-                            .replace("#{DEFINITION}", &index.to_string())
-                            .replace("#{DEATH_FLIP}", &format!("{:?}", definition.death_flip));
+                    let source = pose_source(&header, library, index, definition, program);
                     let module = module(&definition.identifier, &source);
                     pipeline(&pose_layout, &module, "pose")
                 });
@@ -147,6 +141,23 @@ impl Pipelines {
             definitions,
         }
     }
+}
+
+fn pose_source(
+    header: &str,
+    library: &EntityLibrary,
+    index: usize,
+    definition: &DefinitionTables,
+    program: &PoseProgram,
+) -> String {
+    format!(
+        "{header}{}{}const PALETTE: u32 = {}u;\nconst DEFINITION: u32 = {index}u;\nconst DEATH_FLIP: f32 = {:?};\nconst INPUT_VALUES: u32 = {}u;\n{POSE}",
+        mcrs_molang_gpu::LIBRARY,
+        program.wgsl,
+        definition.palette.len().max(1),
+        definition.death_flip,
+        library.input_values(),
+    )
 }
 
 fn compute_header(library: &EntityLibrary) -> String {
@@ -535,9 +546,9 @@ mod tests {
     use crate::frame_uniform::FrameUniform;
     use crate::gpu_layouts as layouts;
     use mcrs_minecraft_entity_library::{
-        CULL_FULL_RIG_ONLY, CULL_VALID, CULL_VIEWS_SHIFT, CullRecord, EntityPack, InputRecord,
-        NO_PALETTE, STATE_BABY, STATE_DYING, STATE_HIDDEN_SHIFT, ScatterEntry, StateRecord,
-        TextureImage, TickRecord, VariantRecord,
+        CULL_FULL_RIG_ONLY, CULL_VALID, CULL_VIEWS_SHIFT, CullRecord, EntityPack, NO_PALETTE,
+        STATE_BABY, STATE_DYING, STATE_HIDDEN_SHIFT, ScatterEntry, StateRecord, TextureImage,
+        TickRecord, VariantRecord,
     };
     use mcrs_minecraft_entity_view::SCATTER_FRESH;
 
@@ -577,7 +588,6 @@ mod tests {
             ("TickRecord", size_of::<TickRecord>()),
             ("CullRecord", size_of::<CullRecord>()),
             ("StateRecord", size_of::<StateRecord>()),
-            ("InputRecord", size_of::<InputRecord>()),
             ("ScatterEntry", size_of::<ScatterEntry>()),
             ("ModelRecord", size_of::<ModelRecord>()),
             ("BoneRecord", size_of::<BoneRecord>()),
@@ -713,13 +723,7 @@ mod tests {
         );
         for (index, definition) in library.definitions.iter().enumerate() {
             let program = definition.program.as_ref().unwrap();
-            let pose = header.clone()
-                + mcrs_molang_gpu::LIBRARY
-                + &program.wgsl
-                + &POSE
-                    .replace("#{PALETTE}", &definition.palette.len().max(1).to_string())
-                    .replace("#{DEFINITION}", &index.to_string())
-                    .replace("#{DEATH_FLIP}", &format!("{:?}", definition.death_flip));
+            let pose = pose_source(&header, &library, index, definition, program);
             check_bindings(&definition.identifier, &pose, &[("pose", &layouts::POSE)]);
             let expand = header.clone()
                 + &EXPAND

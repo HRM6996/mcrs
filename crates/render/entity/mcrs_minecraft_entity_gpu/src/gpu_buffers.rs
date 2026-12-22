@@ -3,8 +3,8 @@ use wgpu::{Buffer, BufferDescriptor, BufferUsages, CommandEncoder, Device};
 
 use crate::frame_uniform::FrameUniform;
 use mcrs_minecraft_entity_library::{
-    Capacities, CullRecord, EntityLibrary, InputRecord, MAX_ARRAYS, MAX_DEFINITIONS, ScatterEntry,
-    StateRecord, TickRecord,
+    Capacities, CullRecord, EntityLibrary, MAX_ARRAYS, MAX_DEFINITIONS, ScatterEntry, StateRecord,
+    TickRecord,
 };
 
 pub(crate) const COUNTERS: u64 = 64;
@@ -61,6 +61,7 @@ pub fn fitting_capacities(
 
 pub(crate) struct SlotBuffers {
     pub(crate) capacity: u32,
+    pub(crate) input_values: u32,
     pub(crate) ticks: Buffer,
     pub(crate) tick_of_record: Buffer,
     pub(crate) culls: Buffer,
@@ -69,7 +70,7 @@ pub(crate) struct SlotBuffers {
 }
 
 impl SlotBuffers {
-    pub(crate) fn new(device: &Device, capacity: u32) -> Self {
+    pub(crate) fn new(device: &Device, capacity: u32, input_values: u32) -> Self {
         let capacity = capacity.max(64);
         let storage = |label: &str, size: u64| {
             device.create_buffer(&BufferDescriptor {
@@ -82,11 +83,15 @@ impl SlotBuffers {
         let count = u64::from(capacity);
         Self {
             capacity,
+            input_values,
             ticks: storage("entity ticks", 2 * count * size_of::<TickRecord>() as u64),
             tick_of_record: storage("entity tick of record", count * 4),
             culls: storage("entity culls", count * size_of::<CullRecord>() as u64),
             states: storage("entity states", count * size_of::<StateRecord>() as u64),
-            inputs: storage("entity inputs", count * size_of::<InputRecord>() as u64),
+            inputs: storage(
+                "entity inputs",
+                count * u64::from(input_values.max(1)) * size_of::<f32>() as u64,
+            ),
         }
     }
 

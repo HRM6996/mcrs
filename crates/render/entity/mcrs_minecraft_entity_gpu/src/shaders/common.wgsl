@@ -66,10 +66,6 @@ const STATE_DYING: u32 = 16u;
 const STATE_STOPPED: u32 = 32u;
 const STATE_HIDDEN_SHIFT: u32 = 16u;
 
-struct InputRecord {
-    values: array<f32, 40>,
-}
-
 struct ModelRecord {
     @align(16) bound_x: f32,
     bound_y: f32,

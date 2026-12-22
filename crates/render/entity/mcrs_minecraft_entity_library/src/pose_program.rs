@@ -3,13 +3,11 @@ use std::fmt::Write;
 use glam::Vec3;
 use mcrs_minecraft_entity_animation::{
     AnimateTarget, Channel, ChannelKind, Clip, EntityQuery, Keyframe, LerpMode, LoopMode, Rig,
-    TimeUpdate,
+    TimeUpdate, VectorValue,
 };
 use mcrs_minecraft_entity_model::BakedGeometry;
 use mcrs_molang::{Expression, QuerySlot, VariableSlot};
 use mcrs_molang_gpu::{ChannelClass, InputRange, PureInput, PureProgram};
-
-use crate::records::INPUT_VALUES;
 
 pub(crate) const SAMPLE_LIMIT: f32 = 1.0e6;
 
@@ -56,6 +54,7 @@ pub(crate) struct ModelRest {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputLayout {
+    pub(crate) values: u32,
     pub entries: Vec<EntryInputs>,
     pub queries: Vec<QueryInput>,
     pub(crate) variables: Vec<VariableInput>,
@@ -155,7 +154,7 @@ impl PoseProgram {
         models: &[(u16, &BakedGeometry)],
     ) -> Result<Self, PoseProgramError> {
         let written_in_channels = channel_written_variables(rig);
-        let inputs = input_layout(rig, palette_of_bone, models, &written_in_channels)?;
+        let inputs = input_layout(rig, palette_of_bone, models, &written_in_channels);
         let mut generator = Generator {
             rig,
             inputs: &inputs,
@@ -201,7 +200,7 @@ fn channel_written_variables(rig: &Rig) -> Vec<VariableSlot> {
     });
     for clip in clips {
         for keyframe in clip_keyframes(clip) {
-            for expression in keyframe.pre.iter().chain(&keyframe.post) {
+            for expression in keyframe.pre.axes().into_iter().chain(keyframe.post.axes()) {
                 for &slot in &expression.accesses().variables_written {
                     if !written.contains(&slot) {
                         written.push(slot);
@@ -250,6 +249,14 @@ fn reads_anim_time(rig: &Rig, program: &PureProgram) -> bool {
         PureInput::Query(slot) => rig.slot_query(slot) == Some(EntityQuery::AnimTime),
         _ => false,
     })
+}
+
+fn is_uniform(channel: &Channel) -> bool {
+    channel
+        .keyframes
+        .iter()
+        .flat_map(|key| [&key.pre, &key.post])
+        .all(|value| matches!(value, VectorValue::Uniform(_)))
 }
 
 fn varies_with_time(channel: &Channel) -> bool {
@@ -319,6 +326,7 @@ struct PendingChannel {
     bone: usize,
     kind: ChannelKind,
     axes: [bool; 3],
+    uniform: bool,
 }
 
 struct EntryPlan {
@@ -358,6 +366,7 @@ fn scan_clip_channels(
                     bone: bone_index,
                     kind,
                     axes: state_axes,
+                    uniform: is_uniform(channel),
                 });
             }
         }
@@ -375,11 +384,8 @@ fn scan_channel(
     let mut state_axes = [false; 3];
     let mut pure_programs = Vec::new();
     for keyframe in &channel.keyframes {
-        for axis in 0..3 {
-            for expr in [keyframe.pre.get(axis), keyframe.post.get(axis)]
-                .into_iter()
-                .flatten()
-            {
+        for value in [&keyframe.pre, &keyframe.post] {
+            for (axis, expr) in value.axes().into_iter().enumerate() {
                 match classify_expr(rig, expr, written_in_channels) {
                     ExprClass::Pure(program)
                         if kind != ChannelKind::Scale || !reads_input_record(rig, &program) =>
@@ -412,7 +418,7 @@ fn assign_layout(
     plans: &[Option<EntryPlan>],
     needs_input: bool,
     scan: InputScan,
-) -> Result<InputLayout, PoseProgramError> {
+) -> InputLayout {
     let mut layout = InputLayout::default();
     let mut values = 0usize;
     for (entry, plan) in rig.animate.iter().zip(plans) {
@@ -456,10 +462,15 @@ fn assign_layout(
     }
     for channel in scan.pending_channels {
         let mut axes = [None; 3];
-        for (slot, &is_state) in axes.iter_mut().zip(&channel.axes) {
-            if is_state {
-                *slot = Some(values);
-                values += 1;
+        if channel.uniform {
+            axes = [Some(values); 3];
+            values += 1;
+        } else {
+            for (slot, &is_state) in axes.iter_mut().zip(&channel.axes) {
+                if is_state {
+                    *slot = Some(values);
+                    values += 1;
+                }
             }
         }
         layout.channels.push(StateChannel {
@@ -478,13 +489,8 @@ fn assign_layout(
             })
             .collect();
     }
-    if values > INPUT_VALUES {
-        return Err(PoseProgramError(format!(
-            "{}: {values} input values are more than an input record holds",
-            rig.identifier
-        )));
-    }
-    Ok(layout)
+    layout.values = values as u32;
+    layout
 }
 
 fn rest_rotations(rig: &Rig, geometry: &BakedGeometry) -> Vec<Option<Vec3>> {
@@ -512,7 +518,7 @@ fn input_layout(
     palette_of_bone: &[usize],
     models: &[(u16, &BakedGeometry)],
     written_in_channels: &[VariableSlot],
-) -> Result<InputLayout, PoseProgramError> {
+) -> InputLayout {
     let mut scan = InputScan {
         queries: Vec::new(),
         variables: Vec::new(),
@@ -711,9 +717,13 @@ impl Generator<'_> {
         let Some(last) = keys.len().checked_sub(1) else {
             return Ok(out);
         };
-        let side = |generator: &mut Self, values: &[Expression; 3]| {
+        let side = |generator: &mut Self, value: &VectorValue| {
+            if let VectorValue::Uniform(all) = value {
+                let all = generator.scalar(all, "0.0", "anim_time", context)?;
+                return Ok(format!("vec3<f32>({all})"));
+            }
             let mut axes = Vec::with_capacity(3);
-            for (axis, expression) in values.iter().enumerate() {
+            for (axis, expression) in value.axes().into_iter().enumerate() {
                 if state_axes.get(axis).copied().flatten().is_some() {
                     axes.push("0.0".to_owned());
                 } else {
@@ -897,12 +907,8 @@ mod tests {
     }
 
     #[test]
-    fn pose_program_rejects_more_than_input_values_slots() {
-        assert!(make_var_rig(INPUT_VALUES - 1).is_ok());
-        let error = make_var_rig(INPUT_VALUES).unwrap_err();
-        assert!(
-            error.0.contains("more than an input record holds"),
-            "{error}"
-        );
+    fn a_rig_can_read_more_values_than_any_shipped_rig() {
+        let program = make_var_rig(100).unwrap();
+        assert_eq!(program.inputs.values, 101);
     }
 }

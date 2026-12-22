@@ -15,7 +15,7 @@ use crate::impostor_atlas::{ImpostorAtlas, SharedBakeResources};
 use crate::rig_view::{ComputePass, RigBuffer, RigView};
 use glam::{Mat4, Vec3};
 use mcrs_minecraft_entity_library::{
-    Capacities, CullRecord, EntityLibrary, InputRecord, SlotRecords, StateRecord, VariantRecord,
+    Capacities, CullRecord, EntityLibrary, SlotRecords, StateRecord, VariantRecord,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +60,7 @@ impl EntityGpu {
             .into_iter()
             .unzip();
         let statics = StaticBuffers::new(device, library);
-        let slots = SlotBuffers::new(device, slot_capacity);
+        let slots = SlotBuffers::new(device, slot_capacity, library.input_values());
         let frame = FrameBuffers::new(
             device,
             capacities,
@@ -150,7 +150,11 @@ impl EntityGpu {
         upload: SlotRecords<'_>,
     ) {
         if upload.slot_capacity > self.slots.capacity {
-            let grown = SlotBuffers::new(device, upload.slot_capacity.next_power_of_two());
+            let grown = SlotBuffers::new(
+                device,
+                upload.slot_capacity.next_power_of_two(),
+                self.slots.input_values,
+            );
             let mut grow = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("entity slot grow"),
             });
@@ -181,10 +185,15 @@ impl EntityGpu {
                 bytemuck::cast_slice(&range.records),
             );
         }
-        for range in upload.inputs {
+        let inputs = if upload.input_values == self.slots.input_values {
+            upload.inputs
+        } else {
+            &[]
+        };
+        for range in inputs {
             queue.write_buffer(
                 &self.slots.inputs,
-                u64::from(range.first) * size_of::<InputRecord>() as u64,
+                u64::from(range.first) * size_of::<f32>() as u64,
                 bytemuck::cast_slice(&range.records),
             );
         }

@@ -3,7 +3,7 @@ use mcrs_minecraft_entity_animation::{AnimateTarget, ChannelKind, EntityAnimatio
 use mcrs_molang_vm::ScalarVm;
 
 use crate::pose_program::{ClipTime, InputLayout, SAMPLE_LIMIT};
-use crate::records::{InputRecord, StateRecord};
+use crate::records::StateRecord;
 
 #[derive(Clone, Copy, Debug)]
 pub struct InputFrame<'a> {
@@ -13,20 +13,21 @@ pub struct InputFrame<'a> {
     pub clock: f32,
 }
 
-#[must_use]
 pub fn input_record(
     frame: InputFrame<'_>,
     animation: &mut EntityAnimation,
     vm: &mut ScalarVm,
     pose: &mut Pose,
-) -> InputRecord {
+    record: &mut Vec<f32>,
+) {
     let InputFrame {
         layout,
         rig,
         state,
         clock,
     } = frame;
-    let mut record = InputRecord::default();
+    record.clear();
+    record.resize(layout.values as usize, 0.0);
     let mut samples_state = false;
     for (index, (entry, inputs)) in rig.animate.iter().zip(&layout.entries).enumerate() {
         let clip = match entry.target {
@@ -42,7 +43,7 @@ pub fn input_record(
         if !plays {
             continue;
         }
-        if let Some(value) = inputs.weight.and_then(|at| record.values.get_mut(at)) {
+        if let Some(value) = inputs.weight.and_then(|at| record.get_mut(at)) {
             *value = instance.weight;
         }
         let time = match inputs.time {
@@ -51,14 +52,14 @@ pub fn input_record(
             ClipTime::Clock | ClipTime::Expression | ClipTime::Unread => None,
         };
         if let Some((at, time)) = time
-            && let Some(value) = record.values.get_mut(at)
+            && let Some(value) = record.get_mut(at)
         {
             *value = time;
         }
         samples_state |= layout.channels.iter().any(|channel| channel.entry == index);
     }
     for input in &layout.queries {
-        if let Some(value) = record.values.get_mut(input.value) {
+        if let Some(value) = record.get_mut(input.value) {
             *value = animation
                 .query_number(input.slot)
                 .filter(|number| number.is_finite())
@@ -66,7 +67,7 @@ pub fn input_record(
         }
     }
     for input in &layout.variables {
-        if let Some(value) = record.values.get_mut(input.value) {
+        if let Some(value) = record.get_mut(input.value) {
             *value = animation
                 .variables()
                 .get(input.slot)
@@ -86,14 +87,13 @@ pub fn input_record(
         };
         animation.sample_channels(rig, vm, rest, pose, |entry, bone, kind, sample| {
             let axes = layout.state_axes(entry, bone, kind);
-            for (slot, raw) in axes.into_iter().zip(sample) {
-                if let Some(value) = slot.and_then(|at| record.values.get_mut(at)) {
+            for (slot, raw) in axes.into_iter().zip(sample.to_array()) {
+                if let Some(value) = slot.and_then(|at| record.get_mut(at)) {
                     *value = state_value(kind, raw);
                 }
             }
         });
     }
-    record
 }
 
 fn state_value(kind: ChannelKind, raw: f32) -> f32 {

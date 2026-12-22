@@ -1,6 +1,3 @@
-const PALETTE: u32 = #{PALETTE}u;
-const DEFINITION: u32 = #{DEFINITION}u;
-const DEATH_FLIP: f32 = #{DEATH_FLIP};
 const NO_INPUT: u32 = 0xffffffffu;
 
 var<private> rotation: array<vec3<f32>, PALETTE>;
@@ -29,7 +26,7 @@ fn input_value(ctx: PoseContext, index: u32) -> f32 {
     if (ctx.input == NO_INPUT) {
         return 0.0;
     }
-    return inputs[ctx.input].values[index];
+    return inputs[ctx.input * INPUT_VALUES + index];
 }
 
 fn catmull_rom(p0: vec3<f32>, p1: vec3<f32>, p2: vec3<f32>, p3: vec3<f32>, alpha: f32) -> vec3<f32> {

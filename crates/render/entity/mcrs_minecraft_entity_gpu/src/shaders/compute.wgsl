@@ -3,7 +3,7 @@
 @group(0) @binding(3) var<storage, read_write> tick_of_record: array<u32>;
 @group(0) @binding(4) var<storage, read> culls: array<CullRecord>;
 @group(0) @binding(5) var<storage, read> states: array<StateRecord>;
-@group(0) @binding(6) var<storage, read> inputs: array<InputRecord>;
+@group(0) @binding(6) var<storage, read> inputs: array<f32>;
 @group(0) @binding(8) var<uniform> models: array<ModelRecord, MODELS>;
 @group(0) @binding(9) var<uniform> bones: array<BoneRecord, BONES>;
 @group(0) @binding(10) var<storage, read> cuboids: array<CuboidRecord>;

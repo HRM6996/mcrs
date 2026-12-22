@@ -2,7 +2,7 @@ use glam::Vec3;
 use mcrs_molang::{Expression, QuerySlot, Value};
 use mcrs_molang_vm::{QueryValues, RandomStream, ScalarVm, Subject, Variables};
 
-use crate::channel::Channel;
+use crate::channel::{Channel, VectorValue};
 use crate::clip::{Clip, ClipBone, TimeUpdate};
 use crate::entity_query::EntityQuery;
 use crate::instance::{Instance, Phase, Step};
@@ -36,23 +36,22 @@ impl ChannelKind {
         ]
     }
 
-    fn current(self, bone: &PoseBone, rest: Vec3, axis: usize) -> f32 {
-        let value = match self {
+    fn current(self, bone: &PoseBone, rest: Vec3) -> Vec3 {
+        match self {
             Self::Rotation => rest + bone.rotation,
             Self::Position => bone.position,
             Self::Scale => bone.scale,
-        };
-        value.to_array().get(axis).copied().unwrap_or(0.0)
+        }
     }
 
-    fn apply(self, bone: &mut PoseBone, sample: [f32; 3], weight: f32) {
+    fn apply(self, bone: &mut PoseBone, sample: Vec3, weight: f32) {
         let target = match self {
             Self::Rotation => &mut bone.rotation,
             Self::Position => &mut bone.position,
             Self::Scale => &mut bone.scale,
         };
         let mut values = target.to_array();
-        for (current, value) in values.iter_mut().zip(sample) {
+        for (current, value) in values.iter_mut().zip(sample.to_array()) {
             if !value.is_finite() {
                 continue;
             }
@@ -328,6 +327,20 @@ impl EntityAnimation {
         }
     }
 
+    fn vector(&mut self, vm: &mut ScalarVm, value: &VectorValue, current: Vec3) -> Vec3 {
+        match value {
+            VectorValue::Uniform(all) => Vec3::splat(self.number(vm, all, 0.0)),
+            VectorValue::Axes(axes) => {
+                let [x, y, z] = &**axes;
+                Vec3::new(
+                    self.number(vm, x, current.x),
+                    self.number(vm, y, current.y),
+                    self.number(vm, z, current.z),
+                )
+            }
+        }
+    }
+
     pub fn pose(&mut self, rig: &Rig, vm: &mut ScalarVm, binding: &PoseBinding, pose: &mut Pose) {
         self.pose_with(
             rig,
@@ -344,7 +357,7 @@ impl EntityAnimation {
         vm: &mut ScalarVm,
         rest: impl Fn(usize) -> Vec3,
         pose: &mut Pose,
-        observe: impl FnMut(usize, usize, ChannelKind, [f32; 3]),
+        observe: impl FnMut(usize, usize, ChannelKind, Vec3),
     ) {
         self.pose_with(rig, vm, rest, pose, observe);
     }
@@ -355,7 +368,7 @@ impl EntityAnimation {
         vm: &mut ScalarVm,
         rest: impl Fn(usize) -> Vec3,
         pose: &mut Pose,
-        mut observe: impl FnMut(usize, usize, ChannelKind, [f32; 3]),
+        mut observe: impl FnMut(usize, usize, ChannelKind, Vec3),
     ) {
         if pose.bones.len() == rig.bones.len() {
             pose.bones.fill(PoseBone::REST);
@@ -397,7 +410,7 @@ impl EntityAnimation {
         step: ClipStep<'_>,
         rest: &impl Fn(usize) -> Vec3,
         pose: &mut Pose,
-        observe: &mut impl FnMut(usize, usize, ChannelKind, [f32; 3]),
+        observe: &mut impl FnMut(usize, usize, ChannelKind, Vec3),
     ) {
         for (bone_index, clip_bone) in step.clip.bones.iter().enumerate() {
             let Some(bone) = pose.bones.get_mut(clip_bone.bone) else {
@@ -413,10 +426,8 @@ impl EntityAnimation {
                     continue;
                 };
                 self.set_number(rig.queries.key_frame_lerp_time, segment.alpha());
-                let before = *bone;
-                let sample = channel.sample(segment, |expression, axis| {
-                    self.number(vm, expression, kind.current(&before, rest, axis))
-                });
+                let current = kind.current(bone, rest);
+                let sample = channel.sample(segment, |value| self.vector(vm, value, current));
                 observe(step.entry, bone_index, kind, sample);
                 kind.apply(bone, sample, step.weight);
             }

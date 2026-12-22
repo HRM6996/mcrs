@@ -8,6 +8,7 @@ fn upload(slot_capacity: u32, flags: u32) -> SlotUpload {
     SlotUpload {
         slot_capacity,
         slot_count: 1,
+        input_values: 0,
         ticks: Vec::new(),
         culls: Vec::new(),
         states: vec![RecordRange {

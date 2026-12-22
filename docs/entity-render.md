@@ -213,7 +213,7 @@ goes into the state record when it changes. A bit of the active layer mask that 
 that the layer draws nothing in this state: for example a pig with no saddle, or a texture
 expression with the value `''`.
 
-### 4.5 Input record, 160 B
+### 4.5 Input record, 4 B for each value
 
 The input record holds the values that the CPU computes and the GPU channels read:
 
@@ -224,7 +224,8 @@ The input record holds the values that the CPU computes and the GPU channels rea
 - the start time of a clip, a value of `C`;
 - the time of a clip that the CPU computes.
 
-Each value is one `f32`. The record holds at most 40 values, and all kinds share this limit.
+Each value is one `f32`. All records have the size of the largest record of the loaded
+definitions. A definition with fewer values uses the first values of its record.
 Section 10.2 of `docs/molang.md` states the rules.
 
 A mob gets an input record only when its client entity definition needs one. The same section
@@ -232,7 +233,8 @@ lists the conditions. The pig needs no input record. Its channels read only the 
 state record and the clock.
 
 The CPU batch VM evaluates the `State` channels, the scripts, the animation controllers and the
-render controllers in each frame, for each visible mob. It skips an evaluation when no input of
+render controllers in each frame, for each mob with an input record. The CPU does not know which
+mobs are visible, because the cull runs on the GPU. It skips an evaluation when no input of
 that evaluation changed, as `docs/spec/client-entity-definition.md`, CENT-SCR-006, allows. It
 writes a value of the input record in each frame in which the value changes. The values are
 those of the frame, so the GPU does not interpolate them.
@@ -268,8 +270,8 @@ The upload volume is bounded by the number of mobs that change in a tick: 200,00
 give 6.4 MB of tick records per tick. On the web tier, the scatter pass reads 64 B and writes
 64 B for each moving mob: 6 MB and 0.24 ms for 47,000 mobs, in the frame of each tick (budget
 note, section 4.10). Idle mobs cost no upload, because the clock needs no write. The state
-records add 48 B for each mob with a changed state. The input records add up to 160 B for each
-visible mob with a changed value in a frame.
+records add 48 B for each mob with a changed state. The input records add up to one
+record for each mob with a changed value in a frame.
 
 ## 5. Passes
 

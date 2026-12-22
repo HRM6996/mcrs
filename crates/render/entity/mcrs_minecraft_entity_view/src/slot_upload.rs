@@ -1,7 +1,7 @@
 use bevy::prelude::{Resource, SystemSet};
 
 use mcrs_minecraft_entity_library::{
-    CullRecord, InputRecord, RecordRange, ScatterEntry, SlotRecords, StateRecord, TickRecord,
+    CullRecord, RecordRange, ScatterEntry, SlotRecords, StateRecord, TickRecord,
 };
 
 pub const PAGE_SLOTS: u32 = 64;
@@ -14,10 +14,11 @@ pub struct EntitySlotSystems;
 pub struct SlotUpload {
     pub slot_capacity: u32,
     pub slot_count: u32,
+    pub input_values: u32,
     pub ticks: Vec<ScatterEntry>,
     pub culls: Vec<RecordRange<CullRecord>>,
     pub states: Vec<RecordRange<StateRecord>>,
-    pub inputs: Vec<RecordRange<InputRecord>>,
+    pub inputs: Vec<RecordRange<f32>>,
 }
 
 impl SlotUpload {
@@ -26,6 +27,7 @@ impl SlotUpload {
         SlotRecords {
             slot_capacity: self.slot_capacity,
             slot_count: self.slot_count,
+            input_values: self.input_values,
             ticks: &self.ticks,
             culls: &self.culls,
             states: &self.states,
@@ -53,7 +55,7 @@ impl SlotUpload {
                 .iter()
                 .map(|range| range.records.len())
                 .sum::<usize>()
-                * size_of::<InputRecord>()
+                * size_of::<f32>()
     }
 }
 
@@ -103,7 +105,8 @@ pub struct SlotArena {
     ticks: Vec<TickRecord>,
     culls: Vec<CullRecord>,
     states: Vec<StateRecord>,
-    inputs: Vec<InputRecord>,
+    inputs: Vec<f32>,
+    input_values: u32,
     pending_ticks: Vec<ScatterEntry>,
     pending_index: Vec<u32>,
     dirty_culls: DirtyPages,
@@ -145,7 +148,7 @@ impl SlotArena {
             self.ticks.resize(end as usize, TickRecord::default());
             self.culls.resize(end as usize, CullRecord::default());
             self.states.resize(end as usize, StateRecord::default());
-            self.inputs.resize(end as usize, InputRecord::default());
+            self.inputs.resize((end * self.input_values) as usize, 0.0);
             self.pending_index.resize(end as usize, NOT_PENDING);
             self.free.extend((page * PAGE_SLOTS + 1..end).rev());
             page * PAGE_SLOTS
@@ -221,8 +224,21 @@ impl SlotArena {
     }
 
     #[must_use]
-    pub fn input(&self, slot: u32) -> Option<&InputRecord> {
-        self.inputs.get(slot as usize)
+    pub fn input_values(&self) -> u32 {
+        self.input_values
+    }
+
+    pub fn set_input_values(&mut self, input_values: u32) {
+        if self.input_values == input_values {
+            return;
+        }
+        self.input_values = input_values;
+        self.inputs.clear();
+        self.inputs
+            .resize((self.capacity() * input_values) as usize, 0.0);
+        for page in 0..self.validity.len() as u32 {
+            self.dirty_inputs.mark(page);
+        }
     }
 
     pub fn write_cull(&mut self, slot: u32, record: CullRecord) -> bool {
@@ -233,8 +249,20 @@ impl SlotArena {
         write(&mut self.states, &mut self.dirty_states, slot, record)
     }
 
-    pub fn write_input(&mut self, slot: u32, record: InputRecord) -> bool {
-        write(&mut self.inputs, &mut self.dirty_inputs, slot, record)
+    pub fn write_input(&mut self, slot: u32, record: &[f32]) -> bool {
+        if record.len() > self.input_values as usize {
+            return false;
+        }
+        let first = slot as usize * self.input_values as usize;
+        let Some(held) = self.inputs.get_mut(first..first + record.len()) else {
+            return false;
+        };
+        if held == record {
+            return false;
+        }
+        held.copy_from_slice(record);
+        self.dirty_inputs.mark(slot / PAGE_SLOTS);
+        true
     }
 
     pub fn resend(&mut self, tick: u32) {
@@ -274,10 +302,11 @@ impl SlotArena {
         SlotUpload {
             slot_capacity: self.capacity(),
             slot_count: high,
+            input_values: self.input_values,
             ticks: std::mem::take(&mut self.pending_ticks),
-            culls: ranges(&mut self.dirty_culls, &self.culls),
-            states: ranges(&mut self.dirty_states, &self.states),
-            inputs: ranges(&mut self.dirty_inputs, &self.inputs),
+            culls: ranges(&mut self.dirty_culls, &self.culls, 1),
+            states: ranges(&mut self.dirty_states, &self.states, 1),
+            inputs: ranges(&mut self.dirty_inputs, &self.inputs, self.input_values),
         }
     }
 }
@@ -294,12 +323,13 @@ fn write<R: PartialEq>(mirror: &mut [R], dirty: &mut DirtyPages, slot: u32, reco
     true
 }
 
-fn ranges<R: Clone>(dirty: &mut DirtyPages, mirror: &[R]) -> Vec<RecordRange<R>> {
+fn ranges<R: Clone>(dirty: &mut DirtyPages, mirror: &[R], per_slot: u32) -> Vec<RecordRange<R>> {
     dirty
         .take_ranges()
         .into_iter()
         .filter_map(|(first, end)| {
-            let (first, end) = (first * PAGE_SLOTS, end * PAGE_SLOTS);
+            let page = PAGE_SLOTS * per_slot;
+            let (first, end) = (first * page, end * page);
             let records = mirror.get(first as usize..end as usize)?.to_vec();
             Some(RecordRange { first, records })
         })
@@ -346,6 +376,7 @@ mod tests {
         let mut arena = SlotArena::new();
         let a = arena.allocate();
         let b = arena.allocate();
+        arena.set_input_values(1);
         let record = TickRecord {
             block: [7, 0, 0],
             ..TickRecord::default()

@@ -374,20 +374,20 @@ fn write_case(
         ..StateRecord::default()
     };
     if uses_input {
-        arena.write_input(
-            slot,
-            input_record(
-                InputFrame {
-                    layout: &program.inputs,
-                    rig: &spec.entity.rig,
-                    state: &state,
-                    clock: age as f32,
-                },
-                animation,
-                vm,
-                pose,
-            ),
+        let mut record = Vec::new();
+        input_record(
+            InputFrame {
+                layout: &program.inputs,
+                rig: &spec.entity.rig,
+                state: &state,
+                clock: age as f32,
+            },
+            animation,
+            vm,
+            pose,
+            &mut record,
         );
+        arena.write_input(slot, &record);
     }
     arena.write_state(slot, state);
     let pitch = (spec.inputs.head_pitch_degrees / 180.0 * 32767.0).round() as i16;
@@ -518,6 +518,7 @@ fn the_gpu_pose_of_each_case_agrees_with_the_cpu_animation() {
     let mut artefact: PoseArtefact = serde_json::from_str(&fixture("entity_poses").text()).unwrap();
     artefact.cases.extend(player_cases());
     let mut arena = SlotArena::new();
+    arena.set_input_values(library.input_values());
     let mut vm = ScalarVm::new();
     let mut slots: HashMap<u32, Slot<'_>> = HashMap::new();
     for case in &artefact.cases {

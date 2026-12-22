@@ -1,3 +1,4 @@
+use glam::Vec3;
 use mcrs_minecraft_pack_file::{DiagnosticKind, FieldCompiler, Json};
 use mcrs_molang::Expression;
 
@@ -9,10 +10,26 @@ pub enum LerpMode {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum VectorValue {
+    Uniform(Expression),
+    Axes(Box<[Expression; 3]>),
+}
+
+impl VectorValue {
+    #[must_use]
+    pub fn axes(&self) -> [&Expression; 3] {
+        match self {
+            Self::Uniform(all) => [all; 3],
+            Self::Axes(axes) => axes.each_ref(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Keyframe {
     pub time: f32,
-    pub pre: [Expression; 3],
-    pub post: [Expression; 3],
+    pub pre: VectorValue,
+    pub post: VectorValue,
     pub lerp_mode: LerpMode,
 }
 
@@ -59,63 +76,34 @@ impl Channel {
         })
     }
 
-    pub fn sample(
-        &self,
-        segment: Segment,
-        mut axis: impl FnMut(&Expression, usize) -> f32,
-    ) -> [f32; 3] {
-        let mut value = [0.0; 3];
+    pub fn sample(&self, segment: Segment, mut evaluate: impl FnMut(&VectorValue) -> Vec3) -> Vec3 {
         let keys = &self.keyframes;
-        match segment {
-            Segment::Pre(index) | Segment::Post(index) => {
-                let Some(key) = keys.get(index) else {
-                    return value;
-                };
-                let side = if matches!(segment, Segment::Pre(_)) {
-                    &key.pre
-                } else {
-                    &key.post
-                };
-                for (index, (out, expression)) in value.iter_mut().zip(side).enumerate() {
-                    *out = axis(expression, index);
-                }
+        let (from, alpha, curved) = match segment {
+            Segment::Pre(index) => {
+                return keys.get(index).map_or(Vec3::ZERO, |key| evaluate(&key.pre));
             }
-            Segment::Linear { from, alpha } => {
-                let (Some(a), Some(b)) = (keys.get(from), keys.get(from + 1)) else {
-                    return value;
-                };
-                for (index, out) in value.iter_mut().enumerate() {
-                    let (Some(p1), Some(p2)) = (a.post.get(index), b.pre.get(index)) else {
-                        continue;
-                    };
-                    let p1 = axis(p1, index);
-                    let p2 = axis(p2, index);
-                    *out = p1 + (p2 - p1) * alpha;
-                }
+            Segment::Post(index) => {
+                return keys
+                    .get(index)
+                    .map_or(Vec3::ZERO, |key| evaluate(&key.post));
             }
-            Segment::CatmullRom { from, alpha } => {
-                let (Some(a), Some(b)) = (keys.get(from), keys.get(from + 1)) else {
-                    return value;
-                };
-                let before = from.checked_sub(1).and_then(|index| keys.get(index));
-                let after = keys.get(from + 2);
-                for (index, out) in value.iter_mut().enumerate() {
-                    let (Some(p1), Some(p2)) = (a.post.get(index), b.pre.get(index)) else {
-                        continue;
-                    };
-                    let p1 = axis(p1, index);
-                    let p2 = axis(p2, index);
-                    let p0 = before
-                        .and_then(|key| key.post.get(index))
-                        .map_or(p1, |expression| axis(expression, index));
-                    let p3 = after
-                        .and_then(|key| key.pre.get(index))
-                        .map_or(p2, |expression| axis(expression, index));
-                    *out = catmull_rom([p0, p1, p2, p3], alpha);
-                }
-            }
+            Segment::Linear { from, alpha } => (from, alpha, false),
+            Segment::CatmullRom { from, alpha } => (from, alpha, true),
+        };
+        let (Some(a), Some(b)) = (keys.get(from), keys.get(from + 1)) else {
+            return Vec3::ZERO;
+        };
+        let p1 = evaluate(&a.post);
+        let p2 = evaluate(&b.pre);
+        if !curved {
+            return p1 + (p2 - p1) * alpha;
         }
-        value
+        let p0 = from
+            .checked_sub(1)
+            .and_then(|index| keys.get(index))
+            .map_or(p1, |key| evaluate(&key.post));
+        let p3 = keys.get(from + 2).map_or(p2, |key| evaluate(&key.pre));
+        catmull_rom([p0, p1, p2, p3], alpha)
     }
 
     pub(crate) fn compile(
@@ -162,7 +150,7 @@ impl Channel {
     }
 }
 
-fn catmull_rom([p0, p1, p2, p3]: [f32; 4], alpha: f32) -> f32 {
+fn catmull_rom([p0, p1, p2, p3]: [Vec3; 4], alpha: f32) -> Vec3 {
     let alpha2 = alpha * alpha;
     let alpha3 = alpha2 * alpha;
     0.5 * (2.0 * p1
@@ -225,7 +213,7 @@ fn keyframe(
     })
 }
 
-fn vector(json: &Json, compiler: &mut FieldCompiler<'_>, context: &str) -> Option<[Expression; 3]> {
+fn vector(json: &Json, compiler: &mut FieldCompiler<'_>, context: &str) -> Option<VectorValue> {
     let elements = match json {
         Json::Array(elements) => elements.as_slice(),
         single => core::slice::from_ref(single),
@@ -233,13 +221,23 @@ fn vector(json: &Json, compiler: &mut FieldCompiler<'_>, context: &str) -> Optio
     match elements {
         [one] if is_scalar(one) => {
             let expression = compiler.compile(one, context);
-            Some([expression.clone(), expression.clone(), expression])
+            Some(if expression.accesses().reads_this {
+                VectorValue::Axes(Box::new([
+                    expression.clone(),
+                    expression.clone(),
+                    expression,
+                ]))
+            } else {
+                VectorValue::Uniform(expression)
+            })
         }
-        [x, y, z] if is_scalar(x) && is_scalar(y) && is_scalar(z) => Some([
-            compiler.compile(x, &format!("{context}/x")),
-            compiler.compile(y, &format!("{context}/y")),
-            compiler.compile(z, &format!("{context}/z")),
-        ]),
+        [x, y, z] if is_scalar(x) && is_scalar(y) && is_scalar(z) => {
+            Some(VectorValue::Axes(Box::new([
+                compiler.compile(x, &format!("{context}/x")),
+                compiler.compile(y, &format!("{context}/y")),
+                compiler.compile(z, &format!("{context}/z")),
+            ])))
+        }
         _ => {
             compiler.report(
                 DiagnosticKind::ContentError,

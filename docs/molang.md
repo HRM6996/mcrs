@@ -361,7 +361,8 @@ The input record of `docs/entity-render.md`, section 4.5, holds these values, on
 
 - a query of the kind `tick` or `tick_pt` that a `Pure` channel reads;
 - a script variable (`variable.*`) that a `Pure` channel reads;
-- the result of a `State` channel axis;
+- the result of a `State` channel axis. A channel with one expression for the vector takes one slot
+  for its three axes;
 - the weight of each `animate` entry that names a clip, when the definition has an input record;
 - the start time of each clip that uses the entity clock, when the definition has an input record;
 - the time of a clip that has a `loop_delay` or a CPU `anim_time_update`.
@@ -370,13 +371,11 @@ A clip has no start time and no time in the record when the GPU does not read it
 
 The rules for the input record:
 
-- An entity type has at most 40 input slots (`INPUT_VALUES = 40`). An `f16` cannot hold a time or
-  a distance within the pose tolerance, so each slot is an `f32`.
-- A client entity definition that needs more than 40 slots does not use the GPU pose.
-  The CPU computes its whole pose on every path, as on the Minimal path. The loader logs this one time
-  for each definition.
-- The CPU batch VM computes the `State` results in each frame for each visible entity, with the
-  skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame
+- An `f16` cannot hold a time or a distance within the pose tolerance, so each slot is an `f32`.
+- The number of slots has no fixed limit. All records have the size of the largest record of the
+  loaded definitions.
+- The CPU batch VM computes the `State` results in each frame for each entity with an input record,
+  also for an entity outside the view. It uses the skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame
   in which the value changes. The GPU does not interpolate a slot.
 - A definition has an input record when one of these conditions is true:
   - it has a `State` channel;

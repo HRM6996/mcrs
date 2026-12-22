@@ -70,20 +70,6 @@ pub const STATE_HIDDEN_SHIFT: u32 = 16;
 pub const HIDEABLE_ENTRIES: usize = 16;
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct InputRecord {
-    pub values: [f32; INPUT_VALUES],
-}
-
-impl Default for InputRecord {
-    fn default() -> Self {
-        Self::zeroed()
-    }
-}
-
-pub const INPUT_VALUES: usize = 40;
-
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
 pub struct ScatterEntry {
     pub slot: u32,
@@ -94,7 +80,6 @@ pub struct ScatterEntry {
 const _: () = assert!(size_of::<TickRecord>() == 32);
 const _: () = assert!(size_of::<CullRecord>() == 16);
 const _: () = assert!(size_of::<StateRecord>() == 48);
-const _: () = assert!(size_of::<InputRecord>() == 160);
 const _: () = assert!(size_of::<ScatterEntry>() == 40);
 
 #[must_use]

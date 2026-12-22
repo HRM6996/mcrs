@@ -124,7 +124,8 @@ the frog is a large one.
 ### 2.2 Bytes and operations per pass
 
 The record sizes are those of `docs/entity-render.md`: tick record 64 B, state record 48 B,
-input record 160 B, bone matrix 48 B, face record 8 B.
+input record 84 B with the shipped definitions, bone matrix 48 B, face record 8 B. The frog reads
+40 B of its input record.
 
 | Pass | Unit | Reads | Writes | Arithmetic |
 |---|---|---|---|---|
@@ -132,7 +133,7 @@ input record 160 B, bone matrix 48 B, face record 8 B.
 | upload | moving mob, per tick | 64 B | 64 B | none |
 | cull | slot, per frame | 64 B tick + 32 B of the state record = 96 B | 8 B for a visible mob | 5 planes, one pyramid read, about 60 operations |
 | pose, pig | visible mob | 64 + 48 = 112 B | 6 × 48 = 288 B | 6 bones × (one channel + 3 sines + 3 cosines + 27 for the matrix) ≈ 450 operations |
-| pose, frog | visible mob | 64 + 48 + 160 = 272 B | 16 × 48 = 768 B | 16 bones × (3 curves × about 35 + 70 for the matrix + 36 for the parent) ≈ 3,400 operations |
+| pose, frog | visible mob | 64 + 48 + 40 = 152 B | 16 × 48 = 768 B | 16 bones × (3 curves × about 35 + 70 for the matrix + 36 for the parent) ≈ 3,400 operations |
 | expand, pig | visible mob | 6 × 48 + 48 = 336 B | 21 × 8 = 168 B | 7 cuboids × about 25 |
 | expand, frog | visible mob | 16 × 48 + 48 = 816 B | 34 × 8 = 272 B | 16 cuboids × about 25 |
 | draw, pig | visible mob | 21 × 8 + 6 × 48 + 48 = 504 B | the pixels | 126 vertices × about 60 |

@@ -7747,6 +7747,7 @@ name = "mcrs_minecraft_entity_library"
 version = "0.5.8"
 dependencies = [
  "bytemuck",
+ "criterion",
  "glam",
  "half",
  "mcrs_minecraft_entity",

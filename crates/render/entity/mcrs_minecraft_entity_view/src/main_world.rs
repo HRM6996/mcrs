@@ -53,6 +53,7 @@ pub struct EntityClock {
 pub(crate) struct EntityVm {
     vm: ScalarVm,
     pose: Pose,
+    record: Vec<f32>,
 }
 
 const MOVEMENT_MARGIN: f32 = 0.25;
@@ -78,6 +79,10 @@ pub(crate) fn assign_slots(
     let Some(assets) = assets else {
         return;
     };
+    let input_values = assets.library.input_values();
+    if arena.input_values() != input_values {
+        arena.set_input_values(input_values);
+    }
     for (entity, client) in &entities {
         let Some(&definition) = assets.kinds.get(&client.kind) else {
             continue;
@@ -491,7 +496,7 @@ pub(crate) fn write_inputs(
             time_of_day: 0.0,
             in_water: false,
         };
-        let EntityVm { vm, pose } = &mut *vm;
+        let EntityVm { vm, pose, record } = &mut *vm;
         animation.0.update(&entity.rig, vm, frame.clock, &source);
         for clip in recorded.iter().flat_map(|recorded| &recorded.0) {
             if let Some(entry) = entity.rig.entry(&clip.entry) {
@@ -501,7 +506,7 @@ pub(crate) fn write_inputs(
                     .set_time(&entity.rig, entry, clip.elapsed_ticks / 20.0);
             }
         }
-        let record = input_record(
+        input_record(
             InputFrame {
                 layout: &program.inputs,
                 rig: &entity.rig,
@@ -511,6 +516,7 @@ pub(crate) fn write_inputs(
             &mut animation.0,
             vm,
             pose,
+            record,
         );
         arena.write_input(slot.slot, record);
     }

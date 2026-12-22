@@ -8,7 +8,7 @@ mod pose;
 mod pose_binding;
 mod rig;
 
-pub use channel::{Channel, Keyframe, LerpMode, Segment};
+pub use channel::{Channel, Keyframe, LerpMode, Segment, VectorValue};
 pub use clip::{Clip, ClipBone, LoopMode, TimeUpdate};
 pub use clip_library::ClipLibrary;
 pub use entity_animation::{ChannelKind, EntityAnimation, QuerySource};

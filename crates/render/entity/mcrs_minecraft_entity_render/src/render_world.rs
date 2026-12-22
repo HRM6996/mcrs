@@ -125,6 +125,10 @@ fn merge(pending: &mut SlotUpload, next: SlotUpload) {
     }
     pending.culls.extend(next.culls);
     pending.states.extend(next.states);
+    if pending.input_values != next.input_values {
+        pending.input_values = next.input_values;
+        pending.inputs.clear();
+    }
     pending.inputs.extend(next.inputs);
 }
 
@@ -135,7 +139,7 @@ fn merge(pending: &mut SlotUpload, next: SlotUpload) {
         reason = "the GPU objects are built only when the entity library loads or the figure targets change"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(86))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(81))]
 pub(crate) fn prepare_entities(
     mut state: ResMut<EntityRenderState>,
     lightmap: Option<Res<Lightmap>>,

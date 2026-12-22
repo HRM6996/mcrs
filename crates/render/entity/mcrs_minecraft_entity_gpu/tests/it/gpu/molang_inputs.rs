@@ -27,7 +27,7 @@ struct MolangInputCase {
     walk_speed: f32,
 }
 
-const MOLANG_INPUT_CASES: [MolangInputCase; 19] = [
+const MOLANG_INPUT_CASES: [MolangInputCase; 22] = [
     MolangInputCase {
         name: "pure_variables",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:vars","geometry":{"default":"geometry.vars"},"textures":{"default":"t"},"animations":{"a":"animation.vars.a"},"scripts":{"initialize":["v.bias = 12.5;"],"pre_animation":["v.swing = q.modified_move_speed * 20.0;"],"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
@@ -199,6 +199,33 @@ const MOLANG_INPUT_CASES: [MolangInputCase; 19] = [
         ticks: &[0.0, 20.0, 40.0],
         walk_speed: 0.0,
     },
+    MolangInputCase {
+        name: "one_expression_counts_once_for_the_vector",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:one_expression_counts_once_for_the_vector","geometry":{"default":"geometry.one_expression_counts_once_for_the_vector.default"},"textures":{"default":"t"},"animations":{"a":"animation.one_expression_counts_once_for_the_vector.a"},"scripts":{"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.one_expression_counts_once_for_the_vector.default","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.one_expression_counts_once_for_the_vector.a":{"loop":true,"bones":{"root":{"scale":"v.n = v.n + 0.5; return 1.0 + v.n;","position":{"0.0":"v.p = v.p + 1; return v.p;","1.0":["q.life_time",2,"v.p"]}}}}}}"#,
+        drawn_geometries: &[0],
+        ticks: &[0.0, 10.0, 20.0],
+        walk_speed: 0.0,
+    },
+    MolangInputCase {
+        name: "this_in_one_expression_is_the_value_of_each_axis",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:this_in_one_expression_is_the_value_of_each_axis","geometry":{"default":"geometry.this_in_one_expression_is_the_value_of_each_axis.default"},"textures":{"default":"t"},"animations":{"base":"animation.this_in_one_expression_is_the_value_of_each_axis.base","a":"animation.this_in_one_expression_is_the_value_of_each_axis.a","b":"animation.this_in_one_expression_is_the_value_of_each_axis.b"},"scripts":{"animate":["base","a","b"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.this_in_one_expression_is_the_value_of_each_axis.default","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.this_in_one_expression_is_the_value_of_each_axis.base":{"loop":true,"bones":{"root":{"rotation":[5,10,15],"scale":[1.5,2,2.5]}}},"animation.this_in_one_expression_is_the_value_of_each_axis.a":{"loop":true,"bones":{"root":{"rotation":"this * 0.5 + (v.unset ?? 5)","scale":"(v.unset ?? 1) + this * 0.1"}}},"animation.this_in_one_expression_is_the_value_of_each_axis.b":{"loop":true,"bones":{"root":{"rotation":"q.life_time - this * 0.5","position":"q.life_time * 3"}}}}}"#,
+        drawn_geometries: &[0],
+        ticks: &[0.0, 20.0],
+        walk_speed: 0.0,
+    },
+    MolangInputCase {
+        name: "a_rig_reads_more_than_forty_values",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:a_rig_reads_more_than_forty_values","geometry":{"default":"geometry.a_rig_reads_more_than_forty_values.default"},"textures":{"default":"t"},"animations":{"a":"animation.a_rig_reads_more_than_forty_values.a"},"scripts":{"pre_animation":["v.a = q.life_time + 1; v.s = 1.25;"],"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.a_rig_reads_more_than_forty_values.default","texture_width":16,"texture_height":16},"bones":[{"name":"b0","pivot":[0,0,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b1","pivot":[0,1,0],"cubes":[{"origin":[-1,1,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b2","pivot":[0,2,0],"cubes":[{"origin":[-1,2,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b3","pivot":[0,3,0],"cubes":[{"origin":[-1,3,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b4","pivot":[0,4,0],"cubes":[{"origin":[-1,4,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b5","pivot":[0,5,0],"cubes":[{"origin":[-1,5,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b6","pivot":[0,6,0],"cubes":[{"origin":[-1,6,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b7","pivot":[0,7,0],"cubes":[{"origin":[-1,7,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b8","pivot":[0,8,0],"cubes":[{"origin":[-1,8,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b9","pivot":[0,9,0],"cubes":[{"origin":[-1,9,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b10","pivot":[0,10,0],"cubes":[{"origin":[-1,10,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b11","pivot":[0,11,0],"cubes":[{"origin":[-1,11,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b12","pivot":[0,12,0],"cubes":[{"origin":[-1,12,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b13","pivot":[0,13,0],"cubes":[{"origin":[-1,13,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b14","pivot":[0,14,0],"cubes":[{"origin":[-1,14,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"b15","pivot":[0,15,0],"cubes":[{"origin":[-1,15,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.a_rig_reads_more_than_forty_values.a":{"loop":true,"bones":{"b0":{"rotation":["v.a * 0","v.a + 0","(v.unset ?? 1) * 0"],"position":["(v.unset ?? 2) * 0",0,"(v.unset ?? 3) + 0"],"scale":"v.s + 0"},"b1":{"rotation":["v.a * 1","v.a + 1","(v.unset ?? 1) * 1"],"position":["(v.unset ?? 2) * 1",0,"(v.unset ?? 3) + 1"],"scale":"v.s + 1"},"b2":{"rotation":["v.a * 2","v.a + 2","(v.unset ?? 1) * 2"],"position":["(v.unset ?? 2) * 2",0,"(v.unset ?? 3) + 2"],"scale":"v.s + 2"},"b3":{"rotation":["v.a * 3","v.a + 3","(v.unset ?? 1) * 3"],"position":["(v.unset ?? 2) * 3",0,"(v.unset ?? 3) + 3"],"scale":"v.s + 0"},"b4":{"rotation":["v.a * 4","v.a + 4","(v.unset ?? 1) * 4"],"position":["(v.unset ?? 2) * 4",0,"(v.unset ?? 3) + 4"],"scale":"v.s + 1"},"b5":{"rotation":["v.a * 5","v.a + 5","(v.unset ?? 1) * 5"],"position":["(v.unset ?? 2) * 5",0,"(v.unset ?? 3) + 5"],"scale":"v.s + 2"},"b6":{"rotation":["v.a * 6","v.a + 6","(v.unset ?? 1) * 6"],"position":["(v.unset ?? 2) * 6",0,"(v.unset ?? 3) + 6"],"scale":"v.s + 0"},"b7":{"rotation":["v.a * 7","v.a + 7","(v.unset ?? 1) * 7"],"position":["(v.unset ?? 2) * 7",0,"(v.unset ?? 3) + 7"],"scale":"v.s + 1"},"b8":{"rotation":["v.a * 8","v.a + 8","(v.unset ?? 1) * 8"],"position":["(v.unset ?? 2) * 8",0,"(v.unset ?? 3) + 8"],"scale":"v.s + 2"},"b9":{"rotation":["v.a * 9","v.a + 9","(v.unset ?? 1) * 9"],"position":["(v.unset ?? 2) * 9",0,"(v.unset ?? 3) + 9"],"scale":"v.s + 0"},"b10":{"rotation":["v.a * 10","v.a + 10","(v.unset ?? 1) * 10"],"position":["(v.unset ?? 2) * 10",0,"(v.unset ?? 3) + 10"],"scale":"v.s + 1"},"b11":{"rotation":["v.a * 11","v.a + 11","(v.unset ?? 1) * 11"],"position":["(v.unset ?? 2) * 11",0,"(v.unset ?? 3) + 11"],"scale":"v.s + 2"},"b12":{"rotation":["v.a * 12","v.a + 12","(v.unset ?? 1) * 12"],"position":["(v.unset ?? 2) * 12",0,"(v.unset ?? 3) + 12"],"scale":"v.s + 0"},"b13":{"rotation":["v.a * 13","v.a + 13","(v.unset ?? 1) * 13"],"position":["(v.unset ?? 2) * 13",0,"(v.unset ?? 3) + 13"],"scale":"v.s + 1"},"b14":{"rotation":["v.a * 14","v.a + 14","(v.unset ?? 1) * 14"],"position":["(v.unset ?? 2) * 14",0,"(v.unset ?? 3) + 14"],"scale":"v.s + 2"},"b15":{"rotation":["v.a * 15","v.a + 15","(v.unset ?? 1) * 15"],"position":["(v.unset ?? 2) * 15",0,"(v.unset ?? 3) + 15"],"scale":"v.s + 0"}}}}}"#,
+        drawn_geometries: &[0],
+        ticks: &[0.0, 20.0],
+        walk_speed: 0.0,
+    },
 ];
 
 const MOLANG_INPUT_CONTROLLER: &str = r#"{"render_controllers":{"controller.render.t":{"geometry":"Geometry.default","textures":["Texture.default"]}}}"#;
@@ -325,6 +352,7 @@ fn assert_case_tick(
 ) {
     let tables = &library.definitions[0];
     let mut arena = SlotArena::new();
+    arena.set_input_values(library.input_values());
     let slot = arena.allocate();
     let program = tables.program.as_ref().unwrap();
     let uses_input = program.inputs.is_used();
@@ -344,20 +372,20 @@ fn assert_case_tick(
         ..StateRecord::default()
     };
     if uses_input {
-        arena.write_input(
-            slot,
-            input_record(
-                InputFrame {
-                    layout: &program.inputs,
-                    rig: &tick.entity.rig,
-                    state: &state,
-                    clock: tick.age_tick,
-                },
-                animation,
-                &mut ScalarVm::new(),
-                &mut Pose::new(&tick.entity.rig),
-            ),
+        let mut record = Vec::new();
+        input_record(
+            InputFrame {
+                layout: &program.inputs,
+                rig: &tick.entity.rig,
+                state: &state,
+                clock: tick.age_tick,
+            },
+            animation,
+            &mut ScalarVm::new(),
+            &mut Pose::new(&tick.entity.rig),
+            &mut record,
         );
+        arena.write_input(slot, &record);
     }
     arena.write_state(slot, state);
     arena.write_tick(

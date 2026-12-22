@@ -136,6 +136,16 @@ impl EntityLibrary {
         library
     }
 
+    #[must_use]
+    pub fn input_values(&self) -> u32 {
+        self.definitions
+            .iter()
+            .filter_map(|definition| definition.program.as_ref().ok())
+            .map(|program| program.inputs.values)
+            .max()
+            .unwrap_or(0)
+    }
+
     fn add_definition<'a>(
         &mut self,
         source: &DefinitionSource<'a>,

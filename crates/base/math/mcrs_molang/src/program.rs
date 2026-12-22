@@ -257,6 +257,7 @@ static NO_ACCESSES: Accesses = Accesses {
     variables_written: Vec::new(),
     queries_read: Vec::new(),
     draws_random: false,
+    reads_this: false,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -306,6 +307,7 @@ pub struct Accesses {
     pub variables_written: Vec<VariableSlot>,
     pub queries_read: Vec<QuerySlot>,
     pub draws_random: bool,
+    pub reads_this: bool,
 }
 
 impl Accesses {
@@ -322,6 +324,7 @@ impl Accesses {
             .extend_from_slice(&other.variables_written);
         self.queries_read.extend_from_slice(&other.queries_read);
         self.draws_random |= other.draws_random;
+        self.reads_this |= other.reads_this;
         self.normalize();
     }
 
@@ -751,6 +754,7 @@ fn accesses_of(code: &[Instr]) -> Accesses {
                 accesses.variables_written.push(variable(slot, Bank::Bits));
             }
             Instr::Random { .. } => accesses.draws_random = true,
+            Instr::This { .. } => accesses.reads_this = true,
             _ => {}
         }
     }

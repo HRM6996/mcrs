@@ -128,9 +128,13 @@ Provenance: `documentation`. Kind: semantic. Confidence: high.
   3. Each element can be a number or an expression.
   4. A channel that is a value, and not an object of keyframes, is one keyframe at time 0.
   5. Another form is a content error. The client ignores the channel.
-- **Postconditions:** each value is a vector of three expressions.
+  6. When `n` is an expression, the client evaluates it one time for each sample of the value. The
+     three axes use the same result.
+  7. When the expression `n` reads `this`, item 6 does not apply. The client evaluates it one time
+     for each axis, because `this` has a different value on each axis (EANIM-BLEND-001).
+- **Postconditions:** each value gives one number for each axis.
 
-Provenance: `documentation`. Kind: semantic. Confidence: high.
+Provenance: `documentation` for 1 to 5; `design` for 6 and 7. Kind: semantic. Confidence: high.
 
 ### EANIM-KEY-003: Keyframes
 
