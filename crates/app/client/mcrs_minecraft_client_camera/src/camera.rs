@@ -293,7 +293,7 @@ fn flies(motion: Option<&LocalMotion>) -> bool {
 }
 
 fn walking_speed(abilities: Option<&Abilities>) -> f32 {
-    abilities.map_or(DEFAULT_WALKING_SPEED, |abilities| abilities.walking_speed)
+    abilities.map_or(DEFAULT_WALKING_SPEED, |abilities| abilities.speeds.walking)
 }
 
 #[derive(Resource, Default, PartialEq, Eq)]

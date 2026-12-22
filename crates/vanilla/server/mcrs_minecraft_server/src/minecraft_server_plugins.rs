@@ -105,6 +105,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaChatPlugin)
             .add(VanillaEntityPhysicsPlugin)
             .add(VanillaPlayerPosePlugin)
+            .add(VanillaLandedFlightPlugin)
             .add(VanillaEntityAttributesPlugin)
             .add(VanillaRespawnPlugin)
             .add(VanillaDeathDropsPlugin)
@@ -143,6 +144,14 @@ pub struct VanillaPlayerPosePlugin;
 impl Plugin for VanillaPlayerPosePlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(crate::player_pose::PlayerPosePlugin);
+    }
+}
+
+pub struct VanillaLandedFlightPlugin;
+
+impl Plugin for VanillaLandedFlightPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_dimension_plugin(crate::landed_flight::LandedFlightPlugin);
     }
 }
 

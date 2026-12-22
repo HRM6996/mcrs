@@ -2,7 +2,7 @@ use crate::support::session;
 use bevy::math::DVec3;
 use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session_fixtures::{login, spawn_info};
-use mcrs_minecraft_game_mode::{Abilities, GameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundPlayerAbilities, ClientboundRespawn,
@@ -27,8 +27,10 @@ const SURVIVAL: Abilities = Abilities {
     may_fly: false,
     instant_build: false,
     may_build: true,
-    flying_speed: 0.05_f32,
-    walking_speed: 0.1_f32,
+    speeds: AbilitySpeeds {
+        flying: 0.05,
+        walking: 0.1,
+    },
 };
 const CREATIVE: Abilities = Abilities {
     invulnerable: true,
@@ -107,8 +109,10 @@ fn rows() -> [Row; 12] {
             step: Step::Packet(flying_creative),
             abilities: Abilities {
                 may_build: false,
-                flying_speed: 0.1_f32,
-                walking_speed: 0.2_f32,
+                speeds: AbilitySpeeds {
+                    flying: 0.1,
+                    walking: 0.2,
+                },
                 ..CREATIVE
             },
             flight0: true,
@@ -116,8 +120,10 @@ fn rows() -> [Row; 12] {
         Row {
             step: Step::Change(GameMode::Creative),
             abilities: Abilities {
-                flying_speed: 0.1_f32,
-                walking_speed: 0.2_f32,
+                speeds: AbilitySpeeds {
+                    flying: 0.1,
+                    walking: 0.2,
+                },
                 ..CREATIVE
             },
             flight0: true,

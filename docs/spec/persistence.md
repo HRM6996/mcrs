@@ -1952,7 +1952,10 @@ default of the table for each missing key.
 | `flySpeed` | float | 0.05 |
 | `walkSpeed` | float | 0.1 |
 
-When mcrs has no behaviour that changes an ability, the server writes back the value that it read.
+The server writes `flySpeed` and `walkSpeed` back as it read them. A speed that is NaN or infinite
+reads as the default of the table. This replacement is a `design` rule. The server writes the other
+five keys from the game mode and the flight state of the player (`command-gamemode.md`,
+CMD-GM-007). Thus it does not keep a value of these keys that the game mode does not give.
 
 The compound `LastDeathLocation` has the string `dimension` and the Position `pos`. Both are
 required. The compound `respawn` has the same two keys. It has the floats `yaw` (-180 through 180)

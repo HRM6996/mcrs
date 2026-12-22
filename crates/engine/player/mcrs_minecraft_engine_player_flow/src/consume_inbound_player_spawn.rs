@@ -29,7 +29,7 @@ use mcrs_minecraft_engine_shared::{
     SavedSpawn, SpawnOverride,
 };
 use mcrs_minecraft_entity_key::EntityUuid;
-use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -42,12 +42,12 @@ use tracing::{debug, info};
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct AnnounceJoin;
 
-#[derive(Bundle)]
+#[derive(Bundle, Default)]
 struct PlayerBundle {
     teleport_state: TeleportSync,
     view_distance: PlayerViewDistance,
     game_mode: PlayerGameMode,
-    abilities: Abilities,
+    ability_speeds: AbilitySpeeds,
     flying: PlayerFlying,
     op_level: PlayerOpLevel,
     listed_game_mode: ListedGameMode,
@@ -211,9 +211,9 @@ fn join_abilities(
 ) -> Option<ClientboundPlayerAbilities> {
     let mut player = world.get_entity_mut(player).ok()?;
     let mode = player.get::<PlayerGameMode>()?.0;
-    let abilities = *player.get::<Abilities>()?;
+    let speeds = *player.get::<AbilitySpeeds>()?;
     let mut flying = player.get_mut::<PlayerFlying>()?;
-    let packet = ClientboundPlayerAbilities::new(abilities, mode, spawns_in_air || flying.0);
+    let packet = ClientboundPlayerAbilities::new(mode, speeds, spawns_in_air || flying.0);
     flying.set_if_neq(PlayerFlying(packet.flying));
     Some(packet)
 }
@@ -262,15 +262,11 @@ fn spawn_player_entity(
             },
             PlayerBundle {
                 game_mode: PlayerGameMode(game_mode),
-                abilities: Abilities::new(game_mode),
-                flying: PlayerFlying::default(),
                 op_level,
                 listed_game_mode: ListedGameMode(game_mode),
                 announced_op_level: AnnouncedOpLevel(op_level),
                 view_distance,
-                teleport_state: TeleportSync::default(),
-                file_state: PlayerFileState::default(),
-                marker: Player,
+                ..Default::default()
             },
             SentChunkView::default(),
             AnnounceJoin,
@@ -321,6 +317,7 @@ mod tests {
         default_mode: GameMode,
         saved_mode: GameMode,
         saved_flying: bool,
+        saved_fly_speed: f32,
         spawn_override: Option<DVec3>,
         unreadable_uuid: bool,
         expected: ClientboundPlayerAbilities,
@@ -338,6 +335,7 @@ mod tests {
                 default_mode: mode,
                 saved_mode: mode,
                 saved_flying,
+                saved_fly_speed: 0.2,
                 spawn_override: None,
                 unreadable_uuid: false,
                 expected,
@@ -370,7 +368,7 @@ mod tests {
     fn snapshot(case: &Case, registry: &PersistedRegistry) -> PersistedSnapshot {
         let mut abilities = NbtCompound::new();
         abilities.put_byte("flying", i8::from(case.saved_flying));
-        abilities.put_float("flySpeed", 0.2);
+        abilities.put_float("flySpeed", case.saved_fly_speed);
         abilities.put_float("walkSpeed", 0.3);
         let mut dat = PlayerDat::default();
         dat.root.put("abilities", NbtTag::Compound(abilities));
@@ -422,6 +420,18 @@ mod tests {
                     false,
                     ClientboundPlayerAbilities {
                         flying: true,
+                        ..CREATIVE
+                    },
+                )
+            },
+            Case {
+                saved_fly_speed: f32::NAN,
+                ..Case::saved(
+                    "a flying speed that is not finite",
+                    GameMode::Creative,
+                    false,
+                    ClientboundPlayerAbilities {
+                        flying_speed: 0.05,
                         ..CREATIVE
                     },
                 )

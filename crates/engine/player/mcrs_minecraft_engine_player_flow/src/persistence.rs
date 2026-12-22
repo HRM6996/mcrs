@@ -13,7 +13,7 @@ use mcrs_minecraft_engine_mob_attributes::{
     Attributes, CarriedPlayerAttributes, SavedPlayerAttributes,
 };
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
-use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -328,27 +328,26 @@ struct SavedAbilities {
 
 impl Default for SavedAbilities {
     fn default() -> Self {
+        let speeds = AbilitySpeeds::default();
         Self {
             invulnerable: false,
             flying: false,
             mayfly: false,
             instabuild: false,
             may_build: true,
-            fly_speed: 0.05,
-            walk_speed: 0.1,
+            fly_speed: speeds.flying,
+            walk_speed: speeds.walking,
         }
     }
 }
 
-impl From<SavedAbilities> for Abilities {
-    fn from(saved: SavedAbilities) -> Self {
-        Self {
-            invulnerable: saved.invulnerable,
-            may_fly: saved.mayfly,
-            instant_build: saved.instabuild,
-            may_build: saved.may_build,
-            flying_speed: saved.fly_speed,
-            walking_speed: saved.walk_speed,
+impl SavedAbilities {
+    fn speeds(&self) -> AbilitySpeeds {
+        let default = AbilitySpeeds::default();
+        let finite = |saved: f32, default| if saved.is_finite() { saved } else { default };
+        AbilitySpeeds {
+            flying: finite(self.fly_speed, default.flying),
+            walking: finite(self.walk_speed, default.walking),
         }
     }
 }
@@ -364,19 +363,19 @@ fn capture_abilities(
     ) else {
         return Ok(None);
     };
-    let abilities = world
-        .get::<Abilities>(player)
+    let abilities = Abilities::new(mode.0);
+    let speeds = world
+        .get::<AbilitySpeeds>(player)
         .copied()
-        .unwrap_or_else(|| Abilities::new(mode.0));
-    let given = abilities.changed_to(mode.0);
+        .unwrap_or_default();
     mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&SavedAbilities {
-        invulnerable: given.invulnerable,
+        invulnerable: abilities.invulnerable,
         flying: mode.flying_after_change(flying.0),
-        mayfly: abilities.may_fly || given.may_fly,
-        instabuild: given.instant_build,
-        may_build: given.may_build,
-        fly_speed: given.flying_speed,
-        walk_speed: given.walking_speed,
+        mayfly: abilities.may_fly,
+        instabuild: abilities.instant_build,
+        may_build: abilities.may_build,
+        fly_speed: speeds.flying,
+        walk_speed: speeds.walking,
     })
     .map(Some)
     .map_err(|source| PersistedError::Encode {
@@ -390,7 +389,7 @@ fn apply_abilities(world: &mut World, player: Entity, tag: &NbtTag) -> Result<()
     world
         .get_entity_mut(player)
         .map_err(|_| PersistedError::NoEntity(player))?
-        .insert((PlayerFlying(saved.flying), Abilities::from(saved)));
+        .insert((PlayerFlying(saved.flying), saved.speeds()));
     Ok(())
 }
 
@@ -675,7 +674,7 @@ pub(crate) fn game_mode(snapshot: &PersistedSnapshot) -> PlayerGameMode {
 
 pub(crate) fn abilities_packet(snapshot: &PersistedSnapshot) -> ClientboundPlayerAbilities {
     let saved = get_logged::<SavedAbilities>(snapshot, ABILITIES_KEYS).unwrap_or_default();
-    ClientboundPlayerAbilities::new(saved.into(), game_mode(snapshot).0, saved.flying)
+    ClientboundPlayerAbilities::new(game_mode(snapshot).0, saved.speeds(), saved.flying)
 }
 
 pub(crate) fn op_level(snapshot: &PersistedSnapshot) -> PlayerOpLevel {
@@ -1031,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn abilities_without_a_server_rule_reload_and_mode_change_updates_rest() {
+    fn the_file_keeps_the_speeds_and_takes_the_other_abilities_from_the_game_mode() {
         let dir = temp_world_dir().unwrap();
         let mut dat = PlayerDat::default();
         dat.root.child_tags.clear();
@@ -1069,7 +1068,7 @@ mod tests {
         assert_eq!(
             written(&mut app),
             (
-                Some(1),
+                Some(0),
                 Some(0),
                 Some(NbtTag::Float(0.2)),
                 Some(NbtTag::Float(0.3))

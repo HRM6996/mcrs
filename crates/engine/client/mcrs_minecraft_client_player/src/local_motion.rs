@@ -122,7 +122,7 @@ pub fn write_motion_inputs(
         );
         next.sprint_speed = SprintSpeed(speeds.sprint);
         next.may_fly = abilities.may_fly;
-        next.flight_speed = abilities.flying_speed;
+        next.flight_speed = abilities.speeds.flying;
         motion.set_if_neq(LocalMotion(next));
     }
 }

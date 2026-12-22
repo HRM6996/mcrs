@@ -57,6 +57,11 @@ pub struct PlayerInput {
     pub rules: MoveRules,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerTicked {
+    pub flight1: bool,
+}
+
 pub fn tick_player<W: CollisionWorld, B: BodyView>(
     view: View<'_, W, B>,
     side: Side,
@@ -65,7 +70,7 @@ pub fn tick_player<W: CollisionWorld, B: BodyView>(
     out: &mut PlayerState,
     actions: &mut Vec<BlockAction>,
     scratch: &mut Scratch,
-) {
+) -> PlayerTicked {
     *out = *start;
     out.body.velocity += input.push;
     let rules = input.rules;
@@ -162,6 +167,7 @@ pub fn tick_player<W: CollisionWorld, B: BodyView>(
     out.forward0 = move_input.forward;
     out.sprint0 = sprint;
     out.flight0 = flight_end;
+    PlayerTicked { flight1: flight }
 }
 
 fn flight_steps<W: CollisionWorld, B: BodyView>(

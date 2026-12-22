@@ -193,18 +193,16 @@ fn apply_wheel(
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let notches = input.claim();
-    let Ok((mut abilities, game_mode)) = player.single_mut() else {
+    let Ok((abilities, game_mode)) = player.single_mut() else {
         return;
     };
     if game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator) {
-        let flying_speed = notches.fold(abilities.flying_speed, |speed, notches| {
+        let speed = notches.fold(abilities.speeds.flying, |speed, notches| {
             fly_speed_after(speed, notches.vertical)
         });
-        let next = Abilities {
-            flying_speed,
-            ..*abilities
-        };
-        abilities.set_if_neq(next);
+        abilities
+            .map_unchanged(|abilities| &mut abilities.speeds.flying)
+            .set_if_neq(speed);
     } else {
         requests.write_batch(notches.map(|notches| SelectSlot::Scroll(notches.dominant())));
     }

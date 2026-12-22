@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_game_mode::Abilities;
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundPlayerAbilities,
 };
@@ -15,8 +15,10 @@ pub(crate) fn received(abilities: Abilities, packet: ClientboundPlayerAbilities)
         invulnerable: packet.invulnerable,
         may_fly: packet.may_fly,
         instant_build: packet.instant_build,
-        flying_speed: packet.flying_speed,
-        walking_speed: packet.walking_speed,
+        speeds: AbilitySpeeds {
+            flying: packet.flying_speed,
+            walking: packet.walking_speed,
+        },
         ..abilities
     }
 }

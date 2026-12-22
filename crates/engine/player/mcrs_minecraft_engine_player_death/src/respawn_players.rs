@@ -18,7 +18,7 @@ use mcrs_minecraft_engine_player_state::{
 };
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_shared::{PlayerEnteredWorld, PlayerFlying};
-use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode};
+use mcrs_minecraft_game_mode::{AbilitySpeeds, PlayerGameMode};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 
 use crate::send_health::SentHealth;
@@ -31,7 +31,7 @@ type RespawnedPlayer<'a> = (
     &'a Health,
     &'a mut PlayerFileState,
     &'a PlayerGameMode,
-    &'a mut Abilities,
+    &'a mut AbilitySpeeds,
     &'a mut PlayerFlying,
     &'a Owner,
     &'a Attributes,
@@ -66,7 +66,7 @@ pub(crate) fn respawn_players(
             current,
             mut file_state,
             game_mode,
-            mut abilities,
+            mut speeds,
             mut flying,
             &Owner(session),
             attributes,
@@ -98,7 +98,7 @@ pub(crate) fn respawn_players(
             max_health(attributes.instances()),
         ));
         reset_file_state(&mut file_state);
-        abilities.set_if_neq(Abilities::new(game_mode.0));
+        speeds.set_if_neq(AbilitySpeeds::default());
         flying.set_if_neq(PlayerFlying(game_mode.always_flies()));
         if let Some(sprinting) = sprinting.filter(|sprinting| sprinting.is_sprinting()) {
             placements.write(PlayerRequest::stop_sprint(player, sprinting.last_changed()));

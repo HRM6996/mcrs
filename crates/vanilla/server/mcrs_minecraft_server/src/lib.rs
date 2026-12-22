@@ -2,6 +2,7 @@ mod entity_motion;
 mod falling_blocks;
 mod generator_order;
 mod item_entities;
+mod landed_flight;
 mod minecraft_server_plugins;
 mod operator_broadcast;
 mod player_pose;
@@ -13,7 +14,7 @@ pub use item_entities::VanillaItemEntityPlugin;
 pub use minecraft_server_plugins::{
     MinecraftServerPlugins, VanillaBlockPlacePlugin, VanillaChatPlugin, VanillaCreativeRangePlugin,
     VanillaDeathDropsPlugin, VanillaDeathMessagesPlugin, VanillaEntityAttributesPlugin,
-    VanillaEntityPhysicsPlugin, VanillaPlayerAttackPlugin, VanillaPlayerPosePlugin,
-    VanillaSprintAttributePlugin, VanillaSwingPlugin,
+    VanillaEntityPhysicsPlugin, VanillaLandedFlightPlugin, VanillaPlayerAttackPlugin,
+    VanillaPlayerPosePlugin, VanillaSprintAttributePlugin, VanillaSwingPlugin,
 };
 pub use vanilla_blocks::{VANILLA_BAKE, VanillaBlocksPlugin};

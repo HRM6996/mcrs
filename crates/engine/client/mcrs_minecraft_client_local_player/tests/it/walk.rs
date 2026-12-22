@@ -327,6 +327,42 @@ mod wire {
     }
 
     #[test]
+    fn phy_inp_018_a_flight_that_starts_and_ends_in_one_tick_goes_to_the_server() {
+        let session = session(DVec3::new(8.5, FLOOR_TOP, 2.5));
+        let player = session.player;
+        let Joined {
+            mut app,
+            mut server,
+            connection,
+        } = joined(session.app).unwrap();
+        receive(&mut app, connection, &login(GameMode::Creative).unwrap()).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
+        app.world_mut().run_schedule(FixedUpdate);
+        let mut motion = app.world_mut().get_mut::<LocalMotion>(player).unwrap();
+        motion.0.body.position.y = FLOOR_TOP + 0.3;
+        motion.0.body.velocity.y = -1.0;
+        motion.0.body.flags.on_ground = false;
+        motion.0.jump0 = false;
+        motion.0.jump_timer = 5;
+        app.insert_resource(MovementInput {
+            jump: true,
+            ..MovementInput::EMPTY
+        });
+        app.world_mut().run_schedule(FixedUpdate);
+        app.update();
+
+        assert!(!app.world().get::<LocalMotion>(player).unwrap().0.flight0);
+        assert_eq!(
+            frames_before_tick_ends(&mut server, 2, &[ServerboundPlayerAbilities::ID]).unwrap(),
+            [[2_u8], [0]].map(|body| SentFrame {
+                tick_end: 1,
+                id: ServerboundPlayerAbilities::ID,
+                body: body.to_vec(),
+            })
+        );
+    }
+
+    #[test]
     fn a_shift_key_held_through_the_load_goes_out_after_player_loaded() {
         let session = session(DVec3::new(8.5, FLOOR_TOP, 2.5));
         let Joined {

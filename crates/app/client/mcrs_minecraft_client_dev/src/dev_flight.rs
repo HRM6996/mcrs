@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_client_player::{LocalMotion, MovementInput, PlayerLoad};
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_engine_entity::{Rotation, Transform as PhysicsTransform};
-use mcrs_minecraft_game_mode::Abilities;
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds};
 
 const CLIMB_BLOCKS: f64 = 80.0;
 const CEILING_HEIGHT: f64 = 280.0;
@@ -26,7 +26,7 @@ pub(crate) fn fly_scripted(
         (
             &mut PhysicsTransform,
             &mut Abilities,
-            &mut LocalMotion,
+            &LocalMotion,
             &PlayerLoad,
         ),
         With<LocalPlayer>,
@@ -51,13 +51,20 @@ pub(crate) fn fly_scripted(
     }
     let flying = Abilities {
         may_fly: true,
-        flying_speed: scripted.flying_speed,
+        speeds: AbilitySpeeds {
+            flying: scripted.flying_speed,
+            ..abilities.speeds
+        },
         ..*abilities
     };
     abilities.set_if_neq(flying);
-    motion
-        .map_unchanged(|motion| &mut motion.0.flight0)
-        .set_if_neq(true);
+    if !motion.0.flight0 {
+        input.set_if_neq(MovementInput {
+            jump: !motion.0.jump0,
+            ..MovementInput::EMPTY
+        });
+        return;
+    }
     input.set_if_neq(MovementInput {
         forward: !climbing,
         jump: climbing || blocked,

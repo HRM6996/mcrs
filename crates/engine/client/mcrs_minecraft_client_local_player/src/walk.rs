@@ -69,7 +69,7 @@ pub(crate) fn walk(
     let start = motion.0;
     let mut next = start;
     let WalkBuffers { scratch, actions } = &mut *buffers;
-    tick_player(
+    let ticked = tick_player(
         View::new(&world, &NoBodies, tables),
         Side::OwnClient,
         &start,
@@ -79,13 +79,16 @@ pub(crate) fn walk(
         scratch,
     );
     actions.clear();
-    if next.flight0 != start.flight0
-        && let Some(connection) = connection
+    if let Some(connection) = connection
         && let (mut connection, ConnectionState::Game) = connection.into_inner()
     {
-        connection.write_packet(&ServerboundPlayerAbilities {
-            flying: next.flight0,
-        });
+        let mut told = start.flight0;
+        for flying in [ticked.flight1, next.flight0] {
+            if flying != told {
+                connection.write_packet(&ServerboundPlayerAbilities { flying });
+                told = flying;
+            }
+        }
     }
     motion.set_if_neq(LocalMotion(next));
     if transform.translation != next.body.position {

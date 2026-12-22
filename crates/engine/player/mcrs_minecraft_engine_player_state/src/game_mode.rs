@@ -5,7 +5,7 @@ use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_shared::{AnnounceOpLevel, AnswerOpLevel, PlayerFlying, PlayerOpLevel};
-use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundPlayerAbilities,
@@ -79,7 +79,7 @@ fn send_game_mode(
         (
             &PlayerGameMode,
             &mut ListedGameMode,
-            &mut Abilities,
+            &AbilitySpeeds,
             &mut PlayerFlying,
             &Owner,
         ),
@@ -87,16 +87,14 @@ fn send_game_mode(
     >,
     mut writer: MessageWriter<OutboundPlayerPacket>,
 ) {
-    for (mode, listed, mut abilities, mut flying, &Owner(session)) in &mut players {
+    for (mode, listed, &speeds, mut flying, &Owner(session)) in &mut players {
         if !listed
             .map_unchanged(|listed| &mut listed.0)
             .set_if_neq(mode.0)
         {
             continue;
         }
-        let next = abilities.changed_to(mode.0);
-        abilities.set_if_neq(next);
-        let packet = ClientboundPlayerAbilities::new(next, mode.0, flying.0);
+        let packet = ClientboundPlayerAbilities::new(mode.0, speeds, flying.0);
         flying.set_if_neq(PlayerFlying(packet.flying));
         writer.write(to(
             session,

@@ -7,8 +7,23 @@ pub struct Abilities {
     pub may_fly: bool,
     pub instant_build: bool,
     pub may_build: bool,
-    pub flying_speed: f32,
-    pub walking_speed: f32,
+    pub speeds: AbilitySpeeds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
+pub struct AbilitySpeeds {
+    pub flying: f32,
+    pub walking: f32,
+}
+
+impl Default for AbilitySpeeds {
+    fn default() -> Self {
+        Self {
+            flying: 0.05,
+            walking: 0.1,
+        }
+    }
 }
 
 impl Abilities {
@@ -19,8 +34,7 @@ impl Abilities {
             may_fly: false,
             instant_build: false,
             may_build: false,
-            flying_speed: 0.05_f32,
-            walking_speed: 0.1_f32,
+            speeds: AbilitySpeeds::default(),
         }
         .changed_to(mode)
     }

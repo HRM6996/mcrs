@@ -8,9 +8,11 @@ use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_columns::SaveRequest;
 use mcrs_minecraft_engine_dimension::WorldSave;
+use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_shared::{
     InboundPlayerDespawn, PersistedRegistry, PersistedSnapshot, PlayerFlying,
 };
+use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_player_file_fixtures::temp_world_dir;
 use mcrs_minecraft_protocol::Bounded;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -20,7 +22,9 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundPlayerAbilities,
 };
 use mcrs_minecraft_save::read_player_dat;
-use mcrs_minecraft_server::{VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin};
+use mcrs_minecraft_server::{
+    VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin, VanillaLandedFlightPlugin,
+};
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
@@ -123,4 +127,38 @@ fn pld_rst_002_a_creative_player_that_dies_in_flight_respawns_on_foot() {
         "{sent:?}"
     );
     assert_eq!(flying(&mut server, anchor), PlayerFlying(false));
+}
+
+#[test]
+fn cmd_gm_003_a_change_to_creative_near_the_ground_stops_the_flight() {
+    let mut app = host_app::make_host_app();
+    app.add_plugins((VanillaEntityPhysicsPlugin, VanillaLandedFlightPlugin));
+    let mut server = PlayServer::start(app, &[], 0);
+    load_stone_column(&mut server);
+    let (anchor, _) = server.join(PLAYER, "player");
+    let player = server.player(anchor);
+    for (height, flies) in [(0.0, false), (0.9, false), (1.0, true), (10.0, true)] {
+        let mut told = Vec::new();
+        for mode in [GameMode::Spectator, GameMode::Creative] {
+            let mut entity = server.world().entity_mut(player);
+            entity.get_mut::<Transform>().unwrap().translation =
+                DVec3::new(8.5, 64.0 + height, 8.5);
+            entity.insert(PlayerGameMode(mode));
+            told.extend(
+                server
+                    .ticks(anchor, 1)
+                    .into_iter()
+                    .filter_map(|packet| match packet {
+                        PacketPayload::PlayerAbilities(abilities) => Some(abilities.flying),
+                        _ => None,
+                    }),
+            );
+        }
+        assert_eq!(told, [true, flies], "{height} blocks above the ground");
+        assert_eq!(
+            flying(&mut server, anchor),
+            PlayerFlying(flies),
+            "{height} blocks above the ground"
+        );
+    }
 }
