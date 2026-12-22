@@ -6,16 +6,16 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use mcrs_engine_link::Placement;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
-use mcrs_minecraft_engine_column_lifecycle::{ColumnAwaitsLight, ColumnLightGate, LightGated};
+use mcrs_minecraft_engine_column_lifecycle::{
+    ColumnAwaitsLight, ColumnLightGate, LightGated, LoadCentres,
+};
 use mcrs_minecraft_engine_columns::ColumnProduction;
-use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_section::{ColumnPosComponent, SectionIndex, SectionStageChanged};
 use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_heightmap::SurfaceHeightmap;
 use mcrs_minecraft_light_engine::block::LightRegistry;
 use mcrs_minecraft_light_engine::level::LightBounds;
 use mcrs_minecraft_light_engine::world::Edit;
-use mcrs_voxel::ColumnPos;
 
 use crate::cold_light::ColdLightPlugin;
 use crate::light_budget::LightBudget;
@@ -56,7 +56,7 @@ impl Plugin for DimLightPlugin {
             (
                 feed_light_edits
                     .run_if(on_message::<SectionStageChanged>.or_eager(on_message::<BlockPlaced>)),
-                reprioritize_light_work,
+                send_load_centres.run_if(resource_exists_and_changed::<LoadCentres>),
                 feed_column_surfaces.after(mcrs_minecraft_engine_columns::update_column_heightmaps),
             )
                 .chain()
@@ -77,19 +77,8 @@ fn await_light(mut awaiting: MessageReader<ColumnAwaitsLight>, mut light: ResMut
     light.await_columns(awaiting.read().map(|&ColumnAwaitsLight(column)| column));
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "copies the player columns only when a player enters another column, and the copy moves to the light thread"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(1))]
-fn reprioritize_light_work(
-    mut light: ResMut<LightLink>,
-    players: Populated<&Transform, With<Player>>,
-) {
-    light.update_players(players.iter().map(|at| ColumnPos::from(at.translation)));
+fn send_load_centres(centres: Res<LoadCentres>, mut light: ResMut<LightLink>) {
+    light.send_centres(&centres);
 }
 
 fn feed_light_edits(

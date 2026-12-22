@@ -73,10 +73,10 @@ pub(crate) fn build_world_generation(
     mcrs_lint,
     expect(
         mcrs::alloc_in_tick,
-        reason = "the view list allocates only when the views change, as it moves into the generation link"
+        reason = "the view list and the centre list allocate only when they change, as they move into the generation link"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(1))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(2))]
 pub(crate) fn request_world_columns(
     mut generation: Query<(&mut WorldGeneration, &mut ColumnRequests)>,
 ) {
@@ -91,6 +91,11 @@ pub(crate) fn request_world_columns(
             generation
                 .link
                 .send(GenerationInput::Views(views.collect()));
+        }
+        if let Some(centres) = requests.take_changed_centres() {
+            generation
+                .link
+                .send(GenerationInput::Centres(centres.collect()));
         }
     }
 }

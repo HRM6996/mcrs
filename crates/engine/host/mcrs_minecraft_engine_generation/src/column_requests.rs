@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::mem;
 use std::vec::Drain;
 
@@ -15,6 +16,8 @@ pub struct ColumnRequests {
     wanted: Vec<GenerationWant>,
     views: ForeignViews,
     views_changed: bool,
+    centres: BTreeMap<CellId, Vec<ColumnPos>>,
+    centres_changed: bool,
 }
 
 #[derive(Debug)]
@@ -30,6 +33,10 @@ impl ColumnRequests {
 
     pub fn take_changed_views(&mut self) -> Option<impl Iterator<Item = ChunkTrackingView> + '_> {
         mem::take(&mut self.views_changed).then(|| self.views.views())
+    }
+
+    pub fn take_changed_centres(&mut self) -> Option<impl Iterator<Item = ColumnPos> + '_> {
+        mem::take(&mut self.centres_changed).then(|| self.centres.values().flatten().copied())
     }
 
     pub(crate) fn ask(&mut self, cell: CellId, column: ColumnPos, pin: GenerationPin) {
@@ -48,6 +55,11 @@ impl ColumnRequests {
 
     pub(crate) fn apply_view(&mut self, view: PlayerView) {
         self.views_changed |= self.views.apply(view);
+    }
+
+    pub(crate) fn set_centres(&mut self, cell: CellId, centres: Vec<ColumnPos>) {
+        self.centres.insert(cell, centres);
+        self.centres_changed = true;
     }
 
     pub(crate) fn take_askers(&mut self, column: ColumnPos) -> Option<Vec<CellId>> {

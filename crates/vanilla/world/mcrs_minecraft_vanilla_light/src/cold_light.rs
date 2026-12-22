@@ -2,21 +2,19 @@ use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Last, Plugin};
 use bevy_ecs::prelude::{
-    Changed, IntoScheduleConfigs, Query, RemovedComponents, Res, ResMut, Resource, With,
-    resource_changed,
+    IntoScheduleConfigs, Res, ResMut, Resource, resource_changed, resource_exists_and_changed,
 };
 use mcrs_engine_link::{Link, Placement};
 use mcrs_minecraft_chunk::{BlockLight, SkyLight};
+use mcrs_minecraft_engine_column_lifecycle::LoadCentres;
 use mcrs_minecraft_engine_columns::{
     ColdLightEdit, ColdStageLandSet, ColumnLight, ColumnProduction, LitSection,
 };
-use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_light_engine::{
     block::LightRegistry,
     level::LightBounds,
     world::{Edit, LightWorld},
 };
-use mcrs_voxel::ColumnPos;
 
 use crate::light_budget::LightBudget;
 use crate::light_link::LightLink;
@@ -54,6 +52,7 @@ impl Plugin for ColdLightPlugin {
                 Last,
                 (
                     send_cold_budget.run_if(resource_changed::<LightBudget>),
+                    send_cold_centres.run_if(resource_exists_and_changed::<LoadCentres>),
                     send_cold_light.run_if(cold_light_due),
                 )
                     .chain(),
@@ -65,30 +64,16 @@ fn send_cold_budget(budget: Res<LightBudget>, mut light: ResMut<ColdLightLink>) 
     light.0.send(LightInput::LightBudget(*budget));
 }
 
-fn cold_light_due(
-    production: Res<ColumnProduction>,
-    moved: Query<(), (With<Player>, Changed<Transform>)>,
-    mut left: RemovedComponents<Player>,
-) -> bool {
-    let left = left.read().count() > 0;
-    left || production.has_light_work() || !moved.is_empty()
+fn send_cold_centres(centres: Res<LoadCentres>, mut light: ResMut<ColdLightLink>) {
+    light.0.send_centres(&centres);
 }
 
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "copies the player columns only when a player enters another column, and the copy moves to the light thread"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(1))]
-fn send_cold_light(
-    mut production: ResMut<ColumnProduction>,
-    mut light: ResMut<ColdLightLink>,
-    players: Query<&Transform, With<Player>>,
-) {
+fn cold_light_due(production: Res<ColumnProduction>) -> bool {
+    production.has_light_work()
+}
+
+fn send_cold_light(mut production: ResMut<ColumnProduction>, mut light: ResMut<ColdLightLink>) {
     let light = &mut light.0;
-    light.update_players(players.iter().map(|at| ColumnPos::from(at.translation)));
     for edit in production.take_light_edits() {
         let edit = match edit {
             ColdLightEdit::Load { pos, blocks } => Edit::LoadSection {

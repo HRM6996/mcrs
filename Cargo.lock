@@ -12260,7 +12260,6 @@ dependencies = [
  "mcrs_minecraft_engine_block_update",
  "mcrs_minecraft_engine_column_lifecycle",
  "mcrs_minecraft_engine_columns",
- "mcrs_minecraft_engine_entity",
  "mcrs_minecraft_engine_section",
  "mcrs_minecraft_engine_session",
  "mcrs_minecraft_engine_tick",

@@ -13,6 +13,7 @@ use mcrs_minecraft_engine_section::{
     ColumnIndex, SectionIndex, SectionStage, SectionStageChanged, SectionStates, Ticking,
 };
 use mcrs_minecraft_engine_server::drain_dim_spawn_queue;
+use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLightUpdate;
 use mcrs_minecraft_protocol_clientbound::light_codec::{RowLight, unpack_light_data};
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
@@ -328,7 +329,11 @@ fn the_column_under_the_player_is_lit_before_the_far_ones() {
         .iter(world)
         .next()
         .expect("the dimension entity");
-    world.spawn((Player, Transform::from_xyz(8.0, 64.0, 8.0)));
+    world.spawn((
+        Player,
+        Owner(PlayerSession(1)),
+        Transform::from_xyz(8.0, 64.0, 8.0),
+    ));
     app.update();
     let world = host_app::sub_app(&mut app, label).world_mut();
     for (x, z) in SPREAD {

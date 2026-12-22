@@ -533,6 +533,16 @@ impl DimCells {
             })
     }
 
+    pub fn take_load_centres(
+        &mut self,
+        label: Entity,
+    ) -> impl Iterator<Item = (CellId, Vec<ColumnPos>)> + '_ {
+        self.outputs
+            .iter_mut()
+            .filter(move |ticked| ticked.label == label)
+            .filter_map(|ticked| Some((ticked.cell, ticked.output.load_centres.take()?)))
+    }
+
     pub fn reported_views(&self) -> impl Iterator<Item = ReportedView> + '_ {
         self.outputs.iter().flat_map(|ticked| {
             ticked

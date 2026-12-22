@@ -7,7 +7,7 @@ use mcrs_voxel::ColumnPos;
 
 pub(crate) enum LightInput {
     Edits(Vec<Edit>),
-    Players(Vec<ColumnPos>),
+    Centres(Vec<ColumnPos>),
     AwaitColumns(Vec<ColumnPos>),
     LightBudget(LightBudget),
 }

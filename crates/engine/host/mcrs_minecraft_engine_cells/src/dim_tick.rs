@@ -8,12 +8,12 @@ use bevy_ecs::system::{Res, ResMut};
 use bevy_ecs::world::World;
 use mcrs_engine_cell::{SubAppWorld, Tick};
 use mcrs_minecraft_core::Versioned;
-use mcrs_minecraft_engine_column_lifecycle::{ColumnTraceLog, HotTicket, TraceEvent};
+use mcrs_minecraft_engine_column_lifecycle::{ColumnTraceLog, HotTicket, LoadCentres, TraceEvent};
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_registries::RegistrySnapshot;
 use mcrs_minecraft_engine_section::ColumnPosComponent;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
-use mcrs_voxel::SectionPos;
+use mcrs_voxel::{ColumnPos, SectionPos};
 
 use crate::own_players::OwnPlayers;
 use mcrs_minecraft_engine_access::{BanList, EditBans, EditWhitelist, Whitelist};
@@ -88,6 +88,7 @@ pub struct DimOutput {
     pub(crate) server_edits: Vec<ServerEdit>,
     pub(crate) store_inputs: Vec<ColumnStoreInput>,
     pub(crate) generation_asks: Vec<GenerationWant>,
+    pub(crate) load_centres: Option<Vec<ColumnPos>>,
     pub(crate) player_save_failed: bool,
 }
 
@@ -290,6 +291,11 @@ fn take_output(world: &mut World) -> DimOutput {
     if let Some(mut store) = world.get_resource_mut::<ColumnStoreLink>() {
         store.take_sent(&mut output.store_inputs);
         store.take_generation_asks(&mut output.generation_asks);
+    }
+    if world.is_resource_changed::<LoadCentres>() {
+        output.load_centres = world
+            .get_resource::<LoadCentres>()
+            .map(|centres| centres.columns().to_vec());
     }
     output
 }

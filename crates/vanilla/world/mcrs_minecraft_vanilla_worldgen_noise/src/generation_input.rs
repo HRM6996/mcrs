@@ -10,4 +10,5 @@ pub(crate) enum GenerationInput {
         pin: GenerationPin,
     },
     Views(Vec<ChunkTrackingView>),
+    Centres(Vec<ColumnPos>),
 }

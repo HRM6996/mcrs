@@ -17,6 +17,10 @@ impl HotTicket {
         Self { center, radius }
     }
 
+    pub(crate) fn center(&self) -> ColumnPos {
+        self.center
+    }
+
     pub fn move_to(&mut self, wanted: Self, tickets: &mut MessageWriter<ColumnTicket>) {
         wanted.moved_from(*self, tickets);
         *self = wanted;

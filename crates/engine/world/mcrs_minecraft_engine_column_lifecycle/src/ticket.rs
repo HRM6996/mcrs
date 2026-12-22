@@ -3,13 +3,14 @@ use std::collections::VecDeque;
 use crate::column_loading::ColumnLoading;
 use crate::column_ticket::{ColumnCoverage, ColumnTicket, ColumnTicketSet};
 use crate::hot_ticket::{raise_hot_ticket, release_hot_ticket};
+use crate::load_centres::{LoadCentres, collect_load_centres, load_centres_stale};
 use crate::pending_spawn::PendingSpawn;
 use crate::simulation::{
     SimulationDistance, raise_simulation_ticket, release_simulation_ticket,
     simulation_tickets_stale, track_held_simulation_areas, track_simulation_tickets,
 };
 use crate::trace::{self, ColumnStage, ColumnTraceLog};
-use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_app::{App, FixedUpdate, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -36,6 +37,8 @@ impl Plugin for TicketPlugin {
         app.add_message::<SectionStageChanged>();
         app.add_message::<ColumnTicket>();
         app.add_message::<ColumnCoverage>();
+        app.init_resource::<LoadCentres>();
+        app.add_systems(PostUpdate, collect_load_centres.run_if(load_centres_stale));
         app.init_resource::<Condemned>();
         app.init_resource::<SimulationDistance>();
         app.add_observer(raise_hot_ticket);

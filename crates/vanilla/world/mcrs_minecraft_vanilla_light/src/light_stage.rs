@@ -30,7 +30,7 @@ pub(crate) struct LightStage {
     settle_due: bool,
     relit: Vec<PublishedLight>,
     relit_output: RelitOutput,
-    players: Vec<ColumnPos>,
+    centres: Vec<ColumnPos>,
 }
 
 struct Epoch {
@@ -72,8 +72,8 @@ impl Stage for LightStage {
                     self.pending.push_with_priority(edit, priority);
                 }
             }
-            LightInput::Players(players) => {
-                self.players = players;
+            LightInput::Centres(centres) => {
+                self.centres = centres;
                 self.reprioritize();
             }
             LightInput::AwaitColumns(columns) => {
@@ -143,7 +143,7 @@ impl LightStage {
             settle_due: false,
             relit: Vec::new(),
             relit_output: RelitOutput::Emit,
-            players: Vec::new(),
+            centres: Vec::new(),
         }
     }
 
@@ -155,20 +155,20 @@ impl LightStage {
     }
 
     fn reprioritize(&mut self) {
-        if self.players.is_empty() || (self.pending.is_empty() && self.queue.is_empty()) {
+        if self.centres.is_empty() || (self.pending.is_empty() && self.queue.is_empty()) {
             return;
         }
-        let players = &self.players;
-        let score = |column: ColumnPos| player_priority(column, players);
+        let centres = &self.centres;
+        let score = |column: ColumnPos| centre_priority(column, centres);
         self.pending.reprioritize(score);
         self.queue.reprioritize(score);
     }
 
     fn priority(&self, column: ColumnPos) -> Priority {
-        if self.players.is_empty() {
+        if self.centres.is_empty() {
             return DEFAULT_PRIORITY;
         }
-        player_priority(column, &self.players)
+        centre_priority(column, &self.centres)
     }
 
     fn retire(&mut self, outcome: TaskOutcome<LightUpdate>) -> Vec<PublishedLight> {
@@ -283,8 +283,8 @@ impl LightStage {
     }
 }
 
-fn player_priority(column: ColumnPos, players: &[ColumnPos]) -> Priority {
-    min_column_distance(&column, players).clamp(0, i32::from(Priority::MAX)) as Priority
+fn centre_priority(column: ColumnPos, centres: &[ColumnPos]) -> Priority {
+    min_column_distance(&column, centres).clamp(0, i32::from(Priority::MAX)) as Priority
 }
 
 struct Owed<'a> {
@@ -489,7 +489,7 @@ mod tests {
         load_columns(&mut stage, limit as i32 * 2);
 
         let urgent = ColumnPos::new(-1, 0);
-        stage.receive(LightInput::Players(vec![urgent]));
+        stage.receive(LightInput::Centres(vec![urgent]));
         stage.receive(LightInput::Edits(load(urgent)));
         stage.intake();
 

@@ -49,6 +49,9 @@ fn route_column_requests(
         for ask in cells.take_generation_asks(label) {
             requests.ask(ask.cell, ask.column, ask.pin);
         }
+        for (cell, centres) in cells.take_load_centres(label) {
+            requests.set_centres(cell, centres);
+        }
     }
 }
 

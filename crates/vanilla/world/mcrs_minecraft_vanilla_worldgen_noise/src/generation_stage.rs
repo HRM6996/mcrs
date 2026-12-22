@@ -99,7 +99,7 @@ pub(crate) struct GenerationStage {
     pub(crate) climbed: Vec<ColumnPos>,
     unscreened: Vec<ColumnPos>,
     views: Vec<ChunkTrackingView>,
-    players: Vec<ColumnPos>,
+    centres: Vec<ColumnPos>,
     pub(crate) abandoned: Vec<ColumnPos>,
     pub(crate) attempts: FxHashMap<ColumnPos, u8>,
     pub(crate) failed: Vec<ColumnPos>,
@@ -133,7 +133,7 @@ impl GenerationStage {
             climbed: Vec::new(),
             unscreened: Vec::new(),
             views: Vec::new(),
-            players: Vec::new(),
+            centres: Vec::new(),
             abandoned: Vec::new(),
             attempts: FxHashMap::default(),
             failed: Vec::new(),
@@ -200,7 +200,7 @@ impl GenerationStage {
             return;
         }
         let key = ColumnKey {
-            distance_sq: min_column_distance(&col, &self.players),
+            distance_sq: min_column_distance(&col, &self.centres),
             col,
         };
         self.priority_index.insert(col, key);
@@ -234,12 +234,12 @@ impl GenerationStage {
                 self.evict_outside_halo();
             }
         }
-        let players = self.views.iter().map(|view| ColumnPos::from(view.center));
-        if !players.clone().eq(self.players.iter().copied()) {
-            self.players = players.collect();
-            if !self.players.is_empty() {
-                self.reprioritize();
-            }
+    }
+
+    pub(crate) fn centre(&mut self, centres: Vec<ColumnPos>) {
+        self.centres = centres;
+        if !self.centres.is_empty() {
+            self.reprioritize();
         }
     }
 
@@ -302,12 +302,12 @@ impl GenerationStage {
     }
 
     fn reprioritize(&mut self) {
-        let players = &self.players;
+        let centres = &self.centres;
         let updates: Vec<KeyChange> = self
             .priority_index
             .iter()
             .filter_map(|(&col, &old)| {
-                let distance_sq = min_column_distance(&col, players);
+                let distance_sq = min_column_distance(&col, centres);
                 (distance_sq != old.distance_sq).then_some(KeyChange {
                     old,
                     new: ColumnKey { distance_sq, col },
@@ -529,7 +529,7 @@ impl GenerationStage {
                 match self.priority_index.get(&col) {
                     Some(key) => Some(*key),
                     None => (stage != Stage::Delivered).then(|| ColumnKey {
-                        distance_sq: min_column_distance(&col, &self.players),
+                        distance_sq: min_column_distance(&col, &self.centres),
                         col,
                     }),
                 }
@@ -765,6 +765,7 @@ impl mcrs_engine_link::Stage for GenerationStage {
             }
             GenerationInput::Want { column, pin } => self.want(column, pin),
             GenerationInput::Views(views) => self.screen(views),
+            GenerationInput::Centres(centres) => self.centre(centres),
         }
     }
 
