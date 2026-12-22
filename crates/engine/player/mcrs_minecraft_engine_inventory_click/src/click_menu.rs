@@ -1,3 +1,5 @@
+use core::ops::Range;
+
 use mcrs_minecraft_engine_inventory_menu::MenuButtons;
 use mcrs_minecraft_engine_inventory_menu::MenuParts;
 use mcrs_minecraft_engine_slots::SlotRef;
@@ -11,15 +13,15 @@ pub(crate) struct ClickMenu<'menu> {
     pub(crate) layout: &'menu MenuLayout,
     pub(crate) parts: &'menu MenuParts,
     pub(crate) buttons: MenuButtons,
-    pub(crate) allowed: Option<core::ops::Range<u16>>,
+    pub(crate) shown: Option<Range<u16>>,
     pub(crate) slots: &'menu ClickSlots<'menu>,
 }
 
 impl ClickMenu<'_> {
-    fn allows(&self, index: u16) -> bool {
-        self.allowed
+    pub(crate) fn shows(&self, index: u16) -> bool {
+        self.shown
             .as_ref()
-            .is_none_or(|range| range.contains(&index))
+            .is_none_or(|shown| shown.contains(&index))
     }
 }
 
@@ -49,12 +51,10 @@ impl Menu for ClickMenu<'_> {
     }
 
     fn permits_pick_up_all(&self, index: u16) -> bool {
-        self.allows(index)
-            && self.layout.permits_pick_up_all(index)
-            && !self.buttons.contains(index)
+        self.shows(index) && self.layout.permits_pick_up_all(index) && !self.buttons.contains(index)
     }
 
     fn permits_drag(&self, index: u16) -> bool {
-        self.allows(index) && self.layout.permits_drag(index) && !self.buttons.contains(index)
+        self.shows(index) && self.layout.permits_drag(index) && !self.buttons.contains(index)
     }
 }

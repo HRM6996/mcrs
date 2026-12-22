@@ -40,6 +40,7 @@ use mcrs_minecraft_inventory_player::CreativeDropLimit;
 use mcrs_minecraft_inventory_player::CreativeDrops;
 use mcrs_minecraft_inventory_player::PlayerMode;
 use mcrs_minecraft_inventory_transaction::Op;
+use mcrs_minecraft_item::inventory::slots;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_item_stack::Count;
@@ -58,7 +59,6 @@ use crate::outbox::Outbox;
 use crate::outbox::Outgoing;
 
 const ENTRIES: u16 = 46;
-const HOTBAR: core::ops::Range<u16> = 36..45;
 const HOTBAR_KEYS: u8 = 9;
 const OFFHAND_BUTTON: u8 = 40;
 const OFFHAND_ENTRY: u16 = 45;
@@ -259,10 +259,10 @@ fn plan_creative(
     };
     let cursor = occupant(cursor_slot).and_then(|stack| stacks.to_value(stack));
     let click = creative.click;
-    let is_hotbar = matches!(creative.area, CreativeArea::Hotbar);
+    let shown = creative.area.shown_entries();
     let plan = match (creative.area, click.clicked) {
         (CreativeArea::Hotbar, clicked)
-            if !matches!(clicked, Clicked::Entry(entry) if HOTBAR.contains(&entry))
+            if !matches!(clicked, Clicked::Entry(entry) if slots::HOTBAR.contains(&entry))
                 && !(click.kind == ClickKind::Drag && clicked == Clicked::Outside) =>
         {
             return CreativePlan::Refused;
@@ -272,7 +272,7 @@ fn plan_creative(
             CreativePlan::Writes
         }
         (CreativeArea::Hotbar, Clicked::Entry(entry))
-            if click.kind == ClickKind::QuickMove && HOTBAR.contains(&entry) =>
+            if click.kind == ClickKind::QuickMove && slots::HOTBAR.contains(&entry) =>
         {
             empty_entry(scratch, entry);
             CreativePlan::Writes
@@ -302,12 +302,7 @@ fn plan_creative(
                     serial: ClickPurpose::Creative.serial(),
                 },
             };
-            let planned = if is_hotbar {
-                clicks.plan_with_pick_up_all_and_drag_in(viewer, click, clicker, HOTBAR)
-            } else {
-                clicks.plan(viewer, click, clicker)
-            };
-            let Ok(request) = planned else {
+            let Ok(request) = clicks.plan(viewer, click, clicker, shown) else {
                 return CreativePlan::Refused;
             };
             note_request(&request, &holders, &mut stacks, scratch);
@@ -403,7 +398,7 @@ fn plan_grid(
         ClickKind::Swap => {
             let entry = match click.button {
                 OFFHAND_BUTTON => Some(OFFHAND_ENTRY),
-                key if key < HOTBAR_KEYS => Some(HOTBAR.start + u16::from(key)),
+                key if key < HOTBAR_KEYS => Some(slots::HOTBAR.start + u16::from(key)),
                 _ => None,
             };
             let slot = entry

@@ -127,6 +127,9 @@ the loaded assets instead of hand-writing lists: a data pack that adds a track,
 a biome or a clock is picked up without a code change. A shape is a `Serialize`
 / `Deserialize` implementation, validated at load.
 
+A limit on what a screen shows is one input. The gesture and the planner both
+read it. Do not add a second planning method for one screen.
+
 ## ECS
 
 Classify each stored value as authoritative truth, derived, materialized

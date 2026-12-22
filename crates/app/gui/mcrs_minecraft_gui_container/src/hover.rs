@@ -1,15 +1,11 @@
-use mcrs_minecraft_container_click::{Click, Clicked, StackPresence};
+use mcrs_minecraft_container_click::{Clicked, StackPresence};
 use mcrs_minecraft_container_gesture::GestureHit;
-use mcrs_minecraft_inventory_input::{CreativeArea, CreativeClick, MenuAction};
+use mcrs_minecraft_inventory_input::CreativeArea;
 
 use mcrs_minecraft_item_stack::ItemStack;
 
 pub trait GridStacks {
     fn stack(&self, slot: u16) -> Option<&ItemStack>;
-
-    fn hotbar_only(&self) -> bool {
-        false
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -96,14 +92,6 @@ impl<H: Copy> Hover<H> {
             },
         }
     }
-}
-
-#[must_use]
-pub fn inventory_click(click: Click) -> MenuAction {
-    MenuAction::Creative(CreativeClick {
-        area: CreativeArea::Inventory,
-        click,
-    })
 }
 
 fn stack_presence(area: ScreenArea, grid: Option<&impl GridStacks>) -> Option<StackPresence> {

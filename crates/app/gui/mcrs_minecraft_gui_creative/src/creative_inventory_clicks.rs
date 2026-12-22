@@ -10,7 +10,7 @@ use mcrs_minecraft_engine_inventory_click::MenuTargets;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_gui_screen::CHAT_KEY;
 use mcrs_minecraft_gui_screen::InventoryClickSystems;
-use mcrs_minecraft_inventory_input::InventoryClientSet;
+use mcrs_minecraft_inventory_input::{CreativeArea, InventoryClientSet};
 use mcrs_minecraft_widget_kernel::KeyModifiers;
 
 use crate::creative_grid::{CreativeGrid, creative_hover, creative_part};
@@ -269,13 +269,15 @@ fn click_in_creative_menu(
             let mut motion = Some(motion);
             loop {
                 let (mut targets, clicks) = world_and_outputs.p0();
-                let view = open.read_targets(targets.as_mut());
+                let grid = clicks.grid();
+                let creative_area = grid.map(CreativeGrid::menu_area);
+                let shown = (creative_area.as_ref()).and_then(CreativeArea::shown_entries);
+                let view = open.read_targets(targets.as_mut(), shown);
                 let menu = MenuStacksView {
                     stacks: &menu_stacks,
                     targets: view.as_ref(),
                     items: items.as_mut(),
                 };
-                let grid = clicks.grid();
                 let end = state.run_frame(
                     open,
                     menu,
@@ -283,6 +285,7 @@ fn click_in_creative_menu(
                         frame,
                         viewer,
                         grid,
+                        creative_area,
                         sent,
                     },
                     hover,

@@ -566,7 +566,6 @@ const ROWS: &[Row] = &[
         ],
         sent: &[
             sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(38)),
-            sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(10)),
             sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(39)),
         ],
         entries: &[

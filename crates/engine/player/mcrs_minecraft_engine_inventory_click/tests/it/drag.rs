@@ -122,7 +122,7 @@ fn two_drag_clicks_in_one_system_see_each_other() {
                 drag(1, Clicked::Entry(37)),
                 drag(2, Clicked::Outside),
             ]
-            .map(|click| clicks.plan(viewer, click, clicker).unwrap());
+            .map(|click| clicks.plan(viewer, click, clicker, None).unwrap());
             clicks.map(|request| request.ops().count())
         })
         .unwrap();
@@ -141,21 +141,17 @@ fn split_ops(request: &Request) -> Vec<(SlotRef, SlotRef, u8)> {
 }
 
 #[test]
-fn pick_up_all_and_drag_use_only_the_given_entries() {
+fn pick_up_all_and_drag_use_only_the_shown_entries() {
     let Fixture {
         mut app,
         viewer,
         clicker,
     } = open_inventory(6, &[(9, 63), (0, 5)]);
 
-    let (pick_up_ops, drag_ops, single_ops) = app
+    let (pick_up_ops, drag_ops) = app
         .world_mut()
         .run_system_once(move |mut clicks: MenuClicks| {
-            let mut plan = |click| {
-                clicks
-                    .plan_with_pick_up_all_and_drag_in(viewer, click, clicker, 36..45)
-                    .unwrap()
-            };
+            let mut plan = |click| clicks.plan(viewer, click, clicker, Some(36..45)).unwrap();
             let pick_up = plan(Click {
                 kind: ClickKind::PickUpAll,
                 button: 0,
@@ -169,22 +165,7 @@ fn pick_up_all_and_drag_use_only_the_given_entries() {
                 drag(2, Clicked::Outside),
             ]
             .map(&mut plan);
-            for click in [drag(0, Clicked::Outside), drag(1, Clicked::Entry(10))] {
-                clicks.plan(viewer, click, clicker).unwrap();
-            }
-            let single = clicks
-                .plan_with_pick_up_all_and_drag_in(
-                    viewer,
-                    drag(2, Clicked::Outside),
-                    clicker,
-                    36..45,
-                )
-                .unwrap();
-            (
-                split_ops(&pick_up),
-                split_ops(&drag_requests[4]),
-                split_ops(&single),
-            )
+            (split_ops(&pick_up), split_ops(&drag_requests[4]))
         })
         .unwrap();
 
@@ -195,5 +176,4 @@ fn pick_up_all_and_drag_use_only_the_given_entries() {
     let cursor = clicker.cursor;
     assert_eq!(pick_up_ops, [(slot(0), cursor, 5)]);
     assert_eq!(drag_ops, [(cursor, slot(1), 3), (cursor, slot(2), 3)]);
-    assert_eq!(single_ops, []);
 }

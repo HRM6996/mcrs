@@ -2,6 +2,7 @@ use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTabKind};
 use mcrs_minecraft_gui_container::hover::{Hover, ScreenArea, ScreenHover, ScreenTarget};
 use mcrs_minecraft_gui_geometry::GuiPoint;
+use mcrs_minecraft_inventory_input::CreativeArea;
 use mcrs_minecraft_item_stack::ItemStack;
 
 use crate::creative_screen_state::CreativeScreenState;
@@ -20,15 +21,20 @@ impl GridStacks for CreativeGrid<'_> {
     fn stack(&self, slot: u16) -> Option<&ItemStack> {
         CreativeGrid::stack(*self, slot)
     }
-
-    fn hotbar_only(&self) -> bool {
-        self.state.selected().kind() != CreativeTabKind::SurvivalInventory
-    }
 }
 
 impl<'a> CreativeGrid<'a> {
     pub(crate) fn stack(self, slot: u16) -> Option<&'a ItemStack> {
         self.state.grid_stack(slot, self.content)
+    }
+
+    pub(crate) fn menu_area(self) -> CreativeArea {
+        match self.state.selected().kind() {
+            CreativeTabKind::SurvivalInventory => CreativeArea::Inventory,
+            CreativeTabKind::Items | CreativeTabKind::SavedHotbars | CreativeTabKind::Search => {
+                CreativeArea::Hotbar
+            }
+        }
     }
 
     pub(crate) fn hit(self, width: i32, height: i32, pointer: GuiPoint) -> CreativeHit {
