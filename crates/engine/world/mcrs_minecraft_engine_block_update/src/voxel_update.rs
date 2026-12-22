@@ -55,6 +55,17 @@ impl BlockSetRequest {
         }
     }
 
+    pub fn set_keeping_shape(
+        dimension: Entity,
+        pos: impl Into<BlockPos>,
+        new_state: BlockStateId,
+    ) -> Self {
+        Self {
+            flags: BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE,
+            ..Self::set(dimension, pos, new_state)
+        }
+    }
+
     pub fn follow_up(dimension: Entity, anchor: impl Into<BlockPos>, writes: WriteIdRange) -> Self {
         Self {
             kind: RequestKind::FollowUp { writes },

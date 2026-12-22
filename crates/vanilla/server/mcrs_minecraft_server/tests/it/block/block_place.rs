@@ -201,12 +201,16 @@ fn describe(payload: &PacketPayload) -> Option<String> {
     }
 }
 
-struct Answer {
-    placer: Vec<String>,
-    watcher: Vec<String>,
+pub(super) struct Answer {
+    pub(super) placer: Vec<String>,
+    pub(super) watcher: Vec<String>,
 }
 
-fn send(server: &mut PlayServer, placer: &Placer, packet: &ServerboundUseItemOn) -> Answer {
+pub(super) fn send(
+    server: &mut PlayServer,
+    placer: &Placer,
+    packet: &ServerboundUseItemOn,
+) -> Answer {
     server.queue(placer.anchor, packet);
     let out = ticks(server, 2);
     let placer_gets = |out: &Out| match out {

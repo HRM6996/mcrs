@@ -26,7 +26,7 @@ use mcrs_minecraft_engine_item::{
     HolderCommandsExt, StackCommandsExt, Stacks, capacity, spawn_stack,
 };
 use mcrs_minecraft_engine_player_state::{PlayerBody, ShiftKey};
-use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSource};
+use mcrs_minecraft_engine_player_swing::SwingPlayer;
 use mcrs_minecraft_engine_section::WorldView;
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_engine_shared::PlayerOpLevel;
@@ -34,17 +34,14 @@ use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
-use mcrs_minecraft_inventory_player::OFF_HAND;
 use mcrs_minecraft_item::Items;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_item_stack::{Count, ItemStack};
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSystemChatPacket;
-use mcrs_minecraft_protocol_field::Hand;
-use mcrs_minecraft_protocol_field::SwingAnimationKind;
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_swing::{SwingAnimation, SwingKind};
+use mcrs_minecraft_swing::SwingAnimation;
 use mcrs_minecraft_text::{Color, IntoText, RawText, Text, TranslateArg};
 use mcrs_minecraft_vanilla_swing::InteractAnimation;
 use mcrs_minecraft_volume::{BlockVolume, Unavailable, Volume};
@@ -52,6 +49,7 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 use rustc_hash::FxHashMap;
 
 use crate::adventure_rules::{AdventureRules, Clicked};
+use crate::held_use::{OPERATOR_LEVEL, interact_swing, used_slot};
 use crate::pick_block::pick_block;
 use mcrs_minecraft_player_holders::PlayerInventoryAction;
 
@@ -89,7 +87,6 @@ const OPERATOR_BLOCKS: [Block; 7] = [
     Block::TestBlock,
     Block::TestInstanceBlock,
 ];
-const OPERATOR_LEVEL: u8 = 2;
 
 type PlacerItem<'a> = (
     &'a Owner,
@@ -187,10 +184,7 @@ fn request_placement(
     }
     let void_air = definitions.default_state_of(Block::VoidAir.id());
     let adjacent = clicked + request.face.normal();
-    let slot = match request.hand {
-        Hand::Main => selected.map(|selected| u16::from(selected.0)),
-        Hand::Off => Some(OFF_HAND),
-    };
+    let slot = used_slot(request.hand, selected);
     let held_stack = slot.and_then(|slot| slots?.get(usize::from(slot)));
     let ignites = held_stack
         .and_then(|stack| stacks.kind(stack))
@@ -257,7 +251,7 @@ fn request_placement(
             item: returned,
             room: capacity(&stacks, stack),
             at: transform.translation,
-            swing: placement_swing(request.entity, request.hand, item.interact),
+            swing: interact_swing(request.entity, request.hand, item.interact),
         }
     });
     answers.0.push(Answer {
@@ -470,22 +464,6 @@ struct BlockItem {
     block: Id<Block>,
     state: BlockStateId,
     interact: Option<SwingAnimation>,
-}
-
-fn placement_swing(player: Entity, hand: Hand, animation: Option<SwingAnimation>) -> SwingPlayer {
-    let animation = animation.unwrap_or_default();
-    let kind = match animation.kind {
-        SwingKind::None => SwingAnimationKind::None,
-        SwingKind::Whack => SwingAnimationKind::Whack,
-        SwingKind::Stab => SwingAnimationKind::Stab,
-    };
-    SwingPlayer::new(
-        player,
-        SwingSource::Interaction,
-        hand,
-        kind,
-        animation.duration.max(0),
-    )
 }
 
 fn block_item(
