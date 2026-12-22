@@ -1438,11 +1438,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_block::pending_writes::BlockWrites",
-      "fingerprint": "48489344cafe4f08"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_engine_bridge::bridge_queue::OutboundQueue::push_queued",
       "fingerprint": "4d7a446207eb228f"
     },
