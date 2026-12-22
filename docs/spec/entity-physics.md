@@ -1721,8 +1721,10 @@ These values are not levers of the server:
 1. The crouch state and the jump input. The client sets them in each tick from its keys
    (PHY-INP-001, PHY-INP-010).
 2. The walking speed of `player_abilities`. It changes only the field of view (`client-camera.md`).
-   The walk speed is the attribute `movement_speed`. When the server loads a player, the base of
-   `movement_speed` becomes the value `walkSpeed` of the saved abilities (`persistence.md`).
+   The walk speed is the attribute `movement_speed`. When the server loads a player file at a join,
+   the base of `movement_speed` becomes the value `walkSpeed` of the saved abilities
+   (`persistence.md`). A respawn and a change of dimension do not set the base from the walking
+   speed (PLD-RST-006 of `player-death.md`).
 
 The server accepts the actions start sprint and stop sprint of `player_command` with no test of
 the conditions of PHY-INP-008. Thus the sprint modifier on the server follows the packets of the
@@ -2271,15 +2273,17 @@ No player tick reads the abilities and the velocity of this table when the serve
 packets:
 
 - `player_abilities` after the `login` or `respawn` packet and before event 13 of `game_event`.
-  CMD-GM-008 and DIM-CHG-003 of `dimension-change.md` state this order. The recording
-  `crates/data/entity/mcrs_minecraft_entity/tests/fixtures/vanilla/a4_respawn.txt` shows it for a respawn
-  after a death.
+  CMD-GM-008 states this order for a join. DIM-CHG-003 of `dimension-change.md` states it for a
+  change of dimension. For a respawn after a death, the reference sends the packet before `respawn`
+  (PLD-NET-006 of `player-death.md`). The client then starts with the values of this table, and they
+  are the values of the server.
 - `player_position` with an empty relative set before event 13 (PLD-NET-001 of
   `player-death.md`). It replaces the velocity.
 
 The load of MVC-PKT-012 of `movement-checks.md` cannot end before event 13, except by its
-timeout. Thus the start values above matter only for a server that omits these packets. U12 lists
-the values of `S` that the first player tick reads and that no artefact decides.
+timeout. Thus the start values above matter only for a respawn after a death and for a server that
+omits these packets. U12 lists the values of `S` that the first player tick reads and that no
+artefact decides.
 
 **PHY-ORD-008** (`source_suggested`, semantic, confidence: medium). This model does not cover the
 effects in this list. A tick in which one of them can act is not exact. A checker must treat such

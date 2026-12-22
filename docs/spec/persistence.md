@@ -1952,9 +1952,13 @@ default of the table for each missing key.
 | `flySpeed` | float | 0.05 |
 | `walkSpeed` | float | 0.1 |
 
-The server writes `flySpeed` and `walkSpeed` back as it read them. A speed that is NaN or infinite
-reads as the default of the table. This replacement is a `design` rule. The server writes the other
-five keys from the game mode and the flight state of the player (`command-gamemode.md`,
+The server writes the current flying speed and walking speed of the player as `flySpeed` and
+`walkSpeed`. These are the values that it read, until a respawn after a death sets them to the
+defaults of the table (`player-death.md`, PLD-RST-006). At the load, the base value of
+`movement_speed` becomes the value of `walkSpeed`, or its default when the key is missing. This
+value replaces the base value of `movement_speed` in the key `attributes`. A speed that is NaN or
+infinite reads as the default of the table. This replacement is a `design` rule. The server writes
+the other five keys from the game mode and the flight state of the player (`command-gamemode.md`,
 CMD-GM-007). Thus it does not keep a value of these keys that the game mode does not give.
 
 The compound `LastDeathLocation` has the string `dimension` and the Position `pos`. Both are

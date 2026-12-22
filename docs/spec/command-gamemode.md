@@ -148,7 +148,8 @@ question of `command-execute.md`, section 10.
 | `spectator` | true | true | true | false | false |
 
 - The mode does not change the flying speed and the walking speed. Their defaults are `0.05`
-  and `0.1`. A player keeps the two speeds in its saved data. No vanilla command changes them.
+  and `0.1`. A player keeps the two speeds in its saved data. No vanilla command changes them. A
+  respawn after a death sets the two speeds to their defaults (`player-death.md`, PLD-RST-006).
 - `flying` is the only ability that is not a function of the mode alone:
   - A change to `creative` keeps the old value. Then the ground rule of CMD-GM-003 can stop the
     flight. Only a player that was in `spectator` can fly before the change.
@@ -189,10 +190,11 @@ falls.
   other bits. The client sends this packet when it starts or stops a flight.
 - **On join** (kind: wire): the player receives clientbound `player_abilities` after `login`
   and `change_difficulty`, and before `set_held_slot`. A join without this packet is a
-  deviation. The player also receives it after each change of dimension and after each respawn
-  (`player-death.md`, PLD-NET-001).
-- **On a change of a speed** (`design`): when the server changes the flying speed or the walking
-  speed of a player, the player receives `player_abilities` with the new speeds.
+  deviation. The player also receives it at each change of dimension (`dimension-change.md`,
+  DIM-CHG-003) and at each respawn after a death (`player-death.md`, PLD-NET-006).
+- **On a change by the server** (`design`): when the server changes the flight state, the flying
+  speed or the walking speed of a player, the player receives `player_abilities` with the new
+  values. A serverbound `player_abilities` does not cause this packet.
 
 Provenance: `source_suggested`. Kind: wire. Confidence: medium. Experiment: join in survival
 mode with the default speeds. Capture the first `player_abilities`. Its bytes are

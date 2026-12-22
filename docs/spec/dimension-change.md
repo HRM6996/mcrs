@@ -42,7 +42,9 @@ architecture.
 
 - **Inputs:** a player mover, a destination.
 - **Behavior:** the mover keeps its network id, its UUID, its inventory, its game mode, its
-  attributes, its active effects, its experience, its health and its food. The server does not
+  attributes, its abilities with the two speeds, its active effects, its experience, its health and
+  its food. The base value of `movement_speed` is one of these attributes: the server does not set
+  it from the walking speed (`player-death.md`, PLD-RST-006). The server does not
   make a new player. The player list of the server does not change, and its order does not
   change.
 - **Postconditions:**

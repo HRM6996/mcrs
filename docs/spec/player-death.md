@@ -826,7 +826,8 @@ values, whatever the game rules:
 | the portal cooldown | 0 |
 | the position and the rotation | PLD-RSP-002 |
 | the game mode and the previous game mode | those of the dead player (PLD-RST-005 for hardcore) |
-| the abilities | those that the game mode gives |
+| the abilities, without the two speeds | the table of CMD-GM-007 (`command-gamemode.md`) for the game mode. The value "keep" of `flying` is off |
+| the flying speed and the walking speed | the defaults `0.05` and `0.1`, not the values of the dead player (PLD-RST-006) |
 
 Thus a hit before the death has no effect after the respawn. A later death of the respawned
 player gives no kill credit for that hit (`player-attack.md`, ATK-CRD-002). A tame mob of the
@@ -870,17 +871,42 @@ in spectator mode, as if `/gamemode spectator` ran at once after the respawn
 the respawn and sends its own packets of CMD-GM-003, including `player_info_update` with the game
 mode action. The respawn itself sends no `player_info_update`.
 
+**PLD-RST-006** (`source_suggested_black_box_confirmed`, semantic, confidence: high). The walking
+speed of the abilities and the base value of `movement_speed` are two values. Only the load of a
+player file copies the first to the second:
+
+| Event | Flying speed and walking speed | Base value of `movement_speed` |
+|-------|--------------------------------|--------------------------------|
+| a join | `flySpeed` and `walkSpeed` of the player file (`persistence.md`, SAVE-PLAYER-001) | the walking speed. It replaces the base value of the key `attributes` |
+| a respawn after a death, in the same dimension or in another dimension, and the respawn after the exit portal of the End | the defaults `0.05` and `0.1` | the base value from before the respawn |
+| a change of dimension without a death | no change | no change |
+| a save | no change. The file gets the current values as `flySpeed` and `walkSpeed` | no change. The key `attributes` gets the current value |
+
+For example, a player joins with the `walkSpeed` 0.2:
+
+| Step | Walking speed | Base value of `movement_speed` | `walkSpeed` of the next save |
+|------|---------------|--------------------------------|------------------------------|
+| the join | 0.2 | 0.2 | 0.2 |
+| the change to another dimension | 0.2 | 0.2 | 0.2 |
+| the death and the respawn | 0.1 | 0.2 | 0.1 |
+| the leave and the next join | 0.1 | 0.1 | 0.1 |
+
+Thus the respawned player of the example still walks at the speed of the base value 0.2. Its client
+has the walking speed 0.1, so step 3 of CCAM-FOV-001 (`client-camera.md`) gives the factor 1.5.
+The vanilla client of the player shows this wider field of view until the next join. Before the
+death and after the next join, the factor is 1. Experiment PLD-E9 shows the values of the server, of
+the packets and of the player file. The field of view follows from CCAM-FOV-001.
+
 ## 7. The packets of a respawn
 
-**PLD-NET-001** (`source_suggested`, wire, confidence: medium). When the server accepts a respawn
-request, the connection of the player receives these packets in this order. Section 8 lists
-the packets that other players receive.
+**PLD-NET-001** (`source_suggested_black_box_confirmed`, wire, confidence: high). When the server
+accepts a respawn request, the connection of the player receives these packets in this order.
+Section 8 lists the packets that other players receive.
 
 | Step | Packet | Content |
 |------|--------|---------|
 | 0 | `game_event` | event 0, value 0.0. Only when the respawn point is not valid (PLD-RSP-002 step 5) |
 | 1 | `respawn` | PLD-NET-002 |
-| 1a | `player_abilities` | the abilities of the respawned player (PLD-RST-002). The recording of PHY-ORD-015 of `entity-physics.md` shows it before step 2 |
 | 2 | `player_position` | a new teleport id, the respawn position, the rotation and an empty relative set. The player must confirm it (`teleport-confirmation.md`) |
 | 3 | `set_default_spawn_position` | the world spawn of the respawn dimension: the dimension (Identifier), the block position, the yaw (f32) and the pitch (f32) |
 | 4 | `change_difficulty` | as DIM-CHG-003 step 2 |
@@ -893,10 +919,39 @@ the packets that other players receive.
 | 11 | `sound` | `block.respawn_anchor.deplete` (PLD-NET-003), only in that case |
 
 The chunks and the entities of the respawn position (PLD-NET-004) go between step 2 and step 10 and
-after step 10. Their position against steps 3 to 10 is free. The server sends `set_health` and
-a second `set_experience` in the next tick. This is the rule of DIM-CHG-003: the respawn
+after step 10. Their position against steps 3 to 10 is free. Experiment PLD-E9 shows the steps 0
+to 10, without step 6. Step 11 is `source_suggested`. The server sends `set_health` and a second
+`set_experience` in the next tick. This is the rule of DIM-CHG-003: the respawn
 marks the sent values as unknown (DMG-NET-005). The server does not send `set_held_slot` in
 this sequence (unresolved U2).
+
+The sequence is the same for a respawn in the same dimension and in another dimension. The order
+of the reference is one valid order. The client sees only these parts of the order:
+
+- `respawn` is before each packet of steps 2 to 11, except `commands`. The client makes a new
+  local player at `respawn`. In another dimension, it also makes a new world. An earlier packet
+  changes the old player or the old world.
+- `player_position` is before event 13 of `game_event` (MVC-PKT-013 of `movement-checks.md`).
+- The level packets of step 8 keep the order of DIM-CHG-010.
+
+The order of the other packets has the kind unspecified. For example, `change_difficulty` and
+`entity_event` can go before `player_position`, as in DIM-CHG-003.
+
+**PLD-NET-006** (`source_suggested_black_box_confirmed`, wire, confidence: high). The abilities
+packet of a respawn has these properties:
+
+- The packet `player_abilities` carries the abilities of PLD-RST-002. The reference sends it one
+  time, before step 0 and thus before `respawn`. Experiment PLD-E9 shows this for a respawn in the
+  same dimension and in another dimension.
+- The new local player of the client starts with the same values, also without the packet
+  (PHY-ORD-015 of `entity-physics.md`). Thus the client gets the same state from the packet before
+  `respawn`, from the packet after `respawn`, and without the packet.
+- The position of the packet has the kind unspecified. The server can send it before `respawn`, or
+  between `respawn` and event 13 of `game_event`.
+- The client does not see the order of `player_abilities` and `player_position`. No value of one
+  packet changes the effect of the other packet.
+
+A differential test does not compare the position of this packet.
 
 **PLD-NET-002** (`source_suggested`, wire, confidence: high). The fields of `respawn` (play
 clientbound 84) in this game version are, in this order:
@@ -1197,3 +1252,4 @@ maximum height of the overworld is 319.
 | PLD-E6 | In survival, with `respawn_radius` 0 and `immediate_respawn` true, run `execute in minecraft:the_end run setworldspawn 20 0 20`. Join a player. Teleport it to `-10 80 -10`, then kill it. After the respawn, run `data get entity <name> Pos`. | The player joins at `(20.5, 64.0, 20.5)` in the End. After the respawn, `Pos` is `[20.5d, 64.0d, 20.5d]`. | PLD-RSP-004, PLD-RSP-005 |
 | PLD-E7 | In the End, run `worldborder set 50`, with its centre at `0 0`. Run `setworldspawn 100 70 100` in the End, and join a player. Then run `setworldspawn 30 70 30` in the End, and join another player. | The first player joins at `(100.5, 1.0, 100.5)`. The column is void, and the minimum height of the End is 0. The second player joins at `(31.5, 63.0, 29.5)`, a column of the square of radius 1 around `30 30`. | PLD-RSP-005, PLD-RSP-006; `persistence.md` SAVE-DEV-006 |
 | PLD-E8 | In survival, join a player. Run `kill <name>`. Run `kick <name>` before a respawn. Join the same player name again. Run `data get entity <name> Health`. | `Health` is `0.0f` before the kick and after the second join. The log has one death message, at the kill, and none at the second join. | PLD-SCR-005 |
+| PLD-E9 | Join a player in survival and leave. In its player file, set `walkSpeed` to 0.2 and `flySpeed` to 0.08. Join again. Move the player to the Nether and back. Run `kill <name>` and respawn. Leave, and join again. After each step, read `abilities`, the base value of `movement_speed` and the packets. After each leave, read the player file. Set the two keys again, and repeat with a death in the Nether, with a blocked respawn point, and with the exit portal of the End. Then run `attribute <name> minecraft:movement_speed base set 0.3`, leave and join. | The values are those of PLD-RST-006. `player_abilities` has 0.08 and 0.2 at the join and at each change of dimension. At each respawn it has 0.05 and 0.1, and it comes before `respawn`. With the blocked respawn point, it also comes before event 0. The first `update_attributes` after each respawn has the base value 0.2. After the base value 0.3, the next join gives 0.1. | PLD-RST-006, PLD-NET-001, PLD-NET-006 |
