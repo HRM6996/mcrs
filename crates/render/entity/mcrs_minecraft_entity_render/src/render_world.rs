@@ -12,7 +12,7 @@ use mcrs_minecraft_render_frame::{PassSlot, PassTimestamps, TerrainShade, WorldF
 
 use mcrs_minecraft_entity_gpu::{
     DrawTargets, EntityGpu, FULL_RIG_CAP, FigureTargets, FrameUniform, HeightThreshold,
-    PassQueries, fitting_capacities, tables_fit,
+    PassQueries, fitting_capacities, slots_fit, tables_fit,
 };
 use mcrs_minecraft_entity_library::EntityLibrary;
 use mcrs_minecraft_entity_view::{
@@ -153,7 +153,10 @@ pub(crate) fn prepare_entities(
     if let Some(library) = state.library.take() {
         let limits = device.limits();
         let capacities = fitting_capacities(&library, FULL_RIG_CAP, &limits);
-        let unfit = !tables_fit(&library, &limits) || capacities.is_none();
+        let slots = state.pending.slot_capacity.max(1024);
+        let unfit = !tables_fit(&library, &limits)
+            || !slots_fit(&library, slots, &limits)
+            || capacities.is_none();
         if state.unfit != unfit {
             state.unfit = unfit;
         }
@@ -162,6 +165,8 @@ pub(crate) fn prepare_entities(
                 models = library.models.len(),
                 bones = library.bones.len(),
                 variants = library.variants.len(),
+                input_values = library.input_values(),
+                slots,
                 "the entity buffers exceed the uniform or storage limits of this device: entities are not drawn"
             );
             state.gpu = None;
@@ -169,7 +174,6 @@ pub(crate) fn prepare_entities(
             state.pending_skins.clear();
             return;
         };
-        let slots = state.pending.slot_capacity.max(1024);
         state.gpu = Some(EntityGpu::new(
             device.wgpu_device(),
             &library,
@@ -243,6 +247,15 @@ pub(crate) fn draw_entities(
         }
         return;
     };
+    if !gpu.can_hold_slots(params.device.wgpu_device(), pending.slot_capacity) {
+        warn!(
+            slots = pending.slot_capacity,
+            "the entity slot buffers exceed the storage limits of this device: entities are not drawn"
+        );
+        state.gpu = None;
+        state.unfit = true;
+        return;
+    }
     let taken = gpu.take_counts();
     for error in &taken.failures {
         warn!("{error}");

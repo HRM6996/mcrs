@@ -237,10 +237,16 @@ render controllers in each frame, for each mob with an input record. The CPU doe
 mobs are visible, because the cull runs on the GPU. It skips an evaluation when no input of
 that evaluation changed, as `docs/spec/client-entity-definition.md`, CENT-SCR-006, allows. The
 weights of the `animate` list are one evaluation: the CPU computes them again only when an input
-of one of them changed. When a delay, an `anim_time_update` or a `blend_weight` of a clip writes a
-variable that a weight reads, the CPU computes the weights in each frame. It writes a value of
-the input record in each frame in which the value changes. The values are those of the frame, so
-the GPU does not interpolate them.
+of one of them changed. The CPU computes the weights in each frame when one of these conditions is
+true:
+
+- a weight draws a random number;
+- a weight reads a variable that a weight writes;
+- a weight writes a variable that another expression also writes;
+- a delay, an `anim_time_update` or a `blend_weight` of a clip writes a variable that a weight reads.
+
+The CPU writes a value of the input record in each frame in which the value changes. The values are
+those of the frame, so the GPU does not interpolate them.
 
 An evaluation that depends on the number of frames (a variable that the script reads and writes,
 a controller during a transition or a cross-fade) runs in each frame, also for a mob that is not

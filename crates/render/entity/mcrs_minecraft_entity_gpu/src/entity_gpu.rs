@@ -129,6 +129,12 @@ impl EntityGpu {
     }
 
     #[must_use]
+    pub fn can_hold_slots(&self, device: &Device, slot_capacity: u32) -> bool {
+        slot_capacity <= self.slots.capacity
+            || SlotBuffers::fit(slot_capacity, self.slots.input_values, &device.limits())
+    }
+
+    #[must_use]
     pub fn slot_states(&self) -> &Buffer {
         &self.slots.states
     }

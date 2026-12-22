@@ -373,7 +373,8 @@ The rules for the input record:
 
 - An `f16` cannot hold a time or a distance within the pose tolerance, so each slot is an `f32`.
 - The number of slots has no fixed limit. All records have the size of the largest record of the
-  loaded definitions.
+  loaded definitions. When the records of all mobs exceed the largest storage buffer of the device,
+  the client draws no entities and logs a warning.
 - The CPU batch VM computes the `State` results in each frame for each entity with an input record,
   also for an entity outside the view. It uses the skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame
   in which the value changes. The GPU does not interpolate a slot.

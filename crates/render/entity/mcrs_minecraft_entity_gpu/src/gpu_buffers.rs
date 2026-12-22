@@ -59,6 +59,11 @@ pub fn fitting_capacities(
     (cap > 0).then(|| Capacities::for_cap(library, cap))
 }
 
+#[must_use]
+pub fn slots_fit(library: &EntityLibrary, slot_capacity: u32, limits: &wgpu::Limits) -> bool {
+    SlotBuffers::fit(slot_capacity, library.input_values(), limits)
+}
+
 pub(crate) struct SlotBuffers {
     pub(crate) capacity: u32,
     pub(crate) input_values: u32,
@@ -70,6 +75,18 @@ pub(crate) struct SlotBuffers {
 }
 
 impl SlotBuffers {
+    pub(crate) fn fit(slot_capacity: u32, input_values: u32, limits: &wgpu::Limits) -> bool {
+        let binding = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        let input_bytes = u64::from(input_values) * size_of::<f32>() as u64;
+        let slot_bytes = input_bytes.max(2 * size_of::<TickRecord>() as u64);
+        u64::from(slot_capacity)
+            .next_power_of_two()
+            .saturating_mul(slot_bytes)
+            <= binding
+    }
+
     pub(crate) fn new(device: &Device, capacity: u32, input_values: u32) -> Self {
         let capacity = capacity.max(64);
         let storage = |label: &str, size: u64| {
@@ -303,6 +320,23 @@ mod tests {
                 })
                 .collect(),
             ..EntityLibrary::default()
+        }
+    }
+
+    #[test]
+    fn the_slot_buffers_fit_while_the_input_records_stay_within_one_binding() {
+        let limits = wgpu::Limits::default();
+        for (slots, input_values, fits) in [
+            (32_768, 21, true),
+            (16_384, 1153, true),
+            (16_385, 1153, false),
+            (32_768, 1153, false),
+        ] {
+            assert_eq!(
+                SlotBuffers::fit(slots, input_values, &limits),
+                fits,
+                "{slots} slots of {input_values} values"
+            );
         }
     }
 
