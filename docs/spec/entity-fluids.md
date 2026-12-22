@@ -47,6 +47,7 @@ moves the player back.
 | `FLD-CUR` | the flow of a fluid cell and the current |
 | `FLD-PHY` | the motion of a living entity in water and in lava |
 | `FLD-BBL` | the bubble column |
+| `FLD-DEV` | intentional deviations |
 
 ### 0.4 Data of the fluids
 
@@ -121,13 +122,18 @@ Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
 - **Postconditions:**
   - The result does not change until the next base entity tick. The item entity is an exception
     (IEN-MOV-006).
-  - An entity with no fluid box is in no fluid.
+  - An entity with no fluid box touches no fluid cell.
   - Make the fluid box larger by 1 on `x` and `z`. When a chunk that holds a block of this box is
-    not loaded, the entity is in no fluid.
+    not loaded, the entity touches no fluid cell in this tick.
+  - On the server, a chunk is loaded when its load is complete (FLD-DEV-001). On the client, a chunk
+    is loaded when the client holds its data.
+  - An entity that touches no fluid cell is in no fluid, and its eyes are in no fluid (FLD-EYE-001).
+    No current pushes it (FLD-CUR-002). It keeps no result of the tick before.
   - An entity that enters water makes a splash, except in its first tick. It enters water when
     it is in water now, and it was not in water with its box or its eyes in the tick before.
 
-Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
+Provenance: `source_suggested`. Kind: client agreement, and deviation for a chunk that is not complete
+(FLD-DEV-001). Confidence: medium.
 
 ### FLD-DET-003: Path contact
 
@@ -155,10 +161,15 @@ Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
      (FLD-SURF-002).
 - **Postconditions:**
   - The test has no offset below the eyes.
+  - The base entity tick computes this result together with FLD-DET-002, from the same position. The
+    result does not change until the next computation of FLD-DET-002.
+  - When the entity touches no fluid cell, its eyes are in no fluid. This includes the case of a
+    chunk that is not loaded (FLD-DET-002).
   - The test for the camera is a different test (CFOG-TYPE-001). It uses the position of the camera,
     and a point exactly at the surface of water is not in water.
 
-Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
+Provenance: `source_suggested`. Kind: client agreement, and deviation for a chunk that is not complete
+(FLD-DEV-001). Confidence: medium.
 
 ---
 
@@ -453,3 +464,20 @@ These rules have no result yet:
 - FLD-PHY-002: the attribute `water_movement_efficiency` and the effect `dolphins_grace`.
 - FLD-PHY-003, FLD-PHY-007 and FLD-PHY-008.
 - FLD-BBL-001: a column that pulls down, a player with the flight state on, and a projectile.
+
+## 10. Intentional deviations
+
+### FLD-DEV-001: The contact with a fluid does not wait for a chunk
+
+- **Rule:** FLD-DET-002, FLD-EYE-001.
+- **Reference:** a chunk near the entity can be requested but not complete. The server then stops its
+  tick until the load of that chunk is complete, and it uses the blocks of the chunk. Only a chunk
+  that the server did not request is not loaded.
+- **mcrs:** the tick does not wait. A chunk that is not complete is not loaded, also when the server
+  requested it. The entity touches no fluid cell until the load is complete.
+- **Reason:** a tick that waits for a chunk stops the game for each player of the server.
+- **Visible to the client:** yes, for the ticks before the load is complete, for example after a
+  teleport. The air supply of a player under water then increases and does not decrease.
+- **Bug reference:** none.
+- **Test:** a differential test compares the contact with a fluid only when the chunks near the
+  entity are complete.

@@ -580,7 +580,9 @@ to 0.
 
 ## 11. Intentional deviations
 
-DMG-DEV-003 of `entity-damage.md` records the deviation in ENV-FIR-010.
+DMG-DEV-003 of `entity-damage.md` records the deviation in ENV-FIR-010. FLD-DEV-001 of
+`entity-fluids.md` records the deviation for a chunk that is not complete. It applies to each rule
+that uses "in water", "in lava" or "eye in water".
 
 ### ENV-DEV-001: The values of the base entity tick of a player leave in the same tick
 

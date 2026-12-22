@@ -34,12 +34,13 @@ pub fn body_in_water(
     max: DVec3,
     read: impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> bool {
-    let min = min + FLUID_BOX_INSET;
-    let (first, last) = (BlockPos::from(min), BlockPos::from(max - FLUID_BOX_INSET));
+    let (min, max) = (min + FLUID_BOX_INSET, max - FLUID_BOX_INSET);
+    let (first, last) = (BlockPos::from(min), BlockPos::from(max));
     (first.y..=last.y)
         .flat_map(|y| (first.z..=last.z).map(move |z| (y, z)))
         .flat_map(|(y, z)| (first.x..=last.x).map(move |x| BlockPos::new(x, y, z)))
-        .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| surface >= min.y))
+        .find(|&cell| water_surface(defs, cell, &read).is_some_and(|surface| surface >= min.y))
+        .is_some_and(|cell| surroundings_loaded(min, max, cell.y, &read))
 }
 
 pub fn eyes_in_water(
@@ -49,26 +50,29 @@ pub fn eyes_in_water(
     read: impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> bool {
     let cell = BlockPos::from(eye);
+    let reach = f64::from(body_width) / 2.0 - FLUID_BOX_INSET;
     [cell, cell - IVec3::Y]
         .into_iter()
         .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| eye.y <= surface))
-        && surroundings_loaded(eye, body_width, &read)
+        && surroundings_loaded(eye - reach, eye + reach, cell.y, &read)
 }
 
 fn surroundings_loaded(
-    eye: DVec3,
-    body_width: f32,
+    min: DVec3,
+    max: DVec3,
+    y: i32,
     read: &impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> bool {
-    let reach = f64::from(body_width) / 2.0 - FLUID_BOX_INSET + LOADED_MARGIN;
+    let first = BlockPos::from(min - LOADED_MARGIN);
+    let last = BlockPos::from(max + LOADED_MARGIN);
     [
-        (-reach, -reach),
-        (-reach, reach),
-        (reach, -reach),
-        (reach, reach),
+        (first.x, first.z),
+        (first.x, last.z),
+        (last.x, first.z),
+        (last.x, last.z),
     ]
     .into_iter()
-    .all(|(x, z)| read(BlockPos::from(eye + DVec3::new(x, 0.0, z))).is_some())
+    .all(|(x, z)| read(BlockPos::new(x, y, z)).is_some())
 }
 
 fn water_surface(

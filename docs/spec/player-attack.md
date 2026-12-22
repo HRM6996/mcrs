@@ -291,7 +291,9 @@ ATK-E1, ATK-E2, ATK-E6; `tools/mcrs_minecraft_probe/traces/player_attack.json`.
 - the sprint state of the attacker is off.
 
 The fall distance and the ground flag come from the moves of the client (`entity-physics.md`,
-section 11.1). ATK-DEV-011 states how mcrs reads the water and the climbable block.
+section 11.1). The water condition uses the result of FLD-DET-002 of `entity-fluids.md` from the last
+base entity tick of the attacker. A move after that tick does not change the result. ATK-DEV-011
+states how mcrs reads the water and the climbable block.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
@@ -876,15 +878,19 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
 ### ATK-DEV-011: The attack reads the blocks around the attacker itself
 
 - **Rule:** ATK-DMG-003, the conditions of the water, the climbable block and the passenger.
-- **Reference:** the water state comes from the entity tick, before the entity moves
-  (`entity-fluids.md`, FLD-DET-002). PHY-GRV-019 of `entity-physics.md` gives the climbable block.
+- **Reference:** the water state comes from the last base entity tick of the player, before the moves
+  of later packets (`entity-fluids.md`, FLD-DET-002). PHY-GRV-019 of `entity-physics.md` gives the
+  climbable block.
 - **mcrs:** the attack reads the blocks at the position of the attacker when its packet arrives. The
+  water test is the test of FLD-DET-002, with its rule for a chunk that is not loaded. The
   climbable test reads only the tag `climbable`. It does not include the climbable trapdoor and the
   elytra flight of PHY-GRV-019. A player has no vehicle, so the passenger condition is always true.
-- **Reason:** the server does no entity tick of a player, so it stores no water state. The movement
-  kernel has the one climbable test, and it has the same limit.
-- **Visible to the client:** yes, when the attacker enters or leaves the water in the tick of the
-  attack, or when the attacker is on an open trapdoor above a ladder.
+- **Reason:** the server stores no water state of a player. The air supply (ENV-AIR-002) and the
+  attack each read the blocks when they need the water. The movement kernel has the one climbable
+  test, and it has the same limit.
+- **Visible to the client:** yes, when the attacker enters or leaves the water between its last base
+  entity tick and the attack. It is also visible when the attacker is on an open trapdoor above a
+  ladder.
 - **Bug reference:** none.
 - **Test:** a differential test does not attack in these two cases.
 
