@@ -45,6 +45,16 @@ detection set to error.
   state, as a load does: the client gets the packets, but no observer of
   `GameModeChanged` runs.
 
+## Packets and hits
+
+- **A client packet takes effect in its observer.** Do not queue its state change for a later
+  system: a later packet of the same tick must see it. The hits are the exception: they go to
+  `PendingHits` (`docs/damage.md`).
+- **`PlayerFileState` is the save.** Before you read a field as live state, find the system that
+  updates it each tick.
+- **A hit that depends on another hit uses `PendingHits::push_follow_up`.** Do not add an apply
+  point.
+
 ## Ticks and budgets
 
 - **Generation and light results apply at the start of a tick, never between ticks.** Applying
