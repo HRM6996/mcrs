@@ -393,11 +393,6 @@
     },
     {
       "rule": "panic-reachable-from-pub",
-      "key": "mcrs_minecraft_gui_atlas::gui_atlas_load::build_gui_atlas",
-      "fingerprint": "cf92f10240a6a4aa"
-    },
-    {
-      "rule": "panic-reachable-from-pub",
       "key": "mcrs_minecraft_gui_primitives::gui_test_assets::corpus_font",
       "fingerprint": "6463d6e64e580f21"
     },
