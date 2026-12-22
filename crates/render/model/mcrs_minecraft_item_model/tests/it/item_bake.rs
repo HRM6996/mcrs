@@ -1,5 +1,6 @@
 use mcrs_minecraft_item_model::item_model_bake::{BakedItems, BakedNode, bake_all};
 use mcrs_minecraft_item_model::item_model_error::ItemProblemCause;
+use mcrs_minecraft_model_file::content_error::{ContentError, ContentErrorKind};
 use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, SpriteRegistry};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
@@ -41,6 +42,7 @@ fn each_item_bakes_on_its_own() {
         ("t/models/whole.json", model(STICK)),
         ("t/models/lacking.json", model("t:item/absent")),
         ("t/items/broken.json", "{".to_owned()),
+        ("t/items/no_model.json", item("nowhere")),
         ("t/items/Invalid.json", item("whole")),
         ("t/items/lacking.json", item("lacking")),
         ("t/items/lacking_again.json", item("lacking")),
@@ -49,10 +51,27 @@ fn each_item_bakes_on_its_own() {
     .map(|(path, text)| (path.to_owned(), text.into_bytes()));
     let pack = ResourceSet::from_files(copied.into_iter().chain(written)).unwrap();
     let mut sprites = SpriteRegistry::default();
-    let BakedItems { models, problems } = bake_all(&pack, &mut sprites).unwrap();
+    let BakedItems {
+        models,
+        problems,
+        content_errors,
+    } = bake_all(&pack, &mut sprites).unwrap();
+    assert_eq!(
+        content_errors,
+        [ContentError {
+            path: "t/models/nowhere.json".to_owned(),
+            pack: None,
+            kind: ContentErrorKind::NoModel,
+        }]
+    );
     let mut id_of = |texture: &str| sprites.intern(&pack, texture).unwrap();
 
-    let cases: [(&str, Drawn, Reported); 5] = [
+    let cases: [(&str, Drawn, Reported); 6] = [
+        (
+            "t:no_model",
+            Drawn::Textures(vec![MISSING_SPRITE]),
+            Reported::Nothing,
+        ),
         ("t:broken", Drawn::NotLoaded, Reported::File),
         ("t:Invalid", Drawn::NotLoaded, Reported::InvalidId),
         (

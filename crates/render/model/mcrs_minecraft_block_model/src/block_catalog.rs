@@ -241,6 +241,7 @@ mod tests {
             assert_eq!(catalog.failures, []);
             let baked = bake_all(pack, &mut catalog.sprites).unwrap();
             assert!(baked.problems.is_empty(), "{:?}", baked.problems);
+            assert_eq!(baked.content_errors, []);
         }
     }
 }

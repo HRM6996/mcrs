@@ -177,9 +177,13 @@ impl BlockCatalog {
                     Ok(BakedItems {
                         models: items,
                         problems,
+                        content_errors,
                     }) => {
                         for problem in &problems {
                             warn!("{problem}");
+                        }
+                        for error in &content_errors {
+                            warn!("content error: {error}");
                         }
                         info!(items = items.by_id.len(), elapsed = ?started.elapsed(), "baked the item models");
                         ItemBake::Baked(Box::new(items))

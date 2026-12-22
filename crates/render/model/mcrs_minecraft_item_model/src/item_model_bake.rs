@@ -17,6 +17,7 @@ use crate::item_model_error::{ItemBakeError, ItemProblem, ItemProblemCause, Mode
 use crate::item_model_generator;
 use crate::item_model_transform::compose;
 use crate::model_id::ModelId;
+use mcrs_minecraft_model_file::content_error::ContentError;
 use mcrs_minecraft_model_file::face_bake::{self, VariantTransform};
 use mcrs_minecraft_model_file::model_file::{
     DisplayContext, DisplayTransform, FaceEntry, GuiLight,
@@ -130,6 +131,7 @@ struct Baker<'a> {
 pub struct BakedItems {
     pub models: ItemModels,
     pub problems: Vec<ItemProblem>,
+    pub content_errors: Vec<ContentError>,
 }
 
 pub fn bake_all(
@@ -179,7 +181,11 @@ pub fn bake_all(
         pending: baker.pending,
         conditions: baker.conditions,
     };
-    Ok(BakedItems { models, problems })
+    Ok(BakedItems {
+        models,
+        problems,
+        content_errors: baker.resolver.finish(),
+    })
 }
 
 impl Baker<'_> {
@@ -622,8 +628,13 @@ mod tests {
             let pack = ResourceSet::corpus().unwrap();
             let mut sprites = SpriteRegistry::default();
             sprites.load_atlases(pack).unwrap();
-            let BakedItems { models, problems } = bake_all(pack, &mut sprites).unwrap();
+            let BakedItems {
+                models,
+                problems,
+                content_errors,
+            } = bake_all(pack, &mut sprites).unwrap();
             assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(content_errors, []);
             assert_eq!(
                 models.by_id.len(),
                 ResourceSet::corpus()
