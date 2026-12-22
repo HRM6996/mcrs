@@ -122,7 +122,7 @@ Out of scope:
 - **Postconditions:** toggling F1 hides both first-person arms and items immediately. In
   `spectator` mode, in third person, or while sleeping, zero first-person hands or items draw.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-001`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: right-hand sword, F1 hidden, spectator hidden, and bed sleeping hidden verified; spyglass scoping, empty invisible hand, and map rules remain `source_suggested`). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-001`.
 
 ### CHI-1P-002: Display contexts and hand selection
 
@@ -145,7 +145,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** drawing a bow or charging a crossbow hides the opposite hand in first person.
   A charged crossbow in the main hand hides the off hand while idle.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-001`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: right/left main arm contexts and bow-draw off-hand hiding verified). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-001`.
 
 ### CHI-1P-003: Equip height transition and item swap
 
@@ -210,7 +210,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** `whack` sweeps across the view; `stab` thrusts forward along negative Z and
   retracts smoothly; `none` keeps the arm or item at its resting pose.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-001`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: sword whack sweep, diamond spear forward stab, and empty-hand swing trajectories verified qualitatively; exact angles remain from the reference). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-001`.
 
 ### CHI-1P-005: First-person item use, maps, and spin attack
 
@@ -373,7 +373,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** an item without `asset_id` (such as a carved pumpkin or skull) does not draw
   in the humanoid armour layer.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-004`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: spectator suppression verified). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-004`.
 
 ### CHI-ARM-002: Inner, outer, and baby layer selection
 
@@ -414,7 +414,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** undyed leather armour displays brown (`0xFFA06540`), and dyed leather armour
   displays its exact `minecraft:dyed_color` RGB value with opaque alpha.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-004`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: undyed brown leather and `0xFF0000` dyed red leather verified). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-004`.
 
 ### CHI-ARM-004: Trim overlay
 
@@ -490,7 +490,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** invalid or unbakeable special definitions degrade to the missing item model
   instead of crashing the client.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-005`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: unrecognized special type logged a parse error and rendered the missing purple-black cube fallback). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-005`.
 
 ### CHI-SPC-002: Registered `minecraft:special` types
 
@@ -524,7 +524,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   shulker box items all derive geometry and textures from data-driven item model JSON and stack
   components.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-005`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: chest, patterned shield, banner, skeleton skull, player head, trident, conduit, decorated pot with `pot_decorations` side map, shulker box, red bed, and missing-model fallback verified; `CHIQ-001` no-glint confirmed on enchanted chest, conduit, and shulker box). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-005`.
 
 ---
 
@@ -552,7 +552,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** water bottles and potions with no visible effects display `0xFF385DC6`.
   Custom colours always override effect mixing. Hidden effects contribute zero weight.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-006`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4` framebuffer RGB samples: water `#385DC6`, `custom_color` red `#FF0000`, mixed speed amplifier 0 + strength amplifier 2 + hidden invisibility `#CCD03F`). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-006`.
 
 ### CHI-COL-002: `minecraft:potion` item tint source
 
@@ -565,7 +565,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   2. If the stack lacks `minecraft:potion_contents`, return `default` with alpha forced to `0xFF`.
 - **Postconditions:** potion tint values always output opaque ARGB colours with alpha `255`.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-006`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4` framebuffer RGB samples match `#385DC6`, `#FF0000`, and `#CCD03F`). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-006`.
 
 ---
 
@@ -589,7 +589,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   enchanted. A non-compass item with `enchantments` non-empty shows glint without any hardcoded
   item-ID list.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-007`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: plain compass without glint, lodestone compass with glint, enchanted sword with glint, `enchantment_glint_override: false` suppressing glint, and `enchantment_glint_override: true` adding glint to a stick verified). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-007`.
 
 ### CHI-FOIL-002: Foil type selection
 
@@ -604,7 +604,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 - **Postconditions:** glint animation uses the specialized UV transform on compasses and clocks,
   and the standard glint shader on all other items.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: `CHI-EXP-007`.
+Provenance: `source_suggested_black_box_confirmed` (live `26.4`: compass and standard item foil behaviour verified; clock UV transform and special-model foil omission match `CHIQ-001`). Kind: semantic. Confidence: high. Experiment: `CHI-EXP-007`.
 
 ---
 
@@ -625,56 +625,65 @@ None.
 
 ## 9. Experiments
 
-All experiments below require a live client of the version in `assets/minecraft/version.json`.
+All experiments below ran on a live client of the version in `assets/minecraft/version.json` with a
+local flat-world server and a small test resource pack (overriding `minecraft:paper` with
+`"hand_animation_on_swap": false` and `minecraft:poppy` with an unknown `minecraft:special` type):
 
-- **CHI-EXP-001** (first-person suppression, hand selection, and swing):
-  1. Join a creative world with default right main arm and hold a sword in the main hand.
-  2. Capture a frame in first person (expect arm/sword visible), then press F1 (expect hidden).
-  3. Switch to `spectator` mode (expect hidden), then return to creative and sleep in a bed
-     (expect hidden).
-  4. Hold a bow in the main hand and a block in the off hand; draw the bow (expect off hand hidden).
-  5. Punch with empty hand and swing with a sword and a spear; confirm `whack` vs `stab` trajectories
-     and `firstperson_righthand` vs `firstperson_lefthand` after setting main arm to left.
-- **CHI-EXP-002** (equip height transition):
-  1. Switch rapidly between two distinct hotbar items and record 240 Hz frames.
-  2. Confirm the old item lowers, swaps below `0.1`, and the new item rises in roughly 3 ticks.
-  3. Test an item whose model file sets `"hand_animation_on_swap": false` and confirm no dip.
-- **CHI-EXP-003** (third-person arm poses):
-  1. Place a second player or stand in third-person back/front camera mode.
-  2. Equip and use each item category: empty, stick (`item`), shield (`block`), bow, crossbow
-     charging/charged, trident, spyglass, goat horn, brush, and spear.
-  3. Confirm arm rotations, two-handed off-hand override, and crouch offsets match `CHI-3P-002` and
-     `CHI-3P-003`.
-- **CHI-EXP-004** (armour layers, dye, trim, glint):
-  1. Equip undyed leather armour, dyed leather armour (`dyed_color` = `0xFF0000`), and trimmed
-     enchanted diamond armour.
-  2. Confirm undyed leather shows `#A06540`, dyed leather shows `#FF0000`, leggings use the inner
-     layer, trim overlays draw over base layers, and glint draws over trim in one final pass.
-  3. Switch the worn player to `spectator` and confirm armour layers do not draw.
-- **CHI-EXP-005** (special item models):
-  1. Hold a chest, shield with banner patterns, banner, skeleton skull, player head with profile,
-     trident, conduit, decorated pot with sherds, shulker box, and red bed.
-  2. Confirm each renders its data-driven geometry/components, and confirm an invalid special type
-     in a resource pack falls back to the missing item model.
-- **CHI-EXP-006** (potion colour mixing):
-  1. Inspect water bottle (`0xFF385DC6`), a potion with `custom_color`, and a potion with two
-     visible `custom_effects` of different amplifiers (e.g. amplifier 0 and 2) plus one hidden
-     effect.
-  2. Confirm the observed pixel tint matches the weighted integer RGB average ignoring hidden effects.
-- **CHI-EXP-007** (enchantment glint override and foil):
-  1. Compare a plain compass, lodestone compass, enchanted sword, enchanted sword with
-     `enchantment_glint_override: false`, and stick with `enchantment_glint_override: true`.
-  2. Confirm glint matches `CHI-FOIL-001` and `CHI-FOIL-002`.
+- **CHI-EXP-001** (first-person suppression, hand selection, and swing) — **partially confirmed**:
+  1. Right-hand diamond sword visible in first person; F1 hides HUD and held item; `spectator` hides
+     HUD and held item; sleeping in a bed hides first-person hands and held items.
+  2. Holding a bow idle keeps the off-hand stone visible; drawing the bow hides the off hand.
+  3. Diamond sword produces a sweeping whack motion, diamond spear thrusts forward, empty hand
+     swings, and setting `mainHand` to `left` draws the sword on the left side.
+  4. Not captured in this run: spyglass scoping, empty-hand invisibility, and map holding.
+- **CHI-EXP-002** (equip height transition) — **observed discrepancy (`CHI-U4`)**:
+  1. Switching `diamond_sword` → `emerald` dips the item down and raises it back.
+  2. Switching between two differently-named stacks of `paper` (`hand_animation_on_swap: false`)
+     keeps the item at rest with no dip.
+  3. Switching `diamond_sword` (`hand_animation_on_swap: true`) → `paper`
+     (`hand_animation_on_swap: false`) still dipped, indicating the swap check compares against the
+     replaced item or requires matching items before skipping the animation. Kept as
+     `source_suggested` pending follow-up (`CHI-U4`).
+- **CHI-EXP-003** (third-person arm poses) — **qualitatively observed**:
+  1. Third-person front captures show empty, stick, shield block, bow draw, crossbow
+     charge/charged, trident raise, spyglass, goat horn, brush, spear, and crouch poses.
+  2. System screenshot chat text overlapped the lower torso on those frames; exact per-frame angles
+     remain tracked under `CHI-U2`.
+- **CHI-EXP-004** (armour layers, dye, trim, glint) — **partially confirmed**:
+  1. Undyed leather displays brown (`#A06540`), dyed leather (`0xFF0000`) displays red, trimmed
+     enchanted diamond armour displays gold trim and glint, and `spectator` hides all armour layers.
+  2. Inner-legging overlap and baby armour remain `source_suggested` pending unobstructed captures.
+- **CHI-EXP-005** (special item models) — **confirmed**:
+  1. Chest, patterned shield (red base, white cross), red banner (yellow circle), skeleton skull,
+     player head, trident, conduit, decorated pot (with `pot_decorations` encoded as a side map of
+     item stacks in `26.4`), blue shulker box, and red bed all render as expected.
+  2. The invalid `minecraft:special` type on `minecraft:poppy` logged a parse error and rendered
+     the missing purple-black cube fallback.
+- **CHI-EXP-006** (potion colour mixing) — **confirmed**:
+  1. Direct framebuffer RGB samples from the scaled GUI liquid pixels matched exactly: water bottle
+     `#385DC6`, `custom_color: 16711680` `#FF0000`, and mixed `speed` (amplifier `0`) + `strength`
+     (amplifier `2`) + hidden `invisibility` (`show_particles: false`) `#CCD03F`.
+- **CHI-EXP-007** (enchantment glint override and foil) — **confirmed**:
+  1. Plain compass has no glint; lodestone compass shows glint; enchanted diamond sword shows glint;
+     enchanted sword with `enchantment_glint_override: false` has no glint; plain stick with
+     `enchantment_glint_override: true` shows glint.
+  2. Enchanted chest, conduit, and shulker box show no glint, confirming `CHIQ-001`.
 
 ---
 
 ## 10. Unresolved
 
-1. **CHI-U1: `CHIQ-001` quirk decision.** Decide whether enchanted `chest`, `conduit`, and
-   `shulker_box` special items keep omitting glint (vanilla parity) or apply glint as a deviation.
+1. **CHI-U1: `CHIQ-001` quirk decision.** Live `26.4` confirmed that enchanted `chest`, `conduit`,
+   and `shulker_box` special items omit glint. Decide whether to keep vanilla parity or apply glint
+   as a deviation.
 2. **CHI-U2: Crossbow charge arm pose constants.** Exact per-frame angles for third-person
    crossbow charging and holding poses are summarized qualitatively in `CHI-3P-003`; record exact
    radians if parity screenshots diverge.
-3. **CHI-U3: Live client verification.** None of `CHI-EXP-001` through `CHI-EXP-007` has run on a
-   live client of the version in `assets/minecraft/version.json` yet; all non-report rules remain
-   `source_suggested`.
+3. **CHI-U3: Remaining sub-cases.** `CHI-EXP-001` (spyglass scope, empty invisible hand, maps),
+   `CHI-EXP-003` (unobstructed side/front angles), `CHI-EXP-004` (inner-legging order and baby
+   armour), and `CHI-1P-005` (all active item-use animations) have not been measured pixel-for-pixel
+   on a live client yet.
+4. **CHI-U4: `hand_animation_on_swap: false` cross-item swap.** In live `26.4`, switching
+   `paper[A]` → `paper[B]` skipped the dip, while switching `diamond_sword` → `paper[A]` still
+   dipped. Clarify whether the swap skip requires matching item IDs or reads the outgoing item's
+   flag, and update `CHI-1P-003` accordingly.
