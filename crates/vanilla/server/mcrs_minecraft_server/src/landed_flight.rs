@@ -12,7 +12,7 @@ use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_mob::PhysicsTables;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
-use mcrs_minecraft_engine_player_state::{ListedGameMode, ShiftKey, player_scale};
+use mcrs_minecraft_engine_player_state::{ListedGameMode, ShiftKey, player_dimensions};
 use mcrs_minecraft_engine_section::WorldView;
 use mcrs_minecraft_engine_shared::PlayerFlying;
 use mcrs_minecraft_entity_key::EntityUuid;
@@ -72,7 +72,7 @@ fn stop_flight_near_ground(
             powder_snow_solid: false,
             walks_on_powder_snow: false,
         };
-        let dimensions = pose.player_dimensions().scaled(player_scale(attributes));
+        let dimensions = player_dimensions(*pose, attributes);
         if near_ground(view, &entity, dimensions, &mut scratch) {
             flying.set_if_neq(PlayerFlying(false));
         }

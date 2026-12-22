@@ -75,7 +75,10 @@ pub(crate) fn pose_box_collides<W: CollisionWorld, B: BodyView>(
     dimensions: Dimensions,
     scratch: &mut Scratch,
 ) -> bool {
-    let bounds =
-        Aabb::of_body(entity.position, dimensions.width, dimensions.height).deflate(COLLISION);
+    let bounds = pose_bounds(entity, dimensions);
     intersects(view, entity, bounds, &mut scratch.entities)
+}
+
+pub(crate) fn pose_bounds(entity: &QueryEntity, dimensions: Dimensions) -> Aabb {
+    Aabb::of_body(entity.position, dimensions.width, dimensions.height).deflate(COLLISION)
 }
