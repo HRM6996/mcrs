@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use bevy_math::{Rect, URect, UVec2};
 
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_pack::{PackFiles, RgbaImage, pack_path};
+use mcrs_minecraft_resource_pack::{PackError, PackFiles, RgbaImage, StackFile, pack_path};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
@@ -196,29 +196,54 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
         if self.stack.contains(&id) {
             return Err(FontError::SelfReference { id });
         }
-        let file = pack_path(location, "font", "json");
-        let bytes = self.pack.read(&file)?;
-        let definition = match serde_json::from_slice::<Definition>(bytes)
-            .map_err(|error| DefinitionError::Json {
-                reason: error.to_string(),
-            })
-            .and_then(|definition| definition.check().map(|()| definition))
-        {
-            Ok(definition) => definition,
-            Err(reason) => {
-                self.notices.push(FontNotice::IgnoredFile { file, reason });
-                return Ok(Vec::new());
-            }
-        };
+        let path = pack_path(location, "font", "json");
+        let files = self.pack.stack(&path);
+        if files.is_empty() {
+            return Err(PackError::Missing { path }.into());
+        }
         self.stack.push(id);
-        let sources = self.providers(&file, definition.providers);
+        let sources = self.combined(&path, files);
         self.stack.pop();
         sources
+    }
+
+    fn combined(&mut self, path: &str, files: &[StackFile]) -> Result<Vec<Source>, FontError> {
+        let mut sources = Vec::new();
+        for file in files.iter().rev() {
+            let pack = self.pack.pack_id(file);
+            let definition = match serde_json::from_slice::<Definition>(&file.bytes)
+                .map_err(|error| DefinitionError::Json {
+                    reason: error.to_string(),
+                })
+                .and_then(|definition| definition.check().map(|()| definition))
+            {
+                Ok(definition) => definition,
+                Err(reason) => {
+                    self.notices.push(FontNotice::IgnoredFile {
+                        file: path.to_owned(),
+                        pack: pack.to_owned(),
+                        reason,
+                    });
+                    continue;
+                }
+            };
+            match self.providers(path, pack, definition.providers) {
+                Ok(provided) => sources.extend(provided),
+                Err(error) if file.is_base() => return Err(error),
+                Err(error) => self.notices.push(FontNotice::UnreadableProvider {
+                    file: path.to_owned(),
+                    pack: pack.to_owned(),
+                    error,
+                }),
+            }
+        }
+        Ok(sources)
     }
 
     fn providers(
         &mut self,
         file: &str,
+        pack: &str,
         providers: Vec<Provider>,
     ) -> Result<Vec<Source>, FontError> {
         let mut sources = Vec::new();
@@ -226,6 +251,7 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
             match provider {
                 Provider::Other => self.notices.push(FontNotice::UnknownProvider {
                     file: file.to_owned(),
+                    pack: pack.to_owned(),
                 }),
                 Provider::Reference(reference) => {
                     for mut source in self.sources(&reference.id)? {
@@ -432,12 +458,16 @@ fn ink_width(pixels: &[u8], width: u32, cell: URect) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use mcrs_minecraft_datapack::VANILLA_PACK;
+    use mcrs_minecraft_resource_pack::{PackContents, StackedFiles};
+
     use super::*;
+
+    const DEFAULT: &str = "minecraft/font/default.json";
 
     fn pack(default: &str) -> PackFiles {
         let mut pack = PackFiles::default();
-        pack.add_file("minecraft/font/default.json", default.as_bytes().to_vec())
-            .unwrap();
+        pack.add_file(DEFAULT, default.as_bytes().to_vec()).unwrap();
         pack
     }
 
@@ -460,7 +490,8 @@ mod tests {
         assert_eq!(
             notices,
             [FontNotice::UnknownProvider {
-                file: "minecraft/font/default.json".to_owned()
+                file: DEFAULT.to_owned(),
+                pack: VANILLA_PACK.to_owned(),
             }]
         );
     }
@@ -481,10 +512,129 @@ mod tests {
             assert!(
                 matches!(
                     notices.as_slice(),
-                    [FontNotice::IgnoredFile { file, .. }] if file == "minecraft/font/default.json"
+                    [FontNotice::IgnoredFile { file, .. }] if file == DEFAULT
                 ),
                 "{definition}: {notices:?}"
             );
         }
+    }
+    fn advances(pack: &PackFiles) -> (String, Vec<FontNotice>) {
+        let (sources, notices) = load(pack);
+        let advance = |ch| {
+            sources.iter().find_map(|source| match &source.kind {
+                Kind::Space(advances) => advances.get(&ch).copied(),
+                Kind::Bitmap(_) | Kind::Unihex(_) => None,
+            })
+        };
+        let text = ['A', 'B', 'C']
+            .map(|ch| advance(ch).map_or("-".to_owned(), |advance| advance.to_string()))
+            .join(" ");
+        (text, notices)
+    }
+
+    #[test]
+    fn the_font_files_of_several_packs_combine() {
+        const LOWER: &str = r#"{"providers":[{"type":"space","advances":{"A":10,"B":10,"C":10}}]}"#;
+        const INCLUDED: &str = "minecraft/font/inc.json";
+        let missing = |path: &str| {
+            FontError::from(PackError::Missing {
+                path: path.to_owned(),
+            })
+        };
+        let unreadable = |error| FontNotice::UnreadableProvider {
+            file: DEFAULT.to_owned(),
+            pack: "above".to_owned(),
+            error,
+        };
+        type Files = &'static [(&'static str, &'static str)];
+        let cases: [(Files, Files, &str, Vec<FontNotice>); 5] = [
+            (
+                &[(DEFAULT, LOWER)],
+                &[(
+                    DEFAULT,
+                    r#"{"providers":[{"type":"space","advances":{"A":20}},{"type":"space","advances":{"A":21,"B":21}}]}"#,
+                )],
+                "20 21 10",
+                Vec::new(),
+            ),
+            (
+                &[(DEFAULT, LOWER)],
+                &[(DEFAULT, r#"{"providers":[{"type":"space"}]}"#)],
+                "10 10 10",
+                vec![FontNotice::IgnoredFile {
+                    file: DEFAULT.to_owned(),
+                    pack: "above".to_owned(),
+                    reason: DefinitionError::Json {
+                        reason: "missing field `advances` at line 1 column 31".to_owned(),
+                    },
+                }],
+            ),
+            (
+                &[(DEFAULT, LOWER)],
+                &[(
+                    DEFAULT,
+                    r#"{"providers":[{"type":"space","advances":{"A":20}},{"type":"bitmap","file":"font/no.png","ascent":7,"chars":["a"]}]}"#,
+                )],
+                "10 10 10",
+                vec![unreadable(missing("minecraft/textures/font/no.png"))],
+            ),
+            (
+                &[(DEFAULT, LOWER)],
+                &[(DEFAULT, r#"{"providers":[{"type":"reference","id":"no"}]}"#)],
+                "10 10 10",
+                vec![unreadable(missing("minecraft/font/no.json"))],
+            ),
+            (
+                &[
+                    (
+                        DEFAULT,
+                        r#"{"providers":[{"type":"reference","id":"inc"},{"type":"space","advances":{"A":10,"C":10}}]}"#,
+                    ),
+                    (
+                        INCLUDED,
+                        r#"{"providers":[{"type":"space","advances":{"B":5}}]}"#,
+                    ),
+                ],
+                &[(
+                    INCLUDED,
+                    r#"{"providers":[{"type":"space","advances":{"C":30}}]}"#,
+                )],
+                "10 5 30",
+                Vec::new(),
+            ),
+        ];
+        for (base, above, expected, expected_notices) in cases {
+            let [base, above] = [base, above].map(|files| {
+                files
+                    .iter()
+                    .map(|(path, text)| (format!("assets/{path}"), text.as_bytes().to_vec()))
+                    .collect::<Vec<_>>()
+            });
+            let StackedFiles { files, diagnostics } = PackFiles::from_packs(
+                base,
+                vec![PackContents {
+                    id: "above".to_owned(),
+                    files: above,
+                }],
+            );
+            assert_eq!(diagnostics, []);
+            assert_eq!(advances(&files), (expected.to_owned(), expected_notices));
+        }
+    }
+
+    #[test]
+    fn an_unreadable_provider_of_the_base_pack_fails_the_font() {
+        let pack = pack(
+            r#"{"providers":[{"type":"bitmap","file":"font/no.png","ascent":7,"chars":["a"]}]}"#,
+        );
+        let mut loading = Loading::new(&pack, |_: &[u8]| {
+            Ok::<_, core::convert::Infallible>(Vec::new())
+        });
+        assert_eq!(
+            loading.sources("minecraft:default").unwrap_err(),
+            FontError::Pack(PackError::Missing {
+                path: "minecraft/textures/font/no.png".to_owned()
+            })
+        );
     }
 }
