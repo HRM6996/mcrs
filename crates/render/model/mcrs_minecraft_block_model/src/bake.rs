@@ -297,15 +297,43 @@ mod tests {
             pack: Some("above".to_owned()),
             kind: ContentErrorKind::BlockState(error),
         };
-        let cases = [
+        const MISSING: &[&str] = &["minecraft:builtin/missing"];
+        type Drawn = [&'static [&'static str]; 3];
+        let cases: [(&str, Drawn, Vec<ContentError>); 6] = [
             (
                 r#"{"variants":{"axis=x":{"model":"high_x"}}}"#,
-                ["minecraft:high_x", "minecraft:low_y"],
+                [&["minecraft:high_x"], &["minecraft:low_y"], MISSING],
                 vec![no_part()],
             ),
             (
+                r#"{"multipart":[{"when":{"axis":"z"},"apply":{"model":"high_z"}}]}"#,
+                [&[], &[], &["minecraft:high_z"]],
+                Vec::new(),
+            ),
+            (
+                r#"{"multipart":[{"when":{"facing":"up"},"apply":{"model":"a"}}]}"#,
+                [&["minecraft:low_x"], &["minecraft:low_y"], MISSING],
+                vec![
+                    broken(BlockStateFileError::UnknownProperty {
+                        name: "facing".to_owned(),
+                    }),
+                    no_part(),
+                ],
+            ),
+            (
+                r#"{"multipart":[{"apply":{"model":"a"}},{"when":{"axis":"w"},"apply":{"model":"b"}}]}"#,
+                [&["minecraft:low_x"], &["minecraft:low_y"], MISSING],
+                vec![
+                    broken(BlockStateFileError::UnknownValue {
+                        name: "axis".to_owned(),
+                        value: "w".to_owned(),
+                    }),
+                    no_part(),
+                ],
+            ),
+            (
                 r#"{"variants":{"facing=up":{"model":"a"},"axis=y":{"model":"high_y"}}}"#,
-                ["minecraft:low_x", "minecraft:high_y"],
+                [&["minecraft:low_x"], &["minecraft:high_y"], MISSING],
                 vec![
                     broken(BlockStateFileError::VariantKey {
                         key: "facing=up".to_owned(),
@@ -318,7 +346,7 @@ mod tests {
             ),
             (
                 "{}",
-                ["minecraft:low_x", "minecraft:low_y"],
+                [&["minecraft:low_x"], &["minecraft:low_y"], MISSING],
                 vec![broken(BlockStateFileError::NoParts), no_part()],
             ),
         ];
@@ -339,12 +367,7 @@ mod tests {
                     .map(|variant| variant.model)
                     .collect::<Vec<_>>()
             };
-            assert_eq!(
-                [drawn(0), drawn(1)],
-                expected.map(|model| [model]),
-                "{upper}"
-            );
-            assert_eq!(drawn(2), ["minecraft:builtin/missing"], "{upper}");
+            assert_eq!([drawn(0), drawn(1), drawn(2)], expected, "{upper}");
             assert_eq!(models.finish(), errors, "{upper}");
         }
     }
