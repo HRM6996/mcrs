@@ -153,6 +153,7 @@ impl<'a> BlockModels<'a> {
                     Err(error) => {
                         self.errors.push(ContentError {
                             path: block.to_owned(),
+                            pack: None,
                             kind: ContentErrorKind::Location(error),
                         });
                         return Vec::new();
@@ -163,19 +164,22 @@ impl<'a> BlockModels<'a> {
                 if stack.is_empty() {
                     self.errors.push(ContentError {
                         path,
+                        pack: None,
                         kind: ContentErrorKind::NoBlockState,
                     });
                     return Vec::new();
                 }
                 let mut files = Vec::with_capacity(stack.len());
                 for file in stack.iter().rev() {
+                    let pack_id = pack.pack_id(file);
                     match BlockStateFile::parse(&file.bytes, properties) {
                         Ok(file) => {
-                            self.errors.extend(file.content_errors(&path));
+                            self.errors.extend(file.content_errors(&path, pack_id));
                             files.push(file);
                         }
                         Err(error) => self.errors.push(ContentError {
                             path: path.clone(),
+                            pack: Some(pack_id.to_owned()),
                             kind: ContentErrorKind::BlockState(error),
                         }),
                     }
@@ -202,6 +206,7 @@ impl<'a> BlockModels<'a> {
             Selection::Missing => {
                 self.errors.push(ContentError {
                     path: block.to_owned(),
+                    pack: None,
                     kind: ContentErrorKind::NoPart {
                         state: state.to_vec(),
                     },
@@ -281,10 +286,12 @@ mod tests {
         };
         let no_part = || ContentError {
             path: "minecraft:log".to_owned(),
+            pack: None,
             kind: ContentErrorKind::NoPart { state: vec![2] },
         };
         let broken = |error| ContentError {
             path: LOG.to_owned(),
+            pack: Some("above".to_owned()),
             kind: ContentErrorKind::BlockState(error),
         };
         let cases = [

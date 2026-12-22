@@ -9,6 +9,7 @@ use mcrs_minecraft_resource::InvalidResourceLocation;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContentError {
     pub path: String,
+    pub pack: Option<String>,
     pub kind: ContentErrorKind,
 }
 
@@ -28,11 +29,13 @@ pub enum ContentErrorKind {
 impl fmt::Display for ContentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            ContentErrorKind::ModelCycle { parent } => {
-                write!(f, "model {}: its chain has a cycle at {parent}", self.path)
-            }
-            kind => write!(f, "{}: {kind}", self.path),
+            ContentErrorKind::ModelCycle { .. } => write!(f, "model {}", self.path)?,
+            _ => f.write_str(&self.path)?,
         }
+        if let Some(pack) = &self.pack {
+            write!(f, " in pack {pack}")?;
+        }
+        write!(f, ": {}", self.kind)
     }
 }
 

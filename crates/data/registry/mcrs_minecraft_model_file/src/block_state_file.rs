@@ -144,9 +144,14 @@ impl BlockStateFile {
         Ok(file)
     }
 
-    pub fn content_errors<'a>(&'a self, path: &'a str) -> impl Iterator<Item = ContentError> + 'a {
+    pub fn content_errors<'a>(
+        &'a self,
+        path: &'a str,
+        pack: &'a str,
+    ) -> impl Iterator<Item = ContentError> + 'a {
         self.errors.iter().map(move |error| ContentError {
             path: path.to_owned(),
+            pack: Some(pack.to_owned()),
             kind: ContentErrorKind::BlockState(error.clone()),
         })
     }
@@ -465,7 +470,7 @@ mod tests {
             &fence(),
         )
         .unwrap();
-        assert_eq!(file.content_errors("").count(), 1);
+        assert_eq!(file.content_errors("", "").count(), 1);
         assert_eq!(models(&file.select(&[0, 0])), ["minecraft:b"]);
 
         let broken = BlockStateFile::parse(
