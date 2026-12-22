@@ -23,7 +23,6 @@ use mcrs_minecraft_engine_block_update::{
 };
 use mcrs_minecraft_engine_column_lifecycle::SectionSimulation;
 use mcrs_minecraft_engine_dimension::{Dimension, GameRules};
-use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_section::{
     BlockEntities, RandomListing, RandomTickIndex, SectionIndex, WorldView, WorldViewMut,
 };
@@ -689,7 +688,6 @@ fn rebuild_block_drops<B, D>(
 
 fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
     mut harvests: MessageReader<BlockBroken>,
-    mut stacks: Option<Stacks>,
     world: WorldView,
     dims: Query<Entity, With<Dimension>>,
     rules: Option<Res<BlockDropRules<D>>>,
@@ -746,9 +744,7 @@ fn drop_broken_blocks<D: BlockDrops + Send + Sync + 'static>(
         let broken = DroppingBlock {
             at: harvest.at,
             state: harvest.state,
-            tool: harvest
-                .tool
-                .and_then(|stack| stacks.as_mut()?.to_value(stack)),
+            tool: harvest.tool.clone(),
             breaker: Some(harvest.breaker),
             tick,
             world_seed,

@@ -86,6 +86,12 @@ impl Plugin for BlockBreakingPlugin {
                     .after(SendSelectedSlot)
                     .after(EyeInWaterSystems)
                     .before(LocalPlayerTick),
+            )
+            .add_systems(
+                RunFixedMainLoop,
+                stop_on_screen
+                    .in_set(RunFixedMainLoopSystems::AfterFixedMainLoop)
+                    .run_if(breaks_behind_screen),
             );
     }
 }
@@ -441,6 +447,17 @@ fn stop_on_teleport(
 
 fn stop_on_respawn(
     _event: On<LocalPlayerSpawned>,
+    mut attack: ResMut<Attack>,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
+) {
+    stop_now(&mut attack, connection);
+}
+
+fn breaks_behind_screen(attack: Res<Attack>, input: Res<AttackInput>) -> bool {
+    input.screen_open && attack.current.is_some()
+}
+
+fn stop_on_screen(
     mut attack: ResMut<Attack>,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {

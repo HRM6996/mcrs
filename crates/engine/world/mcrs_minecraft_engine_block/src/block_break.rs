@@ -37,6 +37,7 @@ use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundBlockDestruction, ClientboundBlockUpdate, ClientboundLevelEvent,
@@ -311,6 +312,7 @@ pub(crate) fn harvest(
     hit: &Hit,
     replaced: &[Replaced],
     digger: &Digger<'_, '_, '_>,
+    tool: Option<ItemStack>,
     player: Entity,
 ) -> Option<BlockBroken> {
     let left = replaced.iter().find(|part| part.pos == hit.pos)?.new;
@@ -324,7 +326,7 @@ pub(crate) fn harvest(
         left,
         other,
         harvests: digger.harvests(hit.state),
-        tool: digger.main_hand,
+        tool,
         breaker: player,
     })
 }
@@ -506,7 +508,13 @@ pub(crate) fn break_requested_block(
         &mut blocks,
     );
     if mode.0 == GameMode::Survival {
-        broken_blocks.write_batch(harvest(&hit, &replaced, &digger, request.entity));
+        broken_blocks.write_batch(harvest(
+            &hit,
+            &replaced,
+            &digger,
+            digger.tool(),
+            request.entity,
+        ));
     }
 }
 

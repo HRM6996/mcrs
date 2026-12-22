@@ -13,6 +13,7 @@ use mcrs_minecraft_item_equipment::{
     MiningStats, Tool, refuses_creative_break, refuses_survival_break,
 };
 use mcrs_minecraft_item_shape::Holds;
+use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_volume::BlockVolume;
@@ -64,6 +65,10 @@ impl Digger<'_, '_, '_> {
         } else {
             refuses_survival_break(view.kind())
         }
+    }
+
+    pub(crate) fn tool(&self) -> Option<ItemStack> {
+        self.stacks?.to_value(self.main_hand?)
     }
 
     fn held(&self) -> Option<StackWithTable<'_, ItemTable>> {

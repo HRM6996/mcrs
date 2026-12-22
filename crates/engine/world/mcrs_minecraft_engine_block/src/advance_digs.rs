@@ -5,7 +5,8 @@ use crate::break_session::{BreakSession, Crack};
 use crate::digger::{Digger, main_hand_entity};
 use crate::diggers::Diggers;
 use crate::pending_writes::BlockWrites;
-use bevy_ecs::message::MessageWriter;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::message::{Message, MessageReader, MessageWriter};
 use bevy_ecs::system::{Query, Res, ResMut};
 use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
 use mcrs_minecraft_engine_block_update::BlockBroken;
@@ -92,7 +93,7 @@ pub(crate) fn advance_digs(
     mut packets: MessageWriter<OutboundPlayerPacket>,
     mut changes: MessageWriter<ColumnChange>,
     mut blocks: BlockWrites,
-    mut broken_blocks: MessageWriter<BlockBroken>,
+    mut harvests: MessageWriter<DelayedHarvest>,
     time: Res<GameTime>,
 ) {
     let Some(definitions) = definitions else {
@@ -178,10 +179,36 @@ pub(crate) fn advance_digs(
                         &mut changes,
                         &mut blocks,
                     );
-                    broken_blocks.write_batch(harvest(&hit, &replaced, &digger, player));
+                    harvests.write_batch(harvest(&hit, &replaced, &digger, None, player).map(
+                        |broken| DelayedHarvest {
+                            broken,
+                            tool: digger.main_hand,
+                        },
+                    ));
                 }
             }
         }
         !digging.is_idle()
     });
+}
+
+#[derive(Message, Debug)]
+pub(crate) struct DelayedHarvest {
+    broken: BlockBroken,
+    tool: Option<Entity>,
+}
+
+pub(crate) fn harvest_delayed_breaks(
+    mut harvests: MessageReader<DelayedHarvest>,
+    stacks: Option<Stacks>,
+    mut broken_blocks: MessageWriter<BlockBroken>,
+) {
+    for harvest in harvests.read() {
+        broken_blocks.write(BlockBroken {
+            tool: harvest
+                .tool
+                .and_then(|stack| stacks.as_ref()?.to_value(stack)),
+            ..harvest.broken.clone()
+        });
+    }
 }
