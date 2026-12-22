@@ -12,6 +12,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+mcrs_minecraft_codec.workspace = true
 mcrs_minecraft_wire.workspace = true
 mcrs_minecraft_datapack.workspace = true
 mcrs_minecraft_item.workspace = true
@@ -31,4 +32,5 @@ default = []
 bevy = ["dep:bevy_ecs"]
 
 [dev-dependencies]
+mcrs_minecraft_core.workspace = true
 mcrs_minecraft_resource_set = { workspace = true, features = ["test-support"] }

@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column::{Columns, SignEntity};
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore, SignBlock, sign_block};
+use mcrs_minecraft_font::{ClientLanguage, Font};
 use mcrs_minecraft_render::world_text::{TextVertex, WorldText};
 use mcrs_minecraft_volume::LightVolume;
 use mcrs_voxel::{BlockPos, ColumnPos, LocalPos, SectionPos};
@@ -24,6 +25,7 @@ impl Plugin for SignTextPlugin {
             Update,
             sync_signs
                 .run_if(resource_exists::<TextAssets>)
+                .run_if(resource_exists::<ClientLanguage>)
                 .run_if(resource_exists::<Blocks>)
                 .after(mcrs_minecraft_client_column_cache::ClientTerrainSet::Settle),
         );
@@ -71,9 +73,11 @@ fn build_sign(
     block: SignBlock,
     light: u8,
     camera: Option<DVec3>,
-    assets: &mut TextAssets,
+    text: (&Font, &ClientLanguage),
+    page: &mut GlyphPage,
 ) -> Built {
     const FILTERING: bool = false;
+    let (font, language) = text;
     let in_range = sign_text_layout::outline_range(camera, sign.pos, Sight::Naked);
     let packed = packed_light(light >> 4, light & 15);
     let cell = [sign.pos.x, sign.pos.y, sign.pos.z];
@@ -90,19 +94,13 @@ fn build_sign(
             Glow::Plain
         };
         let paint: Paint = sign_text_layout::paint(&text.color, glow, in_range, packed);
-        let lines = sign_text_layout::lines(
-            text,
-            FILTERING,
-            block.family,
-            paint.color,
-            &assets.font,
-            &assets.language,
-        );
+        let lines =
+            sign_text_layout::lines(text, FILTERING, block.family, paint.color, font, language);
         let matrix = sign_text_layout::text_matrix(block.family, block.mount, block.angle, side);
         let mut quads = Vec::new();
-        sign_text_layout::quads(&assets.font, &lines, &matrix, &paint, &mut quads);
+        sign_text_layout::quads(font, &lines, &matrix, &paint, &mut quads);
         for quad in &quads {
-            push_quad(quad, cell, &mut assets.page, &mut vertices);
+            push_quad(quad, cell, page, &mut vertices);
         }
     }
     Built {
@@ -118,7 +116,8 @@ fn build_column(
     blocks: &Blocks,
     at: ColumnPos,
     camera: Option<DVec3>,
-    assets: &mut TextAssets,
+    text: (&Font, &ClientLanguage),
+    page: &mut GlyphPage,
 ) -> Vec<Built> {
     let Some(column) = store.get(at) else {
         return Vec::new();
@@ -130,7 +129,7 @@ fn build_column(
             let state = *section.blocks.get(LocalPos::from(sign.pos).index())?;
             let block = sign_block(blocks, state)?;
             let light = store.light(sign.pos).unwrap_or(0);
-            Some(build_sign(sign, block, light, camera, assets))
+            Some(build_sign(sign, block, light, camera, text, page))
         })
         .collect()
 }
@@ -151,6 +150,7 @@ fn holds_signs(store: &ColumnStore, scene: &SignScene, pos: ColumnPos) -> bool {
 )]
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(31))]
 fn sync_signs(
+    (font, language): (Res<Font>, Res<ClientLanguage>),
     store: Res<ColumnStore>,
     blocks: Res<Blocks>,
     mut assets: ResMut<TextAssets>,
@@ -198,7 +198,14 @@ fn sync_signs(
         return;
     }
     for pos in stale.drain(..) {
-        let built = build_column(&store, &blocks, pos, camera, &mut assets);
+        let built = build_column(
+            &store,
+            &blocks,
+            pos,
+            camera,
+            (&font, &language),
+            &mut assets.page,
+        );
         if built.is_empty() {
             scene.columns.remove(&pos);
         } else {
@@ -206,7 +213,7 @@ fn sync_signs(
         }
     }
     let assets = &mut *assets;
-    assets.flush(&mut images);
+    assets.flush(&font, &mut images);
     text.revision += 1;
     text.vertices.clear();
     text.vertices.extend(

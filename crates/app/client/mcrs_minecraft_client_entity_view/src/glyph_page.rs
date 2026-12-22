@@ -8,11 +8,9 @@ use bevy::math::{Rect, UVec2, Vec2};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use mcrs_minecraft_font::{
-    CELL, COLUMNS, ClientLanguage, Font, FontOptions, ImageSource, MISSING_GLYPH_SIZE, ROWS, SLOTS,
-    cell_origin, missing_glyph_pixels,
+    CELL, COLUMNS, Font, ImageSource, MISSING_GLYPH_SIZE, ROWS, SLOTS, cell_origin,
+    missing_glyph_pixels,
 };
-use mcrs_minecraft_gui_atlas::inflate_zip;
-use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 
 pub struct TextAssetsPlugin;
 
@@ -20,8 +18,8 @@ impl Plugin for TextAssetsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            load_assets
-                .run_if(resource_exists::<ActiveResourceSet>)
+            build_assets
+                .run_if(resource_exists::<Font>)
                 .run_if(not(resource_exists::<TextAssets>)),
         );
     }
@@ -35,8 +33,6 @@ pub(crate) fn ensure_loaded(app: &mut App) {
 
 #[derive(Resource)]
 pub(crate) struct TextAssets {
-    pub(crate) font: Font,
-    pub(crate) language: ClientLanguage,
     pub(crate) page: GlyphPage,
     pub(crate) image: Handle<Image>,
 }
@@ -172,58 +168,24 @@ fn blit(target: &mut [u8], stride: u32, at: UVec2, source: &[u8], width: NonZero
     }
 }
 
-fn load_assets(
-    mut commands: Commands,
-    pack: Res<ActiveResourceSet>,
-    mut images: ResMut<Assets<Image>>,
-    mut failed: Local<bool>,
-) {
-    if *failed {
-        return;
-    }
-    let loaded = (|| {
-        let loaded =
-            Font::load(pack.files(), FontOptions::default(), inflate_zip).map_err(|failure| {
-                for notice in &failure.notices {
-                    warn!("{notice}");
-                }
-                failure.error.to_string()
-            })?;
-        for notice in &loaded.notices {
-            warn!("{notice}");
-        }
-        let font = loaded.font;
-        let (page, pixels, height) = GlyphPage::new(&font);
-        let mut image = Image::new(
-            Extent3d {
-                width: page.width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            pixels,
-            TextureFormat::Rgba8Unorm,
-            RenderAssetUsages::default(),
-        );
-        image.sampler = ImageSampler::nearest();
-        let translations = ClientLanguage::load(pack.files()).map_err(|error| error.to_string())?;
-        for error in &translations.skipped {
-            warn!("{error}");
-        }
-        Ok::<_, String>(TextAssets {
-            font,
-            language: translations.language,
-            page,
-            image: images.add(image),
-        })
-    })();
-    match loaded {
-        Ok(assets) => commands.insert_resource(assets),
-        Err(reason) => {
-            *failed = true;
-            error!("the world text cannot load its font: {reason}");
-        }
-    }
+fn build_assets(font: Res<Font>, mut images: ResMut<Assets<Image>>, mut commands: Commands) {
+    let (page, pixels, height) = GlyphPage::new(&font);
+    let mut image = Image::new(
+        Extent3d {
+            width: page.width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    commands.insert_resource(TextAssets {
+        page,
+        image: images.add(image),
+    });
 }
 
 pub(crate) fn linear(argb: u32) -> [f32; 3] {
@@ -250,12 +212,12 @@ impl GlyphPage {
 }
 
 impl TextAssets {
-    pub(crate) fn flush(&mut self, images: &mut Assets<Image>) {
+    pub(crate) fn flush(&mut self, font: &Font, images: &mut Assets<Image>) {
         if self.page.has_pending()
             && let Some(mut image) = images.get_mut(&self.image)
             && let Some(pixels) = image.data.as_mut()
         {
-            self.page.write_pending(&self.font, pixels);
+            self.page.write_pending(font, pixels);
         }
     }
 }
