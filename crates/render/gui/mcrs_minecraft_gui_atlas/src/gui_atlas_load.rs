@@ -21,6 +21,7 @@ pub struct GuiImageHandles {
 }
 
 pub(crate) const ATLAS_WIDTH: u32 = 512;
+const IMAGE_LIMIT: u32 = 2048;
 const GLINT: &str = "misc/enchanted_glint_item";
 const SWITCHER: &str = "container/gamemode_switcher";
 pub(crate) const SWITCHER_WIDTH: u32 = 125;
@@ -154,20 +155,20 @@ pub fn build_gui_atlas(pack: &PackFiles, font: &Font, requests: &StitchRequests)
         lacking: Vec::new(),
     };
     for id in GuiTextureId::ALL {
-        let image = loading.read(id.name(), &format!("minecraft/{}", id.name()));
+        let image = loading.read(id.name(), &format!("minecraft/{}", id.name()), IMAGE_LIMIT);
         loading.keep(id.name(), image);
     }
-    let sprite_scalings = GuiSpriteId::ALL.map(|id| (id, loading.sprite(id.name(), u32::MAX)));
+    let sprite_scalings = GuiSpriteId::ALL.map(|id| (id, loading.sprite(id.name(), IMAGE_LIMIT)));
     let mut glint = None;
     for name in GUI_TEXTURES {
         match name {
-            GLINT => glint = loading.read(name, &texture_path(name)),
+            GLINT => glint = loading.read(name, &texture_path(name), IMAGE_LIMIT),
             SWITCHER => {
                 let extent = UVec2::new(SWITCHER_WIDTH, SWITCHER_HEIGHT);
                 loading.background(name, &texture_path(name), extent);
             }
             _ => {
-                loading.sprite(name, u32::MAX);
+                loading.sprite(name, IMAGE_LIMIT);
             }
         }
     }
@@ -324,8 +325,8 @@ struct Loading<'a> {
 }
 
 impl Loading<'_> {
-    fn read(&self, name: &str, path: &str) -> Option<RgbaImage> {
-        let image = self.pack.image(path);
+    fn read(&self, name: &str, path: &str, limit: u32) -> Option<RgbaImage> {
+        let image = self.pack.image_within(path, limit);
         image
             .inspect_err(|error| error!("GUI image minecraft:{name}: {error}"))
             .ok()
@@ -348,23 +349,14 @@ impl Loading<'_> {
                 );
             })
             .ok();
-        let image = scaling
-            .and_then(|_| self.read(name, &path))
-            .filter(|image| {
-                let fits = image.width.max(image.height) <= limit;
-                if !fits {
-                    let (width, height) = (image.width, image.height);
-                    error!("GUI image minecraft:{name}: {width}x{height} exceeds the sprite limit of {limit}x{limit}");
-                }
-                fits
-            });
+        let image = scaling.and_then(|_| self.read(name, &path, limit));
         let scaling = scaling.filter(|_| image.is_some());
         self.keep(name, image);
         scaling
     }
 
     fn background(&mut self, name: &'static str, path: &str, extent: UVec2) {
-        let image = self.read(name, path).map_or_else(
+        let image = self.read(name, path, IMAGE_LIMIT).map_or_else(
             || RgbaImage::missing().resized(extent.x, extent.y),
             |image| {
                 let extent = extent.min(UVec2::new(image.width, image.height));

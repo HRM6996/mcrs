@@ -274,7 +274,13 @@ fn textures(resources: &ResourceSet, identifiers: BTreeSet<String>) -> Vec<Textu
                     warn!("{path} is an entity texture of zero width");
                 }
             }
-            Err(error) => warn!("cannot decode {path}: {error}"),
+            Err(error) => {
+                let pack = resources
+                    .files()
+                    .data_pack(&path)
+                    .map_or("", |pack| pack.id);
+                warn!("cannot decode {path} of the pack {pack}: {error}");
+            }
         }
     }
     textures
