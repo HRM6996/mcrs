@@ -154,23 +154,21 @@ fn structure(
     value: ResourceOrTag<'_>,
     origin: IVec3,
 ) -> Result<(Text, i32), CommandFailure> {
-    let invalid = || not_found("commands.locate.structure.invalid", value);
+    let not_found = || not_found("commands.locate.structure.not_found", value);
     let index = seed_map.map(SeedMap::index);
     let id_of = |name: &ResourceLocationBuf| index?.structure_named(name);
     let lookup = context.lookup().registry_lookup();
     let structures: Vec<StructureId> = lookup
         .ids(STRUCTURE.location(), value)
-        .ok_or_else(invalid)?
+        .ok_or_else(not_found)?
         .as_slice()
         .iter()
         .filter_map(|&id| id_of(lookup.name(STRUCTURE.location(), id)?))
         .collect();
     let Some(index) = index else {
-        return Err(not_found("commands.locate.structure.not_found", value));
+        return Err(not_found());
     };
-    let (at, structure) = index
-        .locate(origin, &structures)
-        .ok_or_else(|| not_found("commands.locate.structure.not_found", value))?;
+    let (at, structure) = index.locate(origin, &structures).ok_or_else(not_found)?;
     let entry = index
         .structure(structure)
         .map_or_else(String::new, |structure| structure.id.to_string());
