@@ -16,7 +16,7 @@ pub enum FontNotice {
         pack: String,
         error: FontError,
     },
-    UnknownProvider {
+    UnsupportedProvider {
         file: String,
         pack: String,
     },
@@ -31,9 +31,9 @@ impl fmt::Display for FontNotice {
             Self::UnreadableProvider { file, pack, error } => {
                 write!(formatter, "{file} of the pack {pack} is ignored: {error}")
             }
-            Self::UnknownProvider { file, pack } => write!(
+            Self::UnsupportedProvider { file, pack } => write!(
                 formatter,
-                "{file} of the pack {pack}: a provider of a kind this client does not read is skipped"
+                "{file} of the pack {pack}: a ttf provider is not supported and draws no glyph"
             ),
         }
     }

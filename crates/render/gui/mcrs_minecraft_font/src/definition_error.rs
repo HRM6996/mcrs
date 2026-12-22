@@ -23,6 +23,9 @@ pub enum DefinitionError {
         from: char,
         to: char,
     },
+    ShiftOutOfRange {
+        file: String,
+    },
 }
 
 impl fmt::Display for DefinitionError {
@@ -45,6 +48,9 @@ impl fmt::Display for DefinitionError {
                 formatter,
                 "{hex_file}: an override from {from:?} is not below {to:?}"
             ),
+            Self::ShiftOutOfRange { file } => {
+                write!(formatter, "{file}: a shift is outside -512 to 512")
+            }
         }
     }
 }

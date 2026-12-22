@@ -78,7 +78,8 @@ impl Definition {
                 Provider::Bitmap(spec) => spec.check(),
                 Provider::Unihex(spec) => spec.check(),
                 Provider::Reference(spec) => check_id(&spec.id),
-                Provider::Space(_) | Provider::Other => Ok(()),
+                Provider::Ttf(spec) => spec.check(),
+                Provider::Space(_) => Ok(()),
             })
     }
 }
@@ -90,8 +91,52 @@ enum Provider {
     Space(SpaceSpec),
     Unihex(UnihexSpec),
     Reference(ReferenceSpec),
-    #[serde(other)]
-    Other,
+    Ttf(TtfSpec),
+}
+
+const MAX_SHIFT: f32 = 512.0;
+
+#[derive(Deserialize)]
+struct TtfSpec {
+    #[serde(default, rename = "filter")]
+    _filter: Filter,
+    file: String,
+    #[serde(default, rename = "size")]
+    _size: f32,
+    #[serde(default, rename = "oversample")]
+    _oversample: f32,
+    #[serde(default)]
+    shift: [f32; 2],
+    #[serde(default, rename = "skip", deserialize_with = "string_or_strings")]
+    _skip: (),
+}
+
+impl TtfSpec {
+    fn check(&self) -> Result<(), DefinitionError> {
+        check_id(&self.file)?;
+        if self.shift.iter().all(|shift| shift.abs() <= MAX_SHIFT) {
+            Ok(())
+        } else {
+            Err(DefinitionError::ShiftOutOfRange {
+                file: self.file.clone(),
+            })
+        }
+    }
+}
+
+fn string_or_strings<'de, D: Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Strings {
+        One(String),
+        Many(Vec<String>),
+    }
+
+    match Strings::deserialize(deserializer)? {
+        Strings::One(text) => drop(text),
+        Strings::Many(list) => drop(list),
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -249,7 +294,7 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
         let mut sources = Vec::new();
         for provider in providers {
             match provider {
-                Provider::Other => self.notices.push(FontNotice::UnknownProvider {
+                Provider::Ttf(_) => self.notices.push(FontNotice::UnsupportedProvider {
                     file: file.to_owned(),
                     pack: pack.to_owned(),
                 }),
@@ -480,16 +525,16 @@ mod tests {
     }
 
     #[test]
-    fn a_provider_of_an_unknown_kind_is_skipped() {
+    fn a_ttf_provider_is_skipped_and_the_other_providers_stay() {
         let pack = pack(
-            r#"{"providers":[{"type":"ttf","file":"x.ttf"},{"type":"space","advances":{"a":3}}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"x.ttf","size":8,"oversample":4,"shift":[-512,512],"skip":["a","b"]},{"type":"space","advances":{"a":3}}]}"#,
         );
         let (sources, notices) = load(&pack);
         assert_eq!(sources.len(), 1);
         assert!(matches!(sources[0].kind, Kind::Space(_)));
         assert_eq!(
             notices,
-            [FontNotice::UnknownProvider {
+            [FontNotice::UnsupportedProvider {
                 file: DEFAULT.to_owned(),
                 pack: VANILLA_PACK.to_owned(),
             }]
@@ -501,6 +546,15 @@ mod tests {
         for definition in [
             r#"{"providers":[{"type":"space","advances":{"a":3}},{"type":"space","advances":"no"}]}"#,
             "not json",
+            r#"{"providers":[{"type":"space","advances":{"a":3}},{"type":"minecraft:space","advances":{}}]}"#,
+            r#"{"providers":[{"type":"space","advances":{"a":3}},{"advances":{}}]}"#,
+            r#"{"providers":[{"type":"space","advances":{"a":3}},{"type":"ttf"}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"Minecraft:a.ttf"}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"a.ttf","shift":[1]}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"a.ttf","shift":[1,2,3]}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"a.ttf","shift":[513,0]}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"a.ttf","size":"11"}]}"#,
+            r#"{"providers":[{"type":"ttf","file":"a.ttf","skip":1}]}"#,
             r#"{"providers":[{"type":"space","advances":{"ab":3}}]}"#,
             r#"{"providers":[{"type":"bitmap","file":"Minecraft:font/a.png","ascent":7,"chars":["a"]}]}"#,
             r#"{"providers":[{"type":"bitmap","file":"minecraft:font/ascii.png","height":8,"ascent":9,"chars":["a"]}]}"#,
