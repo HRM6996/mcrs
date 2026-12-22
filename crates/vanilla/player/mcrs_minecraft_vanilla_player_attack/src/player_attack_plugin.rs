@@ -8,7 +8,7 @@ use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity_motion_state::BodyRequest;
 use mcrs_minecraft_engine_player::PlayerSignal;
 use mcrs_minecraft_engine_player_swing::SwingPlayer;
-use mcrs_minecraft_engine_tick::TickSet;
+use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 
 use crate::attack_counter::{reset_on_punch, reset_on_swing, start_counting};
 use crate::attack_knockback::{AttackKnockbacks, has_attack_knockbacks};
@@ -28,6 +28,7 @@ impl Plugin for PlayerAttackPlugin {
             tracing::error!("a player does not require its last held item: {error}");
         }
         app.init_resource::<PendingHits>()
+            .init_resource::<BirthClock>()
             .init_resource::<AttackKnockbacks>()
             .add_message::<OutboundPlayerPacket>()
             .add_message::<Damaged>()

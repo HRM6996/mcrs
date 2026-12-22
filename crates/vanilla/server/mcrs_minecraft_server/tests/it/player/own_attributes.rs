@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut};
+use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_math::DVec3;
@@ -18,7 +18,7 @@ use mcrs_minecraft_engine_shared::{
     DefaultGameMode, InboundPlayerDespawn, PersistedRegistry, PersistedSnapshot,
 };
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::game::ClientboundBundleDelimiter;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -164,11 +164,7 @@ fn two_instances_changed_in_one_tick_go_out_in_one_packet_in_id_order() {
     let player = server.player(anchor);
     server.ticks(anchor, 2);
 
-    server
-        .world()
-        .get_mut::<PlayerGameMode>(player)
-        .unwrap()
-        .set_if_neq(PlayerGameMode(GameMode::Creative));
+    server.set_game_mode(player, GameMode::Creative);
     let updates = own_updates(&server.ticks(anchor, 2));
 
     assert_eq!(

@@ -391,6 +391,10 @@ impl PlayServer {
         let player = self.player(anchor);
         self.world().get::<PlayerGameMode>(player).unwrap().0
     }
+
+    pub fn set_game_mode(&mut self, player: Entity, mode: GameMode) {
+        self.world().get_mut::<PlayerGameMode>(player).unwrap().0 = mode;
+    }
 }
 
 pub fn tick(app: &mut App) -> Vec<OutboundPlayerPacket> {
@@ -574,6 +578,16 @@ pub fn own_body<P: Packet>(packet: &PacketPayload) -> Option<&[u8]> {
 
 pub fn own_bodies<P: Packet>(packets: &[PacketPayload]) -> impl Iterator<Item = &[u8]> {
     packets.iter().filter_map(own_body::<P>)
+}
+
+pub fn health_updates(packets: &[PacketPayload]) -> Vec<f32> {
+    packets
+        .iter()
+        .filter_map(|packet| match packet {
+            PacketPayload::SetHealth(health) => Some(health.health),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn sent_to(session: PlayerSession, packets: Vec<OutboundPlayerPacket>) -> Vec<PacketPayload> {

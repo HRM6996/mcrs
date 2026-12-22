@@ -15,7 +15,9 @@ use mcrs_minecraft_chat_message::MAX_INPUT;
 use mcrs_minecraft_chat_message::Outgoing;
 use mcrs_minecraft_chat_message::Signing;
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_player::{FoodLevel, LocalMotion, MovementInput, PlayerLoad, eye_height};
+use mcrs_minecraft_client_player::{
+    FoodLevel, LocalMotion, MovementInput, PlayerLoad, local_dimensions,
+};
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 use mcrs_minecraft_client_world::SendChat;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
@@ -255,7 +257,7 @@ impl ControlledClient<'_, '_> {
 
     pub(crate) fn look_at(&mut self, point: DVec3) -> Result<(), Missing> {
         let player = self.player.single().map_err(|_| Missing::Player)?;
-        let eye = player.transform.translation + DVec3::Y * f64::from(eye_height(player.motion));
+        let eye = local_dimensions(player.motion).eye(player.transform.translation);
         let to = point - eye;
         let yaw = (-to.x).atan2(to.z).to_degrees() as f32;
         let pitch = (-to.y).atan2(to.x.hypot(to.z)).to_degrees() as f32;

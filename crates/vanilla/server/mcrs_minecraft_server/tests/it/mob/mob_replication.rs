@@ -47,7 +47,7 @@ use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, Arrival, PlayServer, sent_to};
+use crate::host_app::{self, Arrival, PlayServer, health_updates, sent_to};
 use crate::packet_viewer::PacketViewer;
 use crate::support::chats;
 
@@ -803,15 +803,6 @@ fn damage_sends_the_new_health_to_its_owner_once() {
     load_stone_column(&mut server);
     let (operator, mut joined) = server.join(OPERATOR, "op");
     joined.extend(server.ticks(operator, 2));
-    let healths = |packets: &[PacketPayload]| -> Vec<f32> {
-        packets
-            .iter()
-            .filter_map(|payload| match payload {
-                PacketPayload::SetHealth(packet) => Some(packet.health),
-                _ => None,
-            })
-            .collect()
-    };
     let login = joined
         .iter()
         .position(|payload| matches!(payload, PacketPayload::PlayerLogin(_)))
@@ -821,7 +812,7 @@ fn damage_sends_the_new_health_to_its_owner_once() {
         .position(|payload| matches!(payload, PacketPayload::SetHealth(_)))
         .expect("the join sends the health");
     assert!(login < first_health, "the health follows the login");
-    assert_eq!(healths(&joined), vec![20.0]);
+    assert_eq!(health_updates(&joined), vec![20.0]);
     let _ = server.send(
         operator,
         &ServerboundChatCommand {
@@ -837,8 +828,11 @@ fn damage_sends_the_new_health_to_its_owner_once() {
         },
     );
     packets.extend(server.ticks(operator, 1));
-    assert_eq!(healths(&packets), vec![16.0]);
-    assert_eq!(healths(&server.ticks(operator, 1)), Vec::<f32>::new());
+    assert_eq!(health_updates(&packets), vec![16.0]);
+    assert_eq!(
+        health_updates(&server.ticks(operator, 1)),
+        Vec::<f32>::new()
+    );
 }
 
 #[derive(Component)]

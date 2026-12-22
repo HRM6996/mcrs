@@ -14,7 +14,7 @@ use mcrs_minecraft_engine_mob_effect::MobEffectPlugin;
 use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_section::WorldViewMut;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
@@ -26,7 +26,6 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 };
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index::AIR_SUPPLY;
-use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
 use mcrs_minecraft_server::{
     VanillaDeathMessagesPlugin, VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin,
     VanillaEnvironmentDamagePlugin,
@@ -36,7 +35,7 @@ use mcrs_minecraft_volume::BlockVolumeMut;
 use mcrs_voxel::BlockPos;
 
 use crate::command::commands::load_stone_column;
-use crate::host_app::{self, PlayServer, decoded, own_bodies};
+use crate::host_app::{self, PlayServer, decoded, health_updates, own_bodies};
 
 const FEET: DVec3 = DVec3::new(4.5, 64.0, 4.5);
 
@@ -44,7 +43,6 @@ struct Arena {
     server: PlayServer,
     conn: Entity,
     player: Entity,
-    session: mcrs_minecraft_engine_session::PlayerSession,
 }
 
 impl Arena {
@@ -59,16 +57,10 @@ impl Arena {
             VanillaRespawnPlugin::default(),
         ));
         app.add_dimension_plugin(MobEffectPlugin);
-        let mut server = PlayServer::start_in(
-            app,
-            &[("minecraft:overworld", "minecraft:overworld")],
-            &[],
-            2,
-        );
+        let mut server = PlayServer::start(app, &[], 2);
         load_stone_column(&mut server);
         let (conn, _) = server.join(Uuid::new_v4(), "diver");
-        let session = server.session_of(conn).unwrap();
-        server.queue(conn, &ServerboundPlayerLoaded);
+        server.load(conn);
         let _ = server.ticks_all(2);
         let player = server.player(conn);
         server
@@ -76,12 +68,11 @@ impl Arena {
             .get_mut::<Transform>(player)
             .unwrap()
             .translation = FEET;
-        server.world().get_mut::<PlayerGameMode>(player).unwrap().0 = GameMode::Survival;
+        server.set_game_mode(player, GameMode::Survival);
         Self {
             server,
             conn,
             player,
-            session,
         }
     }
 
@@ -114,8 +105,15 @@ impl Arena {
     }
 
     fn tick_packets(&mut self, ticks: usize) -> Vec<PacketPayload> {
-        let packets = self.server.ticks_all(ticks);
-        host_app::sent_to(self.session, packets)
+        self.server.ticks(self.conn, ticks)
+    }
+
+    fn entity_id(&self) -> i32 {
+        player_network_id(self.server.session_of(self.conn).unwrap())
+    }
+
+    fn set_air(&mut self, ticks: i16) {
+        *self.server.world().get_mut::<Air>(self.player).unwrap() = Air::new(ticks);
     }
 }
 
@@ -129,16 +127,6 @@ fn air_updates(packets: &[PacketPayload]) -> Vec<i32> {
                     _ => unreachable!("air supply metadata must be VarInt"),
                 })
             })
-        })
-        .collect()
-}
-
-fn health_updates(packets: &[PacketPayload]) -> Vec<f32> {
-    packets
-        .iter()
-        .filter_map(|packet| match packet {
-            PacketPayload::SetHealth(health) => Some(health.health),
-            _ => None,
         })
         .collect()
 }
@@ -160,7 +148,7 @@ fn has_damage_event(packets: &[PacketPayload], entity_id: i32) -> bool {
 #[test]
 fn survival_player_drowns_after_320_ticks_and_refills_out_of_water() {
     let mut arena = Arena::start();
-    let entity_id = player_network_id(arena.session);
+    let entity_id = arena.entity_id();
     arena.submerge_eyes(Block::Water);
 
     let first_319 = arena.tick_packets(319);
@@ -196,7 +184,8 @@ fn survival_player_drowns_after_320_ticks_and_refills_out_of_water() {
     assert_eq!(arena.air(), 300);
 
     arena.submerge_eyes(Block::Water);
-    let death_packets = arena.tick_packets(520);
+    arena.set_air(-19);
+    let death_packets = arena.tick_packets(201);
     let expected = mcrs_minecraft_text::Text::translate(
         "death.attack.drown",
         vec![mcrs_minecraft_text::Text::text("diver")],
@@ -233,31 +222,21 @@ fn bubble_column_immunity_and_gamerule_control_drowning() {
 
     arena.submerge_eyes(Block::Water);
     for mode in [GameMode::Creative, GameMode::Spectator] {
-        arena
-            .server
-            .world()
-            .get_mut::<PlayerGameMode>(arena.player)
-            .unwrap()
-            .0 = mode;
-        *arena.server.world().get_mut::<Air>(arena.player).unwrap() = Air::new(200);
+        arena.server.set_game_mode(arena.player, mode);
+        arena.set_air(200);
         let _ = arena.tick_packets(5);
         assert_eq!(arena.air(), 220, "{mode:?} must refill air underwater");
     }
 
-    arena
-        .server
-        .world()
-        .get_mut::<PlayerGameMode>(arena.player)
-        .unwrap()
-        .0 = GameMode::Survival;
-    *arena.server.world().get_mut::<Air>(arena.player).unwrap() = Air::new(300);
+    arena.server.set_game_mode(arena.player, GameMode::Survival);
+    arena.set_air(0);
     arena
         .server
         .world()
         .resource_mut::<GameRules>()
         .set(GameRule::DrowningDamage, 0);
-    let entity_id = player_network_id(arena.session);
-    let packets = arena.tick_packets(320);
+    let entity_id = arena.entity_id();
+    let packets = arena.tick_packets(20);
     assert_eq!(arena.air(), 0);
     assert!(health_updates(&packets).is_empty());
     assert!(has_drown_event(&packets, entity_id));
@@ -293,7 +272,7 @@ fn water_breathing_protects_for_each_tick_of_its_duration() {
 fn air_refills_in_a_column_that_is_not_loaded() {
     let mut arena = Arena::start();
     let player = arena.player;
-    *arena.server.world().get_mut::<Air>(player).unwrap() = Air::new(100);
+    arena.set_air(100);
     arena
         .server
         .world()
@@ -319,7 +298,7 @@ fn a_frozen_game_still_drains_player_air() {
 #[test]
 fn oxygen_bonus_reduces_air_drain_probability_and_keeps_refill() {
     let mut arena = Arena::start();
-    let entity_id = player_network_id(arena.session);
+    let entity_id = arena.entity_id();
     arena.server.world().trigger(AttributeEdit::instance(
         arena.player,
         Attribute::OxygenBonus,

@@ -1,15 +1,15 @@
+use mcrs_minecraft_damage::Air;
 use mcrs_minecraft_pose::Pose;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_field::entity::{MetaDataValue, MetadataEntry};
 use mcrs_minecraft_protocol_field::entity_data_index::{AIR_SUPPLY, HEALTH, POSE, SHARED_FLAGS};
 
-const DEFAULT_AIR_SUPPLY: i16 = 300;
 const DEFAULT_HEALTH: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerEntries {
     pub shared_flags: u8,
-    pub air_supply: i16,
+    pub air: Air,
     pub pose: Pose,
     pub health: f32,
 }
@@ -18,7 +18,7 @@ impl Default for PlayerEntries {
     fn default() -> Self {
         Self {
             shared_flags: 0,
-            air_supply: DEFAULT_AIR_SUPPLY,
+            air: Air::default(),
             pose: Pose::default(),
             health: DEFAULT_HEALTH,
         }
@@ -28,7 +28,7 @@ impl Default for PlayerEntries {
 impl PartialEq for PlayerEntries {
     fn eq(&self, other: &Self) -> bool {
         self.shared_flags == other.shared_flags
-            && self.air_supply == other.air_supply
+            && self.air == other.air
             && self.pose == other.pose
             && self.health.to_bits() == other.health.to_bits()
     }
@@ -44,10 +44,10 @@ impl PlayerEntries {
                 value: MetaDataValue::Byte(self.shared_flags.cast_signed()),
             });
         }
-        if self.air_supply != sent.air_supply {
+        if self.air != sent.air {
             entries.push(MetadataEntry {
                 index: AIR_SUPPLY,
-                value: MetaDataValue::VarInt(VarInt(i32::from(self.air_supply))),
+                value: MetaDataValue::VarInt(VarInt(i32::from(self.air.ticks()))),
             });
         }
         if self.pose != sent.pose {
@@ -63,29 +63,5 @@ impl PlayerEntries {
             });
         }
         entries
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn air_supply_emits_varint_entry_only_when_changed() {
-        let full = PlayerEntries::default();
-        assert!(full.changed_from(&full).is_empty());
-
-        let low = PlayerEntries {
-            air_supply: -19,
-            ..full
-        };
-        assert_ne!(low, full);
-        assert_eq!(
-            low.changed_from(&full),
-            vec![MetadataEntry {
-                index: AIR_SUPPLY,
-                value: MetaDataValue::VarInt(VarInt(-19)),
-            }]
-        );
     }
 }

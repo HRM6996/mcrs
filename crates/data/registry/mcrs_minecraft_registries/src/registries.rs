@@ -173,19 +173,17 @@ impl Registries {
     }
 
     #[must_use]
-    pub fn is_tagged<'n, 'k, R: Registered>(
+    pub fn is_tagged<'k, R: Registered>(
         &self,
-        name: impl Into<ResourceLocation<'n>>,
+        id: impl Into<Id<R>>,
         tag: impl Into<TagKey<'k, R>>,
     ) -> bool {
-        let Some(table) = self.table(key_of::<R>()) else {
-            return false;
-        };
-        table
-            .tags
-            .id::<R>(tag.into().location())
-            .zip(table.names.id::<R>(name.into()))
-            .is_some_and(|(tag, id)| table.tags.contains(tag.index(), id.index()))
+        self.table(key_of::<R>()).is_some_and(|table| {
+            table
+                .tags
+                .id::<R>(tag.into().location())
+                .is_some_and(|tag| table.tags.contains(tag.index(), id.into().index()))
+        })
     }
 
     pub fn origin<R: Registered>(&self, id: Id<R>) -> Option<&Origin> {

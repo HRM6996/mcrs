@@ -12,7 +12,7 @@ use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_motion_state::MotionAttributes;
 use mcrs_minecraft_player_motion_state::{PlayerState, SneakingSpeed, SprintSpeed, WalkingSpeed};
-use mcrs_minecraft_pose::Pose;
+use mcrs_minecraft_pose::{Dimensions, Pose};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetEntityData;
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index::POSE;
@@ -26,10 +26,9 @@ use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned}
 pub struct LocalMotion(pub PlayerState);
 
 #[must_use]
-pub fn eye_height(motion: Option<&LocalMotion>) -> f32 {
-    motion.map_or(Pose::Standing.player_dimensions().eye_height, |motion| {
-        let scale = motion.0.attributes.scale as f32;
-        motion.0.pose.player_dimensions().scaled(scale).eye_height
+pub fn local_dimensions(motion: Option<&LocalMotion>) -> Dimensions {
+    motion.map_or(Pose::Standing.player_dimensions(), |motion| {
+        motion.0.attributes.player_dimensions(motion.0.pose)
     })
 }
 

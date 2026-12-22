@@ -1,5 +1,5 @@
 use crate::block_break::{
-    DESTRUCTION_NONE, Hit, break_block, destruction, eye_position, harvest, level_event, observed,
+    DESTRUCTION_NONE, Hit, break_block, destruction, harvest, level_event, observed,
 };
 use crate::break_session::{BreakSession, Crack};
 use crate::dig_rate::dig_rate;
@@ -78,7 +78,8 @@ pub(crate) fn advance_digs(
         let view = world
             .get(dimension.0)
             .filter(|_| mode.0 == GameMode::Survival);
-        let eye = eye_position(transform.translation, body.dimensions());
+        let dimensions = body.dimensions();
+        let eye = dimensions.eye(transform.translation);
         let diggable = |pos: BlockPos| -> Result<Option<(BlockStateId, f32)>, Unavailable> {
             let Some(view) = view.as_ref() else {
                 return Ok(None);
@@ -92,7 +93,12 @@ pub(crate) fn advance_digs(
                 .state(state)
                 .flags
                 .contains(BlockStateFlags::IS_AIR);
-            Ok((!air).then(|| (state, dig_rate(&definitions, view, state, eye, on_ground))))
+            Ok((!air).then(|| {
+                (
+                    state,
+                    dig_rate(&definitions, view, state, eye, dimensions.width, on_ground),
+                )
+            }))
         };
         if let Some(mut dig) = digging.dig.take() {
             let pos = dig.crack.pos;

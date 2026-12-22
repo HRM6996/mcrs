@@ -47,7 +47,6 @@ impl Plugin for MobEffectPlugin {
                     tick_effects::<(With<Player>, Without<Dying>)>,
                     clear_removed_player_effects,
                 )
-                    .chain()
                     .run_if(any_with_component::<ActiveEffects>)
                     .in_set(TickSet::WorldWrite)
                     .in_set(GameTickSystems)

@@ -6315,7 +6315,6 @@ dependencies = [
  "mcrs_minecraft_item_stack",
  "mcrs_minecraft_item_table",
  "mcrs_minecraft_numeric",
- "mcrs_minecraft_pose",
  "mcrs_minecraft_protocol",
  "mcrs_minecraft_protocol_clientbound",
  "mcrs_minecraft_protocol_field",
@@ -10177,6 +10176,7 @@ name = "mcrs_minecraft_pose"
 version = "0.5.8"
 dependencies = [
  "bevy_ecs",
+ "glam",
  "mcrs_minecraft_pose",
  "mcrs_minecraft_wire",
 ]
@@ -11127,6 +11127,7 @@ dependencies = [
  "mcrs_engine_tile_delta",
  "mcrs_minecraft_attribute_key",
  "mcrs_minecraft_core",
+ "mcrs_minecraft_damage",
  "mcrs_minecraft_entity",
  "mcrs_minecraft_entity_attribute",
  "mcrs_minecraft_entity_key",
@@ -12048,10 +12049,9 @@ version = "0.5.8"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "mcrs_minecraft_attribute_key",
  "mcrs_minecraft_block",
+ "mcrs_minecraft_block_key",
  "mcrs_minecraft_damage",
- "mcrs_minecraft_engine_block",
  "mcrs_minecraft_engine_damage",
  "mcrs_minecraft_engine_dimension",
  "mcrs_minecraft_engine_entity",
@@ -12369,7 +12369,6 @@ dependencies = [
  "mcrs_minecraft_collision_shape",
  "mcrs_minecraft_collision_table",
  "mcrs_minecraft_damage",
- "mcrs_minecraft_engine_block",
  "mcrs_minecraft_engine_bus",
  "mcrs_minecraft_engine_damage",
  "mcrs_minecraft_engine_dimension",

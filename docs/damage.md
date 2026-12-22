@@ -33,7 +33,7 @@ changes it through `Air::breathe`, the only method that changes it. `Living` in
 `mcrs_minecraft_motion_state` has no health fields. The motion step reads the dying state from
 `Has<Dying>`.
 
-- `Health` requires `HurtTimers`, `HitRecord` and `Air`. An insert hook of `Health` inserts
+- `Health` requires `HurtTimers` and `HitRecord`. An insert hook of `Health` inserts
   `Dying` with the cause `NoHealth` when the health is 0 or less, and removes `Dying` when the health is more
   than 0. The hook covers each insert and each replace of `Health`. A write in place gives no
   hook: the apply of the hits, the apply of the health requests and `clamp_health` insert `Dying`
@@ -50,15 +50,16 @@ changes it through `Air::breathe`, the only method that changes it. `Living` in
 - `Dying::died` is true only for the cause `Death`: the entity died (DMG-DTH-001, DMG-DTH-005).
   An entity spawned with a health of 0 is in the dying state, but it did not die. The pose
   `dying` follows `died` (DMG-DTH-006).
-- A `HealthRequest` holds one `HealthWrite`. The five writes are these:
+- A `HealthRequest` holds one `HealthWrite`. The writes are these:
   - `Reset` sets the maximum health, clears the timers and `HitRecord`, and fills `Air`. A
     respawn on the server sends it.
   - `Set` sets the health and keeps the timers.
   - `Received` sets the health, and sets the damage cooldown when the health changes. A lower
     health sets the hurt cooldown, and a higher health sets the heal cooldown.
   - `SetAbsorption` sets the absorption.
+  - `SetAir` sets the air supply of a player.
   - `SetDamageCooldown` sets the damage cooldown. A damage event packet sets the hurt cooldown.
-- `HealthRequest::reset`, `set`, `received`, `set_absorption`, `set_damage_cooldown` and
+- `HealthRequest::reset`, `set`, `received`, `set_absorption`, `set_air`, `set_damage_cooldown` and
   `damage_event` make the requests. A request holds no order tag. `apply_health_requests` sorts
   the requests by target with a stable sort, so the requests of one target keep their order of
   arrival. It applies the writes of one target in that order and writes one result for each
@@ -138,7 +139,7 @@ chain and the command stamp the tick before the current one while the tick runs 
 - The packet chain: `PacketCollect`, `PacketFilter`, `PacketApply`, `PacketReport`. It runs after
   `TickSet::ClientInput` and before `TickSet::Simulate`. Thus it runs after the packet handlers of
   the tick and before the motion pass. It applies its requests in the order of the queue.
-- The pass chain: `Collect`, `Filter`, `Apply`, `Report`. It runs in `TickSet::WorldWrite`, after
+- The pass chain: `Collect`, `Filter`, `Apply`, the sets of the player tick, `Report`. It runs in `TickSet::WorldWrite`, after
   the motion pass. It takes the hits of the entities of the pass and the own hits of DMG-ORD-002.
   It applies them in the sorted order.
 

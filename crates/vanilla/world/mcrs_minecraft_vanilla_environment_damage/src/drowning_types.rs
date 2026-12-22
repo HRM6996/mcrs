@@ -19,7 +19,6 @@ pub(crate) fn bake_drowning_types(
 ) {
     types.set_if_neq(DrowningTypes {
         damage_type: damage_type_id(&registries, DROWN),
-        player_breathes_water: registries
-            .is_tagged(EntityType::Player.location(), CAN_BREATHE_UNDER_WATER),
+        player_breathes_water: registries.is_tagged(EntityType::Player, CAN_BREATHE_UNDER_WATER),
     });
 }

@@ -1,4 +1,6 @@
-use mcrs_minecraft_entity_key::KeyedStream;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
+use mcrs_minecraft_entity_attribute::AttributeInstances;
+use mcrs_minecraft_entity_key::{EntityUuid, KeyedStream};
 
 const MAX_AIR: i16 = 300;
 const REFILL_STEP: i16 = 4;
@@ -9,19 +11,18 @@ const OXYGEN_BONUS_DRAW: u64 = 0;
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
 pub struct Air(i16);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Breath {
-    Drain { oxygen_bonus: f64 },
+    Drain,
     Hold,
     Refill,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lungs {
     pub breathes_water: bool,
     pub holds_breath: bool,
     pub cannot_drown: bool,
-    pub oxygen_bonus: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +42,7 @@ impl Lungs {
         } else if self.cannot_drown {
             Breath::Refill
         } else {
-            Breath::Drain {
-                oxygen_bonus: self.oxygen_bonus,
-            }
+            Breath::Drain
         }
     }
 }
@@ -65,7 +64,13 @@ impl Air {
         self.0
     }
 
-    pub fn breathe(&mut self, breath: Breath, stream: &KeyedStream) -> AirStep {
+    pub fn breathe(
+        &mut self,
+        breath: Breath,
+        attributes: Option<&AttributeInstances>,
+        key: &EntityUuid,
+        tick: u64,
+    ) -> AirStep {
         match breath {
             Breath::Hold => {}
             Breath::Refill => {
@@ -73,8 +78,11 @@ impl Air {
                     self.0 = self.0.saturating_add(REFILL_STEP).min(MAX_AIR);
                 }
             }
-            Breath::Drain { oxygen_bonus } => {
-                if !spared_by_bonus(oxygen_bonus, stream) {
+            Breath::Drain => {
+                let bonus = attributes
+                    .and_then(|attributes| attributes.value(Attribute::OxygenBonus))
+                    .unwrap_or(0.0);
+                if !spared_by_bonus(bonus, key, tick) {
                     self.0 = self.0.saturating_sub(1);
                 }
                 if self.0 <= DROWN_THRESHOLD {
@@ -87,35 +95,50 @@ impl Air {
     }
 }
 
-fn spared_by_bonus(bonus: f64, stream: &KeyedStream) -> bool {
-    bonus > 0.0 && stream.unit(OXYGEN_BONUS_DRAW) >= 1.0 / (bonus + 1.0)
+fn spared_by_bonus(bonus: f64, key: &EntityUuid, tick: u64) -> bool {
+    bonus > 0.0 && KeyedStream::new(key, tick).unit(OXYGEN_BONUS_DRAW) >= 1.0 / (bonus + 1.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_entity_key::EntityUuid;
+    use mcrs_minecraft_attribute_key::{AttributeBases, TypeBase};
+
+    const fn with_bonus(differing: &'static [TypeBase]) -> AttributeInstances {
+        AttributeInstances::new(AttributeBases::new(&[Attribute::OxygenBonus], differing))
+    }
 
     #[test]
     fn oxygen_bonus_drains_with_the_inverse_probability() {
-        let uuid = EntityUuid::from_u128(1);
-        let drained = |oxygen_bonus| {
+        let key = EntityUuid::from_u128(1);
+        let drained = |attributes: AttributeInstances| {
             (0..10_000)
                 .filter(|&tick| {
                     let mut air = Air::default();
-                    let step = air.breathe(
-                        Breath::Drain { oxygen_bonus },
-                        &KeyedStream::new(&uuid, tick),
-                    );
+                    let step = air.breathe(Breath::Drain, Some(&attributes), &key, tick);
                     assert_eq!(step, AirStep::Breathes);
                     air != Air::default()
                 })
                 .count()
         };
-        assert_eq!(drained(0.0), 10_000);
-        let quarter = drained(3.0);
+        assert_eq!(drained(with_bonus(&[])), 10_000);
+        let quarter = drained(with_bonus(
+            const {
+                &[TypeBase {
+                    attribute: Attribute::OxygenBonus,
+                    base: 3.0,
+                }]
+            },
+        ));
         assert!((2300..=2700).contains(&quarter), "drained={quarter}");
-        let rare = drained(1024.0);
+        let rare = drained(with_bonus(
+            const {
+                &[TypeBase {
+                    attribute: Attribute::OxygenBonus,
+                    base: 1024.0,
+                }]
+            },
+        ));
         assert!(rare < 50, "drained={rare}");
     }
 }

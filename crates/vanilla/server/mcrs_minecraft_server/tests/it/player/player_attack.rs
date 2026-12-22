@@ -19,7 +19,7 @@ use mcrs_minecraft_engine_registries::{WorldClockPlugin, install_item_table};
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_attribute::InstanceEdit;
 use mcrs_minecraft_environment::AdvanceTime;
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_network::Instant;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -121,14 +121,6 @@ impl Arena {
             alice_player,
             bob_player,
         }
-    }
-
-    fn set_mode(&mut self, player: Entity, mode: GameMode) {
-        self.server
-            .world()
-            .get_mut::<PlayerGameMode>(player)
-            .unwrap()
-            .0 = mode;
     }
 
     fn summon_pig(&mut self, at: DVec3, summoned: Summoned) -> (Entity, i32) {
@@ -475,7 +467,9 @@ fn goal_pnc_001_a_hit_before_the_tick_records_the_game_time_of_the_last_tick() {
         (HitWriter::Attack, true, 5_000_000_000),
     ] {
         let mut arena = Arena::start();
-        arena.set_mode(arena.alice_player, GameMode::Survival);
+        arena
+            .server
+            .set_game_mode(arena.alice_player, GameMode::Survival);
         let (pig, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
         arena.server.app.insert_resource(GameTime(GAME_TIME));
         if frozen {
@@ -512,10 +506,14 @@ fn goal_pnc_001_a_hit_before_the_tick_records_the_game_time_of_the_last_tick() {
 #[test]
 fn the_server_accepts_or_refuses_an_attack() {
     let mut arena = Arena::start();
-    arena.set_mode(arena.bob_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.bob_player, GameMode::Survival);
     let mut walk_push = None;
     for (index, case) in CASES.iter().enumerate() {
-        arena.set_mode(arena.alice_player, case.attacker);
+        arena
+            .server
+            .set_game_mode(arena.alice_player, case.attacker);
         let near = DVec3::new(5.5 + index as f64, 64.0, 10.5);
         let (target, id) = arena.target(case.target, near);
         let _ = arena.server.ticks_all(10);
@@ -580,8 +578,12 @@ fn the_server_accepts_or_refuses_an_attack() {
 #[test]
 fn the_attack_packet_that_arrives_first_hits_first() {
     let mut arena = Arena::start();
-    arena.set_mode(arena.alice_player, GameMode::Survival);
-    arena.set_mode(arena.bob_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.bob_player, GameMode::Survival);
     arena
         .server
         .world()
@@ -640,8 +642,12 @@ enum OtherPig {
 
 fn velocity_after_two_hits(other_pig: OtherPig) -> DVec3 {
     let mut arena = Arena::start();
-    arena.set_mode(arena.alice_player, GameMode::Survival);
-    arena.set_mode(arena.bob_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.bob_player, GameMode::Survival);
     arena
         .server
         .world()
@@ -709,7 +715,9 @@ fn a_hit_on_another_pig_between_two_hits_keeps_the_composed_knockback() {
 #[test]
 fn a_knockback_in_a_frozen_tick_moves_the_velocity_and_reaches_the_viewers() {
     let mut arena = Arena::start();
-    arena.set_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
     let near = DVec3::new(6.5, 64.0, 10.5);
     let (pig, id) = arena.summon_pig(near, Summoned::Ai);
     arena.server.freeze();
@@ -763,7 +771,9 @@ fn a_knockback_in_a_frozen_tick_moves_the_velocity_and_reaches_the_viewers() {
 #[test]
 fn a_pig_with_a_full_knockback_resistance_from_an_edit_keeps_its_velocity() {
     let mut arena = Arena::start();
-    arena.set_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
     let near = DVec3::new(6.5, 64.0, 10.5);
     let (pig, id) = arena.summon_pig(near, Summoned::Ai);
     arena.server.world().trigger(AttributeEdit::instance(
@@ -787,7 +797,9 @@ fn falling_full_strength_attack_deals_critical_damage_and_adds_exhaustion() {
     use mcrs_minecraft_engine_player_state::{ClientOnGround, PlayerFileState};
 
     let mut arena = Arena::start();
-    arena.set_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
     let (pig, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
     let _ = arena.server.ticks_all(6);
     arena
@@ -834,8 +846,12 @@ fn the_saved_motion_of_a_player_does_not_change_the_knockback() {
     use mcrs_minecraft_engine_player_state::{ClientOnGround, PlayerFileState};
 
     let mut arena = Arena::start();
-    arena.set_mode(arena.alice_player, GameMode::Survival);
-    arena.set_mode(arena.bob_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.bob_player, GameMode::Survival);
     let _ = arena.server.ticks_all(6);
     arena
         .server
@@ -964,8 +980,8 @@ fn atk_ord_005_ai_mob_sees_hit_record_and_knockback_in_the_same_tick() {
         alice_player,
         ..
     } = Arena::start_with(add_watched_ai);
+    server.set_game_mode(alice_player, GameMode::Survival);
     let world = server.world();
-    world.get_mut::<PlayerGameMode>(alice_player).unwrap().0 = GameMode::Survival;
     world
         .get_mut::<Transform>(alice_player)
         .unwrap()
@@ -1113,7 +1129,9 @@ fn grounded_sword_attack_sweeps_nearby_mob_without_extra_exhaustion() {
     use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundClientTickEnd;
 
     let mut arena = Arena::start_with(add_items);
-    arena.set_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
     equip_iron_sword(&mut arena);
 
     let (primary, primary_id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
@@ -1215,8 +1233,12 @@ fn primary_and_sweep_compose_knockback_and_stamp_same_hit_tick() {
     use mcrs_minecraft_engine_player_state::ClientOnGround;
 
     let mut arena = Arena::start_with(add_items);
-    arena.set_mode(arena.alice_player, GameMode::Survival);
-    arena.set_mode(arena.bob_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.alice_player, GameMode::Survival);
+    arena
+        .server
+        .set_game_mode(arena.bob_player, GameMode::Survival);
     equip_iron_sword(&mut arena);
     let (primary, primary_id) =
         arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAiOnGround);
@@ -1299,7 +1321,9 @@ fn a_filter_cancels_a_sweep_hit_and_a_cancelled_primary_hit_has_no_sweep() {
         [(false, false, 1.0), (false, true, 0.0), (true, false, 0.0)]
     {
         let mut arena = Arena::start_with(add_items);
-        arena.set_mode(arena.alice_player, GameMode::Survival);
+        arena
+            .server
+            .set_game_mode(arena.alice_player, GameMode::Survival);
         equip_iron_sword(&mut arena);
         let (primary, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
         let (nearby, _) = arena.summon_pig(DVec3::new(7.4, 64.0, 10.5), Summoned::NoAi);
@@ -1335,7 +1359,9 @@ fn atk_str_002_a_change_of_the_held_item_resets_the_attack_counter() {
 
     for (slot, lost) in [(0, 1.0), (1, 0.208)] {
         let mut arena = Arena::start_with(add_items);
-        arena.set_mode(arena.alice_player, GameMode::Survival);
+        arena
+            .server
+            .set_game_mode(arena.alice_player, GameMode::Survival);
         equip_iron_sword(&mut arena);
         let (pig, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
         let before = arena.health(pig);
@@ -1364,7 +1390,9 @@ fn atk_ord_001_an_attack_reads_the_move_and_the_slot_of_the_packets_before_it() 
 
     for (slot, swept) in [(0, 1.0), (1, 0.0)] {
         let mut arena = Arena::start_with(add_items);
-        arena.set_mode(arena.alice_player, GameMode::Survival);
+        arena
+            .server
+            .set_game_mode(arena.alice_player, GameMode::Survival);
         equip_iron_sword(&mut arena);
         confirm_teleport_and_move(&mut arena, DVec3::ZERO);
         let (primary, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);

@@ -27,7 +27,6 @@ use mcrs_minecraft_protocol_field::LpVec3;
 use mcrs_minecraft_replication::MobSignal;
 
 use crate::attack_knockback::{AttackHit, AttackKnockbacks};
-use mcrs_minecraft_engine_tick::birth_tick;
 
 const MAX_EXHAUSTION: f32 = 40.0;
 
@@ -67,7 +66,7 @@ pub(crate) fn knock_back(
     mut knockbacks: ResMut<AttackKnockbacks>,
     mut hits: MessageReader<Damaged>,
     rules: Option<Res<DamageTypeRules>>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
     players: Players,
     mobs: Query<(&EntityUuid, &Body, Option<&Attributes>), With<Mob>>,
     mut file_states: Query<&mut PlayerFileState>,
@@ -77,7 +76,7 @@ pub(crate) fn knock_back(
     mut sprint_stops: MessageWriter<PlayerRequest>,
     mut composed: Local<Vec<Composed>>,
 ) {
-    let tick = birth_tick(clock.as_deref());
+    let tick = clock.0;
     composed.clear();
     for hit in hits.read() {
         let Some(attack) = knockbacks.of(hit.hit) else {

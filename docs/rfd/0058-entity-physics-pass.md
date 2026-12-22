@@ -302,8 +302,8 @@ tag.
 - A host puts a filter system before that set. It takes `ResMut<Messages<T>>`, drains it, and
   writes back each request that it keeps or replaces.
 - The hits keep their filter sets on the resource, one for each apply point: `DamageSet::PacketFilter`,
-  `DamageSet::Filter` and `DamageSet::PlayerFilter`. The own hits of the base entity tick of a player
-  go only through `PlayerFilter`. A filter of all hits is in the three sets.
+  `DamageSet::Filter` and `DamageSet::PlayerFilter`. `docs/damage.md` states which hits
+  go through each set.
 
 **Report sets.** Only a run of the apply of the hits writes `Died` and `Damaged`. Each such run
 has a report set after it.
@@ -555,7 +555,7 @@ A host changes the motion through the data of the game, not through a parallel m
 | the move of a mob | its own AI type in `think_mobs<A>` writes `Steering` |
 | a position, a velocity, the on-ground flag, `NoGravity`, an impulse, a knockback, a teleport, a rotation | a body request |
 | the move rules of a player (#1295) | the command `MoveRules` |
-| a hit | the push function of the hit list, and a filter in `DamageSet::PacketFilter`, `DamageSet::Filter` or `DamageSet::PlayerFilter`, by the apply point of the hit |
+| a hit | the push function of the hit list, and a filter in the filter set of its apply point |
 
 `MoveRules` holds a speed factor from 0 to 1, a sprint rule and a jump rule (free, forced or
 blocked), and an optional pose. The default is the game. It is a field of the input of the

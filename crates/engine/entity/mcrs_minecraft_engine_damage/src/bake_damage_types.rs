@@ -12,14 +12,14 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_type_key::entity_type_tag_keys;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_resource::{ResourceKey, TagKey};
+use mcrs_minecraft_resource::{Registered, ResourceKey, TagKey};
 
-struct TagBit {
-    tag: TagKey<'static, DamageType>,
+struct TagBit<R> {
+    tag: TagKey<'static, R>,
     bit: DamageTags,
 }
 
-const TAGS: [TagBit; 10] = [
+const TAGS: [TagBit<DamageType>; 10] = [
     TagBit {
         tag: damage_type_tag_keys::BYPASSES_ARMOR,
         bit: DamageTags::BYPASSES_ARMOR,
@@ -62,6 +62,11 @@ const TAGS: [TagBit; 10] = [
     },
 ];
 
+const FALL_IMMUNE: TagBit<EntityType> = TagBit {
+    tag: entity_type_tag_keys::FALL_DAMAGE_IMMUNE,
+    bit: DamageTags::IS_FALL,
+};
+
 const SWITCHES: [(GameRule, DamageTags); 4] = [
     (GameRule::FallDamage, DamageTags::IS_FALL),
     (GameRule::FireDamage, DamageTags::IS_FIRE),
@@ -91,6 +96,26 @@ pub fn damage_type_id(
     id.map(u32::from)
 }
 
+fn mark_members<R: Registered>(
+    registries: &CurrentRegistries,
+    bits: impl IntoIterator<Item = TagBit<R>>,
+    rows: &mut [DamageTags],
+) {
+    let Some(tags) = registries.tags::<R>() else {
+        return;
+    };
+    for TagBit { tag, bit } in bits {
+        let Some(tag) = tags.id(tag) else {
+            continue;
+        };
+        for member in tags.members(tag) {
+            if let Some(row) = rows.get_mut(member.index()) {
+                *row = row.union(bit);
+            }
+        }
+    }
+}
+
 pub(crate) fn bake_damage_types(
     registries: Res<CurrentRegistries>,
     mut rules: ResMut<DamageTypeRules>,
@@ -99,18 +124,7 @@ pub(crate) fn bake_damage_types(
         .entries::<DamageType>()
         .map_or(0, |entries| entries.len());
     let mut rows = vec![DamageTags::empty(); count];
-    if let Some(tags) = registries.tags::<DamageType>() {
-        for TagBit { tag, bit } in TAGS {
-            let Some(tag) = tags.id(tag) else {
-                continue;
-            };
-            for member in tags.members(tag) {
-                if let Some(row) = rows.get_mut(member.index()) {
-                    *row = row.union(bit);
-                }
-            }
-        }
-    }
+    mark_members(&registries, TAGS, &mut rows);
     let baked = DamageTypeRules::new(rows);
     if *rules != baked {
         *rules = baked;
@@ -146,14 +160,9 @@ impl ImmunityTable {
             if EntityTypeData::of(entity_type).is_some_and(|kind| kind.fire_immune) {
                 *row = row.union(DamageTags::IS_FIRE);
             }
-            if registries.is_some_and(|registries| {
-                registries.is_tagged(
-                    entity_type.location(),
-                    entity_type_tag_keys::FALL_DAMAGE_IMMUNE,
-                )
-            }) {
-                *row = row.union(DamageTags::IS_FALL);
-            }
+        }
+        if let Some(registries) = registries {
+            mark_members(registries, [FALL_IMMUNE], &mut rows);
         }
         Self { rows }
     }

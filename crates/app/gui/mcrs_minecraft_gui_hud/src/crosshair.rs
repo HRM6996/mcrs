@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_player::{LocalMotion, eye_height};
+use mcrs_minecraft_client_player::{LocalMotion, local_dimensions};
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_client_world::block_target::Target;
@@ -159,7 +159,7 @@ fn aim_crosshair(
                 .and_then(|(slots, selected)| slots.get(usize::from(selected.0)));
             let view = held.and_then(|stack| stacks.as_ref()?.view(stack));
             let range: Option<AttackRange> = view.as_ref().and_then(Holds::get);
-            let eye = transform.translation + DVec3::Y * f64::from(eye_height(motion));
+            let eye = local_dimensions(motion).eye(transform.translation);
             in_attack_reach(range, *mode, eye.distance(hit.point))
         }
         _ => true,
@@ -537,7 +537,7 @@ mod tests {
             ("survival same", spear, Survival, 6.0, Hidden),
         ];
         let table = test_item_table();
-        let eye = f64::from(eye_height(None));
+        let eye = f64::from(local_dimensions(None).eye_height);
         for (name, range, mode, distance, expected) in cases {
             let (mut app, player) = crosshair_app();
             app.add_plugins(ItemPlugin)

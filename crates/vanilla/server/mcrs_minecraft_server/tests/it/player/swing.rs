@@ -12,7 +12,7 @@ use mcrs_minecraft_engine_item::{ItemCommandsExt, StackCommandsExt};
 use mcrs_minecraft_engine_player_state::TeleportSync;
 use mcrs_minecraft_engine_registries::{WorldClockPlugin, install_item_table};
 use mcrs_minecraft_environment::AdvanceTime;
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack_saved::read_saved;
@@ -426,11 +426,7 @@ fn swg_spectator_range_late_viewer_and_dimension_change() {
     server.queue(pair.bob, &ServerboundPlayerLoaded);
     let _ = server.ticks_all(1);
 
-    server
-        .world()
-        .get_mut::<PlayerGameMode>(pair.bob_entity)
-        .unwrap()
-        .0 = GameMode::Spectator;
+    server.set_game_mode(pair.bob_entity, GameMode::Spectator);
     let _ = server.ticks_all(1);
     server.queue(pair.bob, &ServerboundPunch);
     assert!(

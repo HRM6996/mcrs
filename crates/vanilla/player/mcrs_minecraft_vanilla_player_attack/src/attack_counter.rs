@@ -15,23 +15,20 @@ use mcrs_minecraft_game_mode::PlayerGameMode;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPunch;
 
 use crate::ignores_attacks::ignores_attacks;
-use mcrs_minecraft_engine_tick::birth_tick;
 
 pub(crate) fn start_counting(
     added: On<Add<AttackCounter>>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
     mut counters: Query<&mut AttackCounter>,
 ) {
     if let Ok(mut counter) = counters.get_mut(added.entity) {
-        counter.set_if_neq(AttackCounter {
-            reset_at: birth_tick(clock.as_deref()),
-        });
+        counter.set_if_neq(AttackCounter { reset_at: clock.0 });
     }
 }
 
 pub(crate) fn reset_on_punch(
     received: On<Received<ServerboundPunch>>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
     mut players: Query<(
         &mut AttackCounter,
         &PlayerGameMode,
@@ -48,14 +45,12 @@ pub(crate) fn reset_on_punch(
     if ignores_attacks(unloaded, mode, dying) {
         return;
     }
-    counter.set_if_neq(AttackCounter {
-        reset_at: birth_tick(clock.as_deref()),
-    });
+    counter.set_if_neq(AttackCounter { reset_at: clock.0 });
 }
 
 pub(crate) fn reset_on_swing(
     mut swings: MessageReader<SwingPlayer>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
     mut counters: Query<&mut AttackCounter>,
 ) {
     for swing in swings.read() {
@@ -63,9 +58,7 @@ pub(crate) fn reset_on_swing(
             continue;
         }
         if let Ok(mut counter) = counters.get_mut(swing.player) {
-            counter.set_if_neq(AttackCounter {
-                reset_at: birth_tick(clock.as_deref()),
-            });
+            counter.set_if_neq(AttackCounter { reset_at: clock.0 });
         }
     }
 }

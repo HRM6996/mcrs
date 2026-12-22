@@ -37,6 +37,18 @@ pub enum MobSignal {
 }
 
 impl MobSignal {
+    #[must_use]
+    pub const fn reaches_subject(self) -> bool {
+        match self {
+            Self::Hurt { .. } | Self::Drown => true,
+            Self::Died
+            | Self::Removed
+            | Self::Taken { .. }
+            | Self::Swing { .. }
+            | Self::Motion { .. } => false,
+        }
+    }
+
     pub fn encode(self, subject: EntityId) -> Result<Option<Bytes>> {
         let entity_id = wire_id(subject);
         let event = |entity_status| {

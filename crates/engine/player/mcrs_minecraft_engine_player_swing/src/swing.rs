@@ -10,7 +10,7 @@ use bevy_ecs::system::{Query, Res, ResMut};
 use mcrs_minecraft_damage::DyingState;
 use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_engine_tick::{BirthClock, TickSet, birth_tick};
+use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_protocol_field::Hand;
@@ -32,6 +32,7 @@ impl Plugin for PlayerSwingPlugin {
             FixedUpdate,
             (TickSet::ClientInput, TickSet::Simulate, TickSet::Project).chain(),
         );
+        app.init_resource::<BirthClock>();
         app.add_systems(
             FixedUpdate,
             apply_player_swings
@@ -135,7 +136,7 @@ fn player_can_swing(
 
 fn apply_player_swings(
     mut requests: MessageReader<SwingPlayer>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
     mut players: Query<(
         Option<&PlayerGameMode>,
         Option<&ActiveEffects>,
@@ -144,7 +145,7 @@ fn apply_player_swings(
     )>,
     mut pending: Option<ResMut<PendingPlayerSwings>>,
 ) {
-    let now = birth_tick(clock.as_deref());
+    let now = clock.0;
     for &request in requests.read() {
         let Ok((mode, effects, dying, mut swing)) = players.get_mut(request.player) else {
             continue;

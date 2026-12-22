@@ -14,7 +14,7 @@ use mcrs_minecraft_engine_player_state::TeleportSync;
 use mcrs_minecraft_engine_section::{RandomTickIndex, SectionIndex, Ticking, air_section};
 use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_engine_slots::Slots;
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack::{Count, Kind};
@@ -107,8 +107,8 @@ pub(super) fn placer_in(
     server.load(anchor);
     let session = server.session_of(anchor).unwrap();
     let player = server.player(anchor);
+    server.set_game_mode(player, GameMode::Creative);
     let world = server.world();
-    world.get_mut::<PlayerGameMode>(player).unwrap().0 = GameMode::Creative;
     let dimension = world.get::<InDimension>(player).unwrap().0;
     let ground = ground(world.get(dimension).unwrap());
     world
@@ -378,8 +378,8 @@ fn plc_tck_005_a_place_that_no_block_rules_write_is_answered_as_refused() {
 fn plc_inv_006_a_survival_placer_spends_its_last_block_once() {
     let (mut server, placer, ground) = placer_beside(on_the_ground);
     let stone = stone(&mut server).number();
+    server.set_game_mode(placer.player, GameMode::Survival);
     let world = server.world();
-    world.get_mut::<PlayerGameMode>(placer.player).unwrap().0 = GameMode::Survival;
     let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
     world.entity_mut(stack).insert(Count::new(1).unwrap());
     let above = ground + IVec3::Y;
@@ -401,8 +401,8 @@ fn plc_inv_006_a_survival_placer_spends_its_last_block_once() {
 #[test]
 fn plc_tck_007_two_placements_refused_at_their_turn_return_both_items_to_the_hand_slot() {
     let (mut server, placer, ground) = placer_beside(on_the_ground);
+    server.set_game_mode(placer.player, GameMode::Survival);
     let world = server.world();
-    world.get_mut::<PlayerGameMode>(placer.player).unwrap().0 = GameMode::Survival;
     let stack = world.get::<Slots>(placer.player).unwrap().get(0).unwrap();
     world.entity_mut(stack).insert(Count::new(2).unwrap());
     move_to(

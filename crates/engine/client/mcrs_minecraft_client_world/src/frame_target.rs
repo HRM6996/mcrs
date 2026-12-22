@@ -1,4 +1,3 @@
-use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_collision_shape::Aabb;
@@ -10,7 +9,7 @@ use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
 
 use crate::block_target::{EntityBox, Reach, Target, target};
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_player::{LocalMotion, eye_height};
+use mcrs_minecraft_client_player::{LocalMotion, local_dimensions};
 use mcrs_minecraft_client_session::{LocalPlayer, look_direction};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -37,7 +36,7 @@ pub fn pick(
     store: &ColumnStore,
     targets: &Query<Targets, Pickable>,
 ) -> Option<Target> {
-    let eye = transform.translation + DVec3::Y * f64::from(eye_height(motion));
+    let eye = local_dimensions(motion).eye(transform.translation);
     let rotation = transform.rotation;
     let direction = look_direction(rotation.yaw(), rotation.pitch())
         .as_dvec3()

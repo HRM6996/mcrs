@@ -294,7 +294,7 @@ impl EntityCodec {
             let Some(owner) = subjects.get(&subject).map(|state| state.viewer) else {
                 continue;
             };
-            let to_owner = matches!(signal, MobSignal::Hurt { .. } | MobSignal::Drown);
+            let to_owner = signal.reaches_subject();
             let observers = holds.holders(subject);
             if !to_owner && !observers.iter().any(|&viewer| viewer != owner) {
                 continue;

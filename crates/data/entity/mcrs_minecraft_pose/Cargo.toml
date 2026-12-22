@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bevy_ecs = { workspace = true, optional = true }
+glam = { workspace = true, features = ["nostd-libm"] }
 mcrs_minecraft_wire = { workspace = true, optional = true }
 
 [features]

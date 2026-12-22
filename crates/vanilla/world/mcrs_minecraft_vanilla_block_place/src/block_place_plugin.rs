@@ -13,7 +13,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockSimulationSet, PendingBlocks, UseItemOnRequest, block_state, eye_position, in_reach, reach,
+    BlockSimulationSet, PendingBlocks, UseItemOnRequest, block_state, in_reach, reach,
 };
 use mcrs_minecraft_engine_block_update::{
     BlockPlaceRequest, BlockSetRequest, BlockWriteOutcome, WriteAnswerSet, WriteIds,
@@ -186,7 +186,7 @@ fn request_placement(
     let session = owner.0;
     let clicked = request.block_pos;
     let dimensions = body.dimensions();
-    let eye = eye_position(transform.translation, dimensions);
+    let eye = dimensions.eye(transform.translation);
     let limit = reach(body.attributes.map(Attributes::instances));
     if !limit.is_some_and(|limit| in_reach(eye, clicked, limit))
         || !cursor_in_range(request.cursor.to_array())

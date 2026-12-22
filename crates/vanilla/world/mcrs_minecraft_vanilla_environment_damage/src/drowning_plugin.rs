@@ -4,7 +4,7 @@ use bevy_ecs::schedule::common_conditions::{resource_exists, resource_exists_and
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_engine_damage::{DamagePlugin, DamageSet};
 use mcrs_minecraft_engine_player::PlayerSignal;
-use mcrs_minecraft_engine_tick::TickSet;
+use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::drowning::tick_player_air;
@@ -19,6 +19,7 @@ impl Plugin for DrowningPlugin {
             app.add_plugins(DamagePlugin);
         }
         app.init_resource::<DrowningTypes>()
+            .init_resource::<BirthClock>()
             .add_message::<PlayerSignal>()
             .add_systems(
                 FixedUpdate,

@@ -4,7 +4,6 @@ use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_block::in_reach;
 use mcrs_minecraft_engine_block::reach;
 use mcrs_minecraft_engine_dimension::InDimension;
@@ -58,7 +57,7 @@ pub(crate) fn pick_block(
     if mode.0 == GameMode::Spectator {
         return;
     }
-    let eye = eye_position(transform.translation, body.dimensions());
+    let eye = body.dimensions().eye(transform.translation);
     if !reach(body.attributes.map(Attributes::instances))
         .is_some_and(|limit| in_reach(eye, request.pos, limit))
     {

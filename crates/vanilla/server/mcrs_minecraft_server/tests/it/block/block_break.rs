@@ -26,7 +26,7 @@ use mcrs_minecraft_engine_section::{
 };
 use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_stack::{Count, Kind};
@@ -126,8 +126,8 @@ fn join(server: &mut PlayServer, mode: GameMode) -> Breaker {
     server.load(anchor);
     let session = server.session_of(anchor).unwrap();
     let player = server.player(anchor);
+    server.set_game_mode(player, mode);
     let world = server.world();
-    world.get_mut::<PlayerGameMode>(player).unwrap().0 = mode;
     let dimension = world.get::<InDimension>(player).unwrap().0;
     Breaker {
         anchor,
@@ -1496,11 +1496,11 @@ fn atr_src_003_creative_mode_reaches_a_block_that_survival_mode_does_not() {
         .unwrap()
         .translation = eye - DVec3::new(0.0, 1.62, 0.0);
 
-    server.world().get_mut::<PlayerGameMode>(player).unwrap().0 = GameMode::Creative;
+    server.set_game_mode(player, GameMode::Creative);
     ticks(&mut server, 1);
     let creative = send(&mut server, &breaker, &start_action(NEAR, 5));
     place(&mut server, &breaker, NEAR, stone);
-    server.world().get_mut::<PlayerGameMode>(player).unwrap().0 = GameMode::Survival;
+    server.set_game_mode(player, GameMode::Survival);
     ticks(&mut server, 1);
     let survival = step(&mut server, &breaker, &start_action(NEAR, 10));
 

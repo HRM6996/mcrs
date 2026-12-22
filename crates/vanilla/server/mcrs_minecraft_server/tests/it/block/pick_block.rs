@@ -3,7 +3,7 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPickItemFromBlock;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
@@ -115,11 +115,7 @@ fn pck_blk_001_a_block_out_of_range_gets_no_result() {
 fn pck_chk_001_a_spectator_gets_no_result() {
     let (mut server, placer, ground) = picker();
     replace_ground(&mut server, &placer, ground, "dirt");
-    server
-        .world()
-        .get_mut::<PlayerGameMode>(placer.player)
-        .unwrap()
-        .0 = GameMode::Spectator;
+    server.set_game_mode(placer.player, GameMode::Spectator);
 
     assert!(pick(&mut server, &placer, ground).is_empty());
     let (selected, kinds) = hotbar(&mut server, placer.player);

@@ -34,7 +34,6 @@ use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
-use mcrs_minecraft_pose::Dimensions;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundBlockDestruction, ClientboundBlockUpdate, ClientboundLevelEvent,
@@ -118,11 +117,6 @@ pub fn in_reach(eye: DVec3, block: BlockPos, limit: f64) -> bool {
     let nearest = eye.clamp(min, max);
 
     eye.distance_squared(nearest) < limit * limit
-}
-
-#[must_use]
-pub fn eye_position(player: DVec3, dimensions: Dimensions) -> DVec3 {
-    player + DVec3::new(0.0, f64::from(dimensions.eye_height), 0.0)
 }
 
 pub(crate) fn observed(
@@ -362,7 +356,8 @@ pub(crate) fn break_requested_block(
         return;
     };
     let pos = request.block_pos;
-    let eye = eye_position(transform.translation, body.dimensions());
+    let dimensions = body.dimensions();
+    let eye = dimensions.eye(transform.translation);
     let limit = reach(body.attributes.map(Attributes::instances));
     if !limit.is_some_and(|limit| in_reach(eye, pos, limit)) {
         let aborts = request.action == PlayerAction::AbortDestroyBlock;
@@ -414,7 +409,14 @@ pub(crate) fn break_requested_block(
                 .state(old_state)
                 .flags
                 .contains(BlockStateFlags::IS_AIR);
-            let rate = dig_rate(&definitions, &view, old_state, eye, on_ground);
+            let rate = dig_rate(
+                &definitions,
+                &view,
+                old_state,
+                eye,
+                dimensions.width,
+                on_ground,
+            );
             if request.action == PlayerAction::StartDestroyBlock {
                 if air || rate < 1.0 {
                     if let Some(replaced) = digging.dig
@@ -516,10 +518,8 @@ pub(crate) fn handle_player_action(
 
 #[cfg(test)]
 mod tests {
-    use mcrs_minecraft_pose::Pose;
 
     use super::*;
-    use mcrs_minecraft_engine_player_state::player_dimensions;
 
     const CREATIVE_LIMIT: f64 = 6.0;
 
@@ -581,16 +581,5 @@ mod tests {
                 case.name
             );
         }
-    }
-
-    #[test]
-    fn the_eye_of_a_crouching_player_is_at_its_f32_eye_height() {
-        assert_eq!(
-            eye_position(
-                DVec3::new(1.0, 2.0, 3.0),
-                player_dimensions(Pose::Crouching, None)
-            ),
-            DVec3::new(1.0, 2.0 + f64::from(1.27_f32), 3.0)
-        );
     }
 }

@@ -10,9 +10,8 @@ use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_damage::{DamageSource, Hit, Knockback};
-use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
-use mcrs_minecraft_engine_damage::{Dying, PendingHits};
+use mcrs_minecraft_engine_damage::{Dying, PendingHits, damage_type_id};
 use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_item::Stacks;
@@ -24,7 +23,7 @@ use mcrs_minecraft_engine_player_state::{
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
-use mcrs_minecraft_entity_data_key::{damage_type_keys::PLAYER_ATTACK, registry_keys::DAMAGE_TYPE};
+use mcrs_minecraft_entity_data_key::damage_type_keys::PLAYER_ATTACK;
 use mcrs_minecraft_entity_key::{Cause, EntityUuid, WriterKey};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
@@ -43,7 +42,6 @@ use crate::ignores_attacks::ignores_attacks;
 use crate::surroundings::Surroundings;
 use crate::sweep::{Sweep, slow_enough, sweep_amount};
 use crate::{attack_amount, in_attack_reach};
-use mcrs_minecraft_engine_tick::birth_tick;
 
 const FULL_STRENGTH: f32 = 0.9;
 const HALF_TICK: f32 = 0.5;
@@ -161,8 +159,7 @@ fn attack_source(
     attacker: EntityUuid,
     mode: GameMode,
 ) -> Option<DamageSource> {
-    let damage_type = registries?.id_of(DAMAGE_TYPE.location(), PLAYER_ATTACK.location())?;
-    let mut source = DamageSource::of(u32::from(damage_type));
+    let mut source = DamageSource::of(damage_type_id(registries?, PLAYER_ATTACK)?);
     source.cause = Cause {
         causing: Some(attacker),
         direct: Some(attacker),
@@ -202,7 +199,7 @@ pub(crate) fn on_attack(
     surroundings: Surroundings,
     rules: Option<Res<GameRules>>,
     registries: Option<Res<CurrentRegistries>>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
     mut pending: ResMut<PendingHits>,
     mut knockbacks: ResMut<AttackKnockbacks>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
@@ -236,7 +233,7 @@ pub(crate) fn on_attack(
     }
     let attributes = attributes.instances();
     let dimensions = body.dimensions();
-    let eye = eye_position(transform.translation, dimensions);
+    let eye = dimensions.eye(transform.translation);
     if !reaches(attributes, eye, &target) || held.is_piercing(stacks.as_ref()) {
         return;
     }
@@ -248,7 +245,7 @@ pub(crate) fn on_attack(
     if class == TargetClass::Ignored || !target.alive {
         return;
     }
-    let now = birth_tick(clock.as_deref());
+    let now = clock.0;
     let previous = *counter;
     counter.set_if_neq(AttackCounter { reset_at: now });
     let pvp = rules

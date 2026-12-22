@@ -14,7 +14,7 @@ mod use_item_on_request;
 #[cfg(feature = "world-access")]
 pub use cell_volume::CellVolume;
 
-pub use block_break::{block_state, eye_position, in_reach, reach};
+pub use block_break::{block_state, in_reach, reach};
 pub use block_break_plugin::BlockBreakPlugin;
 pub use block_simulation::{
     BakedDrops, BlockBake, BlockDropRules, BlockRules, BlockSimulation, BlockSimulationConfig,

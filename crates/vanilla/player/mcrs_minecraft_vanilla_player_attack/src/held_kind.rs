@@ -16,8 +16,6 @@ use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource_id::Id;
 
-use mcrs_minecraft_engine_tick::birth_tick;
-
 #[derive(QueryData)]
 pub(crate) struct HeldStack {
     slots: Option<&'static Slots>,
@@ -62,9 +60,9 @@ pub(crate) fn reset_on_held_change(
         Or<(Changed<Slots>, Changed<Selected>)>,
     >,
     stacks: Option<Stacks>,
-    clock: Option<Res<BirthClock>>,
+    clock: Res<BirthClock>,
 ) {
-    let next_tick = birth_tick(clock.as_deref()).saturating_add(1);
+    let next_tick = clock.0.saturating_add(1);
     for (held, mut last, mut counter) in &mut players {
         if last.set_if_neq(LastHeldKind(held.kind(stacks.as_ref()))) {
             counter.set_if_neq(AttackCounter {
