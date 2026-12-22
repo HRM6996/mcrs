@@ -6,11 +6,12 @@ directory:
     MINECRAFT_EULA=true python3 -I join.py SERVER_JAR PACKETS_JSON OUT_DIR [CASE ...]
 
 - `SERVER_JAR`: the vanilla server jar of this version. `tools/vanilla-server/run.sh` puts it in
-  `target/vanilla-server/<version>/server.jar`.
-- `PACKETS_JSON`: the packet names, for example `assets/mcrs/protocol_translation/778/packets.json`.
+  `../../../../target/vanilla-server/<version>/server.jar`.
+- `PACKETS_JSON`: the packet names, for example
+  `../../../../assets/mcrs/protocol_translation/778/packets.json`.
 - `OUT_DIR`: the output directory. The script deletes `OUT_DIR/server` and makes a new world there.
 - `CASE`: the names of the experiments to run. With no name, the script runs all of them.
-  `order` also runs `saved`.
+  `saved` is the second part of `order`. To run it, give the name `order`.
 - `MINECRAFT_EULA=true` is required. The script stops without it.
 - `BOT_PORT`: the server port. The default is 25873.
 

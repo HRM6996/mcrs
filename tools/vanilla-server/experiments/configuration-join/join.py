@@ -146,7 +146,16 @@ class Server:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.lines = []
         threading.Thread(target=self.read, daemon=True).start()
-        self.wait("Done (", 900)
+        try:
+            self.wait("Done (", 900)
+        except BaseException:
+            self.end()
+            raise
+
+    def end(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait(120)
 
     def read(self):
         for line in self.process.stdout:
@@ -341,9 +350,7 @@ def main():
             server.process.wait(300)
             report.line("stop", "the server exited")
     finally:
-        if server.process.poll() is None:
-            server.process.terminate()
-            server.process.wait(120)
+        server.end()
 
 
 main()

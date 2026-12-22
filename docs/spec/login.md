@@ -1652,8 +1652,8 @@ a column. Kind: semantic. Confidence: medium.
   4. The server puts the player into the world, at the prepared position, dimension and rotation.
   5. The server sends `login` as the first PLAY packet. The other packets of a join follow it.
 - **Behavior:** no PLAY packet comes before `login`, with one exception: the `disconnect` packet
-  of LOGIN-JOIN-006 or LOGIN-JOIN-007. A packet for all the players, for example a chat message or
-  a `player_info_update`, does not go to a connection before its `login`.
+  of LOGIN-JOIN-006, LOGIN-JOIN-007 or LOGIN-JOIN-008. A packet for all the players, for example a
+  chat message or a `player_info_update`, does not go to a connection before its `login`.
 - **Behavior:** the first `player_position` after `login` holds the prepared position.
 - **Behavior:** the other data of the player, for example the inventory, is the content of the
   player file at step 4, not at the spawn preparation. Another connection of the same player can
@@ -1741,14 +1741,17 @@ LOGIN-JOIN-E6. `source_suggested` for row 4. `design` for the player limit
 | Case | Packet of the state | Reason |
 |------|---------------------|--------|
 | a step of LOGIN-JOIN-001 fails, for example the load of an entry column | CONFIGURATION | `multiplayer.disconnect.configuration_error` |
-| the client sends the answer of a step that is not the current step, for example an early `finish_configuration` | CONFIGURATION | `disconnect.packetError` |
+| the client sends the answer of a step that is not the current step, before the server sent `finish_configuration` | CONFIGURATION | `disconnect.packetError` |
+| the client sends the answer of a step that is not the current step, after the server sent `finish_configuration` | PLAY | `disconnect.packetError` |
 | the server cannot put the player into the world | PLAY | `multiplayer.disconnect.invalid_player_data` |
 
 - **Edge cases:** an unreadable player file is not a failure. It gives the default player
   (`persistence.md`, SAVE-PLAYER-001).
 
 Provenance: `source_suggested_black_box_confirmed` for the second row: experiment LOGIN-JOIN-E8.
-`source_suggested` for the other rows. Kind: semantic. Confidence: medium.
+`design` for the third row: the client reads PLAY packets after it receives `finish_configuration`,
+so it could not read a packet of CONFIGURATION. `source_suggested` for the other rows. Kind:
+semantic. Confidence: medium.
 
 ### LOGIN-JOIN-008: Close before the entry
 
@@ -1763,8 +1766,8 @@ Provenance: `source_suggested_black_box_confirmed` for the second row: experimen
 - **Behavior:** when the server stops, it closes each connection in CONFIGURATION with the reason
   of `persistence.md`, SAVE-SHUTDOWN-001, step 1. It does not wait for the end of a spawn
   preparation. When the server already sent `finish_configuration`, the packet is the `disconnect`
-  of PLAY. This is the one exception to step 2 of LOGIN-JOIN-004. LOGIN-JOIN-DEV-001 records the
-  difference from the game.
+  of PLAY. This packet and the packet of the third row of LOGIN-JOIN-007 are the exceptions to
+  step 2 of LOGIN-JOIN-004. LOGIN-JOIN-DEV-001 records the difference from the game.
 
 Provenance: `source_suggested_black_box_confirmed` for the player file, the messages and the
 columns: experiments LOGIN-JOIN-E4 and LOGIN-JOIN-E9. `design` for the reason at a server stop.
