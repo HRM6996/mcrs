@@ -240,6 +240,9 @@ the width 12. The parts about a fraction and a negative number are `source_sugge
   7. The texture must have an alpha channel or a luminance channel. A texture with only colour
      channels, or a texture that the client cannot read, makes the provider fail to load
      (FONT-PROV-001, step 4).
+  8. `height` can be 0 or negative when `ascent` obeys item 3. The provider is then valid, and it
+     loads as each other `bitmap` provider. FONT-PROV-005 gives the advance of its glyphs, and
+     FONT-GLY-002 gives the box.
 - **Postconditions:** the grid of `chars` has `R` rows and `C` columns. The cell of the code
   point in row `r` and column `c` is the cell (`c`, `r`) of the texture, counted from 0.
 
@@ -256,18 +259,23 @@ Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
   3. The ink width `iw` of a cell is the number of the columns up to and including the
      rightmost column that has ink in the cell, counted from the left edge of the cell. A cell
      with no ink has `iw` = 0.
-  4. The advance of the glyph is `floor(0.5 + iw · s) + 1`.
+  4. The advance of the glyph is the integer part of `0.5 + iw · s`, plus 1. The integer part drops
+     the fraction toward 0, also for a negative number.
   5. The bold offset and the shadow offset of the glyph are 1.
   6. The glyph has an image: the cell, drawn with the box of FONT-GLY-002.
 - **Postconditions:**
   - For `s` = 1, the advance is `iw + 1`. A cell with no ink gives the advance 1.
   - The advance is always an integer.
   - Leading blank columns count: the advance does not depend on the left side of the ink.
-- **Edge cases:** a texture whose size is not a multiple of the grid loses the remainder at
-  the right and at the bottom.
+- **Edge cases:**
+  - A texture whose size is not a multiple of the grid loses the remainder at the right and at
+    the bottom.
+  - With `height` 0, each glyph has the advance 1.
+  - With a negative `height`, the advance can be 0 or negative. A negative advance moves the next
+    glyph to the left. For example, `iw` = 5 and `s` = −1 give the advance −3.
 
-Provenance: `source_suggested_black_box_confirmed`. Kind: client agreement. Confidence: high
-for the advance, medium for the edge case. Evidence: the dump `configs[0].bitmap_advances` has
+Provenance: `source_suggested_black_box_confirmed`; `source_suggested` for the edge cases. Kind:
+client agreement. Confidence: high for the advance, medium for the edge cases. Evidence: the dump `configs[0].bitmap_advances` has
 the advance of every glyph of the three bitmap providers (indexes 1, 2 and 3). An
 implementation must give these values from the texture files.
 
@@ -469,8 +477,15 @@ the dump `special_glyphs.missing` and `configs[0].glyphs`.
 - **Postconditions:** for `ascii.png` and `nonlatin_european.png` (height 8, ascent 7, cell 8
   × 8) the box is 0, 8, 0, 8. For `accented.png` (height 12, ascent 10, cell 9 × 12) the box
   is 0, 9, −3, 9. The glyph draws 3 units above the top of the line, so the accent fits.
+- **Edge cases:**
+  - With `height` 0, the box has no area, and the glyph draws nothing.
+  - With a negative `height`, `right` is less than `left` and `bottom` is less than `top`. The
+    left edge of the cell stays at `left`, and its top edge stays at `top`. Thus the image is
+    visible, to the left of the pen position, and turned by 180°.
+- **Example:** `height` −8, `ascent` −8 and a cell of 8 × 8 pixels give the box 0, −8, 15, 7.
 
-Provenance: `source_suggested_black_box_confirmed`. Kind: layout. Confidence: high. Evidence:
+Provenance: `source_suggested_black_box_confirmed`; `source_suggested` for the edge cases and the
+example. Kind: layout. Confidence: high, and medium for the edge cases. Evidence:
 the dump `configs[0].glyphs`: `pixels` and `box` of U+0041, U+0404 and U+00C9.
 
 ### FONT-GLY-003: The box of a Unifont glyph
