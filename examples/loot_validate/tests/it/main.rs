@@ -71,7 +71,7 @@ fn a_pack_without_metadata_does_not_run_and_states_the_pack() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(
-        stderr.contains("data pack file/without_metadata is not available"),
+        stderr.contains("pack file/without_metadata is not available"),
         "{stderr}"
     );
 }
@@ -86,7 +86,7 @@ fn a_file_name_that_is_not_a_resource_name_is_printed_and_fails_the_run() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(
-        stdout.contains("Chest.json in namespace t of data pack file/upper_case_file ignored"),
+        stdout.contains("Chest.json in namespace t of pack file/upper_case_file ignored"),
         "{stdout}{stderr}"
     );
 }
