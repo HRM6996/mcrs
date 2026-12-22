@@ -201,8 +201,8 @@ fn resolve_recipients(
             }
         }
         PacketTarget::AllPlayers => {
-            for (_, _, connection) in sessions {
-                if in_play(connection) {
+            for (_, placement, connection) in sessions {
+                if placement.place().attached().is_some() && in_play(connection) {
                     add(connection);
                 }
             }
@@ -210,7 +210,8 @@ fn resolve_recipients(
         PacketTarget::PlayerSet(set) => {
             for &target in set {
                 if let Some(anchor) = anchors.get(target)
-                    && let Ok((_, _, connection)) = sessions.get(anchor)
+                    && let Ok((_, placement, connection)) = sessions.get(anchor)
+                    && placement.place().attached().is_some()
                     && in_play(connection)
                 {
                     add(connection);
