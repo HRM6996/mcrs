@@ -1,9 +1,7 @@
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin};
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{Changed, Local, Populated, Res, Single, With};
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::schedule::common_conditions::resource_exists;
+use bevy_ecs::prelude::{Local, On, Query, Res, Single, With};
 use mcrs_minecraft_collision_query::{NoBodies, Scratch, View};
 use mcrs_minecraft_collision_table::BlockWorld;
 use mcrs_minecraft_collision_world::QueryEntity;
@@ -11,8 +9,7 @@ use mcrs_minecraft_engine_dimension::Dimension;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_mob::PhysicsTables;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
-use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
-use mcrs_minecraft_engine_player_state::{ListedGameMode, ShiftKey, player_dimensions};
+use mcrs_minecraft_engine_player_state::{GameModeChanged, ShiftKey, player_dimensions};
 use mcrs_minecraft_engine_section::WorldView;
 use mcrs_minecraft_engine_shared::PlayerFlying;
 use mcrs_minecraft_entity_key::EntityUuid;
@@ -25,33 +22,39 @@ pub(crate) struct LandedFlightPlugin;
 
 impl Plugin for LandedFlightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            stop_flight_near_ground
-                .run_if(resource_exists::<PhysicsTables>)
-                .before(InboundPlayerSpawnSet),
-        );
+        app.add_observer(stop_flight_near_ground);
     }
 }
 
 fn stop_flight_near_ground(
+    change: On<GameModeChanged>,
     dimension: Single<Entity, With<Dimension>>,
     world: WorldView,
-    tables: Res<PhysicsTables>,
-    mut players: Populated<
+    tables: Option<Res<PhysicsTables>>,
+    mut players: Query<
         (
             &Transform,
             &ShiftKey,
             &Pose,
             &PlayerGameMode,
-            &ListedGameMode,
             Option<&Attributes>,
             &mut PlayerFlying,
         ),
-        (With<Player>, Changed<PlayerGameMode>),
+        With<Player>,
     >,
     mut scratch: Local<Scratch>,
 ) {
+    let Some(tables) = tables else {
+        return;
+    };
+    let Ok((transform, &ShiftKey(shift), pose, mode, attributes, mut flying)) =
+        players.get_mut(change.player)
+    else {
+        return;
+    };
+    if !flying.0 || mode.always_flies() {
+        return;
+    }
     let Some(blocks) = world.get(*dimension) else {
         return;
     };
@@ -60,21 +63,16 @@ fn stop_flight_near_ground(
         table: tables.collision(),
     };
     let view = View::new(&block_world, &NoBodies, tables.tables());
-    for (transform, &ShiftKey(shift), pose, mode, listed, attributes, mut flying) in &mut players {
-        if !flying.0 || mode.0 == listed.0 || mode.always_flies() {
-            continue;
-        }
-        let entity = QueryEntity {
-            key: EntityUuid::default(),
-            position: transform.translation,
-            fall_distance: 0.0,
-            shift,
-            powder_snow_solid: false,
-            walks_on_powder_snow: false,
-        };
-        let dimensions = player_dimensions(*pose, attributes);
-        if near_ground(view, &entity, dimensions, &mut scratch) {
-            flying.set_if_neq(PlayerFlying(false));
-        }
+    let entity = QueryEntity {
+        key: EntityUuid::default(),
+        position: transform.translation,
+        fall_distance: 0.0,
+        shift,
+        powder_snow_solid: false,
+        walks_on_powder_snow: false,
+    };
+    let dimensions = player_dimensions(*pose, attributes);
+    if near_ground(view, &entity, dimensions, &mut scratch) {
+        flying.set_if_neq(PlayerFlying(false));
     }
 }

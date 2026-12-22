@@ -39,6 +39,11 @@ detection set to error.
   runs only at the join is a defect: the client keeps a stale value after the next change.
 - **The server never stores a value that the game mode gives.** It stores the game mode and
   derives the value where a packet, a rule or the player file needs it.
+- **A component that records what the client knows covers every field of its packet.** Each path
+  that sends the packet or accepts the value from the client updates it.
+- **`ChangeGameMode` changes the game mode of a player.** A direct write of `PlayerGameMode` sets a
+  state, as a load does: the client gets the packets, but no observer of
+  `GameModeChanged` runs.
 
 ## Ticks and budgets
 

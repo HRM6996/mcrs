@@ -1,4 +1,3 @@
-use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::With;
@@ -14,7 +13,7 @@ use mcrs_minecraft_protocol_field::SwingAnimationKind;
 use mcrs_minecraft_resource::ResourceKeyBuf;
 
 use crate::dimension_change::DimensionChangeError;
-use mcrs_minecraft_engine_player_state::{Arrival, PlayerRequest, TeleportSync};
+use mcrs_minecraft_engine_player_state::{Arrival, ChangeGameMode, PlayerRequest, TeleportSync};
 use mcrs_minecraft_engine_player_swing::{PlayerSwing, SwingPlayer};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,10 +142,10 @@ pub fn set_game_mode(
     player: Entity,
     mode: GameMode,
 ) -> Result<(), DimensionChangeError> {
-    let mut current = world
-        .get_mut::<PlayerGameMode>(player)
-        .ok_or(DimensionChangeError::NoPlayer)?;
-    current.set_if_neq(PlayerGameMode(mode));
+    if world.get::<PlayerGameMode>(player).is_none() {
+        return Err(DimensionChangeError::NoPlayer);
+    }
+    world.trigger(ChangeGameMode { player, mode });
     Ok(())
 }
 

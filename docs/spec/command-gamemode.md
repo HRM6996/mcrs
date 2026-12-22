@@ -223,3 +223,15 @@ mode with the default speeds. Capture the first `player_abilities`. Its bytes ar
 - **Visible to the client:** yes. A target less than 1 block above a boat continues its flight
   when no block is near.
 - **Test:** a differential test of the ground rule uses blocks only.
+
+### CMD-GM-011: Packets of two changes in one tick
+
+- **Rule:** CMD-GM-003, packets.
+- **Reference:** each change sends its packets.
+- **mcrs:** each change applies CMD-GM-007 and the ground rule at once. The packets go once for
+  each tick, with the state after the last change. When the last mode is the mode from before the
+  first change, the target receives no `game_event`. It receives `player_abilities` when its
+  flight state is different.
+- **Visible to the client:** yes. The client does not see the mode between the two changes, so its
+  previous game mode can be different.
+- **Test:** a differential test puts each change in its own tick.

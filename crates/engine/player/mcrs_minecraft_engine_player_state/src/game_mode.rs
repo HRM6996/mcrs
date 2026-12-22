@@ -37,6 +37,19 @@ impl From<&ClientboundPlayerAbilities> for SentAbilities {
     }
 }
 
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeGameMode {
+    #[event_target]
+    pub player: Entity,
+    pub mode: GameMode,
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameModeChanged {
+    #[event_target]
+    pub player: Entity,
+}
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GameModeSendSet;
 
@@ -44,7 +57,8 @@ pub struct GameModePlugin;
 
 impl Plugin for GameModePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(handle_change_game_mode)
+        app.add_observer(change_game_mode)
+            .add_observer(handle_change_game_mode)
             .add_observer(handle_player_abilities);
         app.configure_sets(
             Update,
@@ -54,14 +68,32 @@ impl Plugin for GameModePlugin {
     }
 }
 
+fn change_game_mode(
+    change: On<ChangeGameMode>,
+    mut players: Query<(&mut PlayerGameMode, &mut PlayerFlying)>,
+    mut commands: Commands,
+) {
+    let &ChangeGameMode { player, mode } = change.event();
+    let Ok((mut current, mut flying)) = players.get_mut(player) else {
+        return;
+    };
+    if !current.set_if_neq(PlayerGameMode(mode)) {
+        return;
+    }
+    let flies = mode.flying_after_change(flying.0);
+    flying.set_if_neq(PlayerFlying(flies));
+    commands.trigger(GameModeChanged { player });
+}
+
 fn handle_change_game_mode(
     event: On<Received<ServerboundChangeGameMode>>,
-    mut players: Query<(&PlayerOpLevel, &mut PlayerGameMode, Option<&Health>), With<Owner>>,
+    players: Query<(&PlayerOpLevel, Option<&Health>), With<Owner>>,
+    mut commands: Commands,
 ) {
     let Some(pkt) = event.packet() else {
         return;
     };
-    let Ok((op_level, mut current_mode, health)) = players.get_mut(event.entity) else {
+    let Ok((op_level, health)) = players.get(event.entity) else {
         return;
     };
     if health.is_some_and(|health| !health.has_health()) {
@@ -75,7 +107,10 @@ fn handle_change_game_mode(
         );
         return;
     }
-    current_mode.set_if_neq(PlayerGameMode(pkt.mode));
+    commands.trigger(ChangeGameMode {
+        player: event.entity,
+        mode: pkt.mode,
+    });
 }
 
 fn handle_player_abilities(
@@ -162,6 +197,7 @@ mod tests {
                     Owner(PlayerSession(1)),
                     PlayerOpLevel(PlayerOpLevel::MAX),
                     PlayerGameMode(GameMode::Survival),
+                    PlayerFlying(false),
                 ))
                 .id();
             spawn_health(world.commands().entity(player), InitialHealth::new(health));

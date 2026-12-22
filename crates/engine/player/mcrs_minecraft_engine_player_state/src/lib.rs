@@ -19,7 +19,9 @@ mod shift_key;
 mod teleport;
 
 pub use client_info::{ClientInfo, ClientInfoPlugin};
-pub use game_mode::{GameModePlugin, GameModeSendSet, ListedGameMode, SentAbilities};
+pub use game_mode::{
+    ChangeGameMode, GameModeChanged, GameModePlugin, GameModeSendSet, ListedGameMode, SentAbilities,
+};
 pub use level_info::{LevelInfo, LevelState, level_info_packets};
 pub use loaded_client::{LoadedClientPlugin, LoadedClientTickSet, UnloadedClient};
 pub use movement::{ClientOnGround, MovementPlugin};

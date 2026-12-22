@@ -1,14 +1,18 @@
 use std::path::Path;
 
-use bevy_app::FixedUpdate;
+use bevy_app::{App, FixedUpdate, Plugin, Update};
 use bevy_ecs::entity::Entity;
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::{Commands, Query};
 use bevy_math::DVec3;
 use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_columns::SaveRequest;
-use mcrs_minecraft_engine_dimension::WorldSave;
+use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, WorldSave};
 use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
+use mcrs_minecraft_engine_player_state::ChangeGameMode;
 use mcrs_minecraft_engine_shared::{
     InboundPlayerDespawn, PersistedRegistry, PersistedSnapshot, PlayerFlying,
 };
@@ -143,7 +147,7 @@ fn cmd_gm_003_a_change_to_creative_near_the_ground_stops_the_flight() {
             let mut entity = server.world().entity_mut(player);
             entity.get_mut::<Transform>().unwrap().translation =
                 DVec3::new(8.5, 64.0 + height, 8.5);
-            entity.insert(PlayerGameMode(mode));
+            server.world().trigger(ChangeGameMode { player, mode });
             told.extend(
                 server
                     .ticks(anchor, 1)
@@ -159,6 +163,87 @@ fn cmd_gm_003_a_change_to_creative_near_the_ground_stops_the_flight() {
                 ClientboundPlayerAbilities::new(mode, AbilitySpeeds::default(), flying)
             });
         assert_eq!(told, expected, "{height} blocks above the ground");
+        assert_eq!(
+            flying(&mut server, anchor),
+            PlayerFlying(flies),
+            "{height} blocks above the ground"
+        );
+    }
+}
+
+#[test]
+fn cmd_gm_007_each_change_in_one_tick_applies_to_the_flight() {
+    let mut server = PlayServer::start(host_app::make_host_app(), &[], 0);
+    let (anchor, _) = server.join(PLAYER, "player");
+    server.send(anchor, &ServerboundPlayerAbilities { flying: true });
+    assert_eq!(flying(&mut server, anchor), PlayerFlying(true));
+
+    let player = server.player(anchor);
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        server.world().trigger(ChangeGameMode { player, mode });
+    }
+    let told: Vec<ClientboundPlayerAbilities> = server
+        .ticks(anchor, 1)
+        .into_iter()
+        .filter_map(|packet| match packet {
+            PacketPayload::PlayerAbilities(abilities) => Some(abilities),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(
+        told,
+        [ClientboundPlayerAbilities::new(
+            GameMode::Creative,
+            AbilitySpeeds::default(),
+            false
+        )]
+    );
+    assert_eq!(flying(&mut server, anchor), PlayerFlying(false));
+}
+
+#[derive(Clone)]
+struct SpectatorsLeavePlugin;
+
+impl Plugin for SpectatorsLeavePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, spectators_leave.after(InboundPlayerSpawnSet));
+    }
+}
+
+fn spectators_leave(players: Query<(Entity, &PlayerGameMode)>, mut commands: Commands) {
+    for (player, mode) in &players {
+        if mode.always_flies() {
+            commands.trigger(ChangeGameMode {
+                player,
+                mode: GameMode::Creative,
+            });
+        }
+    }
+}
+
+#[test]
+fn cmd_gm_003_a_change_from_a_plugin_system_stops_the_flight_near_the_ground() {
+    let mut app = host_app::make_host_app();
+    app.add_plugins((VanillaEntityPhysicsPlugin, VanillaLandedFlightPlugin));
+    app.add_dimension_plugin(SpectatorsLeavePlugin);
+    let mut server = PlayServer::start(app, &[], 0);
+    load_stone_column(&mut server);
+    let (anchor, _) = server.join(PLAYER, "player");
+    let player = server.player(anchor);
+    for (height, flies) in [(0.0, false), (10.0, true)] {
+        let world = server.world();
+        world.get_mut::<Transform>(player).unwrap().translation =
+            DVec3::new(8.5, 64.0 + height, 8.5);
+        world.trigger(ChangeGameMode {
+            player,
+            mode: GameMode::Spectator,
+        });
+        server.ticks(anchor, 1);
+        assert_eq!(
+            server.world().get::<PlayerGameMode>(player),
+            Some(&PlayerGameMode(GameMode::Creative))
+        );
         assert_eq!(
             flying(&mut server, anchor),
             PlayerFlying(flies),
