@@ -4,6 +4,8 @@ use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_core::Direction;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
+const FLUID_BOX_INSET: f64 = 0.001;
+
 #[must_use]
 pub fn fluid_height(defs: &BlockDefinitions, fluid: FluidState, above: BlockStateId) -> f64 {
     let same_above = defs
@@ -22,13 +24,32 @@ pub fn in_water(
     point: DVec3,
     read: impl Fn(BlockPos) -> Option<BlockStateId>,
 ) -> bool {
-    let cell = BlockPos::from(point);
-    let Some(water) = read(cell)
-        .and_then(|state| defs.state(state).fluid)
-        .filter(|held| held.fluid == Fluid::Water.id())
-    else {
-        return false;
-    };
+    water_surface(defs, BlockPos::from(point), &read).is_some_and(|surface| point.y < surface)
+}
+
+pub fn body_in_water(
+    defs: &BlockDefinitions,
+    min: DVec3,
+    max: DVec3,
+    read: impl Fn(BlockPos) -> Option<BlockStateId>,
+) -> bool {
+    let min = min + FLUID_BOX_INSET;
+    let (first, last) = (BlockPos::from(min), BlockPos::from(max - FLUID_BOX_INSET));
+    (first.y..=last.y)
+        .flat_map(|y| (first.z..=last.z).map(move |z| (y, z)))
+        .flat_map(|(y, z)| (first.x..=last.x).map(move |x| BlockPos::new(x, y, z)))
+        .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| surface >= min.y))
+}
+
+fn water_surface(
+    defs: &BlockDefinitions,
+    cell: BlockPos,
+    read: &impl Fn(BlockPos) -> Option<BlockStateId>,
+) -> Option<f64> {
+    let water = defs
+        .state(read(cell)?)
+        .fluid
+        .filter(|held| held.fluid == Fluid::Water.id())?;
     let above = read(cell + IVec3::Y).unwrap_or(BlockStateId::AIR);
-    point.y < f64::from(cell.y) + fluid_height(defs, water, above)
+    Some(f64::from(cell.y) + fluid_height(defs, water, above))
 }

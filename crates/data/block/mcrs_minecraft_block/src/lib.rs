@@ -6,4 +6,4 @@ pub mod placement_filter;
 pub mod side_height;
 pub mod state_condition;
 
-pub use fluid_surface::{fluid_height, in_water};
+pub use fluid_surface::{body_in_water, fluid_height, in_water};

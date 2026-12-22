@@ -9,6 +9,7 @@ mod ignores_attacks;
 mod in_attack_reach;
 mod knock_back;
 mod player_attack_plugin;
+mod surroundings;
 mod sweep;
 
 pub use attack_amount::attack_amount;

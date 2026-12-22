@@ -8,12 +8,14 @@ use bevy_ecs::{
 use glam::DVec3;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
+use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_damage::{DamageSource, Hit, Knockback};
 use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_damage::{Dying, PendingHits};
-use mcrs_minecraft_engine_dimension::GameRules;
+use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_player_state::{
@@ -27,6 +29,9 @@ use mcrs_minecraft_entity_key::{Cause, EntityUuid, WriterKey};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
+use mcrs_minecraft_mob_effect::ActiveEffects;
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
+use mcrs_minecraft_pose::Dimensions;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundAttack;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_text::Text;
@@ -34,8 +39,9 @@ use mcrs_minecraft_text::Text;
 use crate::attack_knockback::{AttackHit, AttackKnockback, AttackKnockbacks};
 use crate::attack_target::{Target, TargetClass, Targets};
 use crate::birth_tick::birth_tick;
-use crate::held_kind::{HeldStack, Stacks, is_sword};
+use crate::held_kind::{HeldStack, is_sword};
 use crate::ignores_attacks::ignores_attacks;
+use crate::surroundings::Surroundings;
 use crate::sweep::{Sweep, slow_enough, sweep_amount};
 use crate::{attack_amount, in_attack_reach};
 
@@ -69,6 +75,8 @@ pub(crate) struct Motion {
     on_ground: &'static ClientOnGround,
     last_move: &'static LastMove,
     file_state: Option<&'static PlayerFileState>,
+    dimension: &'static InDimension,
+    effects: Option<&'static ActiveEffects>,
 }
 
 impl MotionItem<'_, '_> {
@@ -77,6 +85,19 @@ impl MotionItem<'_, '_> {
             && self
                 .file_state
                 .is_some_and(|state| state.fall_distance > 0.0)
+    }
+
+    fn allows_critical(
+        &self,
+        surroundings: &Surroundings,
+        position: DVec3,
+        dimensions: Dimensions,
+    ) -> bool {
+        let blinded = self
+            .effects
+            .is_some_and(|effects| effects.get(MobEffect::Blindness).is_some());
+        let bounds = Aabb::of_body(position, dimensions.width, dimensions.height);
+        self.falls() && !blinded && !surroundings.hold(self.dimension.0, position, bounds)
     }
 }
 
@@ -88,19 +109,28 @@ enum AttackKind {
     Sweep,
 }
 
+impl AttackKind {
+    const fn multiplier(self) -> f32 {
+        match self {
+            Self::Critical => CRITICAL_MULTIPLIER,
+            Self::Plain | Self::Sprint | Self::Sweep => 1.0,
+        }
+    }
+}
+
 fn attack_kind(
     full_strength: bool,
     sprinting: bool,
-    living_target: bool,
     motion: &MotionItem<'_, '_>,
     attributes: &AttributeInstances,
+    falls_on_target: impl FnOnce() -> bool,
     holds_sword: impl FnOnce() -> bool,
 ) -> AttackKind {
     if !full_strength {
         AttackKind::Plain
     } else if sprinting {
         AttackKind::Sprint
-    } else if living_target && motion.falls() {
+    } else if falls_on_target() {
         AttackKind::Critical
     } else if motion.on_ground.0 && slow_enough(*motion.last_move, attributes) && holds_sword() {
         AttackKind::Sweep
@@ -168,7 +198,8 @@ pub(crate) fn on_attack(
     received: On<Received<ServerboundAttack>>,
     mut attackers: Attackers,
     targets: Targets,
-    stacks: Stacks,
+    stacks: Option<Stacks>,
+    surroundings: Surroundings,
     rules: Option<Res<GameRules>>,
     registries: Option<Res<CurrentRegistries>>,
     clock: Option<Res<BirthClock>>,
@@ -204,8 +235,9 @@ pub(crate) fn on_attack(
         return;
     }
     let attributes = attributes.instances();
-    let eye = eye_position(transform.translation, body.dimensions());
-    if !reaches(attributes, eye, &target) {
+    let dimensions = body.dimensions();
+    let eye = eye_position(transform.translation, dimensions);
+    if !reaches(attributes, eye, &target) || held.is_piercing(stacks.as_ref()) {
         return;
     }
     let class = target.class();
@@ -235,19 +267,18 @@ pub(crate) fn on_attack(
     let kind = attack_kind(
         strength > FULL_STRENGTH,
         sprinting.is_sprinting(),
-        target.living,
         &motion,
         attributes,
-        || is_sword(registries, held.kind(&stacks)),
+        || {
+            target.living
+                && motion.allows_critical(&surroundings, transform.translation, dimensions)
+        },
+        || is_sword(registries, held.kind(stacks.as_ref())),
     );
-    let amount = match kind {
-        AttackKind::Critical => base_amount * CRITICAL_MULTIPLIER,
-        AttackKind::Plain | AttackKind::Sprint | AttackKind::Sweep => base_amount,
-    };
     let primary = pending.push(
         target.hit,
         WriterKey::Entity { key: uuid },
-        Hit::new(amount, source),
+        Hit::new(base_amount * kind.multiplier(), source),
         None,
     );
     knockbacks.0.push(AttackKnockback {

@@ -291,7 +291,7 @@ ATK-E1, ATK-E2, ATK-E6; `tools/mcrs_minecraft_probe/traces/player_attack.json`.
 - the sprint state of the attacker is off.
 
 The fall distance and the ground flag come from the moves of the client (`entity-physics.md`,
-section 11.1).
+section 11.1). ATK-DEV-011 states how mcrs reads the water and the climbable block.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
@@ -732,7 +732,7 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
 | enchantments: the bonus of the amount, the bonus of the knockback, the post-attack effects and the action 2 of `animate` | a later document | ATK-DMG-002, ATK-KB-002, ATK-NET-002 |
 | the wear of the weapon | issue #118 | ATK-DMG-004 |
 | armour | issue #122 | `entity-damage.md`, DMG-RED-001 |
-| effects: `blindness`, `strength`, `weakness`, and the effects that act on a hit | issues #107 and #113 | ATK-DMG-003, ATK-DMG-002 |
+| effects: `strength`, `weakness`, and the effects that act on a hit | issues #107 and #113 | ATK-DMG-002 |
 | shields and the component `blocks_attacks` | issue #121 | `entity-damage.md`, DMG-HIT-005 |
 | projectiles, and the deflection of a projectile of `#minecraft:redirectable_projectile` by an attack | issue #111, `projectiles.md` | ATK-PKT-004 |
 | the reach check | `reach.md` | ATK-PKT-003 step 3, ATK-TGT-006 |
@@ -872,6 +872,21 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
 - **Bug reference:** none.
 - **Test:** a differential test does not send an attack packet in the tick of an interaction or a
   drop.
+
+### ATK-DEV-011: The attack reads the blocks around the attacker itself
+
+- **Rule:** ATK-DMG-003, the conditions of the water, the climbable block and the passenger.
+- **Reference:** the water state comes from the entity tick, before the entity moves
+  (`entity-fluids.md`, FLD-DET-002). PHY-GRV-019 of `entity-physics.md` gives the climbable block.
+- **mcrs:** the attack reads the blocks at the position of the attacker when its packet arrives. The
+  climbable test reads only the tag `climbable`. It does not include the climbable trapdoor and the
+  elytra flight of PHY-GRV-019. A player has no vehicle, so the passenger condition is always true.
+- **Reason:** the server does no entity tick of a player, so it stores no water state. The movement
+  kernel has the one climbable test, and it has the same limit.
+- **Visible to the client:** yes, when the attacker enters or leaves the water in the tick of the
+  attack, or when the attacker is on an open trapdoor above a ladder.
+- **Bug reference:** none.
+- **Test:** a differential test does not attack in these two cases.
 
 ## 13. Experiments
 

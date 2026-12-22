@@ -1052,7 +1052,7 @@ fn atk_ord_005_ai_mob_sees_hit_record_and_knockback_in_the_same_tick() {
         "ATK-ORD-005: mob AI must observe the panic-causing player_attack hit in the same tick"
     );
     assert!(
-        after.position.x > before.x || after.velocity.x > 0.0,
+        after.position.x - before.x > DEFAULT_KNOCKBACK / 2.0,
         "ATK-ORD-005: AI travel step must see knockback velocity in the same tick: before={before} after={after:?}"
     );
     for _ in 0..10 {
@@ -1078,7 +1078,7 @@ fn atk_ord_005_ai_mob_sees_hit_record_and_knockback_in_the_same_tick() {
 fn equip_iron_sword(arena: &mut Arena) {
     use mcrs_minecraft_engine_slots::{InSlot, Selected, Slots};
     use mcrs_minecraft_item_key::item_keys::Item;
-    use mcrs_minecraft_item_stack::Kind;
+    use mcrs_minecraft_item_stack::{Count, Kind, Patch};
     use mcrs_minecraft_registries::CurrentRegistries;
     use mcrs_minecraft_resource::Registered;
 
@@ -1093,10 +1093,12 @@ fn equip_iron_sword(arena: &mut Arena) {
         .world()
         .entity_mut(arena.alice_player)
         .insert_if_new((Slots::new(9), Selected(0)));
-    arena
-        .server
-        .world()
-        .spawn((Kind(sword_id), InSlot::new_raw(arena.alice_player, 0)));
+    arena.server.world().spawn((
+        Kind(sword_id),
+        Count::ONE,
+        Patch::default(),
+        InSlot::new_raw(arena.alice_player, 0),
+    ));
     arena.server.world().flush();
 }
 
@@ -1146,7 +1148,7 @@ fn grounded_sword_attack_sweeps_nearby_mob_without_extra_exhaustion() {
     use mcrs_minecraft_engine_player_state::{ClientOnGround, LastMove, PlayerFileState};
     use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundClientTickEnd;
 
-    let mut arena = Arena::start();
+    let mut arena = Arena::start_with(add_items);
     arena.set_mode(arena.alice_player, GameMode::Survival);
     equip_iron_sword(&mut arena);
 
@@ -1248,7 +1250,7 @@ fn grounded_sword_attack_sweeps_nearby_mob_without_extra_exhaustion() {
 fn primary_and_sweep_compose_knockback_and_stamp_same_hit_tick() {
     use mcrs_minecraft_engine_player_state::ClientOnGround;
 
-    let mut arena = Arena::start();
+    let mut arena = Arena::start_with(add_items);
     arena.set_mode(arena.alice_player, GameMode::Survival);
     arena.set_mode(arena.bob_player, GameMode::Survival);
     equip_iron_sword(&mut arena);
@@ -1332,7 +1334,7 @@ fn a_filter_cancels_a_sweep_hit_and_a_cancelled_primary_hit_has_no_sweep() {
     for (cancel_primary, cancel_nearby, lost) in
         [(false, false, 1.0), (false, true, 0.0), (true, false, 0.0)]
     {
-        let mut arena = Arena::start();
+        let mut arena = Arena::start_with(add_items);
         arena.set_mode(arena.alice_player, GameMode::Survival);
         equip_iron_sword(&mut arena);
         let (primary, id) = arena.summon_pig(DVec3::new(6.5, 64.0, 10.5), Summoned::NoAi);
