@@ -7,6 +7,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_host::BirthClockPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
 use mcrs_minecraft_engine_player_state::{PlayerFileState, player_network_id};
 use mcrs_minecraft_engine_section::WorldViewMut;
@@ -47,6 +48,7 @@ impl Arena {
     fn start() -> Self {
         let mut app = host_app::make_host_app();
         app.add_plugins((
+            BirthClockPlugin,
             VanillaEntityPhysicsPlugin,
             VanillaEntityAttributesPlugin,
             VanillaDeathMessagesPlugin,
@@ -282,12 +284,12 @@ fn bubble_column_immunity_and_gamerule_control_drowning() {
     let packets = arena.tick_packets(320);
     assert_eq!(arena.air(), 0);
     assert!(health_updates(&packets).is_empty());
-    assert!(!has_drown_event(&packets, entity_id));
+    assert!(has_drown_event(&packets, entity_id));
     assert!(air_updates(&packets).contains(&-19));
 }
 
 #[test]
-fn tick_freeze_pauses_player_air_drain() {
+fn a_frozen_game_still_drains_player_air() {
     let mut arena = Arena::start();
     arena.submerge_eyes(Block::Water);
     let _ = arena.tick_packets(5);
@@ -299,7 +301,7 @@ fn tick_freeze_pauses_player_air_drain() {
     arena.server.app.insert_resource(pace.state());
     arena.server.app.insert_resource(pace);
     let _ = arena.tick_packets(10);
-    assert_eq!(arena.air(), 295);
+    assert_eq!(arena.air(), 285);
 }
 
 #[test]

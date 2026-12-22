@@ -41,6 +41,17 @@ pub fn body_in_water(
         .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| surface >= min.y))
 }
 
+pub fn eyes_in_water(
+    defs: &BlockDefinitions,
+    eye: DVec3,
+    read: impl Fn(BlockPos) -> Option<BlockStateId>,
+) -> bool {
+    let cell = BlockPos::from(eye);
+    [cell, cell - IVec3::Y]
+        .into_iter()
+        .any(|cell| water_surface(defs, cell, &read).is_some_and(|surface| eye.y <= surface))
+}
+
 fn water_surface(
     defs: &BlockDefinitions,
     cell: BlockPos,

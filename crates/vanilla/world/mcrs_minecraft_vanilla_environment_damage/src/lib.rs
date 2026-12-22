@@ -1,6 +1,5 @@
-mod drown_damage_type;
 mod drowning;
 mod drowning_plugin;
-mod water_eye;
+mod drowning_types;
 
 pub use drowning_plugin::{DrowningPlugin, DrowningSet};
