@@ -39,7 +39,9 @@ pub(crate) struct Metadata {
 #[derive(Deserialize)]
 struct Root {
     pack: PackSection,
+    #[serde(default, deserialize_with = "not_null")]
     features: Option<FeaturesSection>,
+    #[serde(default, deserialize_with = "not_null")]
     filter: Option<Lenient<FilterSection>>,
     #[serde(default, deserialize_with = "not_null")]
     overlays: Option<OverlaysSection>,

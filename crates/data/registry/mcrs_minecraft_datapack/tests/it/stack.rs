@@ -304,6 +304,7 @@ enum Outcome {
     Available,
     AvailableWithWarning,
     OverlaySkipped,
+    FilterIgnored,
     Unavailable,
 }
 
@@ -324,18 +325,24 @@ fn assert_metadata_outcomes(pack_type: PackType, cases: &[(&str, Option<&str>, O
                 matches!(d,
                     PackDiagnostic::UnknownCompatibility { pack, .. }
                     | PackDiagnostic::UnavailablePack { pack, .. }
-                    | PackDiagnostic::OverlaySkipped { pack, .. } if pack == "file/p.zip")
+                    | PackDiagnostic::OverlaySkipped { pack, .. }
+                    | PackDiagnostic::FilterIgnored { pack, .. } if pack == "file/p.zip")
             })
             .collect();
         let observed = match (available, about_pack.as_slice()) {
             (true, []) => Outcome::Available,
             (true, [PackDiagnostic::UnknownCompatibility { .. }]) => Outcome::AvailableWithWarning,
             (true, [PackDiagnostic::OverlaySkipped { .. }]) => Outcome::OverlaySkipped,
+            (true, [PackDiagnostic::FilterIgnored { .. }]) => Outcome::FilterIgnored,
             (false, [PackDiagnostic::UnavailablePack { .. }]) => Outcome::Unavailable,
             other => panic!("{name}: unexpected {other:?}"),
         };
+        let level = match outcome {
+            Outcome::FilterIgnored => Level::Error,
+            _ => Level::Warning,
+        };
         assert!(
-            about_pack.iter().all(|d| d.level() == Level::Warning),
+            about_pack.iter().all(|d| d.level() == level),
             "{name}: {about_pack:?}"
         );
         assert_eq!(&observed, outcome, "{pack_type:?}: {name}");
@@ -477,7 +484,7 @@ fn pack_format_range_decides_compatibility_warning() {
     );
 }
 
-const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 26] = [
+const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 34] = [
     (
         "no format field",
         Some(r#"{"pack":{"description":"x","zzz":1}}"#),
@@ -626,6 +633,54 @@ const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 26] = [
         "a null overlays section",
         Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":null}"#),
         Outcome::Unavailable,
+    ),
+    (
+        "a null features section",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"features":null}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "a features section without enabled",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"features":{}}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "a null list of features",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"features":{"enabled":null}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "a null filter section",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":null}"#),
+        Outcome::FilterIgnored,
+    ),
+    (
+        "a filter section without block",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":{}}"#),
+        Outcome::FilterIgnored,
+    ),
+    (
+        "a null list of filter patterns",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":{"block":null}}"#,
+        ),
+        Outcome::FilterIgnored,
+    ),
+    (
+        "a null filter pattern",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":{"block":[null]}}"#,
+        ),
+        Outcome::FilterIgnored,
+    ),
+    (
+        "null fields of a filter pattern",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"filter":{"block":[{"namespace":null,"path":null}]}}"#,
+        ),
+        Outcome::Available,
     ),
     (
         "null format fields beside a range",
