@@ -12,8 +12,8 @@ use crate::place_held_joins::{holds_joins, place_held_joins};
 use crate::request_respawns::request_respawns;
 use crate::respawn_command::{RespawnCommand, on_client_command};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RespawnPlugin;
+#[derive(Clone)]
+pub(crate) struct RespawnPlugin;
 
 impl Plugin for RespawnPlugin {
     fn build(&self, app: &mut App) {

@@ -45,9 +45,7 @@ use mcrs_minecraft_save::{
 };
 use mcrs_minecraft_structure_piece::piece::{GridTag, MonumentBuildingTag, SavedPiece};
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
-use mcrs_minecraft_vanilla_inventory_persistence::{
-    InventoryDeparturePlugin, InventoryPersistencePlugin,
-};
+use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_minecraft_world_preset::dimension::Dimensions;
 use mcrs_minecraft_worldgen_structure::hardcoded::ocean_monument;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
@@ -335,8 +333,7 @@ fn a_player_file_that_cannot_be_written_fails_the_shutdown() {
 fn an_inventory_crosses_a_dimension_change() {
     let mut app = host_app::make_host_app();
     app.add_plugins(InventoryPersistencePlugin)
-        .add_dimension_plugin(InventoryDeparturePlugin);
-    app.add_dimension_plugin(ChatPlugin);
+        .add_dimension_plugin(ChatPlugin);
     install_item_table(app.world_mut(), test_item_table()).unwrap();
     let mut server = PlayServer::start_in(
         app,
@@ -564,6 +561,10 @@ fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dim
     let _ = std::fs::remove_dir_all(save_dir);
 }
 
+fn file_keys(world: &World) -> Vec<&'static str> {
+    world.resource::<PersistedRegistry>().file_keys().collect()
+}
+
 #[derive(Clone)]
 struct DimensionCodecPlugin;
 
@@ -575,15 +576,22 @@ impl Plugin for DimensionCodecPlugin {
 }
 
 #[test]
-fn a_dimension_plugin_does_not_change_the_codecs_of_the_host() {
+fn only_the_host_registers_codecs_and_only_before_the_first_dimension() {
     let mut app = host_app::make_host_app();
     app.register_persisted::<Score>(SCORE_KEYS, PersistScope::Persisted)
         .add_dimension_plugin(DimensionCodecPlugin);
     let mut server = PlayServer::start(app, &[], 0);
 
-    let registry = server.world().resource::<PersistedRegistry>();
-    assert_eq!(registry.file_key(SCORE_KEYS[0]), Some(SCORE_KEYS[0]));
-    assert_eq!(registry.file_key("test:dimension_only"), None);
+    server
+        .app
+        .register_persisted::<Score>(&["test:late"], PersistScope::Persisted);
+
+    let in_dimension = file_keys(server.world());
+    let on_host = file_keys(server.app.world());
+    assert_eq!(on_host, in_dimension);
+    assert!(on_host.contains(&SCORE_KEYS[0]));
+    assert!(!on_host.contains(&"test:dimension_only"));
+    assert!(!on_host.contains(&"test:late"));
 }
 
 const SEED: i64 = 4;

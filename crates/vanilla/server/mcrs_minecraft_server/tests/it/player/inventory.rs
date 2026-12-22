@@ -33,9 +33,8 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 };
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_save::{PlayerDat, read_player_dat};
-use mcrs_minecraft_server::{
-    VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin, VanillaItemPlugin,
-};
+use mcrs_minecraft_server::{VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin};
+use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_minecraft_vanilla_item_launch::Form;
 use mcrs_minecraft_vanilla_item_launch::ItemEntityCommandsExt;
 use mcrs_minecraft_vanilla_item_launch::Launch;
@@ -90,7 +89,7 @@ fn start(dimensions: &[(&str, &str)]) -> PlayServer {
     app.add_plugins((
         VanillaEntityPhysicsPlugin,
         VanillaItemEntityPlugin,
-        VanillaItemPlugin,
+        InventoryPersistencePlugin,
     ));
     let mut server = PlayServer::start_in(app, dimensions, &[], 0);
     load_stone_column(&mut server);

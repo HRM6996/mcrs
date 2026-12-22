@@ -12,5 +12,4 @@ mod player_file_codec;
 mod saved_stack;
 
 pub use ender_items::EnderItems;
-pub use inventory_departure_plugin::InventoryDeparturePlugin;
 pub use inventory_persistence_plugin::InventoryPersistencePlugin;

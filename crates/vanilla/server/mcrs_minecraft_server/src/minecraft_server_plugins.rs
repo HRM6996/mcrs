@@ -19,13 +19,11 @@ use mcrs_minecraft_vanilla_chat::ChatPlugin;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 use mcrs_minecraft_vanilla_death::{DeathDropsPlugin, DeathMessagesPlugin};
-use mcrs_minecraft_vanilla_inventory_persistence::{
-    InventoryDeparturePlugin, InventoryPersistencePlugin,
-};
+use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_minecraft_vanilla_light::LightingPlugin;
 use mcrs_minecraft_vanilla_mob_ai::VanillaMobAiPlugin;
 use mcrs_minecraft_vanilla_player_attack::PlayerAttackPlugin;
-use mcrs_minecraft_vanilla_respawn::{RespawnPersistencePlugin, RespawnPlugin};
+use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
 use mcrs_minecraft_vanilla_server_state::{ServerStateCommandsPlugin, ServerStatePlugin};
 use mcrs_minecraft_vanilla_swing::SwingPlugin;
 use mcrs_minecraft_vanilla_worldgen::{WorldGenPlugin, WorldgenRegistriesPlugin};
@@ -117,7 +115,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaFallingBlockPlugin)
             .add(VanillaBlocksPlugin::default())
             .add(VanillaMobAiPlugin)
-            .add(VanillaItemPlugin)
+            .add(InventoryPersistencePlugin)
             .add(VanillaBlockPlacePlugin)
             .add(VanillaSwingPlugin)
             .add(VanillaPlayerAttackPlugin)
@@ -157,15 +155,6 @@ impl Plugin for VanillaEntityAttributesPlugin {
     }
 }
 
-pub struct VanillaRespawnPlugin;
-
-impl Plugin for VanillaRespawnPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(RespawnPersistencePlugin)
-            .add_dimension_plugin(RespawnPlugin);
-    }
-}
-
 pub struct VanillaSprintAttributePlugin;
 
 impl Plugin for VanillaSprintAttributePlugin {
@@ -179,15 +168,6 @@ pub struct VanillaCreativeRangePlugin;
 impl Plugin for VanillaCreativeRangePlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(CreativeRangePlugin);
-    }
-}
-
-pub struct VanillaItemPlugin;
-
-impl Plugin for VanillaItemPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(InventoryPersistencePlugin)
-            .add_dimension_plugin(InventoryDeparturePlugin);
     }
 }
 

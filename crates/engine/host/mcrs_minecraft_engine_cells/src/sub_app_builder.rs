@@ -477,11 +477,9 @@ fn copy_host_resources(host: &World, sub_app: &mut SubApp) {
     if let Some(seed) = host.get_resource::<mcrs_minecraft_random::WorldSeed>() {
         sub_app.insert_resource(*seed);
     }
-    sub_app.insert_resource(
-        host.get_resource::<mcrs_minecraft_engine_shared::PersistedRegistry>()
-            .cloned()
-            .unwrap_or_default(),
-    );
+    if let Some(codecs) = host.get_resource::<mcrs_minecraft_engine_shared::PersistedRegistry>() {
+        sub_app.insert_resource(codecs.clone());
+    }
 }
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

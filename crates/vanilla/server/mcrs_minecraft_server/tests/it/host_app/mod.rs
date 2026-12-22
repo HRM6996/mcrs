@@ -87,7 +87,6 @@ pub fn make_host_app() -> App {
     app.add_plugins(TimePlugin);
     app.insert_resource(Time::<Fixed>::from_hz(20.0));
     app.add_plugins(StatesPlugin);
-    app.add_plugins(mcrs_minecraft_engine_player_flow::PlayerPersistencePlugin);
     app.init_state::<AppState>();
 
     app.add_message::<OutboundPlayerPacket>();

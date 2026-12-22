@@ -19,12 +19,10 @@ use mcrs_minecraft_engine_slot_gate::SlotPolicy;
 use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_player_holders::HandAction;
 use mcrs_minecraft_vanilla_inventory::PlayerInventoryCommandsExt;
-use mcrs_minecraft_vanilla_inventory_persistence::{
-    InventoryDeparturePlugin, InventoryPersistencePlugin,
-};
 
 use crate::fixture::DIRT;
 use crate::fixture::STONE;
+use crate::fixture::add_persistence;
 use crate::fixture::capture;
 use crate::fixture::depart;
 use crate::fixture::dropped;
@@ -121,7 +119,7 @@ struct PolicyEntry {
 
 fn assert_close(case: &CloseCase, path: ClosePath) {
     let mut app = gameplay_app();
-    app.add_plugins((InventoryPersistencePlugin, InventoryDeparturePlugin));
+    add_persistence(&mut app);
     let world = app.world_mut();
     let player = restore(world, &PersistedSnapshot::new());
     let holders = holders(world, player);

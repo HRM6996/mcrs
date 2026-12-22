@@ -38,11 +38,12 @@ use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_server::VanillaChatPlugin;
 use mcrs_minecraft_server::{
     VanillaBlockPlacePlugin, VanillaBlocksPlugin, VanillaEntityPhysicsPlugin,
-    VanillaItemEntityPlugin, VanillaItemPlugin, VanillaSwingPlugin,
+    VanillaItemEntityPlugin, VanillaSwingPlugin,
 };
 use mcrs_minecraft_snbt::parse_compound;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
+use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_voxel::{BlockPos, ColumnPos};
 
 use crate::command::commands::load_stone_column;
@@ -75,7 +76,7 @@ fn start_swing_server(dimensions: &[(&str, &str)]) -> PlayServer {
         VanillaEntityPhysicsPlugin,
         VanillaBlocksPlugin::default(),
         VanillaItemEntityPlugin,
-        VanillaItemPlugin,
+        InventoryPersistencePlugin,
         VanillaBlockPlacePlugin,
         VanillaSwingPlugin,
         VanillaCommandsPlugin,

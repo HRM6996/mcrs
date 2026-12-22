@@ -7,8 +7,8 @@ use mcrs_minecraft_engine_shared::InboundPlayerDespawn;
 
 use crate::departure_close::{close_at_dimension_change, close_at_leave, departures_requested};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct InventoryDeparturePlugin;
+#[derive(Clone)]
+pub(crate) struct InventoryDeparturePlugin;
 
 impl Plugin for InventoryDeparturePlugin {
     fn build(&self, app: &mut App) {

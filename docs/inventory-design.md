@@ -254,7 +254,6 @@ pub fn write<L: NameLookup>(file: &PlayerInventoryFile, names: &L, player: &mut 
 ```rust
 pub struct VanillaInventoryPlugin;
 pub struct InventoryPersistencePlugin;
-pub struct InventoryDeparturePlugin;
 pub enum InventorySet { Input, Drops }
 pub enum HandAction { DropOne, DropStack, SwapHands }
 pub trait PlayerInventoryCommandsExt {                   // for `EntityCommands` of a player
@@ -275,8 +274,7 @@ impl PlayerInventories<'_, '_> {
 | Name | Contract |
 |-|-|
 | `VanillaInventoryPlugin` | Gives each new player its holders and their `SlotPolicy`. At the player spawn, it opens the inventory menu. It launches each dropped stack. |
-| `InventoryPersistencePlugin` | Registers the codecs over `inventory_file` on the main app. They save the whole player inventory. |
-| `InventoryDeparturePlugin` | Closes the inventory menu in the dimension before a player leaves it. |
+| `InventoryPersistencePlugin` | Registers the codecs over `inventory_file` on the main app. They save the whole player inventory. It also adds the systems that close the inventory menu in the dimension before a player leaves it. |
 | `InventorySet::Input` | An edge applies the intents of the players here, in the order of arrival. It is in `TickSet::ClientInput`. |
 | `InventorySet::Drops` | Makes an item entity from each `RequestDrop` of a player holder. |
 | `hand_action` | The request of INV-SEL-004 or INV-SEL-005. A spectator and an empty hand give no request. |

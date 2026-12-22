@@ -10,8 +10,10 @@ use bevy_ecs::query::With;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_ecs::world::Mut;
 use bevy_ecs::world::World;
+use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_dimension_key::dimension_keys::THE_NETHER;
 use mcrs_minecraft_enchantment::EnchantmentLevel;
+use mcrs_minecraft_engine_dimension::DimensionPlugins;
 use mcrs_minecraft_engine_entity::{
     ChangeDimensionRequest, DimensionChangeCause, Player, Transform,
 };
@@ -50,9 +52,7 @@ use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_snbt::parse_compound;
 use mcrs_minecraft_vanilla_inventory::VanillaInventoryPlugin;
-use mcrs_minecraft_vanilla_inventory_persistence::{
-    InventoryDeparturePlugin, InventoryPersistencePlugin,
-};
+use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 
 pub const STONE: Kind = Kind(1);
 pub const DIRT: Kind = Kind(2);
@@ -77,8 +77,17 @@ pub(crate) static TABLE: LazyLock<ItemTable> = LazyLock::new(|| {
 
 pub fn app() -> App {
     let mut app = gameplay_app();
-    app.add_plugins((InventoryPersistencePlugin, InventoryDeparturePlugin));
+    add_persistence(&mut app);
     app
+}
+
+pub fn add_persistence(app: &mut App) {
+    app.add_plugins(InventoryPersistencePlugin);
+    let plugins = app
+        .world_mut()
+        .remove_resource::<DimensionPlugins>()
+        .unwrap();
+    plugins.build(&OVERWORLD.into(), app.main_mut());
 }
 
 pub fn gameplay_app() -> App {

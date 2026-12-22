@@ -1818,26 +1818,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::file_keys",
-      "fingerprint": "519e840463e3d693"
-    },
-    {
-      "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::register",
-      "fingerprint": "f8e125fcbb682109"
-    },
-    {
-      "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::register_as",
-      "fingerprint": "964a263dec9a90de"
-    },
-    {
-      "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::register_codec",
-      "fingerprint": "4938b739e75aeb04"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_engine_slot_gate::gate::GateFn",
       "fingerprint": "136cd67f244d0628"
     },
@@ -6475,11 +6455,6 @@
       "rule": "unwired-code",
       "key": "mcrs_minecraft_engine_session::sessions::SessionPlacement::new",
       "fingerprint": "22ae1390346cedf8"
-    },
-    {
-      "rule": "unwired-code",
-      "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::new",
-      "fingerprint": "86eebe906f914d88"
     },
     {
       "rule": "unwired-code",
