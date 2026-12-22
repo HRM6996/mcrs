@@ -1,0 +1,428 @@
+client-ticks 2
+version 26.4
+experiment fluid_air
+step mount_underwater
+instruction After Go, do nothing for 5 seconds.
+fill -8 96 -8 24 99 8 minecraft:stone
+fill -2 97 -2 2 99 2 minecraft:water
+events
+58246209 < abilities none 0.05
+58246209 < attribute minecraft:block_interaction_range 4.5
+58246209 < attribute minecraft:entity_interaction_range 3
+58246209 < attribute minecraft:movement_speed 0.10000000149011612
+58246209 < attribute minecraft:oxygen_bonus 0
+58246209 < data self 1 int:261
+58246209 < data self 9 float:20
+58246209 < data self 11 bool:true
+58246209 < data self 16 byte:0x7f
+58246209 < teleport 11 0.5 97 0.5 0 0 0 -90 0 0
+58293169 < data self 1 int:260
+58328794 > move 0.5,97,0.5 - none
+58330834 > tick
+58330835 > move - - on_ground
+58330836 > tick
+58349319 < data self 1 int:259
+58394348 < data self 1 int:258
+58427111 > tick
+58427112 > tick
+58445829 < data self 1 int:257
+58493239 < data self 1 int:256
+58527195 > tick
+58528351 > tick
+58542055 < data self 1 int:255
+58593788 < data self 1 int:254
+58631583 > tick
+58632737 > tick
+58644081 < data self 1 int:253
+58694809 < data self 1 int:252
+58731600 > tick
+58731602 > tick
+58745485 < data self 1 int:251
+58796458 < data self 1 int:250
+58835148 > tick
+58835148 > tick
+58836699 > tick
+58846564 < data self 1 int:249
+58896331 < data self 1 int:248
+58938416 > tick
+58938416 > tick
+58943690 < data self 1 int:247
+58991761 < data self 1 int:246
+59044878 > tick
+59044879 > tick
+59048015 < data self 1 int:245
+59097558 < data self 1 int:244
+59143067 > tick
+59144203 > tick
+59142560 < data self 1 int:243
+59194890 < data self 1 int:242
+59247139 > tick
+59248769 > move 0.5,97,0.5 - on_ground
+59248769 > tick
+59248751 < data self 1 int:241
+59295806 < data self 1 int:240
+59351089 > tick
+59352664 > tick
+59351075 < data self 1 int:239
+59396057 < data self 1 int:238
+59443012 < data self 1 int:237
+59453517 > tick
+59453517 > tick
+59492605 < data self 1 int:236
+59543594 < data self 1 int:235
+59553819 > tick
+59553820 > tick
+59596701 < data self 1 int:234
+59641709 < data self 1 int:233
+59654292 > tick
+59655457 > tick
+59695433 < data self 1 int:232
+59741992 < data self 1 int:231
+59758694 > tick
+59758696 > tick
+59799011 < data self 1 int:230
+59842704 < data self 1 int:229
+59860695 > tick
+59860696 > tick
+59894295 < data self 1 int:228
+59945964 < data self 1 int:227
+59960797 > tick
+59960798 > tick
+59995163 < data self 1 int:226
+60041772 < data self 1 int:225
+60063811 > tick
+60063812 > tick
+60101325 < data self 1 int:224
+60144315 < data self 1 int:223
+60162945 > tick
+60164202 > tick
+60193711 < data self 1 int:222
+60247240 < data self 1 int:221
+60266266 > tick
+60266267 > move 0.5,97,0.5 - on_ground
+60267626 > tick
+60294522 < data self 1 int:220
+60345526 < data self 1 int:219
+60369265 > tick
+60369267 > tick
+60396713 < data self 1 int:218
+60441171 < data self 1 int:217
+60473846 > tick
+60473847 > tick
+60497197 < data self 1 int:216
+60544367 < data self 1 int:215
+60573139 > tick
+60573140 > tick
+60594810 < data self 1 int:214
+60645159 < data self 1 int:213
+60676243 > tick
+60676244 > tick
+60696605 < data self 1 int:212
+60741778 < data self 1 int:211
+60773346 > tick
+60774462 > tick
+60795127 < data self 1 int:210
+60842831 < data self 1 int:209
+60879724 > tick
+60879725 > tick
+60895769 < data self 1 int:208
+60943577 < data self 1 int:207
+60984029 > tick
+60984030 > tick
+60992138 < data self 1 int:206
+61048099 < data self 1 int:205
+61085434 > tick
+61085434 > tick
+61085435 > tick
+61095481 < data self 1 int:204
+61144464 < data self 1 int:203
+61187445 > tick
+61187446 > tick
+61195077 < data self 1 int:202
+61242124 < data self 1 int:201
+61290736 > move 0.5,97,0.5 - on_ground
+61290737 > tick
+61293241 > tick
+61296516 < data self 1 int:200
+61342754 < data self 1 int:199
+61390313 > tick
+61390313 > tick
+61394851 < data self 1 int:198
+61444554 < data self 1 int:197
+61490111 > tick
+61490112 > tick
+61492522 < data self 1 int:196
+61546241 < data self 1 int:195
+61592903 > tick
+61592904 > tick
+61595455 < data self 1 int:194
+61646185 < data self 1 int:193
+61694333 > tick
+61696728 > tick
+61697719 < data self 1 int:192
+61750920 < data self 1 int:191
+61792446 < data self 1 int:190
+61797802 > tick
+61797804 > tick
+61845704 < data self 1 int:189
+61896329 < data self 1 int:188
+61901815 > tick
+61901817 > tick
+61941236 < data self 1 int:187
+61995383 < data self 1 int:186
+61999299 > tick
+61999300 > tick
+62042601 < data self 1 int:185
+62092201 < data self 1 int:184
+62102495 > tick
+62102496 > tick
+62146118 < data self 1 int:183
+62191675 < data self 1 int:182
+62204839 > tick
+62204840 > tick
+62244593 < data self 1 int:181
+62255182 < data 2 9 float:53
+62255182 < data 2 15 byte:0x01
+62255182 < data 2 18 byte:0x02
+62295694 < data 2 1 int:299
+62295694 < data 2 9 float:53
+62295694 < data 2 15 byte:0x01
+62295694 < data 2 18 byte:0x02
+62295699 < data self 1 int:180
+62317516 > move 0.5,97,0.5 - on_ground
+62317517 > tick
+62317517 > tick
+62350598 < data 2 1 int:298
+62350601 < data self 1 int:179
+62398990 < data 2 1 int:297
+62398993 < data self 1 int:178
+62407631 > tick
+62407631 > tick
+62446330 < data 2 1 int:296
+62446332 < data self 1 int:177
+62495388 < data 2 1 int:295
+62495391 < data self 1 int:176
+62510412 > tick
+62510413 > tick
+62545506 < data 2 1 int:294
+62545509 < data self 1 int:175
+62596256 < data 2 1 int:293
+62596260 < data self 1 int:174
+62611485 > tick
+62611486 > tick
+62646488 < data 2 1 int:292
+62646492 < data self 1 int:173
+62695669 < data 2 1 int:291
+62695672 < data self 1 int:172
+62710660 > tick
+62711830 > tick
+62746320 < data 2 1 int:290
+62746322 < data self 1 int:171
+62791620 < data 2 1 int:289
+62791623 < data self 1 int:170
+62812201 > tick
+62812201 > tick
+62846205 < data 2 1 int:288
+62846207 < data self 1 int:169
+62893077 < data 2 1 int:287
+62893079 < data self 1 int:168
+62915458 > tick
+62915459 > tick
+62945771 < data 2 1 int:286
+62945773 < data self 1 int:167
+62995186 < data 2 1 int:285
+62995189 < data self 1 int:166
+63017362 > tick
+63017362 > tick
+63043113 < data 2 1 int:284
+63043114 < data self 1 int:165
+63090624 < data 2 1 int:283
+63090626 < data self 1 int:164
+63119969 > tick
+63119970 > tick
+63140692 < data 2 1 int:282
+63140695 < data self 1 int:163
+63194544 < data 2 1 int:281
+63194546 < data self 1 int:162
+63222876 > tick
+63222877 > tick
+63245689 < data 2 1 int:280
+63245692 < data self 1 int:161
+63247863 < teleport 12 1.5 97.84375002384186 0.5 0 0 0 0 0 24
+63296523 < data 2 1 int:279
+63296525 < data self 1 int:160
+63296527 < teleport 13 0.5017528005791974 97 0.5 0 0 0 0 0 504
+63328319 > move 0.5017528005791974,97,0.5 0,0 none
+63328320 > tick
+63328320 > move - - on_ground
+63328320 > tick
+63346381 < data 2 1 int:278
+63346383 < data self 1 int:159
+63395578 < data 2 1 int:277
+63395580 < data self 1 int:158
+63427280 > tick
+63427281 > tick
+63443160 < data 2 1 int:276
+63443163 < data self 1 int:157
+63496377 < data 2 1 int:275
+63496379 < data self 1 int:156
+63528082 > tick
+63529233 > tick
+63541283 < data 2 1 int:274
+63541286 < data self 1 int:155
+63596667 < data 2 1 int:273
+63596670 < data self 1 int:154
+63630668 > tick
+63630668 > tick
+63642087 < data 2 1 int:272
+63642089 < data self 1 int:153
+63695689 < data 2 1 int:271
+63695691 < data self 1 int:152
+63733411 > tick
+63734487 > tick
+63734487 > tick
+63745737 < data 2 1 int:270
+63745739 < data self 1 int:151
+63791931 < data 2 1 int:269
+63791935 < data self 1 int:150
+63835250 > tick
+63835250 > tick
+63843324 < data 2 1 int:268
+63843326 < data self 1 int:149
+63900490 < data 2 1 int:267
+63900495 < data self 1 int:148
+63933721 > tick
+63934843 > tick
+63947061 < data 2 1 int:266
+63947063 < data self 1 int:147
+63992083 < data 2 1 int:265
+63992085 < data self 1 int:146
+64036442 > tick
+64036443 > tick
+64046449 < data 2 1 int:264
+64046452 < data self 1 int:145
+64093553 < data 2 1 int:263
+64093555 < data self 1 int:144
+64136532 > tick
+64136532 > tick
+64146606 < data 2 1 int:262
+64146609 < data self 1 int:143
+64194136 < data 2 1 int:261
+64194147 < data self 1 int:142
+64239445 > tick
+64239447 > move 0.5017528005791974,97,0.5 - on_ground
+64239447 > tick
+64242081 < data 2 1 int:260
+64242083 < data self 1 int:141
+64297036 < data 2 1 int:259
+64297039 < data self 1 int:140
+64341451 > tick
+64341451 > tick
+64344161 < data 2 1 int:258
+64344164 < data self 1 int:139
+64396270 < data 2 1 int:257
+64396272 < data self 1 int:138
+64451243 > tick
+64451244 > tick
+64451255 < data 2 1 int:256
+64451258 < data self 1 int:137
+64492798 < data 2 1 int:255
+64492800 < data self 1 int:136
+64549571 > tick
+64551680 > tick
+64549065 < data 2 1 int:254
+64549068 < data self 1 int:135
+64592226 < data 2 1 int:253
+64592230 < data self 1 int:134
+64645482 < data 2 1 int:252
+64645486 < data self 1 int:133
+64654759 > tick
+64654760 > tick
+64699659 < data 2 1 int:251
+64699662 < data self 1 int:132
+64741474 < data 2 1 int:250
+64741477 < data self 1 int:131
+64754417 > tick
+64754418 > tick
+64796574 < data 2 1 int:249
+64796576 < data self 1 int:130
+64844385 < data 2 1 int:248
+64844388 < data self 1 int:129
+64855538 > tick
+64855539 > tick
+64893297 < data 2 1 int:247
+64893299 < data self 1 int:128
+64947056 < data 2 1 int:246
+64947059 < data self 1 int:127
+64959699 > tick
+64959700 > tick
+65002560 < data 2 1 int:245
+65002562 < data self 1 int:126
+65046195 < data 2 1 int:244
+65046197 < data self 1 int:125
+65061829 > tick
+65061830 > tick
+65095737 < data 2 1 int:243
+65095742 < data self 1 int:124
+65148773 < data 2 1 int:242
+65148776 < data self 1 int:123
+65162981 > tick
+65162981 > tick
+65197486 < data 2 1 int:241
+65197488 < data self 1 int:122
+65245673 < data 2 1 int:240
+65245676 < data self 1 int:121
+65259846 > tick
+65260891 > move 0.5017528005791974,97,0.5 - on_ground
+65260892 > tick
+65292593 < data 2 1 int:239
+65292595 < data self 1 int:120
+65347667 < data 2 1 int:238
+65347670 < data self 1 int:119
+65373647 > tick
+65374834 > tick
+65392705 < data 2 1 int:237
+65392708 < data self 1 int:118
+65443257 < data 2 1 int:236
+65443259 < data self 1 int:117
+65465256 > tick
+65465257 > tick
+65492974 < data 2 1 int:235
+65492977 < data self 1 int:116
+65541244 < data 2 1 int:234
+65541247 < data self 1 int:115
+65565051 > tick
+65565052 > tick
+65592812 < data 2 1 int:233
+65592815 < data self 1 int:114
+65647029 < data 2 1 int:232
+65647031 < data self 1 int:113
+65668841 > tick
+65668845 > tick
+65691581 < data 2 1 int:231
+65691584 < data self 1 int:112
+65747236 < data 2 1 int:230
+65747255 < data self 1 int:111
+65769300 > tick
+65775098 > tick
+65796269 < data 2 1 int:229
+65796271 < data self 1 int:110
+65845911 < data 2 6 pose:dying
+65845911 < data 2 9 float:0
+65845911 < data 2 18 byte:0x22
+65845914 < data self 1 int:109
+65873912 > tick
+65873912 > tick
+65900913 < data self 1 int:108
+65943422 < data self 1 int:107
+65980102 > tick
+65980103 > tick
+65997447 < data self 1 int:106
+66049816 < data self 1 int:105
+66089320 > tick
+66089320 > tick
+66097037 < data self 1 int:104
+66144744 < data self 1 int:103
+66184385 > tick
+66185556 > tick
+66185557 > tick

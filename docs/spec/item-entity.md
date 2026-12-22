@@ -262,7 +262,7 @@ decreases by 1 when it is above 0 and is not 32767. The pickup delay 32767 never
 An item entity touches a fluid when its fluid box overlaps a block with a fluid, and the surface of
 that fluid is at or above the bottom of the fluid box. Thus an item entity in a fluid gets the mark
 in each tick. The vanilla client simulates the motion of an item entity itself, so this mark also
-corrects the client after D3, D4 and D5.
+corrects the client after D3 and D4.
 
 **IEN-MOV-004** (`black_box_confirmed`, semantic, confidence high). When the `y` of an item entity is less than the
 minimum `y` of the dimension minus 64, the server removes the item entity.
@@ -293,8 +293,8 @@ example, an item entity with the age 5999 can merge in step 7 and is then remove
 
 **IEN-MOV-007** (`source_suggested`, semantic, confidence medium). The fluid update applies one
 current for each kind of fluid that the item entity touches, once in a tick (D3). A kind of fluid
-is a fluid tag: `minecraft:water` or `minecraft:lava`. A source block and a flowing block of one
-kind are the same kind (D5). For one kind:
+is `minecraft:water` or `minecraft:lava`. A source block and a flowing block of one kind are the same
+kind. For one kind:
 
 1. Let `h` be the fluid height of the kind. Let `S` be the sum of the flow vectors of the blocks of
    the kind that the item entity touches. When `h < 0.4`, multiply `S` by `h` (D4).
@@ -308,7 +308,8 @@ Let `I` be the sum of the currents of all kinds. When `(v.x + I.x)² + (v.z + I.
 the speed in the reference, which applies the current two times in a tick.
 
 When a chunk that holds a block of the fluid box, larger by 1 on `x` and `z`, is not loaded, the
-fluid update finds no fluid and applies no current. The flow vector of a fluid block is not stated here.
+fluid update finds no fluid and applies no current. `entity-fluids.md`, FLD-CUR-001, states the flow
+vector of a fluid block.
 
 ## 4. Age and the end of the lifetime
 
@@ -609,13 +610,6 @@ Each Bedrock value comes from the public protocol documentation or is not known 
   search, not only on the fluid.
 - **Visible to the client**: yes, only at the edge of a shallow fluid.
 
-**D5.**
-
-- **Rule**: IEN-MOV-007.
-- **Reference**: a source block and a flowing block of one fluid are two fluids. Each gives its own
-  current of the full length, so an item entity on the boundary gets up to two times the current.
-- **Visible to the client**: yes, on the boundary.
-
 **D6.**
 
 - **Rule**: IEN-SPN-004.
@@ -639,9 +633,8 @@ None. The motion of an item entity on land and in air keeps the quirks of `entit
   one merge in a tick, a pile of `n` item entities at rest needs about `log2(n)` searches, 40 ticks
   apart. A pile of 8 item entities stays visible for up to 120 ticks. Is this delay accepted, or
   does the arbitration of PHY-CMP-017 run more than one round in a tick?
-- **Q5**: D3, D4 and D5. Players build water streams that move items. D5 changes the speed at the
-  edge of a source block in a stream. The speed in a current is not measured. Does the
-  owner accept D3 to D5?
+- **Q5**: D3 and D4. Players build water streams that move items. The speed in a current is not
+  measured. Does the owner accept D3 and D4?
 - **Q6**: D6 and IEN-PCK-006. Both have one cause: an insertion for a player in creative mode
   destroys the items that find no room. D6 corrects the `give` command, but IEN-PCK-006 keeps the
   pickup. Does the owner want one rule for both?

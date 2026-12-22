@@ -1,0 +1,72 @@
+# The motion of a player in water. Rules: docs/spec/entity-fluids.md, FLD-CUR-001, FLD-PHY-002,
+# FLD-PHY-005, FLD-PHY-006 and FLD-BBL-001.
+experiment fluid_motion
+arena -8 96 -8 24 140 8
+
+step walk_deep
+instruction After Go, hold W for 3 seconds.
+input 61 forward
+input 121 none
+fill -8 96 -8 24 106 8 minecraft:stone
+fill 0 97 -2 20 105 2 minecraft:water
+run gamemode survival @a
+run effect clear @a
+start 0.5 97 0.5 -90 0
+ticks 150
+
+step ledge_submerged
+instruction After Go, hold W for 1 second, then hold W and Space for 3 seconds.
+input 61 forward
+input 81 forward,jump
+input 141 none
+fill -8 96 -8 24 108 8 minecraft:stone
+fill 0 97 -2 20 107 2 minecraft:water
+fill 2 97 -2 20 97 2 minecraft:stone
+run gamemode survival @a
+run effect clear @a
+start 0.5 97 0.5 -90 0
+ticks 160
+
+step ledge_bank
+instruction After Go, hold W and Space for 3 seconds.
+input 61 forward,jump
+input 121 none
+fill -8 96 -8 24 100 8 minecraft:stone
+fill -2 98 -2 2 100 2 minecraft:water
+run gamemode survival @a
+run effect clear @a
+start 0.5 98 0.5 -90 0
+ticks 140
+
+step current
+instruction After Go, do nothing for 5 seconds.
+fill -8 96 -8 24 100 8 minecraft:stone
+fill 0 100 0 12 100 0 minecraft:air
+fill 0 100 0 0 100 0 minecraft:water[level=0]
+fill 1 100 0 1 100 0 minecraft:water[level=1]
+fill 2 100 0 2 100 0 minecraft:water[level=2]
+fill 3 100 0 3 100 0 minecraft:water[level=3]
+fill 4 100 0 4 100 0 minecraft:water[level=4]
+fill 5 100 0 5 100 0 minecraft:water[level=5]
+fill 6 100 0 6 100 0 minecraft:water[level=6]
+fill 7 100 0 7 100 0 minecraft:water[level=7]
+run gamemode survival @a
+run effect clear @a
+start 1.5 100 0.5 -90 0
+ticks 160
+
+step column_up
+instruction After Go, hold W for 1 second.
+input 61 forward
+input 81 none
+fill -8 96 -8 24 99 8 minecraft:stone
+fill 2 97 0 2 97 0 minecraft:soul_sand
+fill 2 98 0 2 99 0 minecraft:bubble_column[drag=false]
+fill 1 98 0 1 99 0 minecraft:water
+fill 2 98 1 2 120 1 minecraft:stone
+fill 2 98 -1 2 120 -1 minecraft:stone
+fill 3 98 0 3 120 0 minecraft:stone
+run gamemode survival @a
+run effect clear @a
+start 1.5 98 0.5 -90 0
+ticks 140

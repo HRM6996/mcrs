@@ -1196,7 +1196,7 @@ flags of each goal.
   `[0, 10]`. These need the effects and the equipment of a player.
 - **U4**: partly resolved. GOAL-FLT-003 sets the fluid height to 0 on a dry world. Deferred: the
   fluid height of water and lava at the box of a mob, the lava flag and the in-water flag. These
-  need the fluid model that `entity-physics.md`, section 12, puts out of scope.
+  need the fluid model of `entity-fluids.md`.
 - **U5**: the leash, the mob that rides a mob, and the home are hooks. The random
   position searches read the home now.
 - **U6**: ANIM-FOOD-003 repeats the priorities and the speed modifiers of section 5, and

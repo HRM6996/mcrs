@@ -204,10 +204,9 @@ velocity after the gravity and the drag of its own tick.
 
 **PRJ-FLT-003** (`source_suggested`, semantic, confidence: medium). Water does not stop a
 projectile. The segment test uses the collision shapes of blocks only. A fluid has no effect on
-the segment. A bubble column adds `-0.03` to the `y` velocity of a projectile that is in it and
-pulls down, and `+0.06` when it pushes up. Above the top of a bubble column the values are
-`-0.03` and `+0.1`. An arrow in the in-ground state does not react to a bubble column, and a
-fluid that flows does not push it.
+the segment. A bubble column changes the `y` velocity of a projectile as FLD-BBL-001 of
+`entity-fluids.md` states. An arrow in the in-ground state does not react to a bubble column, and a
+current does not push it.
 
 **PRJ-FLT-004** (`source_suggested`, semantic, confidence: medium). Rain or water clears the fire
 of an arrow in each tick.

@@ -162,7 +162,10 @@ the server sets the swim state:
 - A player not in the swim state gets it when all are true: the sprint state is on, the eye
   position is in a fluid with the tag `swimmable`, the player is not a passenger, and the fluid
   at the block of the position has the tag `swimmable`.
-- In all other cases, the swim state is off.
+- In all other cases, the swim state is off. It is also off when the flight state is on.
+
+`entity-fluids.md`, FLD-DET-002 and FLD-EYE-001, states when a player and its eyes are in a fluid. A
+spectator does not swim. The client uses this rule for its own player.
 
 Bit 4 of the shared flags is the swim state. Recording: `pose_e2_3_swim`. The sprint under water
 gives bit 3, then bits 3 and 4 with the pose `swimming` one tick later. When the sprint stops, bit
@@ -409,7 +412,7 @@ uses its own pose for these results:
 - the crouch of its model in a third-person view, which follows the crouch state of PHY-INP-010;
 - the swimming rotation, swim amount, in-water flag and limb animation of its model in a
   third-person view, which follow POSE-REN-003, POSE-REN-006 and POSE-REN-008 using its own pose,
-  its own `in_water` flag (FLD-DET-002) and its own swim amount.
+  its own in-water flag (CENTS-FLAG-002) and its own swim amount.
 
 **POSE-CLI-004** (`source_suggested`, semantic, confidence: medium). A client never selects the pose
 of a remote player. The pose of a remote player is the last value of index 6 (CENTS-DATA-001). The
@@ -456,14 +459,14 @@ With a bed, the client also moves the model by `(−dx · k, 0, −dz · k)` blo
 CEREN-PLACE-002, with `k = 1.62 · s − 0.1`. With no bed, `a` is the body yaw `b`, and the model
 does not move.
 
-**POSE-REN-003** (`source_suggested_black_box_confirmed` visually for horizontal third-person swimming pose underwater in live 26.4 run 2026-12-20; `source_suggested` for exact matrix terms, client agreement, confidence: medium). `M_player` is the
+**POSE-REN-003** (`source_suggested`, client agreement, confidence: medium). `M_player` is the
 first case that applies:
 
 1. Fall flying is on. `M_player = X · Ry(φ)`, where `φ` is in radians (POSE-REN-005). `X` is
    `Rx(g · (−90 − pitch))`, with `g` from POSE-REN-004. When the spin attack is on, `X` is the
    identity.
 2. The frame swim amount `w` (POSE-REN-006) is more than 0. Let `t = −90 − pitch` when the
-   in-water flag is on (FLD-DET-002, CENTS-FLAG-002), else `t = −90`. `M_player = Rx(w · t) · T`, where `T`
+   in-water flag is on (CENTS-FLAG-002), else `t = −90`. `M_player = Rx(w · t) · T`, where `T`
    moves by `(0, −1, 0.3)` blocks when the pose is `swimming`, and else is the identity.
 3. Else, the identity.
 
