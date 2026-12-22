@@ -3518,11 +3518,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_vanilla_attributes::attribute_sources::AttributeSources",
-      "fingerprint": "bbe40fb2b9cba2fd"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_vanilla_item_launch::launch::Form::position",
       "fingerprint": "a033694692a47f84"
     },
