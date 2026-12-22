@@ -24,11 +24,10 @@ pub static ATLAS: LazyLock<GuiAtlasParts> = LazyLock::new(|| gui_atlas(&StitchRe
 pub static TABLE: LazyLock<ItemTable> = LazyLock::new(test_item_table);
 
 pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
-    bake_all(
-        ResourceSet::corpus().unwrap(),
-        &mut SpriteRegistry::default(),
-    )
-    .unwrap()
+    let pack = ResourceSet::corpus().unwrap();
+    let mut sprites = SpriteRegistry::default();
+    sprites.load_atlases(pack).unwrap();
+    bake_all(pack, &mut sprites).unwrap()
 });
 
 pub const GUI: GuiExtent = GuiExtent::new(427, 240);

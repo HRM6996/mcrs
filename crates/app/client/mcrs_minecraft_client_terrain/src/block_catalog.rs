@@ -162,10 +162,17 @@ impl BlockCatalog {
         let bake_items_too = !self.items_baked;
         self.items_baked = true;
         self.baking = Some(pool.spawn(async move {
+            let atlases = bake_items_too.then(|| catalog.sprites.load_atlases(&pack));
             block_catalog::extend(&pack, &mut catalog, &definitions, &states);
-            let items = if bake_items_too {
+            let items = if let Some(atlases) = atlases {
                 let started = bevy::platform::time::Instant::now();
-                match bake_items(&pack, &mut catalog.sprites) {
+                let baked = atlases.map_err(ItemBakeError::Atlas).and_then(|notices| {
+                    for notice in &notices {
+                        warn!("{notice}");
+                    }
+                    bake_items(&pack, &mut catalog.sprites)
+                });
+                match baked {
                     Ok(items) => {
                         info!(items = items.by_id.len(), elapsed = ?started.elapsed(), "baked the item models");
                         ItemBake::Baked(Box::new(items))

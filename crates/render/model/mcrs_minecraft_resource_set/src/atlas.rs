@@ -1,4 +1,6 @@
 use crate::anim;
+use crate::atlas_notice::AtlasNotice;
+use crate::atlas_sources::{Atlases, Listing, Origin};
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::SpriteAtlas;
 use crate::sprite_error::SpriteError;
@@ -8,13 +10,10 @@ use mcrs_minecraft_mesh_format::pack::{MAX_SPRITE_ARRAYS, MAX_SPRITES};
 use mcrs_minecraft_mesh_format::pass::Pass;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource_pack::{MISSING_SIZE, RgbaImage, missing_pixels, pack_path};
-use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 pub const MISSING_SPRITE: &str = "minecraft:missingno";
-
-const ITEM_ATLAS: &str = "minecraft:items";
 
 pub const ARRAY_LAYERS: usize = 2048;
 
@@ -67,48 +66,13 @@ pub struct ArrayDelta {
     pub mips: Vec<Vec<u8>>,
 }
 
-type Permutation = (String, PaletteMapping);
-
 #[derive(Default)]
 pub struct SpriteRegistry {
     arrays: Vec<SpriteArray>,
     index: HashMap<String, u16>,
     table: Vec<Sprite>,
     animations: Vec<Animation>,
-    permutations: HashMap<String, Permutation>,
-    item_atlas: ItemAtlasMembers,
-}
-
-#[derive(Default)]
-struct ItemAtlasMembers {
-    directories: Vec<DirectorySource>,
-    sprites: HashSet<String>,
-}
-
-struct DirectorySource {
-    source: String,
-    prefix: String,
-}
-
-impl ItemAtlasMembers {
-    fn atlas_of(&self, pack: &ResourceSet, id: &str) -> Result<SpriteAtlas, SpriteError> {
-        let location = ResourceLocation::read(id)?;
-        let namespace = location.namespace();
-        let path = location.path();
-        let listed = self.sprites.contains(id)
-            || self.directories.iter().any(|directory| {
-                path.strip_prefix(directory.prefix.as_str())
-                    .is_some_and(|rest| {
-                        let file = format!("{namespace}/textures/{}/{rest}.png", directory.source);
-                        pack.get(&file).is_some()
-                    })
-            });
-        Ok(if listed {
-            SpriteAtlas::Item
-        } else {
-            SpriteAtlas::Block
-        })
-    }
+    atlases: Atlases,
 }
 
 struct Source {
@@ -116,6 +80,24 @@ struct Source {
     width: u32,
     height: u32,
     animation: Option<anim::Animation>,
+    atlas: SpriteAtlas,
+}
+
+impl Source {
+    fn read(pack: &ResourceSet, texture: &str, atlas: SpriteAtlas) -> Result<Self, SpriteError> {
+        let image =
+            RgbaImage::decode_png(pack.read(texture)?).map_err(|error| SpriteError::Decode {
+                path: texture.to_owned(),
+                error,
+            })?;
+        Ok(Self {
+            data: image.rgba,
+            width: image.width,
+            height: image.height,
+            animation: anim::read(pack, texture)?,
+            atlas,
+        })
+    }
 }
 
 impl SpriteRegistry {
@@ -188,79 +170,50 @@ impl SpriteRegistry {
             .unwrap_or(Opacity::Translucent)
     }
 
-    pub fn load_atlases(&mut self, pack: &ResourceSet) -> Result<(), SpriteError> {
-        let mut item_atlas = ItemAtlasMembers::default();
-        let mut loaded = Vec::new();
-        for (id, bytes) in pack.entries("atlases", "json") {
-            let sources: AtlasSources =
-                serde_json::from_slice(bytes).map_err(|error| SpriteError::Atlas {
-                    id: id.clone(),
-                    message: error.to_string(),
-                })?;
-            let permutations = sources.permutations(pack)?;
-            if id == ITEM_ATLAS {
-                item_atlas
-                    .sprites
-                    .extend(permutations.iter().map(|(sprite, _)| sprite.clone()));
-                item_atlas.directories.extend(sources.directories());
-                for single in sources.singles() {
-                    item_atlas.sprites.insert(single?);
-                }
-            }
-            loaded.extend(permutations);
-        }
-        self.item_atlas = item_atlas;
-        self.permutations.extend(loaded);
+    pub fn load_atlases(&mut self, pack: &ResourceSet) -> Result<Vec<AtlasNotice>, SpriteError> {
+        let mut notices = Vec::new();
+        self.atlases = Atlases::load(pack, &mut notices)?;
         for (name, &id) in &self.index {
             if let Some(sprite) = self.table.get_mut(usize::from(id)) {
-                sprite.atlas = self.item_atlas.atlas_of(pack, name)?;
+                sprite.atlas = match self.atlases.find(pack, ResourceLocation::read(name)?)? {
+                    Listing::Listed { atlas, .. } => atlas,
+                    Listing::Removed | Listing::Unlisted => SpriteAtlas::Block,
+                };
             }
         }
-        Ok(())
+        Ok(notices)
     }
 
     fn source(&self, pack: &ResourceSet, id: &str) -> Result<Source, SpriteError> {
         let location = ResourceLocation::read(id)?;
         let path = pack_path(location, "textures", "png");
-        if let Some(bytes) = pack.get(&path) {
-            let image = RgbaImage::decode_png(bytes).map_err(|error| SpriteError::Decode {
-                path: path.clone(),
-                error,
-            })?;
-            return Ok(Source {
-                data: image.rgba,
-                width: image.width,
-                height: image.height,
-                animation: anim::read(pack, &path)?,
-            });
-        }
-        if let Some((base, mapping)) = self.permutations.get(id) {
-            let base_path = pack_path(ResourceLocation::read(base)?, "textures", "png");
-            let mut image = RgbaImage::decode_png(pack.read(&base_path)?).map_err(|error| {
-                SpriteError::Decode {
-                    path: base_path.clone(),
-                    error,
+        match self.atlases.find(pack, location)? {
+            Listing::Listed {
+                atlas,
+                origin: Origin::Texture(texture),
+            } => Source::read(pack, &texture, atlas),
+            Listing::Listed {
+                atlas,
+                origin: Origin::Permuted { texture, mapping },
+            } => {
+                let mut source = Source::read(pack, texture, atlas)?;
+                for pixel in source.data.as_chunks_mut::<4>().0 {
+                    *pixel = rgba(mapping.apply(argb(pixel)));
                 }
-            })?;
-            for pixel in image.rgba.as_chunks_mut::<4>().0 {
-                *pixel = rgba(mapping.apply(argb(pixel)));
+                Ok(source)
             }
-            return Ok(Source {
-                data: image.rgba,
-                width: image.width,
-                height: image.height,
-                animation: anim::read(pack, &base_path)?,
-            });
-        }
-        if location == MISSING_SPRITE {
-            return Ok(Source {
+            Listing::Unlisted if pack.get(&path).is_some() => {
+                Source::read(pack, &path, SpriteAtlas::Block)
+            }
+            Listing::Unlisted if location == MISSING_SPRITE => Ok(Source {
                 data: missing_pixels(),
                 width: MISSING_SIZE,
                 height: MISSING_SIZE,
                 animation: None,
-            });
+                atlas: SpriteAtlas::Block,
+            }),
+            Listing::Removed | Listing::Unlisted => Err(SpriteError::NotInPack { path }),
         }
-        Err(SpriteError::NotInPack { path })
     }
 
     pub fn frames(&self, id: u16) -> Vec<&[u8]> {
@@ -336,6 +289,7 @@ impl SpriteRegistry {
             width,
             height,
             animation,
+            atlas,
         } = entity_square(id, self.source(pack, id)?);
         let image_size = (width, height);
         let (frame_width, frame_height) = match &animation {
@@ -412,14 +366,14 @@ impl SpriteRegistry {
             array: index as u8,
             layer,
             animation,
-            atlas: self.item_atlas.atlas_of(pack, id)?,
+            atlas,
         });
         self.index.insert(id.to_string(), sprite);
         Ok(sprite)
     }
 }
 
-fn argb(rgba: &[u8; 4]) -> u32 {
+pub(crate) fn argb(rgba: &[u8; 4]) -> u32 {
     u32::from_be_bytes([rgba[3], rgba[0], rgba[1], rgba[2]])
 }
 
@@ -448,6 +402,7 @@ fn entity_square(id: &str, source: Source) -> Source {
         width: extent,
         height: extent,
         animation: None,
+        atlas: source.atlas,
     }
 }
 
@@ -464,140 +419,6 @@ fn pad_square(data: &[u8], width: NonZero<usize>, side: NonZero<usize>) -> Vec<u
         }
     }
     out.into_iter().flatten().collect()
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AtlasSources {
-    sources: Vec<AtlasSource>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "type", deny_unknown_fields)]
-enum AtlasSource {
-    #[serde(
-        rename = "minecraft:paletted_permutations",
-        alias = "paletted_permutations"
-    )]
-    PalettedPermutations {
-        textures: Vec<String>,
-        palette_key: String,
-        permutations: BTreeMap<String, String>,
-        #[serde(default = "underscore")]
-        separator: String,
-    },
-    #[serde(rename = "minecraft:directory", alias = "directory")]
-    Directory { source: String, prefix: String },
-    #[serde(rename = "minecraft:single", alias = "single")]
-    Single {
-        resource: String,
-        sprite: Option<String>,
-    },
-    #[serde(other)]
-    Other,
-}
-
-fn underscore() -> String {
-    "_".to_string()
-}
-
-impl AtlasSources {
-    fn directories(&self) -> impl Iterator<Item = DirectorySource> + '_ {
-        self.sources.iter().filter_map(|source| match source {
-            AtlasSource::Directory { source, prefix } => Some(DirectorySource {
-                source: source.clone(),
-                prefix: prefix.clone(),
-            }),
-            AtlasSource::PalettedPermutations { .. }
-            | AtlasSource::Single { .. }
-            | AtlasSource::Other => None,
-        })
-    }
-
-    fn singles(&self) -> impl Iterator<Item = Result<String, SpriteError>> + '_ {
-        self.sources.iter().filter_map(|source| match source {
-            AtlasSource::Single { resource, sprite } => Some(
-                ResourceLocation::read(sprite.as_ref().unwrap_or(resource))
-                    .map(|location| location.to_string())
-                    .map_err(SpriteError::from),
-            ),
-            AtlasSource::PalettedPermutations { .. }
-            | AtlasSource::Directory { .. }
-            | AtlasSource::Other => None,
-        })
-    }
-
-    fn permutations(&self, pack: &ResourceSet) -> Result<Vec<(String, Permutation)>, SpriteError> {
-        let mut out = Vec::new();
-        for source in &self.sources {
-            let AtlasSource::PalettedPermutations {
-                textures,
-                palette_key,
-                permutations,
-                separator,
-            } = source
-            else {
-                continue;
-            };
-            let base = Palette::load(pack, palette_key)?;
-            for (suffix, palette) in permutations {
-                let mapping = PaletteMapping::create(&base, &Palette::load(pack, palette)?)?;
-                for texture in textures {
-                    out.push((
-                        format!("{texture}{separator}{suffix}"),
-                        (texture.clone(), mapping.clone()),
-                    ));
-                }
-            }
-        }
-        Ok(out)
-    }
-}
-
-struct Palette(Vec<u32>);
-
-impl Palette {
-    fn load(pack: &ResourceSet, id: &str) -> Result<Self, SpriteError> {
-        let path = pack_path(ResourceLocation::read(id)?, "textures/palettes", "png");
-        let image = RgbaImage::decode_png(pack.read(&path)?)
-            .map_err(|error| SpriteError::Decode { path, error })?;
-        Ok(Self(
-            image.rgba.as_chunks::<4>().0.iter().map(argb).collect(),
-        ))
-    }
-}
-
-#[derive(Clone)]
-pub struct PaletteMapping(HashMap<u32, u32>);
-
-impl PaletteMapping {
-    fn create(base: &Palette, target: &Palette) -> Result<Self, SpriteError> {
-        if base.0.len() != target.0.len() {
-            return Err(SpriteError::PaletteSize {
-                base: base.0.len(),
-                target: target.0.len(),
-            });
-        }
-        Ok(Self(
-            base.0
-                .iter()
-                .zip(&target.0)
-                .filter(|(key, _)| **key >> 24 != 0)
-                .map(|(key, value)| (key | 0xFF00_0000, *value))
-                .collect(),
-        ))
-    }
-
-    fn apply(&self, pixel: u32) -> u32 {
-        let alpha = pixel >> 24;
-        if alpha == 0 {
-            return pixel;
-        }
-        let opaque = pixel | 0xFF00_0000;
-        let target = *self.0.get(&opaque).unwrap_or(&opaque);
-        let target_alpha = target >> 24;
-        (alpha * target_alpha / 255) << 24 | (target & 0x00FF_FFFF)
-    }
 }
 
 fn cut(data: &[u8], image_width: u32, side: u32, frame: u32) -> Option<Vec<u8>> {
@@ -798,6 +619,7 @@ impl From<Opacity> for Pass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::atlas_sources::permutation_count;
 
     fn one_sprite(size: usize, opacity: Opacity, pixels: Vec<u8>) -> SpriteArray {
         SpriteArray {
@@ -1121,15 +943,9 @@ mod tests {
 
     fn every_atlas_parses_and_the_item_trims_permute_into_sprites() {
         let pack = ResourceSet::corpus().unwrap();
-        let mut permuted = 0;
-        for (id, bytes) in pack.entries("atlases", "json") {
-            let sources: AtlasSources =
-                serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("{id}: {e}"));
-            permuted += sources.permutations(pack).unwrap().len();
-        }
-        assert_eq!(permuted, 64);
+        assert_eq!(permutation_count(pack), 64);
         let mut registry = SpriteRegistry::default();
-        registry.load_atlases(pack).unwrap();
+        assert_eq!(registry.load_atlases(pack).unwrap(), []);
         let quartz = registry
             .intern(pack, "minecraft:trims/items/chestplate_trim_quartz")
             .unwrap();
@@ -1152,6 +968,30 @@ mod tests {
                 .intern(pack, "minecraft:trims/items/chestplate_trim_nope")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_sprite_that_a_filter_removes_is_not_in_the_pack() {
+        const STONE: &str = "minecraft/textures/block/stone.png";
+        let mut pack = ResourceSet::default();
+        for (path, text) in [
+            (STONE, ""),
+            (
+                "minecraft/atlases/blocks.json",
+                r#"{"sources":[{"type":"directory","source":"block","prefix":"block/"},{"type":"filter","pattern":{"path":"stone"}}]}"#,
+            ),
+        ] {
+            pack.add_file(path, text.as_bytes().to_vec()).unwrap();
+        }
+        let mut registry = SpriteRegistry::default();
+        assert_eq!(registry.load_atlases(&pack).unwrap(), []);
+        assert_eq!(
+            registry.intern(&pack, "minecraft:block/stone").unwrap_err(),
+            SpriteError::NotInPack {
+                path: STONE.to_owned()
+            }
+        );
+        assert!(registry.intern(&pack, MISSING_SPRITE).is_ok());
     }
 
     fn sprites_interned_before_the_atlas_lists_load_take_their_atlas() {
@@ -1181,19 +1021,5 @@ mod tests {
         assert_eq!(&pixels[..4], &[0, 0, 0, 0xFF]);
         assert_eq!(&pixels[8 * 4..8 * 4 + 4], &[0xF8, 0, 0xF8, 0xFF]);
         assert_eq!(registry.opacity(sprite), Opacity::Solid);
-    }
-
-    #[test]
-    fn a_palette_mapping_scales_alpha_and_leaves_unknown_colours_alone() {
-        let mapping = PaletteMapping::create(
-            &Palette(vec![0xFF11_2233, 0x0000_0000]),
-            &Palette(vec![0x8044_5566, 0xFF00_0000]),
-        )
-        .unwrap();
-        assert_eq!(mapping.apply(0xFF11_2233), 0x8044_5566);
-        assert_eq!(mapping.apply(0x8011_2233), 0x4044_5566);
-        assert_eq!(mapping.apply(0x00AA_BBCC), 0x00AA_BBCC);
-        assert_eq!(mapping.apply(0xFFAA_BBCC), 0xFFAA_BBCC);
-        assert!(PaletteMapping::create(&Palette(vec![1]), &Palette(vec![1, 2])).is_err());
     }
 }

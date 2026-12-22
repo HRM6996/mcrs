@@ -25,11 +25,10 @@ use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 pub static TABLE: LazyLock<ItemTable> = LazyLock::new(test_item_table);
 
 pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
-    bake_all(
-        ResourceSet::corpus().unwrap(),
-        &mut SpriteRegistry::default(),
-    )
-    .expect("the item models of the corpus bake")
+    let pack = ResourceSet::corpus().unwrap();
+    let mut sprites = SpriteRegistry::default();
+    sprites.load_atlases(pack).unwrap();
+    bake_all(pack, &mut sprites).expect("the item models of the corpus bake")
 });
 
 pub static MESHES: LazyLock<IconMeshes> = LazyLock::new(|| IconMeshes::build(&MODELS));

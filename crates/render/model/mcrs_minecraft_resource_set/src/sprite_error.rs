@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use mcrs_minecraft_datapack::PatternError;
 use mcrs_minecraft_resource::InvalidResourceLocation;
 use mcrs_minecraft_resource_pack::{PackError, PngError};
 
@@ -8,10 +9,7 @@ use mcrs_minecraft_resource_pack::{PackError, PngError};
 #[non_exhaustive]
 pub enum SpriteError {
     Pack(PackError),
-    Atlas {
-        id: String,
-        message: String,
-    },
+    Pattern(PatternError),
     Animation {
         path: String,
         message: String,
@@ -64,7 +62,7 @@ impl fmt::Display for SpriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SpriteError::Pack(error) => error.fmt(f),
-            SpriteError::Atlas { id, message } => write!(f, "cannot parse atlas {id}: {message}"),
+            SpriteError::Pattern(error) => error.fmt(f),
             SpriteError::Animation { path, message } => {
                 write!(f, "cannot parse {path}: {message}")
             }
@@ -124,5 +122,11 @@ impl From<InvalidResourceLocation> for SpriteError {
 impl From<PackError> for SpriteError {
     fn from(error: PackError) -> Self {
         SpriteError::Pack(error)
+    }
+}
+
+impl From<PatternError> for SpriteError {
+    fn from(error: PatternError) -> Self {
+        SpriteError::Pattern(error)
     }
 }

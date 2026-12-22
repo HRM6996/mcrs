@@ -128,7 +128,6 @@ pub fn bake_all(
     pack: &ResourceSet,
     sprites: &mut SpriteRegistry,
 ) -> Result<ItemModels, ItemBakeError> {
-    sprites.load_atlases(pack).map_err(ItemBakeError::Atlas)?;
     let missing = missing_model(pack, sprites).map_err(ItemBakeError::Missing)?;
     let mut baker = Baker {
         pack,
@@ -577,11 +576,10 @@ mod tests {
 
         #[test]
         fn every_item_of_the_corpus_bakes() {
-            let models = bake_all(
-                ResourceSet::corpus().unwrap(),
-                &mut SpriteRegistry::default(),
-            )
-            .unwrap();
+            let pack = ResourceSet::corpus().unwrap();
+            let mut sprites = SpriteRegistry::default();
+            sprites.load_atlases(pack).unwrap();
+            let models = bake_all(pack, &mut sprites).unwrap();
             assert_eq!(
                 models.by_id.len(),
                 ResourceSet::corpus()

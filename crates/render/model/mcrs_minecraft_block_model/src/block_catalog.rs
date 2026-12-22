@@ -135,7 +135,9 @@ mod tests {
             let (pack, definitions) = (ResourceSet::corpus().unwrap(), corpus());
             let mut catalog = empty();
             let states: Vec<u16> = (0..definitions.state_count() as u16).collect();
+            catalog.sprites.load_atlases(pack).unwrap();
             extend(pack, &mut catalog, definitions, &states);
+            assert_eq!(catalog.failures, []);
             bake_all(pack, &mut catalog.sprites).unwrap();
         }
     }
