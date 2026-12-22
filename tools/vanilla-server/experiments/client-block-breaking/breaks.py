@@ -11,6 +11,7 @@ import struct
 import sys
 
 SERVERBOUND, PLAY = 0, 4
+CAPTURE_HEADER = b"MCRSCAP\x01"
 
 
 def varint(data, pos):
@@ -80,7 +81,9 @@ def main():
     }
     with open(sys.argv[2], "rb") as file:
         data = file.read()
-    pos, tick = 8, 0
+    if not data.startswith(CAPTURE_HEADER):
+        sys.exit(f"{sys.argv[2]} is not a capture")
+    pos, tick = len(CAPTURE_HEADER), 0
     while pos < len(data):
         time, direction, state, _, length = struct.unpack_from(">QBBII", data, pos)
         pos += 18
