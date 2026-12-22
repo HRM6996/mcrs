@@ -67,22 +67,20 @@ section "Semantics, not accidents".
 
 ### BMR-PACK-001: Files of the resource set
 
-- **Inputs:** the client resource pack, and the extra pack layers of mcrs.
+- **Inputs:** the client resource pack, and the packs above it.
 - **Behavior:**
   1. The resource set holds each file under `assets/<ns>/<folder>/` of the client resource
      pack, for each namespace `<ns>` and each of these folders: `blockstates`, `models`,
      `textures`, `items`, `atlases`, `font` and `lang`. The files in sub-folders are included.
-  2. An extra pack layer can add a file to the resource set. An extra pack layer must not
-     supply a file that the resource set already holds. Such a file stops the load with an
-     error that names the path of the file.
+  2. A pack above the client resource pack can add a file to the resource set or replace a file.
+     `resource-pack-layers.md` states the result for each file kind.
   3. The client reads the resource set one time, before it builds the first mesh. After that
      the resource set does not change. A rule of this document reads files only from the
      resource set.
-- **Postconditions:** each path names at most one file.
+- **Postconditions:** in one pack, each path names at most one file.
 
 Provenance: `design` (mcrs builds meshes without a wait for a file, so it holds all these files
-in memory; one owner for each path removes the question of priority between layers). Kind:
-semantic. Confidence: high.
+in memory); RPL-DEF-001 and RPL-DEF-002 for item 2. Kind: semantic. Confidence: high.
 
 ### BMR-PACK-002: Paths of resources
 
@@ -576,17 +574,6 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 - **Visible to the client:** only for a resource pack with this content error. The client
   resource pack has no such file.
 - **Test:** none. The rule is a choice for a defective file.
-
-### BMR-DEV-002: Pack layers
-
-- **Rule:** BMR-PACK-001, item 2.
-- **Reference:** the reference loads a stack of resource packs. A model file of a higher pack
-  replaces the file of a lower pack. For a blockstate file, the states that a higher pack
-  assigns replace the states of a lower pack, and the other states keep the parts of the lower
-  pack.
-- **Visible to the client:** only for a resource pack that replaces a file of the client
-  resource pack.
-- **Test:** none.
 
 ---
 

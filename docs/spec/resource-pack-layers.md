@@ -295,12 +295,15 @@ old key in its `en_us` language file). Kind: semantic. Confidence: high.
      pack. Thus a file for `include/default` in a higher pack also changes `minecraft:default`.
   4. A definition with a content error gives no provider. The definitions of the other packs stay
      (FONT-DEF-001, item 4).
+  5. A definition of a pack above the base pack gives no provider when the client cannot read the
+     data of one of its providers, for example an absent texture. The definitions of the other
+     packs stay (RPL-DEV-002). For the base pack, FONT-DEF-001, item 5, applies.
 - **Example:** the numbers are the advances of `space` providers. The file of the base pack gives
   `A` = 10, `B` = 10 and `C` = 10. The file of a higher pack has two providers: `A` = 20, then `A`
   = 21 and `B` = 21. The font has `A` = 20, `B` = 21 and `C` = 10.
 
-Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-06). Kind: client agreement.
-Confidence: high.
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-06) for items 1 to 4; `design` for
+item 5. Kind: client agreement for items 1 to 4, deviation for item 5. Confidence: high.
 
 ---
 
@@ -590,20 +593,22 @@ the lowest pack, and it counts as a pack that the game ships. Pack `H` is above 
 - **Bug reference:** none.
 - **Test:** a differential test does not compare a language file with a content error.
 
+### RPL-DEV-002: A font definition whose data the client cannot read
+
+- **Rule:** RPL-FONT-001, item 5.
+- **Reference:** the font does not load for all packs. When the font is `minecraft:default`, the
+  reference deactivates each pack above the base pack, loads again, and shows a message.
+- **Reason:** a defect in one file of a pack must not remove the glyphs of the other packs or
+  deactivate the packs.
+- **Visible to the client:** yes. With mcrs, the player keeps the glyphs of the other packs.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a font with such a definition.
+
 ---
 
 ## 11. Unresolved
 
-1. RPL-DEF-001, RPL-OTH-001: BMR-PACK-001 (item 2) of `block-model-resolution.md` forbids an extra
-   pack layer that holds a file of the resource set. Such a file stops the load. BMR-DEV-002
-   records this as a deviation. The two documents contradict each other for each file that a pack
-   replaces. The owner decides which document changes.
-2. RPL-FONT-001: a definition can be valid while the client cannot read its data, for example an
-   absent texture. The font then does not load for all packs (FONT-DEF-001, item 5). For
-   `minecraft:default`, the reference deactivates each pack above the base pack, loads again, and
-   shows a message. The owner decides whether mcrs copies this result or ignores only the file of
-   that pack.
-3. RPL-LANG-004, item 4: no experiment shows the screen. To close this point:
+1. RPL-LANG-004, item 4: no experiment shows the screen. To close this point:
    1. Give a pack a language in `pack.mcmeta`, and no language file for it.
    2. Start the vanilla client with the pack, and select the language.
    3. Read the screen.
