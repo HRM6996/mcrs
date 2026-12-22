@@ -15,6 +15,7 @@ mcrs_minecraft_fixtures = { workspace = true, optional = true }
 mcrs_minecraft_block.workspace = true
 mcrs_minecraft_client_jar.workspace = true
 mcrs_minecraft_core.workspace = true
+mcrs_minecraft_datapack.workspace = true
 mcrs_minecraft_entity_geometry.workspace = true
 mcrs_minecraft_entity_model.workspace = true
 mcrs_minecraft_mesh_format.workspace = true
@@ -29,6 +30,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "async_executor",
     "bevy_asset",
     "bevy_image",
+    "bevy_log",
+    "bevy_state",
 ] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

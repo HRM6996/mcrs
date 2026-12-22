@@ -28,6 +28,7 @@ use mcrs_minecraft_mesh_block::smooth_light::SmoothLight;
 use mcrs_minecraft_render_frame::TerrainShade;
 use mcrs_minecraft_render_terrain::{Budget, Uploads};
 use mcrs_minecraft_resource_id::Id;
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LightOptions {
@@ -47,25 +48,23 @@ struct UploadBacklog {
 
 const BACKLOG_FRAMES: usize = 4;
 
-pub struct StreamPlugin<S> {
+pub struct StreamPlugin {
     budget: Arc<Budget>,
     uploads: Uploads,
     pacing: MeshPacing,
-    ready: S,
 }
 
-impl<S> StreamPlugin<S> {
-    pub fn new(budget: Arc<Budget>, uploads: Uploads, pacing: MeshPacing, ready: S) -> Self {
+impl StreamPlugin {
+    pub fn new(budget: Arc<Budget>, uploads: Uploads, pacing: MeshPacing) -> Self {
         Self {
             budget,
             uploads,
             pacing,
-            ready,
         }
     }
 }
 
-impl<S: States> Plugin for StreamPlugin<S> {
+impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Loader::new(&self.budget))
             .init_resource::<StreamFocus>()
@@ -94,7 +93,7 @@ impl<S: States> Plugin for StreamPlugin<S> {
                     follow_camera,
                     remesh_on_light_options,
                     reload_chunks.run_if(on_message::<ReloadChunks>),
-                    bake_catalog.run_if(in_state(self.ready.clone())),
+                    bake_catalog.run_if(resource_exists::<ActiveResourceSet>),
                     tint_columns,
                     place_meshes,
                     project_camera_section_ready,
@@ -123,7 +122,8 @@ impl<S: States> Plugin for StreamPlugin<S> {
                     .in_set(SessionSet::Derive)
                     .after(bake_catalog)
                     .before(tint_columns)
-                    .run_if(resource_exists::<CurrentRegistries>),
+                    .run_if(resource_exists::<CurrentRegistries>)
+                    .run_if(resource_exists::<ActiveResourceSet>),
             )
             .add_systems(
                 Update,
@@ -238,19 +238,13 @@ fn frame_start(time: &Time<Real>) -> Instant {
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(14))]
 fn derive_biome_tints(
     registries: Res<CurrentRegistries>,
-    catalog: Res<BlockCatalog>,
-    mut due: Local<bool>,
+    pack: Res<ActiveResourceSet>,
     mut commands: Commands,
 ) {
-    *due |= registries.is_changed();
-    if !*due {
+    if !registries.is_changed() {
         return;
     }
-    let Some(pack) = catalog.pack() else {
-        return;
-    };
-    *due = false;
-    if let Some((tints, failures)) = tint::derive_tints(pack, &registries) {
+    if let Some((tints, failures)) = tint::derive_tints(&pack, &registries) {
         for failure in &failures {
             warn!("no tint for {failure}");
         }
@@ -425,8 +419,8 @@ mod tests {
     use crate::cave::NO_SLOT;
     use crate::loader::Status;
     use crate::loader::tests::{
-        HYSTERESIS, PackState, TINT_SIZE, budget, finish_meshes, resident, start_mesh,
-        stone_column, waits_for_room,
+        HYSTERESIS, TINT_SIZE, budget, finish_meshes, resident, start_mesh, stone_column,
+        waits_for_room,
     };
     use crate::streaming::Streaming;
     use mcrs_minecraft_biome_file::BiomeFile;
@@ -487,10 +481,11 @@ mod tests {
         #[test]
         fn the_tint_table_follows_the_session_biomes() {
             let mut app = App::new();
-            app.insert_resource(BlockCatalog::new());
             app.add_systems(
                 Update,
-                derive_biome_tints.run_if(resource_exists::<CurrentRegistries>),
+                derive_biome_tints
+                    .run_if(resource_exists::<CurrentRegistries>)
+                    .run_if(resource_exists::<ActiveResourceSet>),
             );
             app.update();
             assert!(app.world().get_resource::<BiomeTints>().is_none());
@@ -503,9 +498,7 @@ mod tests {
                 "the colormaps are read from the pack, which is not in yet"
             );
 
-            app.world_mut()
-                .resource_mut::<BlockCatalog>()
-                .ready_pack(ResourceSet::shared_corpus().unwrap());
+            app.insert_resource(ActiveResourceSet(ResourceSet::shared_corpus().unwrap()));
             app.update();
             let tints = app.world().resource::<BiomeTints>().clone();
             fn biomes(set: &CurrentRegistries) -> &mcrs_minecraft_registries::Registry<BiomeFile> {
@@ -545,12 +538,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
-            StreamPlugin::new(
-                Arc::new(budget),
-                Uploads::default(),
-                pacing,
-                PackState::Ready,
-            ),
+            StreamPlugin::new(Arc::new(budget), Uploads::default(), pacing),
         ))
         .init_resource::<ColumnStore>()
         .insert_resource(Blocks(Arc::clone(

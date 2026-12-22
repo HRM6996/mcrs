@@ -6,7 +6,6 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_entity::{ClientEntityMotion, TrackedVelocity};
 use mcrs_minecraft_client_session::{SessionSet, session_boundary};
-use mcrs_minecraft_client_terrain::block_catalog::BlockCatalog;
 use mcrs_minecraft_engine_entity_motion_state::ticked;
 use mcrs_minecraft_entity_render::EntityRenderPlugin;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -15,6 +14,7 @@ use mcrs_minecraft_entity_visual::{ClientEntity, ClientEntityTick, Living};
 use mcrs_minecraft_entity_visual_frame::{EntityLightSystems, TickVelocity};
 use mcrs_minecraft_motion_state::Age;
 use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 
 use crate::entity_light::{resample_relit_entities, write_entity_light};
 use crate::sleeping_beds::{BedFacings, add_sleeping_bed, build_bed_facings, find_sleeping_beds};
@@ -38,6 +38,7 @@ impl Plugin for ClientEntityRenderPlugin {
                 build_entity_assets
                     .after(SessionSet::Clear)
                     .run_if(resource_exists::<CurrentRegistries>)
+                    .run_if(resource_exists::<ActiveResourceSet>)
                     .run_if(entity_passes),
             ),
         )
@@ -91,14 +92,11 @@ struct Built {
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(120))]
 fn build_entity_assets(
     mut commands: Commands,
-    catalog: Option<Res<BlockCatalog>>,
+    resources: Res<ActiveResourceSet>,
     registries: Res<CurrentRegistries>,
     device: Option<Res<RenderDevice>>,
     mut built: Local<Built>,
 ) {
-    let Some(resources) = catalog.as_deref().and_then(BlockCatalog::pack) else {
-        return;
-    };
     let changed = registries.last_changed();
     if built.registries == Some(changed) {
         return;
@@ -108,7 +106,8 @@ fn build_entity_assets(
         device.limits().max_texture_array_layers
     });
     built.generation = built.generation.wrapping_add(1);
-    let entity_assets = EntityAssets::build(resources, &registries, array_layers, built.generation);
+    let entity_assets =
+        EntityAssets::build(&resources, &registries, array_layers, built.generation);
     entity_assets.log_built();
     commands.insert_resource(entity_assets);
 }

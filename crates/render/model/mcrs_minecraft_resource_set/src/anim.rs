@@ -40,12 +40,11 @@ impl Frame {
 }
 
 pub fn read(pack: &ResourceSet, png: &str) -> Result<Option<Animation>, SpriteError> {
-    let path = format!("{png}.mcmeta");
-    let Some(bytes) = pack.get(&path) else {
+    let Some(bytes) = pack.files().metadata(png) else {
         return Ok(None);
     };
     from_json(bytes).map_err(|error| SpriteError::Animation {
-        path,
+        path: format!("{png}.mcmeta"),
         message: error.to_string(),
     })
 }

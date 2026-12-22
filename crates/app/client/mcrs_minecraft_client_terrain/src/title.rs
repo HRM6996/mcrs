@@ -6,9 +6,8 @@ use bevy::render::render_resource::{
 };
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_render_panorama::{CUBE_FACES, PanoramaImages, PanoramaPlugin};
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-
-use crate::block_catalog::BlockCatalog;
 
 const FACES: [&str; 6] = [
     "minecraft/textures/gui/title/background/panorama_0.png",
@@ -28,7 +27,9 @@ impl Plugin for TitlePanoramaPlugin {
             .init_resource::<PanoramaLoad>()
             .add_systems(
                 Update,
-                load_panorama.run_if(resource_exists::<PanoramaLoad>),
+                load_panorama
+                    .run_if(resource_exists::<PanoramaLoad>)
+                    .run_if(resource_exists::<ActiveResourceSet>),
             );
     }
 }
@@ -60,24 +61,19 @@ struct Decoded {
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(1))]
 fn load_panorama(
     mut load: ResMut<PanoramaLoad>,
-    catalog: Res<BlockCatalog>,
+    pack: Res<ActiveResourceSet>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
 ) {
     let decoded = match &mut *load {
-        PanoramaLoad::Waiting => {
-            let Some(pack) = catalog.pack() else {
+        PanoramaLoad::Waiting => match encoded(&pack) {
+            Ok(encoded) => {
+                let task = AsyncComputeTaskPool::get().spawn(async move { decode(&encoded) });
+                *load = PanoramaLoad::Decoding(task);
                 return;
-            };
-            match encoded(pack) {
-                Ok(encoded) => {
-                    let task = AsyncComputeTaskPool::get().spawn(async move { decode(&encoded) });
-                    *load = PanoramaLoad::Decoding(task);
-                    return;
-                }
-                Err(reason) => Err(reason),
             }
-        }
+            Err(reason) => Err(reason),
+        },
         PanoramaLoad::Decoding(task) => match check_ready(task) {
             Some(decoded) => decoded,
             None => return,

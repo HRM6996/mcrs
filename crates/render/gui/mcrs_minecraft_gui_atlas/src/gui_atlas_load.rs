@@ -327,7 +327,7 @@ pub(crate) fn load_widget_images(
     }
     GuiSpriteId::ALL.map(|id| {
         let path = texture_path(id.name());
-        let scaling = Scaling::read(pack.get(&format!("{path}.mcmeta")));
+        let scaling = Scaling::read(pack.metadata(&path));
         (id, load_image(pack, id.name(), &path, scaling, images))
     })
 }

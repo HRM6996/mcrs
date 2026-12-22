@@ -28,16 +28,16 @@ use bevy::input::mouse::{
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::tasks::block_on;
 
 use mcrs_minecraft_block_model::bake::BlockModels;
-use mcrs_minecraft_client::vanilla::{self, VanillaAssets};
+use mcrs_minecraft_client::vanilla;
 use mcrs_minecraft_core::CardinalLight;
 use mcrs_minecraft_mesh_block::smooth_light::{self, CellLight, LightState, Sample};
 use mcrs_minecraft_mesh_format::face_shade::FaceShade;
 use mcrs_minecraft_model_file::property_table::PropertyTable;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource_pack::{RgbaImage, pack_path};
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 const DEFAULT_TARGET: &str = "minecraft:oak_log[axis=y]";
@@ -54,7 +54,7 @@ const SOLID: LightState = LightState {
 fn main() {
     let target = Target::from_args();
     let mut app = App::new();
-    vanilla::register(&mut app);
+    vanilla::register(&mut app, Vec::new());
     app.add_plugins(
         DefaultPlugins
             .set(ImagePlugin::default_nearest())
@@ -71,12 +71,11 @@ fn main() {
     .insert_resource(target)
     .init_resource::<ShowFloor>()
     .add_systems(Startup, spawn_camera)
-    .add_systems(OnEnter(VanillaAssets::Ready), read_pack)
     .add_systems(
         Update,
         (
             toggle_floor,
-            rebuild_scene.run_if(resource_exists::<ResourceSet>),
+            rebuild_scene.run_if(resource_exists::<ActiveResourceSet>),
             orbit,
         ),
     )
@@ -145,13 +144,6 @@ struct Orbit {
     radius: f32,
 }
 
-fn read_pack(mut commands: Commands, assets: Res<AssetServer>) {
-    let pack = block_on(ResourceSet::load(&assets))
-        .expect("the resource pack is readable")
-        .set;
-    commands.insert_resource(pack);
-}
-
 fn spawn_camera(mut commands: Commands) {
     let orbit = Orbit {
         yaw: 0.7,
@@ -177,7 +169,7 @@ fn rebuild_scene(
     mut commands: Commands,
     target: Res<Target>,
     show: Res<ShowFloor>,
-    pack: Res<ResourceSet>,
+    pack: Res<ActiveResourceSet>,
     existing: Query<Entity, With<BlockMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,

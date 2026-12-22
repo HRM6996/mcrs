@@ -5,7 +5,6 @@ use mcrs_minecraft_client_terrain::stream;
 use mcrs_minecraft_client_terrain::terrain_debug_entry::TerrainDebugEntryPlugin;
 
 use crate::config;
-use crate::vanilla::VanillaAssets;
 use mcrs_minecraft_client_entity_view::{
     ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin,
 };
@@ -51,7 +50,6 @@ impl Plugin for ClientTerrainPlugin {
                 per_frame: knobs.mesh_per_frame(),
                 in_flight: knobs.mesh_in_flight(),
             },
-            VanillaAssets::Ready,
         ))
         .insert_resource(cave)
         .add_plugins(CavePlugin)

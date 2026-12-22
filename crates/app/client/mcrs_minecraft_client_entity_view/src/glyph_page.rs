@@ -12,8 +12,7 @@ use mcrs_minecraft_font::{
     cell_origin, missing_glyph_pixels,
 };
 use mcrs_minecraft_gui_atlas::inflate_zip;
-
-use mcrs_minecraft_client_terrain::block_catalog::BlockCatalog;
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 
 pub struct TextAssetsPlugin;
 
@@ -22,7 +21,7 @@ impl Plugin for TextAssetsPlugin {
         app.add_systems(
             Update,
             load_assets
-                .run_if(resource_exists::<BlockCatalog>)
+                .run_if(resource_exists::<ActiveResourceSet>)
                 .run_if(not(resource_exists::<TextAssets>)),
         );
     }
@@ -175,16 +174,13 @@ fn blit(target: &mut [u8], stride: u32, at: UVec2, source: &[u8], width: NonZero
 
 fn load_assets(
     mut commands: Commands,
-    catalog: Res<BlockCatalog>,
+    pack: Res<ActiveResourceSet>,
     mut images: ResMut<Assets<Image>>,
     mut failed: Local<bool>,
 ) {
     if *failed {
         return;
     }
-    let Some(pack) = catalog.pack() else {
-        return;
-    };
     let loaded = (|| {
         let loaded =
             Font::load(pack.files(), FontOptions::default(), inflate_zip).map_err(|failure| {

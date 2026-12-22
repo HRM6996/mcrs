@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_session::CurrentDimension;
 use mcrs_minecraft_client_sky::SkyFrame;
@@ -35,10 +34,7 @@ fn join(app: &mut App, connection: Entity, dimension: &str, dimension_type: Id<D
 #[test]
 fn a_dimension_named_unlike_its_type_gets_its_types_sky() {
     let mut app = boot(|app| {
-        app.add_plugins(SkyPlugin {
-            ready: VanillaAssets::Ready,
-        })
-        .init_resource::<ClearColor>();
+        app.add_plugins(SkyPlugin).init_resource::<ClearColor>();
     });
 
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
@@ -115,11 +111,9 @@ fn the_fog_of_a_frame_reaches_the_clear_colour_the_world_and_the_sky() {
         },
     ];
     let mut app = boot(|app| {
-        app.add_plugins(SkyPlugin {
-            ready: VanillaAssets::Ready,
-        })
-        .init_resource::<ClearColor>()
-        .init_resource::<WorldClocks>();
+        app.add_plugins(SkyPlugin)
+            .init_resource::<ClearColor>()
+            .init_resource::<WorldClocks>();
     });
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
     receive_registries(&mut app, connection, |_| {});

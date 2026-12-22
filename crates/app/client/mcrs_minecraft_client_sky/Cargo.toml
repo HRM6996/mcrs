@@ -31,6 +31,7 @@ mcrs_minecraft_render_frame.workspace = true
 mcrs_minecraft_render_terrain.workspace = true
 mcrs_minecraft_render_layout.workspace = true
 mcrs_minecraft_resource_id.workspace = true
+mcrs_minecraft_resource_pack.workspace = true
 mcrs_minecraft_resource_set.workspace = true
 mcrs_minecraft_volume.workspace = true
 mcrs_voxel.workspace = true

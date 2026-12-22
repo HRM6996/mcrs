@@ -29,7 +29,6 @@ use mcrs_minecraft_registries::CurrentRegistries;
 
 use mcrs_minecraft_assets::packs::PackRoots;
 use mcrs_minecraft_client::config::{Knobs, MAX_VIEW_DISTANCE, TerrainLimits};
-use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client::{
     ClientPlugins, ClientTerrainPlugin, CullKeys, config,
     game_directory::{GameDirectory, Platform},
@@ -56,6 +55,7 @@ use mcrs_minecraft_gui_screen::WorldShown;
 use mcrs_minecraft_gui_session::{SessionScreensPlugin, TitlePlugin};
 use mcrs_minecraft_gui_worlds::WorldsPlugin;
 use mcrs_minecraft_mesh_format::pack::SECTION_SIZE;
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 
 #[cfg(feature = "telemetry-tracy")]
 #[global_allocator]
@@ -154,7 +154,7 @@ pub fn run() -> AppExit {
             vanilla: data_pack.clone(),
         }),
     );
-    vanilla::register(&mut app);
+    vanilla::register(&mut app, Vec::new());
     let defaults = DefaultPlugins
         .set(bevy::app::TaskPoolPlugin { task_pool_options })
         .set(AssetPlugin {
@@ -215,12 +215,11 @@ pub fn run() -> AppExit {
     .add_plugins({
         let plugins = ClientPlugins(knobs.clone())
             .build()
-            .add_before::<SkyPlugin<VanillaAssets>>(mcrs_minecraft_gui_slots::SlotIconPlugin)
-            .add_before::<SkyPlugin<VanillaAssets>>(knobs.gui())
-            .add_before::<SkyPlugin<VanillaAssets>>(mcrs_minecraft_gui_screen::GuiScreenPlugin);
+            .add_before::<SkyPlugin>(mcrs_minecraft_gui_slots::SlotIconPlugin)
+            .add_before::<SkyPlugin>(knobs.gui())
+            .add_before::<SkyPlugin>(mcrs_minecraft_gui_screen::GuiScreenPlugin);
         if scene.is_none() {
-            plugins
-                .add_before::<SkyPlugin<VanillaAssets>>(mcrs_minecraft_gui_render::GuiRenderPlugin)
+            plugins.add_before::<SkyPlugin>(mcrs_minecraft_gui_render::GuiRenderPlugin)
         } else {
             plugins
         }
@@ -238,9 +237,11 @@ pub fn run() -> AppExit {
     )
     .add_systems(
         Update,
-        mcrs_minecraft_client_terrain::block_catalog::load_gui_atlas.run_if(not(
-            resource_exists::<mcrs_minecraft_gui_atlas::GuiAtlasLayout>,
-        )),
+        mcrs_minecraft_client_terrain::block_catalog::load_gui_atlas
+            .run_if(resource_exists::<ActiveResourceSet>)
+            .run_if(not(resource_exists::<
+                mcrs_minecraft_gui_atlas::GuiAtlasLayout,
+            >)),
     )
     .add_systems(
         Update,

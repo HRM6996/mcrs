@@ -99,7 +99,7 @@ pub fn run() {
     let mut app = App::new();
     app.insert_resource(knobs.clone());
     register_asset_source(&mut app);
-    vanilla::register(&mut app);
+    vanilla::register(&mut app, Vec::new());
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(window()),
         ..default()

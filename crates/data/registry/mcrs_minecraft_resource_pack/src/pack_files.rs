@@ -1,20 +1,131 @@
 use std::collections::BTreeMap;
 
+use mcrs_minecraft_datapack::{
+    AvailablePack, Features, PackContent, PackDiagnostic, PackIndex, PackSelection, PackType,
+    StackMode, VANILLA_PACK, pack_stack,
+};
+
 use crate::pack_error::PackError;
+
+const PACK_METADATA: &str = "pack.mcmeta";
+const TEXTURE_METADATA: &str = ".mcmeta";
+const DEPRECATED_LANGUAGE: &str = "minecraft/lang/deprecated.json";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StackFile {
+    pub pack: PackIndex,
+    pub bytes: Vec<u8>,
+}
+
+impl StackFile {
+    #[must_use]
+    pub fn is_base(&self) -> bool {
+        self.pack == PackIndex::LOWEST
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackContents {
+    pub id: String,
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StackedFiles {
+    pub files: PackFiles,
+    pub diagnostics: Vec<PackDiagnostic>,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackFiles {
-    files: BTreeMap<String, Vec<u8>>,
+    files: BTreeMap<String, Vec<StackFile>>,
+    packs: Vec<String>,
+    deprecated_language: Option<Vec<u8>>,
 }
 
 impl PackFiles {
+    #[must_use]
+    pub fn from_packs(base: Vec<(String, Vec<u8>)>, above: Vec<PackContents>) -> StackedFiles {
+        let mut contents = mcrs_minecraft_datapack::PackFiles::default();
+        let mut diagnostics = Vec::new();
+        let mut available = vec![AvailablePack::vanilla()];
+        let mut enabled = vec![VANILLA_PACK.to_owned()];
+        let mut deprecated_language = None;
+        for (path, bytes) in base {
+            if path.strip_prefix("assets/") == Some(DEPRECATED_LANGUAGE) {
+                deprecated_language = Some(bytes.clone());
+            }
+            contents.insert(VANILLA_PACK, path, bytes);
+        }
+        for PackContents { id, files } in above {
+            if enabled.contains(&id) {
+                diagnostics.push(PackDiagnostic::UnavailablePack {
+                    pack: id,
+                    reason: "another pack has this id".to_owned(),
+                });
+                continue;
+            }
+            let mut metadata = None;
+            for (path, bytes) in files {
+                if path == PACK_METADATA {
+                    metadata = Some(bytes);
+                } else {
+                    contents.insert(&id, path, bytes);
+                }
+            }
+            available.push(AvailablePack::embedded(id.clone(), metadata));
+            enabled.push(id);
+        }
+        let selected = pack_stack(
+            PackType::Resource,
+            &PackSelection {
+                enabled,
+                disabled: Vec::new(),
+            },
+            &available,
+            &Features::vanilla(),
+            StackMode::Normal,
+        );
+        diagnostics.extend(selected.diagnostics);
+        let (visible, hidden) = selected.stack.files(&mut contents);
+        diagnostics.extend(hidden);
+        let mut files: BTreeMap<String, Vec<StackFile>> = BTreeMap::new();
+        for file in visible {
+            if let PackContent::Bytes(bytes) = file.content {
+                files
+                    .entry(format!("{}/{}", file.namespace, file.relative))
+                    .or_default()
+                    .push(StackFile {
+                        pack: file.pack,
+                        bytes: bytes.to_vec(),
+                    });
+            }
+        }
+        let packs = selected.stack.packs().iter();
+        StackedFiles {
+            files: Self {
+                files,
+                packs: packs.map(|pack| pack.id().to_owned()).collect(),
+                deprecated_language,
+            },
+            diagnostics,
+        }
+    }
+
     pub fn add_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), PackError> {
-        if self.files.contains_key(path) {
+        let stack = self.files.entry(path.to_owned()).or_default();
+        if !stack.is_empty() {
             return Err(PackError::Duplicate {
                 path: path.to_owned(),
             });
         }
-        self.files.insert(path.to_owned(), bytes);
+        if path == DEPRECATED_LANGUAGE {
+            self.deprecated_language = Some(bytes.clone());
+        }
+        stack.push(StackFile {
+            pack: PackIndex::LOWEST,
+            bytes,
+        });
         Ok(())
     }
 
@@ -30,7 +141,7 @@ impl PackFiles {
 
     #[must_use]
     pub fn get(&self, path: &str) -> Option<&[u8]> {
-        self.files.get(path).map(Vec::as_slice)
+        self.stack(path).last().map(|file| file.bytes.as_slice())
     }
 
     pub fn read(&self, path: &str) -> Result<&[u8], PackError> {
@@ -39,16 +150,157 @@ impl PackFiles {
         })
     }
 
+    #[must_use]
+    pub fn stack(&self, path: &str) -> &[StackFile] {
+        self.files.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    #[must_use]
+    pub fn pack_id(&self, file: &StackFile) -> &str {
+        self.packs
+            .get(file.pack.index())
+            .map_or(VANILLA_PACK, String::as_str)
+    }
+
+    #[must_use]
+    pub fn deprecated_language(&self) -> Option<&[u8]> {
+        self.deprecated_language.as_deref()
+    }
+
+    pub fn stacks<'a>(
+        &'a self,
+        folder: &'a str,
+        extension: &'a str,
+    ) -> impl Iterator<Item = (String, &'a [StackFile])> + 'a {
+        self.files.iter().filter_map(move |(path, stack)| {
+            let (namespace, rest) = path.split_once('/')?;
+            let rest = rest.strip_prefix(folder)?.strip_prefix('/')?;
+            let id = rest.strip_suffix(extension)?.strip_suffix('.')?;
+            Some((format!("{namespace}:{id}"), stack.as_slice()))
+        })
+    }
+
     pub fn entries<'a>(
         &'a self,
         folder: &'a str,
         extension: &'a str,
     ) -> impl Iterator<Item = (String, &'a [u8])> + 'a {
-        self.files.iter().filter_map(move |(path, bytes)| {
-            let (namespace, rest) = path.split_once('/')?;
-            let rest = rest.strip_prefix(folder)?.strip_prefix('/')?;
-            let id = rest.strip_suffix(extension)?.strip_suffix('.')?;
-            Some((format!("{namespace}:{id}"), bytes.as_slice()))
-        })
+        self.stacks(folder, extension)
+            .filter_map(|(id, stack)| Some((id, stack.last()?.bytes.as_slice())))
+    }
+
+    #[must_use]
+    pub fn metadata(&self, texture: &str) -> Option<&[u8]> {
+        let texture_pack = self.stack(texture).last()?.pack;
+        let metadata = self.stack(&format!("{texture}{TEXTURE_METADATA}")).last()?;
+        (metadata.pack >= texture_pack).then_some(metadata.bytes.as_slice())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXTURE: &str = "minecraft/textures/block/a.png";
+    const METADATA: &str = "minecraft/textures/block/a.png.mcmeta";
+
+    fn stacked(packs: [&[&str]; 2], metadata: Option<&str>) -> StackedFiles {
+        let [base, mut above] = packs.map(|paths| {
+            paths
+                .iter()
+                .map(|path| (format!("assets/{path}"), path.as_bytes().to_vec()))
+                .collect::<Vec<_>>()
+        });
+        for (path, bytes) in &mut above {
+            *bytes = format!("above {path}").into_bytes();
+        }
+        above.extend(metadata.map(|text| (PACK_METADATA.to_owned(), text.as_bytes().to_vec())));
+        PackFiles::from_packs(
+            base,
+            vec![PackContents {
+                id: "above".to_owned(),
+                files: above,
+            }],
+        )
+    }
+
+    fn origins<'a>(files: &'a PackFiles, path: &str) -> Vec<(&'a str, bool)> {
+        files
+            .stack(path)
+            .iter()
+            .map(|file| (files.pack_id(file), file.is_base()))
+            .collect()
+    }
+
+    #[test]
+    fn the_highest_pack_wins_and_the_stack_keeps_every_file() {
+        let StackedFiles { files, diagnostics } = stacked([&[TEXTURE, METADATA], &[TEXTURE]], None);
+        assert_eq!(diagnostics, []);
+        assert_eq!(
+            files.get(TEXTURE),
+            Some(format!("above assets/{TEXTURE}").as_bytes())
+        );
+        assert_eq!(
+            origins(&files, TEXTURE),
+            [("vanilla", true), ("above", false)]
+        );
+        assert_eq!(files.stack("minecraft/textures/block/b.png"), []);
+    }
+
+    #[test]
+    fn metadata_comes_from_the_pack_of_the_texture_or_above() {
+        let above = format!("above assets/{METADATA}");
+        let cases: [([&[&str]; 2], Option<&str>); 5] = [
+            ([&[METADATA], &[TEXTURE]], None),
+            ([&[TEXTURE], &[METADATA]], Some(&above)),
+            ([&[TEXTURE, METADATA], &[]], Some(METADATA)),
+            ([&[TEXTURE, METADATA], &[METADATA]], Some(&above)),
+            ([&[TEXTURE, METADATA], &[TEXTURE]], None),
+        ];
+        for (packs, expected) in cases {
+            assert_eq!(
+                stacked(packs, None).files.metadata(TEXTURE),
+                expected.map(str::as_bytes),
+                "{packs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_filter_hides_the_base_language_and_keeps_its_deprecated_keys() {
+        const LANGUAGE: &str = "minecraft/lang/en_us.json";
+        let packs: [&[&str]; 2] = [
+            &[LANGUAGE, DEPRECATED_LANGUAGE],
+            &[LANGUAGE, DEPRECATED_LANGUAGE],
+        ];
+        let major = mcrs_minecraft_core::VERSION.pack_version.resource_major;
+        let filter = format!(
+            r#"{{"pack":{{"description":"x","min_format":{major},"max_format":{major}}},"filter":{{"block":[{{"path":"^lang/"}}]}}}}"#
+        );
+        let StackedFiles { files, diagnostics } = stacked(packs, Some(&filter));
+        assert_eq!(diagnostics, []);
+        assert_eq!(origins(&files, LANGUAGE), [("above", false)]);
+        assert_eq!(
+            files.deprecated_language(),
+            Some(DEPRECATED_LANGUAGE.as_bytes())
+        );
+    }
+
+    #[test]
+    fn a_pack_with_the_id_of_another_pack_is_skipped() {
+        let pack = |id: &str| PackContents {
+            id: id.to_owned(),
+            files: vec![(format!("assets/{TEXTURE}"), Vec::new())],
+        };
+        let StackedFiles { files, diagnostics } =
+            PackFiles::from_packs(Vec::new(), vec![pack("a"), pack("a"), pack(VANILLA_PACK)]);
+        assert_eq!(origins(&files, TEXTURE), [("a", false)]);
+        assert_eq!(
+            diagnostics,
+            ["a", VANILLA_PACK].map(|id| PackDiagnostic::UnavailablePack {
+                pack: id.to_owned(),
+                reason: "another pack has this id".to_owned(),
+            })
+        );
     }
 }

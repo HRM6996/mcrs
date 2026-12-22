@@ -5,21 +5,22 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::asset::io::memory::{Dir, MemoryAssetReader};
+use bevy::asset::io::memory::Dir;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use mcrs_engine_link::{Stage, Step, TaskEnd, TaskId, TaskOutcome};
-use mcrs_minecraft_assets::packs::{OverlayPacks, PackLayers};
 use mcrs_minecraft_client_jar::{self as client_jar, Files, IndexLayer, Stepped};
 
 use mcrs_minecraft_font::{Font, FontOptions, ImageSource, Span};
 use mcrs_minecraft_gui_atlas::inflate_zip;
 use mcrs_minecraft_gui_primitives::draw_centered_text;
 use mcrs_minecraft_gui_scene::GuiQuad;
+use mcrs_minecraft_resource_set::active_resource_set::load_on_enter;
 use mcrs_minecraft_resource_set::is_resource::is_resource;
+use mcrs_minecraft_resource_set::resource_pack::ResourcePack;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-use mcrs_minecraft_resource_set::vanilla_source::{fill, register_source, register_source_reader};
+use mcrs_minecraft_resource_set::vanilla_source::fill;
 
 const BAR_WIDTH: f32 = 400.0;
 const TEXT_SCALE: f32 = 2.0;
@@ -28,7 +29,7 @@ const GRAY: u32 = 0xFFA0_A0A0;
 const FONT_LAYER_DEADLINE: Duration = Duration::from_secs(120);
 
 #[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum VanillaAssets {
+pub(crate) enum VanillaAssets {
     #[default]
     Fetching,
     Ready,
@@ -103,26 +104,11 @@ impl Fetcher {
     }
 }
 
-pub fn register(app: &mut App) {
+pub fn register(app: &mut App, packs: Vec<ResourcePack>) {
     let objects = app.world().get_resource::<AssetObjects>().cloned();
     let objects = objects.unwrap_or_default().0;
     let root = Dir::default();
-    let overlays = app
-        .world_mut()
-        .remove_resource::<OverlayPacks>()
-        .filter(|overlays| !overlays.0.is_empty());
-    if let Some(overlays) = overlays {
-        let base = root.clone();
-        register_source_reader(app, move || {
-            let mut layers = PackLayers::new(Box::new(MemoryAssetReader { root: base.clone() }));
-            for dir in &overlays.0 {
-                layers = layers.with_overlay(Box::new(MemoryAssetReader { root: dir.clone() }));
-            }
-            Box::new(layers)
-        });
-    } else {
-        register_source(app, root.clone());
-    }
+    load_on_enter(app, VanillaAssets::Ready, root.clone(), packs);
     let abandoned = Arc::new(AtomicBool::new(false));
     let stage = AssetStage::new(root, objects, Arc::clone(&abandoned));
     app.insert_resource(Fetch(Fetcher::new(stage), abandoned))

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, futures::check_ready};
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_model::block_catalog::{self, Catalog};
 use mcrs_minecraft_font::{ClientLanguage, Font, FontOptions};
@@ -13,12 +13,12 @@ use mcrs_minecraft_mesh_block::block::BlockInfo;
 use mcrs_minecraft_render_layout::SpriteEntry;
 use mcrs_minecraft_render_sprites::{Animation, AtlasUpdate, STILL, SpriteUpload};
 use mcrs_minecraft_render_terrain::{Upload, Uploads};
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 use mcrs_minecraft_resource_set::atlas::SpriteMark;
-use mcrs_minecraft_resource_set::resource_set::{LoadedResourceSet, PackLoadError, ResourceSet};
+use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 #[derive(Resource)]
 pub struct BlockCatalog {
-    pack: PackLoad,
     catalog: Option<Catalog>,
     blocks: Arc<Vec<BlockInfo>>,
     baked: Vec<bool>,
@@ -28,13 +28,6 @@ pub struct BlockCatalog {
     failures: usize,
     sprite_mark: SpriteMark,
     items_baked: bool,
-}
-
-enum PackLoad {
-    Pending,
-    Loading(Task<Result<LoadedResourceSet, PackLoadError>>),
-    Ready(Arc<ResourceSet>),
-    Failed,
 }
 
 struct Baked {
@@ -51,7 +44,7 @@ enum ItemBake {
 }
 
 pub fn load_gui_atlas(
-    catalog: Res<BlockCatalog>,
+    pack: Res<ActiveResourceSet>,
     requests: Res<StitchRequests>,
     mut failed: Local<bool>,
     mut commands: Commands,
@@ -59,9 +52,7 @@ pub fn load_gui_atlas(
     if *failed {
         return;
     }
-    if let Some(pack) = catalog.pack()
-        && let Err(reason) = load_gui(pack, &requests, commands.reborrow())
-    {
+    if let Err(reason) = load_gui(&pack, &requests, commands.reborrow()) {
         *failed = true;
         error!("cannot load the GUI, so it stays off: {reason}");
     }
@@ -93,16 +84,8 @@ fn load_gui(
 }
 
 impl BlockCatalog {
-    pub fn pack(&self) -> Option<&Arc<ResourceSet>> {
-        match &self.pack {
-            PackLoad::Ready(pack) => Some(pack),
-            _ => None,
-        }
-    }
-
     pub(crate) fn new() -> Self {
         Self {
-            pack: PackLoad::Pending,
             catalog: Some(block_catalog::empty()),
             blocks: Arc::new(Vec::new()),
             baked: Vec::new(),
@@ -129,11 +112,6 @@ impl BlockCatalog {
     pub(crate) fn catch_up(&mut self) {
         self.blocks = Arc::new(vec![BlockInfo::default()]);
         self.to_bake.clear();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn ready_pack(&mut self, pack: Arc<ResourceSet>) {
-        self.pack = PackLoad::Ready(pack);
     }
 
     pub(crate) fn caught_up(&self) -> bool {
@@ -165,41 +143,9 @@ impl BlockCatalog {
         }
     }
 
-    fn poll_pack(&mut self, assets: &AssetServer) -> Option<Arc<ResourceSet>> {
-        match &mut self.pack {
-            PackLoad::Pending => {
-                let assets = assets.clone();
-                self.pack = PackLoad::Loading(
-                    IoTaskPool::get().spawn(async move { ResourceSet::load(&assets).await }),
-                );
-                None
-            }
-            PackLoad::Loading(task) => {
-                let loaded = match check_ready(task)? {
-                    Ok(loaded) => loaded,
-                    Err(reason) => {
-                        error!("cannot read the resource pack, so no terrain is drawn: {reason}");
-                        self.pack = PackLoad::Failed;
-                        return None;
-                    }
-                };
-                let pack = loaded.set;
-                info!(files = pack.len(), "read the resource pack");
-                for error in &loaded.block_entity_errors {
-                    warn!("block entity content error: {error}");
-                }
-                let pack = Arc::new(pack);
-                self.pack = PackLoad::Ready(pack.clone());
-                Some(pack)
-            }
-            PackLoad::Ready(pack) => Some(pack.clone()),
-            PackLoad::Failed => None,
-        }
-    }
-
     fn start_baking(
         &mut self,
-        pack: &Arc<ResourceSet>,
+        pack: &ActiveResourceSet,
         definitions: &Blocks,
         pool: &'static AsyncComputeTaskPool,
     ) {
@@ -306,12 +252,11 @@ impl BlockCatalog {
 pub(crate) fn bake_catalog(
     mut catalog: ResMut<BlockCatalog>,
     uploads: Res<Uploads>,
-    assets: Res<AssetServer>,
+    pack: Res<ActiveResourceSet>,
     definitions: Res<Blocks>,
     mut commands: Commands,
 ) {
     let catalog = &mut *catalog;
-    let pack = catalog.poll_pack(&assets);
     if let Some(task) = catalog.baking.as_mut()
         && let Some(baked) = check_ready(task)
     {
@@ -320,10 +265,7 @@ pub(crate) fn bake_catalog(
             commands.insert_resource(items);
         }
     }
-    if let Some(pack) = pack
-        && catalog.baking.is_none()
-        && (!catalog.to_bake.is_empty() || !catalog.items_baked)
-    {
+    if catalog.baking.is_none() && (!catalog.to_bake.is_empty() || !catalog.items_baked) {
         catalog.start_baking(&pack, &definitions, AsyncComputeTaskPool::get());
     }
 }

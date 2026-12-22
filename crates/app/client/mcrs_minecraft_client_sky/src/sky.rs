@@ -1,5 +1,5 @@
-use bevy::asset::{AssetPath, RenderAssetUsages};
-use bevy::image::{ImageLoaderSettings, ImageSampler};
+use bevy::asset::RenderAssetUsages;
+use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
@@ -37,7 +37,9 @@ use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRend
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
-use mcrs_minecraft_resource_set::vanilla_source;
+use mcrs_minecraft_resource_pack::RgbaImage;
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
+use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 const SUN: &str = "minecraft/textures/environment/celestial/sun.png";
 
@@ -53,26 +55,12 @@ fn celestial_paths() -> impl Iterator<Item = String> {
 const CLOUD_LAYERS: [&str; 1] = ["minecraft/textures/environment/clouds.png"];
 
 #[derive(Resource)]
-struct SkySources {
-    celestials: Vec<Handle<Image>>,
-    clouds: Vec<Handle<Image>>,
-}
-
-impl SkySources {
-    fn handles(&self) -> impl Iterator<Item = &Handle<Image>> {
-        self.celestials.iter().chain(&self.clouds)
-    }
-}
-
-#[derive(Resource)]
 pub struct SkyTextures {
     pub celestials: Handle<Image>,
     pub clouds: Handle<Image>,
 }
 
-pub struct SkyPlugin<S> {
-    pub ready: S,
-}
+pub struct SkyPlugin;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Clouds {
@@ -87,19 +75,16 @@ impl From<bool> for Clouds {
     }
 }
 
-impl<S: States> Plugin for SkyPlugin<S> {
+impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RainFogFactor>()
             .init_resource::<Clouds>()
             .init_resource::<WorldFog>()
             .init_resource::<RenderDistance>()
             .add_plugins(SkyRenderPlugin)
-            .add_systems(OnEnter(self.ready.clone()), request_sources)
             .add_systems(
                 Update,
-                assemble_arrays.run_if(
-                    resource_exists::<SkySources>.and_then(on_message::<AssetEvent<Image>>),
-                ),
+                load_sky_textures.run_if(resource_added::<ActiveResourceSet>),
             )
             .add_systems(
                 Update,
@@ -580,83 +565,28 @@ fn alpha([_, _, _, alpha]: [f32; 4]) -> f32 {
     alpha
 }
 
-fn request_sources(mut commands: Commands, asset_server: Res<AssetServer>) {
-    let load = |path: String| {
-        asset_server
-            .load_builder()
-            .with_settings(|settings: &mut ImageLoaderSettings| {
-                settings.asset_usage = RenderAssetUsages::MAIN_WORLD;
-            })
-            .load(AssetPath::from(path).with_source(vanilla_source::SOURCE))
-    };
-    commands.insert_resource(SkySources {
-        celestials: celestial_paths().map(load).collect(),
-        clouds: CLOUD_LAYERS
-            .iter()
-            .map(|path| load((*path).to_owned()))
-            .collect(),
-    });
-}
-
-fn assemble_arrays(
-    mut events: MessageReader<AssetEvent<Image>>,
-    sources: Res<SkySources>,
+fn load_sky_textures(
+    pack: Res<ActiveResourceSet>,
     mut images: ResMut<Assets<Image>>,
-    assembled: Option<Res<SkyTextures>>,
-    mut created: Local<bool>,
     mut commands: Commands,
 ) {
-    let mut touched = false;
-    for event in events.read() {
-        match event {
-            AssetEvent::Added { id } | AssetEvent::Modified { id } => {
-                touched |= sources.handles().any(|handle| handle.id() == *id);
-            }
-            _ => {}
+    match assemble(&pack) {
+        Ok((celestials, clouds)) => {
+            log_array("celestials", &celestials);
+            log_array("clouds", &clouds);
+            commands.insert_resource(SkyTextures {
+                celestials: images.add(celestials),
+                clouds: images.add(clouds),
+            });
         }
-    }
-    if !touched || sources.handles().any(|handle| images.get(handle).is_none()) {
-        return;
-    }
-    if *created && assembled.is_none() {
-        return;
-    }
-
-    let (celestials, clouds) = match assemble(&images, &sources) {
-        Ok(arrays) => arrays,
-        Err(err) => {
-            error!("{err}");
-            return;
-        }
-    };
-
-    log_array("celestials", &celestials);
-    log_array("clouds", &clouds);
-
-    if let Some(existing) =
-        assembled.map(|existing| (existing.celestials.clone(), existing.clouds.clone()))
-    {
-        for (handle, rebuilt) in [(&existing.0, celestials), (&existing.1, clouds)] {
-            if let Some(mut slot) = images.get_mut(handle) {
-                *slot = rebuilt;
-            } else {
-                error!("the assembled sky array vanished from Assets<Image>");
-            }
-        }
-    } else {
-        commands.insert_resource(SkyTextures {
-            celestials: images.add(celestials),
-            clouds: images.add(clouds),
-        });
-        *created = true;
+        Err(reason) => error!("{reason}"),
     }
 }
 
-fn assemble(images: &Assets<Image>, sources: &SkySources) -> Result<(Image, Image), String> {
-    let mut format = None;
-    let celestials = array(images, &sources.celestials, &mut format)?;
-    let clouds = array(images, &sources.clouds, &mut format)?;
-    let side = clouds.texture_descriptor.size.width;
+fn assemble(pack: &ResourceSet) -> Result<(Image, Image), String> {
+    let celestials = array(pack, &celestial_paths().collect::<Vec<_>>())?;
+    let clouds = array(pack, &CLOUD_LAYERS)?;
+    let side = clouds.width();
     if !side.is_power_of_two() {
         return Err(format!(
             "the cloud field is {side}x{side}, and the march can only wrap a power of two"
@@ -665,19 +595,18 @@ fn assemble(images: &Assets<Image>, sources: &SkySources) -> Result<(Image, Imag
     Ok((celestials, clouds))
 }
 
-fn array(
-    images: &Assets<Image>,
-    handles: &[Handle<Image>],
-    format: &mut Option<TextureFormat>,
-) -> Result<Image, String> {
+fn array(pack: &ResourceSet, paths: &[impl AsRef<str>]) -> Result<Image, String> {
     let mut side = 0;
     let mut pixels = Vec::new();
-    for handle in handles {
-        let path = handle.path().map(ToString::to_string).unwrap_or_default();
-        let image = images
-            .get(handle)
-            .ok_or_else(|| format!("{path} is not loaded"))?;
-        let (width, height) = (image.width(), image.height());
+    for path in paths {
+        let path = path.as_ref();
+        let bytes = pack.read(path).map_err(|error| error.to_string())?;
+        let RgbaImage {
+            rgba,
+            width,
+            height,
+        } = RgbaImage::decode_png(bytes)
+            .map_err(|error| format!("cannot decode {path}: {error}"))?;
         if width != height {
             return Err(format!("{path} is {width}x{height}, not square"));
         }
@@ -687,34 +616,22 @@ fn array(
             ));
         }
         side = width;
-        let layer_format = image.texture_descriptor.format;
-        let earlier_format = *format.get_or_insert(layer_format);
-        if earlier_format != layer_format {
-            return Err(format!(
-                "{path} is {layer_format:?} where the layers before it were {earlier_format:?}"
-            ));
-        }
-        let data = image
-            .data
-            .as_deref()
-            .ok_or_else(|| format!("{path} kept no pixel data in the main world"))?;
-        pixels.extend_from_slice(data);
+        pixels.extend_from_slice(&rgba);
     }
 
-    let format = format.ok_or_else(|| "a layer list is never empty".to_owned())?;
     let mut array = Image::new(
         Extent3d {
             width: side,
             height: side,
-            depth_or_array_layers: handles.len() as u32,
+            depth_or_array_layers: paths.len() as u32,
         },
         TextureDimension::D2,
         pixels,
-        format,
+        TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
     array.sampler = ImageSampler::nearest();
-    if handles.len() > 1 {
+    if paths.len() > 1 {
         array.texture_view_descriptor = Some(TextureViewDescriptor {
             dimension: Some(TextureViewDimension::D2Array),
             ..default()

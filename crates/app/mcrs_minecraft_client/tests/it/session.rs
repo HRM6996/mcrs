@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use bevy::input::ButtonInput;
 use bevy::prelude::*;
-use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column::{Column, Columns, Dimension};
 use mcrs_minecraft_client_column_cache::{Arrivals, ColumnCachePlugin, ColumnStore};
@@ -43,15 +42,9 @@ use crate::boot::{boot, receive_registries, received_id};
 
 fn play_app() -> App {
     boot(|app| {
-        app.add_plugins((
-            ColumnCachePlugin::default(),
-            WorldTimePlugin,
-            SkyPlugin {
-                ready: VanillaAssets::Ready,
-            },
-        ))
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ClearColor>();
+        app.add_plugins((ColumnCachePlugin::default(), WorldTimePlugin, SkyPlugin))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ClearColor>();
     })
 }
 
