@@ -4,7 +4,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
-use crate::deprecated_keys::DeprecatedKeys;
+use crate::deprecated_language::DeprecatedKeys;
 
 pub const EN_US: &str = "minecraft/lang/en_us.json";
 
