@@ -83,7 +83,9 @@ impl InputLayout {
 
     #[must_use]
     pub fn needs_frame_update(&self, rig: &Rig) -> bool {
-        !self.variables.is_empty()
+        self.variables
+            .iter()
+            .any(|input| !rig.variable_changes_only_on_ticks(input.slot))
             || !self.channels.is_empty()
             || self.entries.len() != rig.animate.len()
             || rig
@@ -95,13 +97,13 @@ impl InputLayout {
                         return true;
                     };
                     matches!(inputs.time, ClipTime::Value(_))
-                        || entry.weight.as_constant().is_none()
-                        || clip.blend_weight.as_constant().is_none()
+                        || !rig.changes_only_on_ticks(&entry.weight)
+                        || !rig.changes_only_on_ticks(&clip.blend_weight)
                         || !is_non_positive_constant(&clip.start_delay)
                         || (clip.length > 0.0
                             && clip.loop_mode == LoopMode::Once
                             && match &clip.time_update {
-                                TimeUpdate::Clock => inputs.weight.is_some(),
+                                TimeUpdate::Clock => inputs.time == ClipTime::Unread,
                                 TimeUpdate::Expression(expression) => {
                                     expression.as_constant().is_none()
                                 }
@@ -1007,7 +1009,7 @@ mod tests {
     const CONTROLLERS: &str = r#"{"render_controllers": {"controller.render.spinner": {
         "geometry": "Geometry.default", "textures": ["Texture.default"]}}}"#;
 
-    const FRAME_UPDATE_CASES: [(&str, &str, &str, bool); 11] = [
+    const FRAME_UPDATE_CASES: [(&str, &str, &str, bool); 17] = [
         (
             "tick query constant loop",
             r#"{"animate": ["spin"]}"#,
@@ -1021,10 +1023,10 @@ mod tests {
             true,
         ),
         (
-            "dynamic entry weight",
+            "tick rate entry weight",
             r#"{"animate": [{"spin": "q.is_in_water"}]}"#,
             r#"{"bones": {"body": {"rotation": ["q.hurt_time * 5", 0, 0]}}}"#,
-            true,
+            false,
         ),
         (
             "frame rate query",
@@ -1045,10 +1047,10 @@ mod tests {
             false,
         ),
         (
-            "dynamic blend weight",
+            "tick rate blend weight",
             r#"{"animate": ["spin"]}"#,
             r#"{"loop": true, "blend_weight": "q.is_in_water", "bones": {"body": {"rotation": ["q.hurt_time * 5", 0, 0]}}}"#,
-            true,
+            false,
         ),
         (
             "start delay",
@@ -1072,6 +1074,42 @@ mod tests {
             "cpu time expression",
             r#"{"animate": ["spin"]}"#,
             r#"{"anim_time_update": "q.anim_time + q.hurt_time", "bones": {"body": {"rotation": ["q.anim_time * 5", 0, 0]}}}"#,
+            true,
+        ),
+        (
+            "tick query once clip on the clip clock",
+            r#"{"animate": ["spin"]}"#,
+            r#"{"loop": false, "animation_length": 1.0, "bones": {"body": {"rotation": ["q.anim_time * 5 + q.hurt_time", 0, 0]}}}"#,
+            false,
+        ),
+        (
+            "frame rate entry weight",
+            r#"{"animate": [{"spin": "q.modified_move_speed"}]}"#,
+            r#"{"bones": {"body": {"rotation": ["q.hurt_time * 5", 0, 0]}}}"#,
+            true,
+        ),
+        (
+            "frame rate blend weight",
+            r#"{"animate": ["spin"]}"#,
+            r#"{"loop": true, "blend_weight": "q.modified_move_speed", "bones": {"body": {"rotation": ["q.hurt_time * 5", 0, 0]}}}"#,
+            true,
+        ),
+        (
+            "variable set once",
+            r#"{"initialize": ["v.speed = 90;"], "animate": ["spin"]}"#,
+            r#"{"loop": true, "bones": {"body": {"rotation": ["q.life_time * v.speed", 0, 0]}}}"#,
+            false,
+        ),
+        (
+            "variable from a tick query",
+            r#"{"pre_animation": ["v.turn = q.hurt_time;"], "animate": ["spin"]}"#,
+            r#"{"loop": true, "bones": {"body": {"rotation": ["v.turn * 5", 0, 0]}}}"#,
+            false,
+        ),
+        (
+            "variable that accumulates",
+            r#"{"initialize": ["v.turn = 0;"], "pre_animation": ["v.turn = v.turn + q.hurt_time;"], "animate": ["spin"]}"#,
+            r#"{"loop": true, "bones": {"body": {"rotation": ["v.turn * 5", 0, 0]}}}"#,
             true,
         ),
     ];

@@ -510,6 +510,9 @@ type InputChanged = Or<(
     Changed<PlayerModel>,
 )>;
 
+type FramePaced = Or<(With<FrameAnimated>, With<RecordedClips>)>;
+type TickPaced = (Without<FrameAnimated>, Without<RecordedClips>);
+
 struct InputWriters<'a> {
     assets: &'a EntityAssets,
     clock: EntityClock,
@@ -585,11 +588,11 @@ pub(crate) fn write_inputs(
     mut vm: ResMut<EntityVm>,
     mut arena: ResMut<SlotArena>,
     mut last_generation: Local<Option<u32>>,
-    dirty_frame: Query<(), (With<FrameAnimated>, InputChanged)>,
+    dirty_frame: Query<(), (FramePaced, InputChanged)>,
     mut queries: ParamSet<(
-        Query<InputRows, With<FrameAnimated>>,
-        Query<InputRows, (Without<FrameAnimated>, InputChanged)>,
-        Query<InputRows, Without<FrameAnimated>>,
+        Query<InputRows, FramePaced>,
+        Query<InputRows, (TickPaced, InputChanged)>,
+        Query<InputRows, TickPaced>,
     )>,
 ) {
     let Some(assets) = assets else {
@@ -642,6 +645,9 @@ pub(crate) fn write_inputs(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
     use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 
     use super::*;
@@ -722,94 +728,126 @@ mod tests {
         assets.add_pack(pack, vec![white_texture()], 2048);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, EntityViewPlugin))
-            .insert_resource(assets);
+            .insert_resource(assets)
+            .insert_resource(Time::<Fixed>::from_hz(20.0))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(7)));
         app.finish();
         app.insert_resource(EntityPasses(true));
         app
     }
 
-    #[test]
-    fn stopped_frame_animated_entity_writes_inputs_only_on_change_and_resumes_when_running() {
-        let mut app = test_app(EntityPack::repository());
-        let mut living = Living::new(0.0);
-        living.walk.speed.previous = 0.0;
-        living.walk.speed.current = 0.2;
-        let entity = app
-            .world_mut()
-            .spawn((living_entity(EntityType::Frog), TickRun::Stopped))
-            .insert(living)
-            .id();
-        app.update();
-        assert!(app.world().get::<FrameAnimated>(entity).is_some());
-        let first = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(!first.inputs.is_empty());
-
-        app.update();
-        let steady = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(steady.inputs.is_empty());
-
-        app.world_mut()
-            .get_mut::<Living>(entity)
-            .unwrap()
-            .walk
-            .speed
-            .current = 0.4;
-        app.update();
-        let changed = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(!changed.inputs.is_empty());
-
-        *app.world_mut().get_mut::<TickRun>(entity).unwrap() = TickRun::Ticks;
-        app.update();
-        let resumed = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(!resumed.inputs.is_empty());
-    }
-
-    #[test]
-    fn tick_rate_entity_writes_inputs_only_when_inputs_change() {
+    fn spinner_pack(rotation: &str) -> EntityPack {
         const ENTITY: &str = r#"{"minecraft:client_entity": {"description": {"identifier": "minecraft:pig",
             "geometry": {"default": "geometry.spinner"}, "textures": {"default": "spinner"},
             "animations": {"spin": "animation.spinner.spin"},
-            "scripts": {"animate": ["spin"]},
+            "scripts": {"initialize": ["v.speed = 90;"], "animate": ["spin"]},
             "render_controllers": ["controller.render.spinner"]}}}"#;
         const GEOMETRY: &str = r#"{"format_version": "1.12.0", "minecraft:geometry": [{
             "description": {"identifier": "geometry.spinner", "texture_width": 16, "texture_height": 16},
             "bones": [{"name": "body", "pivot": [0, 0, 0]}]}]}"#;
         const CONTROLLERS: &str = r#"{"render_controllers": {"controller.render.spinner": {
             "geometry": "Geometry.default", "textures": ["Texture.default"]}}}"#;
-        const ANIMATIONS: &str = r#"{"format_version": "1.8.0", "animations": {"animation.spinner.spin": {
-            "loop": true, "animation_length": 1.0,
-            "bones": {"body": {"rotation": ["q.hurt_time * 5", 0, 0]}}}}}"#;
+        let animations = format!(
+            r#"{{"format_version": "1.8.0", "animations": {{"animation.spinner.spin": {{
+            "loop": true, "bones": {{"body": {{"rotation": ["{rotation}", 0, 0]}}}}}}}}}}"#
+        );
         let pack = EntityPack::load([
             ("entity/pig.entity.json", ENTITY),
             ("geometry/spinner.json", GEOMETRY),
             ("render_controllers/spinner.json", CONTROLLERS),
-            ("animations/spinner.json", ANIMATIONS),
+            ("animations/spinner.json", animations.as_str()),
         ]);
         assert!(pack.diagnostics.is_empty(), "{:?}", pack.diagnostics);
-        let mut app = test_app(pack);
+        pack
+    }
+
+    fn uploaded_inputs(app: &mut App) -> Vec<f32> {
+        let upload = app.world_mut().resource_mut::<SlotArena>().take_upload();
+        let ranges = upload.inputs.into_iter();
+        ranges.flat_map(|range| range.records).collect()
+    }
+
+    fn evaluates_in_next_frame(app: &mut App, entity: Entity) -> bool {
+        let evaluated = |app: &App| {
+            let entity = app.world().entity(entity);
+            entity.get_change_ticks::<CpuAnimation>().unwrap().changed
+        };
+        let partial = |app: &App| app.world().resource::<EntityClock>().partial_tick;
+        let before = (evaluated(app), partial(app));
+        app.update();
+        assert_ne!(before.1, partial(app), "the frame moves the partial tick");
+        before.0 != evaluated(app)
+    }
+
+    #[test]
+    fn stopped_frame_animated_entity_evaluates_only_on_change() {
+        let mut app = test_app(EntityPack::repository());
+        let entity = app
+            .world_mut()
+            .spawn((living_entity(EntityType::Frog), TickRun::Stopped))
+            .id();
+        app.update();
+        assert!(app.world().get::<FrameAnimated>(entity).is_some());
+        assert!(!evaluates_in_next_frame(&mut app, entity));
+
+        let mut living = app.world_mut().get_mut::<Living>(entity).unwrap();
+        living.walk.speed.current = 0.4;
+        assert!(evaluates_in_next_frame(&mut app, entity));
+        assert!(!evaluates_in_next_frame(&mut app, entity));
+
+        *app.world_mut().get_mut::<TickRun>(entity).unwrap() = TickRun::Ticks;
+        assert!(evaluates_in_next_frame(&mut app, entity));
+        assert!(evaluates_in_next_frame(&mut app, entity));
+    }
+
+    #[test]
+    fn tick_rate_entity_evaluates_only_on_change() {
+        let mut app = test_app(spinner_pack("q.life_time * v.speed + q.hurt_time"));
         let entity = app
             .world_mut()
             .spawn((living_entity(EntityType::Pig), TickRun::Ticks))
             .id();
         app.update();
-        assert!(app.world().get::<CpuAnimation>(entity).is_some());
-        assert!(app.world().get::<FrameAnimated>(entity).is_none());
-        let first = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(!first.inputs.is_empty());
-
-        app.update();
-        let steady = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(steady.inputs.is_empty());
+        assert!(!evaluates_in_next_frame(&mut app, entity));
 
         app.world_mut().get_mut::<Living>(entity).unwrap().hurt_time = 5;
-        app.update();
-        let changed = app.world_mut().resource_mut::<SlotArena>().take_upload();
-        assert!(!changed.inputs.is_empty());
+        assert!(evaluates_in_next_frame(&mut app, entity));
+        let record = uploaded_inputs(&mut app);
         assert!(
-            changed
-                .inputs
-                .iter()
-                .any(|range| range.records.contains(&5.0))
+            record.contains(&5.0) && record.contains(&90.0),
+            "{record:?}"
         );
+        assert!(!evaluates_in_next_frame(&mut app, entity));
+    }
+
+    #[test]
+    fn a_recorded_clip_holds_its_time_between_ticks() {
+        const ELAPSED: f32 = 7.0;
+        let mut app = test_app(spinner_pack("q.anim_time * 360 + q.hurt_time"));
+        let entity = app
+            .world_mut()
+            .spawn((
+                living_entity(EntityType::Pig),
+                TickRun::Ticks,
+                RecordedClips(vec![RecordedClip {
+                    entry: "spin".into(),
+                    elapsed_ticks: ELAPSED,
+                }]),
+            ))
+            .id();
+        app.update();
+        for _ in 0..3 {
+            app.update();
+            let world = app.world();
+            let clock = world.get::<Age>(entity).unwrap().get() as f32
+                + world.resource::<EntityClock>().partial_tick;
+            let record = uploaded_inputs(&mut app);
+            assert!(
+                record
+                    .iter()
+                    .any(|start| (clock - start - ELAPSED).abs() < 1e-3),
+                "{record:?} at {clock}"
+            );
+        }
     }
 }

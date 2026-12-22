@@ -1,7 +1,9 @@
 use mcrs_minecraft_pack_file::{
     ClientEntityFile, DiagnosticKind, FieldCompiler, PackDiagnostic, SCALE_FIELDS,
 };
-use mcrs_molang::{Accesses, Expression, QueryRegistry, QuerySlot, VariableLayout, VariableSlot};
+use mcrs_molang::{
+    Accesses, Expression, QueryRegistry, QuerySlot, Rate, VariableLayout, VariableSlot,
+};
 
 use crate::clip::Clip;
 use crate::clip_library::ClipLibrary;
@@ -178,6 +180,56 @@ impl Rig {
             .iter()
             .find(|host| host.slot == slot)
             .map(|host| host.query)
+    }
+
+    #[must_use]
+    pub fn changes_only_on_ticks(&self, expression: &Expression) -> bool {
+        let accesses = expression.accesses();
+        !accesses.draws_random
+            && self.inputs_change_only_on_ticks(&accesses.queries_read, &accesses.variables_read)
+    }
+
+    #[must_use]
+    pub fn variable_changes_only_on_ticks(&self, slot: VariableSlot) -> bool {
+        let writes =
+            |expression: &Expression| expression.accesses().variables_written.contains(&slot);
+        if self.playback_expressions().any(writes) {
+            return false;
+        }
+        let Some(script) = &self.pre_animation else {
+            return true;
+        };
+        if !script.expressions.iter().any(writes) {
+            return true;
+        }
+        match &script.evaluation {
+            Evaluation::EveryFrame => false,
+            Evaluation::OnChange { queries, variables } => {
+                self.inputs_change_only_on_ticks(queries, variables)
+            }
+        }
+    }
+
+    fn inputs_change_only_on_ticks(
+        &self,
+        queries: &[QuerySlot],
+        variables: &[VariableSlot],
+    ) -> bool {
+        queries.iter().all(|slot| {
+            self.slot_query(*slot)
+                .is_some_and(|query| query.rate() == Rate::EntityTick)
+        }) && variables
+            .iter()
+            .all(|slot| self.variable_changes_only_on_ticks(*slot))
+    }
+
+    fn playback_expressions(&self) -> impl Iterator<Item = &Expression> {
+        let weights = self.animate.iter().map(|entry| &entry.weight);
+        let clips = self
+            .clips
+            .iter()
+            .flat_map(|clip| clip.play_expressions().chain(clip.channel_expressions()));
+        self.scale.expressions.iter().chain(weights).chain(clips)
     }
 }
 

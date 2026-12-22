@@ -50,6 +50,15 @@ impl Clip {
             .chain(time_update)
     }
 
+    pub(crate) fn channel_expressions(&self) -> impl Iterator<Item = &Expression> {
+        self.bones
+            .iter()
+            .flat_map(|bone| [&bone.rotation, &bone.position, &bone.scale])
+            .flatten()
+            .flat_map(|channel| &channel.keyframes)
+            .flat_map(|key| key.pre.axes().into_iter().chain(key.post.axes()))
+    }
+
     pub(crate) fn compile(
         identifier: &str,
         object: &JsonObject,
