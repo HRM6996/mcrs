@@ -34,7 +34,8 @@ pub static SEARCH: LazyLock<Vec<ItemStack>> = LazyLock::new(|| {
     let report = CreativeReport::read(&bytes).expect("the creative report is valid");
     let registries = test_registries();
     let built = BuiltCreativeContent::build(
-        &report,
+        Some(&report),
+        &[],
         SessionInputs {
             names: &RegistryNames::new(registries, &TABLE),
             items: &TABLE,
