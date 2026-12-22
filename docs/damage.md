@@ -122,9 +122,9 @@ The kernel reads no registry and no world. A custom damage type from a data pack
 
 `DamageSet` has two chains of hit sets in `FixedUpdate`. Each chain is one apply point of
 ATK-ORD-002. The other sets of `DamageSet` hold the health requests and the counts. The text
-about the counters below states them. Both chains write a `DamageRequest { target: Entity, hit: Hit, writer: WriterKey,
-sequence: u32 }` to `PendingHits`. `sequence` is the order of the writes of one writer to one
-target in that tick. The apply stamps the tick of the hit record at its call point: the packet
+about the counters below states them. Both chains write a `DamageRequest { target: HitTarget, hit: Hit, key: HitKey,
+follows: Option<HitKey> }` to `PendingHits`. `HitKey` holds the `WriterKey` and a sequence. The
+sequence is the order of the writes to the queue, and it never starts again. The apply stamps the tick of the hit record at its call point: the packet
 chain and the command stamp the tick before the current one while the tick runs normally, and
 `WorldWrite` stamps the current tick.
 
@@ -140,7 +140,7 @@ The packet chain:
 1. The packet handlers write the requests. The packets of the tick reach the handlers in the order
    of their arrival, with a stable tie break by the session (PHY-ORD-018). The handler of an attack
    packet does its checks: the attacker, the target, the reach. It resets the attack counter. Then
-   it appends its hit to `PendingHits` and the data of its knockback to `AttackKnockbacks`. It
+   it appends its hits to `PendingHits` and the data of their knockback to `AttackKnockbacks`. It
    applies no hit. `PacketCollect` takes a source that writes a request after the handlers. The
    engine adds no system to it.
 2. `PacketFilter`. A user system takes `ResMut<PendingHits>`. It changes an amount or removes a
@@ -177,11 +177,13 @@ The pass chain:
 `PacketFilter` and `Filter` take a mutable queue, not an observer: the order is stable, each chain
 gives one batch, and no dispatch runs for each hit.
 
-The sweep attack (ATK-SWP-002) is not in the attack plugin. When it comes, the attack writes its
-sweep hits together with its primary hit, and `PacketFilter` sees them as other requests. Each
-sweep hit names its primary hit. `apply_hits` applies the primary hit first. When it is accepted,
-`apply_hits` then applies its sweep hits, in the order of PHY-CMP-015 (ATK-ORD-003). It drops the
-sweep hits of a rejected primary hit.
+The attack writes the sweep hits of ATK-SWP-002 together with its primary hit, and `PacketFilter`
+sees them as other requests. `PendingHits::push` returns the `HitKey` of the hit.
+`PendingHits::push_follow_up` takes that key, so each sweep hit names its primary hit in the field
+`follows`. `apply_hits` applies the primary hit first. When it is accepted, `apply_hits` then applies
+its sweep hits, in the order of PHY-CMP-015 (ATK-ORD-003). It drops the sweep hits of a primary hit
+that a filter removes or that the target rejects. `Damaged` holds the `HitKey` of its hit. The attack
+plugin finds the knockback of a hit by that key.
 
 Each of the three counters has one function: the decrease of `damage_cooldown`, the decrease of
 `hurt_time`, and the advance of `death_time`. Two systems call them. `HurtTimerCountPlugin` owns

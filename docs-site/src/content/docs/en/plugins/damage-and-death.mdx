@@ -114,7 +114,7 @@ The engine restores a dead player only after a `RespawnRequest`:
 
 `dimension` is the host's entity id for the target dimension. `VanillaRespawnPlugin` turns the client's respawn command into this request at the adjusted world spawn. Disable that plugin and write requests in the player's world to choose another policy. The engine restores vitals and food, sends the respawn and position packets, and shows the player to viewers again. A request for another dimension starts a dimension change.
 
-The vanilla policy currently treats bed and anchor spawn points as missing. Its surface search ignores the world border and caps the radius at 15. Respawn does not yet reset every effect, pose, motion, item cooldown or attribute modifier, or resend all inventory and experience state. Hunger simulation and environmental hit sources remain separate work.[^pr1082] Baseline melee attacks run, and an attacked player receives its own knockback velocity, but sweep and critical hits, attack sounds and exhaustion remain unfinished.[^pr1106]
+The vanilla policy currently treats bed and anchor spawn points as missing. Its surface search ignores the world border and caps the radius at 15. Respawn does not yet reset every effect, pose, motion, item cooldown or attribute modifier, or resend all inventory and experience state. Hunger simulation and environmental hit sources remain separate work.[^pr1082] Baseline melee attacks run, and an attacked player receives its own knockback velocity, with sweep and critical hits and exhaustion. Attack sounds remain unfinished.[^pr1106]
 
 Next: [Keep a player component across restarts and moves](/docs/en/plugins/persisted-components/).
 

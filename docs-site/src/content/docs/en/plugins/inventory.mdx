@@ -106,11 +106,11 @@ This tutorial shows how a plugin locks a slot of the player inventory, denies an
 
 ## Every inventory packet becomes one InventoryInput
 
-The stock decode of the inventory, `InventoryDecodePlugin`, has one observer for each of the five inventory packets of a client: a click, a close, a hand action, a creative set and a change of the hotbar slot. Each observer writes one `InventoryInput` message.[^pr767]
+The stock decode of the inventory, `InventoryDecodePlugin`, has one observer for each of the five inventory packets of a client: a click, a close, a hand action, a creative set and a change of the hotbar slot. Each observer queues one `InventoryInput`.[^pr767]
 
 <Example file="crates/engine/player/mcrs_minecraft_inventory_server/src/inventory_input.rs" from="pub enum InventoryInput" title="InventoryInput" />
 
-The system `apply_inventory_input` of the same crate applies these messages in the client input phase of the tick, in the set `InventorySet::Input` of `VanillaInventoryPlugin`. A click becomes a `Request`, a list of slot operations with an id, which carries the request source of the vanilla plugin. A hand action goes to a command of the vanilla plugin and becomes a request there. A pick-up click on a button entry of a menu moves no stack and writes `EntryPressed` instead.[^pr977]
+The command `ApplyInventoryInput` applies it when the server handles its packet, before the next packet, and writes it as a message to read. A click becomes a `Request`, a list of slot operations with an id, which carries the request source of the vanilla plugin. A hand action goes to a command of the vanilla plugin and becomes a request there. A pick-up click on a button entry of a menu moves no stack and writes `EntryPressed` instead.[^pr977]
 
 A request meets two checks, and each is a place where your plugin can say no. First the engine raises `RequestCheck` on the player, and an observer can deny the request. Then it plans the operations against the `SlotPolicy` of each holder, the entity that owns the slots, and one refused take or place rejects the whole request. Either way no slot changes. At the end the engine writes and triggers `RequestResult`, whose `outcome` is `Ok(())`, `Refusal::Denied` or `Refusal::Rejected`.
 

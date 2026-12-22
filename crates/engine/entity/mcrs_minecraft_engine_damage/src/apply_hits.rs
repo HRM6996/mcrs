@@ -35,9 +35,10 @@ use crate::pending_hits::CommandHits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct HitOrder {
-    target: EntityUuid,
-    writer: WriterKey,
-    sequence: u32,
+    in_pass: Option<(EntityUuid, WriterKey)>,
+    primary: u64,
+    follow_up: Option<EntityUuid>,
+    sequence: u64,
     index: usize,
 }
 
@@ -114,40 +115,33 @@ impl ApplyOrder {
         }
     }
 
-    fn fill(
-        self,
-        pending: &PendingHits,
-        targets: &Targets,
-        order: &mut Vec<HitOrder>,
-        indices: &mut Vec<usize>,
-    ) {
+    fn fill(self, pending: &PendingHits, targets: &Targets, order: &mut Vec<HitOrder>) {
         order.clear();
-        indices.clear();
-        match self {
-            Self::Queue => indices.extend(0..pending.requests().len()),
-            Self::Target => {
-                for (index, request) in pending.requests().iter().enumerate() {
-                    if !targets.contains(request.target.entity) {
-                        continue;
-                    }
-                    order.push(HitOrder {
-                        target: request.target.key,
-                        writer: request.writer,
-                        sequence: request.sequence,
-                        index,
-                    });
-                }
-                order.sort_unstable();
-                indices.extend(order.iter().map(|order| order.index));
+        for (index, request) in pending.requests().iter().enumerate() {
+            if !targets.contains(request.target.entity) {
+                continue;
             }
+            let Some(primary) = pending.primary_of(request) else {
+                continue;
+            };
+            order.push(HitOrder {
+                in_pass: match self {
+                    Self::Queue => None,
+                    Self::Target => Some((primary.target.key, primary.key.writer)),
+                },
+                primary: primary.key.sequence,
+                follow_up: request.follows.map(|_| request.target.key),
+                sequence: request.key.sequence,
+                index,
+            });
         }
+        order.sort_unstable();
     }
 }
 
 #[derive(Default)]
 pub(crate) struct ApplyScratch {
     order: Vec<HitOrder>,
-    indices: Vec<usize>,
     dead: Vec<EntityUuid>,
 }
 
@@ -191,19 +185,19 @@ impl HitApply<'_, '_> {
             mut scratch,
             mut commands,
         } = self;
-        let ApplyScratch {
-            order,
-            indices,
-            dead,
-        } = &mut *scratch;
+        let ApplyScratch { order, dead } = &mut *scratch;
         dead.clear();
         let mut dead_sorted = true;
         let tick = apply_order.hit_tick(*time, tick_state.as_deref());
-        apply_order.fill(pending, &targets, order, indices);
-        for &index in indices.iter() {
+        apply_order.fill(pending, &targets, order);
+        let mut accepted = None;
+        for &HitOrder { index, .. } in order.iter() {
             let Some(request) = pending.requests().get(index) else {
                 continue;
             };
+            if request.follows.is_some() && request.follows != accepted {
+                continue;
+            }
             if request.crowd.is_some() && !dead_sorted {
                 dead.sort_unstable();
                 dead_sorted = true;
@@ -244,6 +238,9 @@ impl HitApply<'_, '_> {
             if report.outcome == HitOutcome::Rejected {
                 continue;
             }
+            if request.follows.is_none() {
+                accepted = Some(request.key);
+            }
             follow_health(
                 commands.reborrow(),
                 &mut work,
@@ -256,6 +253,7 @@ impl HitApply<'_, '_> {
             let source = request.hit.source;
             damaged.write(Damaged {
                 target: request.target.entity,
+                hit: request.key,
                 source,
                 report,
             });

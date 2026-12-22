@@ -830,6 +830,18 @@ Provenance: `documentation`. Kind: semantic. Confidence: low.
   damage cooldown of the player is 11 before the decrease, unless the damage type has the tag
   `bypasses_cooldown`.
 
+### ATK-DEV-008: The knockback of a player starts from the velocity 0
+
+- **Rule:** ATK-KB-004; `entity-physics.md`, PHY-SRV-004, PHY-CMP-023.
+- **Reference:** the server computes the knockback of a player from its own copy of the velocity of
+  that player. A jump, a push and an impulse change that copy, and each tick decreases it.
+- **mcrs:** the server has no such copy. Each knockback of a player starts from the velocity 0. The
+  field `Motion` of the save is not that copy, because no tick changes it.
+- **Reason:** the changes of the copy need the server part of the player motion (issue #93).
+- **Visible to the client:** yes. After a jump or a push, the velocity of the knockback can differ.
+- **Bug reference:** none.
+- **Test:** a differential test compares the knockback only for a player at rest.
+
 ## 13. Experiments
 
 The experiments ATK-E1 to ATK-E8 ran in `tools/mcrs_minecraft_probe/scenarios/player_attack.json`

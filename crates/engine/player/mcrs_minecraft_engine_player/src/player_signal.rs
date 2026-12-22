@@ -6,7 +6,7 @@ use mcrs_minecraft_replication::{MobSignal, PlayerData};
 
 use mcrs_minecraft_engine_shared::{Replicated, TileEvents};
 
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PlayerSignal {
     pub player: Entity,

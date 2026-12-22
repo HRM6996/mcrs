@@ -1,0 +1,75 @@
+use bevy_ecs::entity::Entity;
+use glam::DVec3;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
+use mcrs_minecraft_damage::{Hit, Knockback};
+use mcrs_minecraft_engine_damage::{HitKey, PendingHits};
+use mcrs_minecraft_engine_player_state::LastMove;
+use mcrs_minecraft_entity_attribute::AttributeInstances;
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+
+use crate::attack_knockback::{AttackHit, AttackKnockback, AttackKnockbacks};
+use crate::attack_target::{Target, Targets};
+
+const SWEEP_KNOCKBACK: f32 = 0.4;
+const SPEED_SCALE: f32 = 2.5;
+const RANGE_SQUARED: f64 = 9.0;
+const GROWTH: DVec3 = DVec3::new(1.0, 0.25, 1.0);
+
+pub(crate) struct Sweep<'a> {
+    pub(crate) attacker: Entity,
+    pub(crate) target: &'a Target,
+    pub(crate) primary: HitKey,
+    pub(crate) hit: Hit,
+    pub(crate) yaw: f32,
+    pub(crate) from: DVec3,
+    pub(crate) pvp: bool,
+}
+
+impl Sweep<'_> {
+    pub(crate) fn queue(
+        &self,
+        targets: &Targets,
+        pending: &mut PendingHits,
+        knockbacks: &mut AttackKnockbacks,
+    ) {
+        targets.living_in(self.target.bounds.inflate(GROWTH), |other| {
+            if self.takes(&other) {
+                knockbacks.0.push(AttackKnockback {
+                    key: pending.push_follow_up(self.primary, other.hit, self.hit),
+                    knockback: Knockback {
+                        strength: SWEEP_KNOCKBACK,
+                        yaw: self.yaw,
+                        position: self.from,
+                    },
+                    hit: AttackHit::Sweep,
+                });
+            }
+        });
+    }
+
+    fn takes(&self, other: &Target) -> bool {
+        other.hit.entity != self.attacker
+            && other.hit.entity != self.target.hit.entity
+            && other.alive
+            && !other.spectator
+            && (self.pvp || other.kind != EntityType::Player)
+            && other.hit.position.distance_squared(self.from) < RANGE_SQUARED
+    }
+}
+
+pub(crate) fn slow_enough(last_move: LastMove, attributes: &AttributeInstances) -> bool {
+    let speed = attributes.value(Attribute::MovementSpeed).unwrap_or(0.0) as f32;
+    let limit = f64::from(speed * SPEED_SCALE);
+    last_move.horizontal_distance_sq() < limit * limit
+}
+
+pub(crate) fn sweep_amount(
+    attributes: &AttributeInstances,
+    base_amount: f32,
+    strength: f32,
+) -> f32 {
+    let ratio = attributes
+        .value(Attribute::SweepingDamageRatio)
+        .unwrap_or(0.0) as f32;
+    (1.0 + ratio * base_amount) * strength
+}

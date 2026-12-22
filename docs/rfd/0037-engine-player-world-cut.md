@@ -815,7 +815,7 @@ Each crate registers its own systems.
 
 | Plugin | Crate | It adds |
 |---|---|---|
-| `InventoryServerPlugin` | `inventory_server` | `MenuPlugin` and `MenuClickPlugin` when they are absent; the messages `InventoryInput` and `PlayerInventoryAction`; the resources `MenuQueue` and `BirthClock`; `apply_inventory_input` in `InventorySet::Input`; the observers `forget_rejected_swap` and `refuse_menu_of_dead` |
+| `InventoryServerPlugin` | `inventory_server` | `MenuPlugin` and `MenuClickPlugin` when they are absent; the messages `InventoryInput` and `PlayerInventoryAction`; the resources `MenuQueue` and `BirthClock`; the apply of each `InventoryInput` at its packet; the observers `forget_rejected_swap` and `refuse_menu_of_dead` |
 | `InventorySyncPlugin` | `inventory_server_sync` | the message `OutboundPlayerPacket`; the resources `FullSends` and `MenuQueue`; the set `InventoryServerSet::Sync` with its order; `send_full_state`, `sync_held_slot` and `sync_menus` in a chain; the observers `open_menu_sync` and `close_menu_sync` |
 | `InventoryDecodePlugin` | `inventory_server_decode` | the message `InventoryInput`; the five decode observers |
 

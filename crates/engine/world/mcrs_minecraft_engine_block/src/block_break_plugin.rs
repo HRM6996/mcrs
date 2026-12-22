@@ -12,7 +12,6 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use mcrs_minecraft_engine_block_update::{BlockBroken, VoxelUpdateSet};
 use mcrs_minecraft_engine_bus::BlockActionAck;
 use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_engine_player_state::PlayerMotionSet;
 use mcrs_minecraft_engine_tick::TickSet;
 
 pub struct BlockBreakPlugin;
@@ -35,9 +34,7 @@ impl Plugin for BlockBreakPlugin {
         app.add_systems(
             FixedUpdate,
             (
-                break_blocks
-                    .after(PlayerMotionSet::Movement)
-                    .run_if(on_message::<BlockActionRequest>),
+                break_blocks.run_if(on_message::<BlockActionRequest>),
                 advance_digs.run_if(any_digger),
             )
                 .chain()

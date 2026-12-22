@@ -171,7 +171,7 @@ temporal fact. A command is truth with one source.
 | the timer work list | same | the apply of the hits, `apply_health_requests` and the insert hook of `HurtTimers` add; the count systems remove | materialized |
 | the immunity table by entity type | same | one system, when the registries change | materialized derived |
 | `Attributes` (holds `AttributeInstances`) | `mcrs_minecraft_engine_mob_attributes` | `apply_attribute_edits` | truth |
-| `TeleportSync`, `PlayerSprinting`, the `Transform` of a server player | `mcrs_minecraft_engine_player_state` | the packet observers; `process_movement`; `apply_player_requests`; `teleport` | truth |
+| `TeleportSync`, `PlayerSprinting`, the `Transform` of a server player | `mcrs_minecraft_engine_player_state` | the packet observers; `apply_player_requests`; `teleport` | truth |
 | `EntityUuid`, `EntityType` | the key crates | only the spawner | truth, fixed at the spawn |
 | `Steering` | `mcrs_minecraft_motion_state` | `decay_steering`, then the AI in `think_mobs<A>` | command |
 | `LocalInput` | `mcrs_minecraft_player_motion_state` | the tick system of the input plugin of the client, or of a bot | command |

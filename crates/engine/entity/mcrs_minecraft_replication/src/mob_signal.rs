@@ -1,17 +1,19 @@
 use bytes::Bytes;
+use glam::DVec3;
 use mcrs_minecraft_entity_key::EntityId;
 use mcrs_minecraft_protocol::{Result, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundDamageEvent, ClientboundEntityEvent, ClientboundSwingAnimation,
-    ClientboundTakeItemEntity,
+    ClientboundDamageEvent, ClientboundEntityEvent, ClientboundSetEntityMotion,
+    ClientboundSwingAnimation, ClientboundTakeItemEntity,
 };
 use mcrs_minecraft_protocol_field::Hand;
+use mcrs_minecraft_protocol_field::LpVec3;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
 
 use crate::encode::record;
 use crate::wire_id::wire_id;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum MobSignal {
     Hurt {
@@ -27,6 +29,9 @@ pub enum MobSignal {
         hand: Hand,
         animation: SwingAnimationKind,
         duration: i32,
+    },
+    Motion {
+        velocity: DVec3,
     },
 }
 
@@ -69,6 +74,10 @@ impl MobSignal {
                 hand,
                 animation,
                 duration: VarInt(duration),
+            })?,
+            Self::Motion { velocity } => record(&ClientboundSetEntityMotion {
+                entity_id,
+                velocity: LpVec3(velocity),
             })?,
         };
         Ok(Some(packet))

@@ -8,6 +8,7 @@ mod menu_slots;
 mod menu_view_change;
 mod refuse_menu_of_dead;
 
+pub use apply_inventory_input::ApplyInventoryInput;
 pub use container_id::ContainerId;
 pub use inventory_input::{ClaimedSlot, InventoryInput};
 pub use inventory_server_plugin::InventoryServerPlugin;

@@ -13,7 +13,6 @@ use bevy_ecs::system::Commands;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use mcrs_minecraft_engine_item_commit::Denial;
-use mcrs_minecraft_engine_item_commit::InventorySet;
 use mcrs_minecraft_engine_item_commit::Refusal;
 use mcrs_minecraft_engine_item_commit::RequestCheck;
 use mcrs_minecraft_engine_item_commit::RequestResult;
@@ -58,9 +57,7 @@ impl Plugin for ArenaRulesPlugin {
             .add_observer(veto_frozen)
             .add_systems(
                 FixedUpdate,
-                count_denials
-                    .run_if(on_message::<RequestResult>)
-                    .after(InventorySet::Input),
+                count_denials.run_if(on_message::<RequestResult>),
             );
     }
 }

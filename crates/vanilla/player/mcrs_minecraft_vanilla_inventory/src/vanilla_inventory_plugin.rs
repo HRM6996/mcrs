@@ -39,13 +39,9 @@ impl Plugin for VanillaInventoryPlugin {
         app.add_message::<SwingPlayer>();
         app.configure_sets(
             FixedUpdate,
-            (
-                InventorySet::Input.in_set(TickSet::ClientInput),
-                InventorySet::Drops
-                    .after(TickSet::Project)
-                    .before(TickSet::Output),
-            )
-                .chain(),
+            InventorySet::Drops
+                .after(TickSet::Project)
+                .before(TickSet::Output),
         )
         .add_systems(
             FixedUpdate,

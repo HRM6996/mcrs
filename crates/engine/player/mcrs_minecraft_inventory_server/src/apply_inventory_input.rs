@@ -1,8 +1,7 @@
 use bevy_ecs::change_detection::Mut;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::MessageReader;
 use bevy_ecs::message::Messages;
-use bevy_ecs::system::Commands;
+use bevy_ecs::system::Command;
 use bevy_ecs::world::World;
 
 use mcrs_minecraft_engine_inventory_menu::MenuCommandsExt;
@@ -19,13 +18,16 @@ use mcrs_minecraft_player_holders::HandAction;
 use mcrs_minecraft_player_holders::InventoryActionKind;
 use mcrs_minecraft_player_holders::PlayerInventoryAction;
 
-pub(crate) fn apply_inventory_input(
-    mut inputs: MessageReader<InventoryInput>,
-    mut commands: Commands,
-) {
-    for (_, id) in inputs.read_with_id() {
-        let id = id.id;
-        commands.queue(move |world: &mut World| apply_input(world, id));
+#[derive(Clone, Debug)]
+pub struct ApplyInventoryInput(pub InventoryInput);
+
+impl Command for ApplyInventoryInput {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(id) = world.write_message(self.0) {
+            apply_input(world, id.id);
+        }
     }
 }
 

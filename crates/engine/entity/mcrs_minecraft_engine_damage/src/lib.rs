@@ -17,7 +17,7 @@ pub use apply_hits::{Defences, TargetDefences};
 pub use bake_damage_types::ImmunityTable;
 pub use crowd_count::{Crowd, CrowdCounts, CrowdMember, Seat};
 pub use damage_plugin::{DamagePlugin, HealthRequestPlugin, HurtTimerCountPlugin};
-pub use damage_request::{DamageRequest, HitTarget};
+pub use damage_request::{DamageRequest, HitKey, HitTarget};
 pub use damage_set::DamageSet;
 pub use damaged::Damaged;
 pub use died::Died;

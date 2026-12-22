@@ -80,7 +80,8 @@ impl Plugin for DimPlayerPlugin {
             dispatch_inbound_to_dim
                 .run_if(on_message::<InboundPlayerPacket>)
                 .in_set(InboundDispatch)
-                .after(DimInboxDrain::After),
+                .after(DimInboxDrain::After)
+                .after(PlayerMotionSet::OrderRequests),
         );
         app.add_systems(
             Update,

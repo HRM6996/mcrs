@@ -3,12 +3,14 @@ use bevy_app::Plugin;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
+use bevy_ecs::system::Commands;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::Res;
 use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_player_state::UnloadedClient;
 use mcrs_minecraft_inventory_client_view::SlotView;
+use mcrs_minecraft_inventory_server::ApplyInventoryInput;
 use mcrs_minecraft_inventory_server::ClaimedSlot;
 use mcrs_minecraft_inventory_server::InventoryInput;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
@@ -42,22 +44,16 @@ impl Plugin for InventoryDecodePlugin {
     }
 }
 
-fn close_container(
-    received: On<Received<ServerboundContainerClose>>,
-    mut inputs: MessageWriter<InventoryInput>,
-) {
+fn close_container(received: On<Received<ServerboundContainerClose>>, mut commands: Commands) {
     if received.packet().is_none() {
         return;
     }
-    inputs.write(InventoryInput::Close {
+    commands.queue(ApplyInventoryInput(InventoryInput::Close {
         player: received.entity,
-    });
+    }));
 }
 
-fn decode_click(
-    received: On<Received<ServerboundContainerClick>>,
-    mut inputs: MessageWriter<InventoryInput>,
-) {
+fn decode_click(received: On<Received<ServerboundContainerClick>>, mut commands: Commands) {
     let Some(packet) = received.packet() else {
         return;
     };
@@ -67,20 +63,20 @@ fn decode_click(
             view: SlotView::Hashed(stack),
         })
         .collect();
-    inputs.write(InventoryInput::Click {
+    commands.queue(ApplyInventoryInput(InventoryInput::Click {
         player: received.entity,
         container_id: packet.container_id.0,
         state_id: packet.state_seqno.0,
         click: packet.click,
         changed,
         carried: SlotView::Hashed(packet.carried_item),
-    });
+    }));
 }
 
 fn decode_hand_action(
     received: On<Received<ServerboundPlayerAction>>,
     players: Query<(), With<UnloadedClient>>,
-    mut inputs: MessageWriter<InventoryInput>,
+    mut commands: Commands,
 ) {
     let Some(packet) = received.packet() else {
         return;
@@ -94,16 +90,16 @@ fn decode_hand_action(
         PlayerAction::SwapItemWithOffhand => HandAction::SwapHands,
         _ => return,
     };
-    inputs.write(InventoryInput::Hand {
+    commands.queue(ApplyInventoryInput(InventoryInput::Hand {
         player: received.entity,
         action,
-    });
+    }));
 }
 
 fn set_carried_item(
     received: On<Received<ServerboundSetCarriedItem>>,
     health: Query<&Health>,
-    mut inputs: MessageWriter<InventoryInput>,
+    mut commands: Commands,
 ) {
     if health
         .get(received.entity)
@@ -114,10 +110,10 @@ fn set_carried_item(
     let Some(packet) = received.packet() else {
         return;
     };
-    inputs.write(InventoryInput::SelectSlot {
+    commands.queue(ApplyInventoryInput(InventoryInput::SelectSlot {
         player: received.entity,
         slot: packet.slot,
-    });
+    }));
 }
 
 fn set_creative_mode_slot(
@@ -125,7 +121,7 @@ fn set_creative_mode_slot(
     table: Res<ItemTable>,
     registries: Res<CurrentRegistries>,
     health: Query<&Health>,
-    mut inputs: MessageWriter<InventoryInput>,
+    mut commands: Commands,
 ) {
     if health
         .get(received.entity)
@@ -149,11 +145,11 @@ fn set_creative_mode_slot(
     let Ok(Some((slot, stack))) = read else {
         return;
     };
-    inputs.write(InventoryInput::CreativeSet {
+    commands.queue(ApplyInventoryInput(InventoryInput::CreativeSet {
         player: received.entity,
         slot,
         stack,
-    });
+    }));
 }
 
 fn pick_item_from_block(

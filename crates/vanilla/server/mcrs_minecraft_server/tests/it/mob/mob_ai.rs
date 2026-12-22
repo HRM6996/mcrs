@@ -4,28 +4,25 @@ use bevy_time::TimeUpdateStrategy;
 use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
-use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_host::WorldClockHostPlugin;
 use mcrs_minecraft_engine_mob::Mob;
-use mcrs_minecraft_engine_mob_ai::{MobAiPlugin, MobAiState};
+use mcrs_minecraft_engine_mob_ai::MobAiState;
 use mcrs_minecraft_engine_registries::WorldClockPlugin;
 use mcrs_minecraft_entity::EntityTypeData;
-use mcrs_minecraft_entity_data_key::damage_type_tag_keys::PANIC_CAUSES;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_environment::AdvanceTime;
-use mcrs_minecraft_mob_ai::{AiRules, GoalWorld, MobAi, PlayerRows, Turn};
-use mcrs_minecraft_mob_view::Intents;
 use mcrs_minecraft_protocol::Bounded;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChatCommand;
 use mcrs_minecraft_server::VanillaEntityPhysicsPlugin;
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
-use mcrs_minecraft_vanilla_mob_ai::{PigGoals, VanillaAi, VanillaMobAiPlugin};
+use mcrs_minecraft_vanilla_mob_ai::{VanillaAi, VanillaMobAiPlugin};
 
 use crate::command::commands::load_stone_column;
 use crate::host_app::{self, PlayServer};
 use crate::mob::mob_replication::mob_entities;
+use crate::mob::pig_watch::{PigWatch, add_pig_watch};
 
 const OPERATOR: Uuid = Uuid::from_u128(1);
 const PANIC: usize = 0;
@@ -272,39 +269,10 @@ fn summoned_cows_sheep_and_chickens_get_their_ai_and_stroll() {
     }
 }
 
-#[derive(Clone, Default)]
-struct IdleWatch {
-    goals: PigGoals,
-    idle_times: Vec<u32>,
-}
-
-impl MobAi for IdleWatch {
-    fn rules(&self) -> &'static AiRules {
-        self.goals.rules()
-    }
-
-    fn evaluate<W, P>(&mut self, turn: &Turn<'_, W, P>, intents: &mut Intents)
-    where
-        W: GoalWorld + ?Sized,
-        P: PlayerRows + ?Sized,
-    {
-        self.goals.evaluate(turn, intents);
-        self.idle_times.push(turn.view.idle_time);
-    }
-}
-
-fn idle_watch(kind: &'static EntityTypeData) -> Option<IdleWatch> {
-    (kind.entity_type == EntityType::Pig).then(IdleWatch::default)
-}
-
-fn add_idle_watch(app: &mut bevy_app::App) {
-    app.add_dimension_plugin(MobAiPlugin::new(idle_watch, PANIC_CAUSES));
-}
-
 #[test]
 fn pld_dth_006_a_player_without_health_resets_no_idle_time_of_a_pig() {
     for (health, resets) in [(20.0, true), (0.0, false)] {
-        let (mut server, operator) = start_with(add_idle_watch);
+        let (mut server, operator) = start_with(add_pig_watch);
         run(
             &mut server,
             operator,
@@ -317,9 +285,9 @@ fn pld_dth_006_a_player_without_health_resets_no_idle_time_of_a_pig() {
         server.ticks(operator, 40);
         let world = server.world();
         let watched: Vec<Vec<u32>> = world
-            .query::<&MobAiState<IdleWatch>>()
+            .query::<&MobAiState<PigWatch>>()
             .iter(world)
-            .map(|ai| ai.0.idle_times.clone())
+            .map(|ai| ai.0.turns.iter().map(|turn| turn.idle_time).collect())
             .collect();
         let [idle] = watched.as_slice() else {
             panic!("health {health}: the pig has an AI: {watched:?}");

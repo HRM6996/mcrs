@@ -1,4 +1,5 @@
 mod body;
+mod body_dimensions;
 mod body_grid_rebuild;
 mod body_requests;
 mod crowd_candidates;
@@ -21,6 +22,7 @@ pub use body::Rest;
 pub use body::Travel;
 pub use body::spawn_body;
 pub use body::spawn_server_body;
+pub use body_dimensions::body_dimensions;
 pub use body_requests::PendingBodies;
 pub use crowd_candidates::CrowdCandidate;
 pub use crowd_candidates::CrowdCandidates;

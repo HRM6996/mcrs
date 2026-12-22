@@ -16,7 +16,6 @@ use crate::teleport::{Arrival, LevelLoad, TeleportSync};
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PlayerMotionSet {
     OrderRequests,
-    Movement,
     PacketRequests,
     Requests,
     Teleport,

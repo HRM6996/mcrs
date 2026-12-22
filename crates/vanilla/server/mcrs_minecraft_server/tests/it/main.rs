@@ -71,6 +71,7 @@ mod mob {
     mod item_summon;
     mod mob_ai;
     pub(crate) mod mob_replication;
+    pub(crate) mod pig_watch;
 }
 mod player {
     mod death_drops;
