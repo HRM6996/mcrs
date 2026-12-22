@@ -2158,6 +2158,11 @@
     },
     {
       "rule": "pub-without-workspace-user",
+      "key": "mcrs_minecraft_item_icon::item_icon::IconLayer::UNTINTED",
+      "fingerprint": "fafcf9c56cb6b4ee"
+    },
+    {
+      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_item_model::item_model_asset::SelectSwitch::case_models",
       "fingerprint": "ec47ed52b3ed43c3"
     },
