@@ -2,8 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::observer::On;
 use bevy_ecs::system::{Query, Res};
-use mcrs_minecraft_block::block_schema::PropertyValue;
-use mcrs_minecraft_block::definition::{BlockEntry, Blocks};
+use mcrs_minecraft_block::definition::{BlockEntry, Blocks, CycleStep};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_engine_block::{BlockWrites, UseItemOnRequest, UseItemOnState};
 use mcrs_minecraft_engine_block_update::BlockSetRequest;
@@ -27,7 +26,6 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSystemChatPacke
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_text::{IntoText, RawText, Text};
 use mcrs_minecraft_vanilla_swing::InteractAnimation;
-use mcrs_voxel::BlockStateId;
 
 use crate::held_use::{OPERATOR_LEVEL, interact_swing, used_slot};
 
@@ -109,25 +107,27 @@ fn use_debug_stick(
         return;
     };
     let step = if shift.is_some_and(|shift| shift.0) {
-        Step::Previous
+        CycleStep::Previous
     } else {
-        Step::Next
+        CycleStep::Next
     };
-    let Some(cycled) = cycle(block, state, selection.property_of(id), step) else {
+    let Some((property, new_state, value)) = cycled_property(block, selection.property_of(id))
+        .and_then(|property| {
+            let new_state = block.cycled(state, property, step)?;
+            Some((property, new_state, block.value_of(new_state, property)?))
+        })
+    else {
         return;
     };
     writes.write(BlockSetRequest::set_keeping_shape(
         dimension.0,
         clicked,
-        cycled.state,
+        new_state,
     ));
     packets.write_batch(overlay(
         session,
         "update",
-        vec![
-            Text::text(cycled.property.to_owned()),
-            Text::text(cycled.value.to_text()),
-        ],
+        vec![Text::text(property.to_owned()), Text::text(value.to_text())],
     ));
     let animation: Option<InteractAnimation> = stick.get();
     swings.write(interact_swing(
@@ -170,44 +170,13 @@ impl<'a> Selection<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Step {
-    Next,
-    Previous,
-}
-
-struct Cycled<'a> {
-    state: BlockStateId,
-    property: &'a str,
-    value: &'a PropertyValue,
-}
-
-fn cycle<'a>(
-    block: &'a BlockEntry,
-    state: BlockStateId,
-    selected: Option<&str>,
-    step: Step,
-) -> Option<Cycled<'a>> {
+fn cycled_property<'a>(block: &'a BlockEntry, selected: Option<&str>) -> Option<&'a str> {
     let properties = &block.properties.0;
-    let property = selected
-        .and_then(|name| properties.iter().find(|property| &*property.name == name))
-        .or_else(|| properties.iter().min_by(|a, b| a.name.cmp(&b.name)))?;
-    let current = block.value_of(state, &property.name)?;
-    let index = property.values.iter().position(|value| value == current)?;
-    let value = match step {
-        Step::Next => property.values.iter().cycle().nth(index + 1),
-        Step::Previous => property
-            .values
-            .iter()
-            .rev()
-            .cycle()
-            .nth(property.values.len() - index),
-    }?;
-    Some(Cycled {
-        state: block.with(state, &property.name, value)?,
-        property: &property.name,
-        value,
-    })
+    properties
+        .iter()
+        .find(|property| Some(&*property.name) == selected)
+        .or_else(|| properties.iter().min_by(|a, b| a.name.cmp(&b.name)))
+        .map(|property| &*property.name)
 }
 
 fn overlay(
