@@ -4458,7 +4458,6 @@ dependencies = [
  "bevy_state",
  "bevy_tasks",
  "mcrs_minecraft_datapack",
- "serde_json",
  "thiserror 2.0.18",
  "tracing",
 ]
