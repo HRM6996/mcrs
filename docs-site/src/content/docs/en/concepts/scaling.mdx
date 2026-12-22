@@ -1,6 +1,6 @@
 ---
-title: Cells and the road to many nodes
-description: How a world is split into cells today, and the design for 10 000 players in one dimension that is still a goal.
+title: The road to many nodes
+description: Which parts of the server run apart from each other today, and the design for 10 000 players in one dimension that is still a goal.
 sidebar:
   order: 4
 kind: explanation
@@ -33,7 +33,7 @@ import Status from '~/components/Status.astro';
 import { Aside } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="WIP">
-This page describes a direction. One process with cells exists in code, and several nodes do not.[^181] The source note [`docs/cells.md`](https://github.com/PfauLabs/mcrs/blob/main/docs/cells.md) is a working note and has no authority. Its status block lists the parts that the entity design in `docs/physics-architecture.md` replaced. Where this page and a note disagree, the code and the newer note win.
+This page describes a direction. One process exists in code, and several nodes do not.[^181] The source note [`docs/cells.md`](https://github.com/PfauLabs/mcrs/blob/main/docs/cells.md) is a working note and has no authority. Its status block lists the parts that the entity design in `docs/physics-architecture.md` replaced. Where this page and a note disagree, the code and the newer note win.
 </Aside>
 
 ## The target is ten thousand players in one dimension
@@ -48,37 +48,35 @@ The design rests on four ideas, and each is a small crate in the `mcrs_engine_*`
 
 | Part | Crate | What it does |
 |---|---|---|
-| Cell | `mcrs_engine_cell` | Owns a box of hot space. Only the owner changes the chunks in its box. |
+| World cell | `mcrs_engine_cell` | Ticks the worlds in lockstep. A dimension is one world in one cell, and only that world changes its chunks. |
 | Link | `mcrs_engine_link` | Connects two parts. Messages go in and messages come out, and no part reads the state of another part. |
 | Muxer | `mcrs_engine_muxer` | The gateway for clients. It owns the connections, decides what each client gets, and encodes a change once for all viewers of a tile. |
 | Data layer | `mcrs_engine_store` | Holds the versioned chunks of cold space. |
 
-A cell also holds a halo, which is a copy of the columns of its neighbours within two columns. With the halo a cell never changes a column it does not own. Where the far end of a link runs is called its placement, and the placement is `Inline` or `Thread`.
+Where the far end of a link runs is called its placement, and the placement is `Inline` or `Thread`.
 
-Do not confuse a cell with a shard. A cell is a unit of placement, a shard is the unit of causality described in [the sharding note](https://github.com/PfauLabs/mcrs/blob/main/docs/minecraft-bevy-sharding-architecture.md), and one cell holds many shards.
+Do not confuse a cell with a shard. A cell holds a whole dimension. A shard is the unit of causality described in [the sharding note](https://github.com/PfauLabs/mcrs/blob/main/docs/minecraft-bevy-sharding-architecture.md), and one dimension can hold many shards.
 
-Work inside a cell can already run in parallel, as [How a tick runs in parallel](/docs/en/concepts/parallel-tick/) shows. Cells are units of balance and placement. Moving a cell between processes or machines remains part of the design.
+Work inside a dimension can already run in parallel, as [How a tick runs in parallel](/docs/en/concepts/parallel-tick/) shows. Running a dimension in another process or on another machine remains part of the design.
 
 ## What exists today
 
-- A world has one cell, or a static division into several. The cells of all worlds tick in lockstep, either inline or each on a thread. The fields `worlds`, `cells` and `muxer` of `ServerCorePlugin` choose this, in `crates/engine/host/mcrs_minecraft_engine_server/src/server_core_plugin.rs`.
+- Each dimension is one world. The worlds tick in lockstep, either inline or each on a thread. The fields `worlds` and `muxer` of `ServerCorePlugin` choose the placement, in `crates/engine/host/mcrs_minecraft_engine_server/src/server_core_plugin.rs`.
 - A muxer stage runs on a link from the host. The host talks to each dimension over a link, with one input and one output per tick.
 - The data layer serves cold columns, with generation and light stages on a thread. A world with a save keeps its cold columns in the Anvil region files of each dimension, and a world without one keeps them in memory.
 - The muxer sends player moves in four tiers, from every 2 ticks for the nearest to every 20 ticks for the farthest. It picks a tier by distance and moves a viewer to slower tiers when the viewer goes over its player byte budget. It encodes a tile once for each tier, and every viewer of that tier gets the same bytes. Mobs use their type's tracking range and a separate update path; they count toward neither the player cap nor that budget.
-- A player moves to another cell at the end of the tick in which it stands in a column of that cell. There is no hysteresis yet, and no entity other than a player crosses.
 
-Inside a cell, mobs are Bevy entities. Their publisher derives tile crossings from their positions; crossing a tile does not transfer a mob to another Bevy world. Players are Bevy entities too, and their separate publisher reads components to emit tile events. A tile projection is not the owner of a player's state.
+Inside a dimension, mobs are Bevy entities. Their publisher derives tile crossings from their positions; crossing a tile does not transfer a mob to another Bevy world. Players are Bevy entities too, and their separate publisher reads components to emit tile events. A tile projection is not the owner of a player's state.
 
 ## What is still design
 
-- Split and merge of cells by cost. The design is a k-d division on X and Z, with moves at a tick boundary and a hysteresis of about 8 blocks.
-- A cell in another process, together with an edge as its own process that holds every connection. This part is split into separate tasks: shards that run in parallel, and the steps of distribution from a link between processes to a coordinator.[^181][^160][^162][^167]
+- A dimension in another process, together with an edge as its own process that holds every connection. This part is split into separate tasks: shards that run in parallel, and the steps of distribution from a link between processes to a coordinator.[^181][^160][^162][^167]
 
 ## The simplest server stays simple
 
 All of this is optional. The design asks that a user can drop cells, the muxer and the data layer and write a server on one thread, with the game logic depending only on kernels and a world-view trait. [Layers and crates](/docs/en/concepts/layers/) explains what a kernel is.
 
-Between that and the full layout there is a middle mode: the full engine with one cell per world and every link inline. It is deterministic, and it is the mode of the tests.
+Between that and the full layout there is a middle mode: the full engine with every world and every link inline. It is deterministic, and it is the mode of the tests.
 
 Next: [Parity with vanilla](/docs/en/concepts/parity/).
 

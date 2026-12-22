@@ -11,12 +11,14 @@ pub struct VanillaRespawnPlugin;
 
 impl Plugin for VanillaRespawnPlugin {
     fn build(&self, app: &mut App) {
-        app.register_persisted_codec(
+        if let Err(err) = app.register_persisted_codec(
             PENDING_SPAWN_SEARCH_KEYS,
             PersistScope::TravelOnly,
             capture_pending_spawn_search,
             apply_pending_spawn_search,
-        )
-        .add_dimension_plugin(RespawnPlugin);
+        ) {
+            tracing::error!("spawn search codec not registered: {err}");
+        }
+        app.add_dimension_plugin(RespawnPlugin);
     }
 }

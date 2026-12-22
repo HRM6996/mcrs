@@ -30,7 +30,7 @@ use mcrs_minecraft_engine_section::{BlockEntity, BlockEntityPos, SectionIndex, S
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerSessionCounter, SessionAnchors};
 use mcrs_minecraft_engine_shared::{
     CaptureCause, GameProfile, InboundPlayerDespawn, PersistScope, PersistedAppExt, PersistedError,
-    PersistedRegistry, PersistedSnapshot,
+    PersistedRegistrationError, PersistedRegistry, PersistedSnapshot,
 };
 use mcrs_minecraft_engine_slots::Slots;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
@@ -96,11 +96,7 @@ pub(crate) fn block_at(
         return None;
     }
     let blocks = index.blocks(SectionPos::from(pos))?;
-    blocks.0.get_cell(
-        pos.x.rem_euclid(16) as usize,
-        pos.y.rem_euclid(16) as usize,
-        pos.z.rem_euclid(16) as usize,
-    )
+    Some(blocks.0.get(pos.into()))
 }
 
 fn viewed(app: &mut App, label: Entity) {
@@ -400,7 +396,8 @@ impl Plugin for CauseRecorderPlugin {
             PersistScope::Persisted,
             record_cause,
             |_, _, _| Ok(()),
-        );
+        )
+        .unwrap();
     }
 }
 
@@ -510,7 +507,8 @@ fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dim
 
     let mut app = host_app::make_host_app();
     app.register_persisted::<Score>(SCORE_KEYS, PersistScope::Persisted)
-        .insert_resource(WorldSave(save_dir.clone()))
+        .unwrap();
+    app.insert_resource(WorldSave(save_dir.clone()))
         .insert_resource(dimension_list_with_extra())
         .init_resource::<SessionAnchors>()
         .add_systems(Update, initial_player_spawn());
@@ -570,8 +568,12 @@ struct DimensionCodecPlugin;
 
 impl Plugin for DimensionCodecPlugin {
     fn build(&self, app: &mut App) {
-        app.register_persisted::<Score>(SCORE_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<Score>(&["test:dimension_only"], PersistScope::Persisted);
+        for keys in [SCORE_KEYS, &["test:dimension_only"]] {
+            assert_eq!(
+                app.register_persisted::<Score>(keys, PersistScope::TravelOnly),
+                Err(PersistedRegistrationError::Closed(keys))
+            );
+        }
     }
 }
 
@@ -579,19 +581,22 @@ impl Plugin for DimensionCodecPlugin {
 fn only_the_host_registers_codecs_and_only_before_the_first_dimension() {
     let mut app = host_app::make_host_app();
     app.register_persisted::<Score>(SCORE_KEYS, PersistScope::Persisted)
-        .add_dimension_plugin(DimensionCodecPlugin);
+        .unwrap();
+    app.add_dimension_plugin(DimensionCodecPlugin);
     let mut server = PlayServer::start(app, &[], 0);
 
-    server
-        .app
-        .register_persisted::<Score>(&["test:late"], PersistScope::Persisted);
+    let late: &[&str] = &["test:late"];
+    assert_eq!(
+        server
+            .app
+            .register_persisted::<Score>(late, PersistScope::Persisted),
+        Err(PersistedRegistrationError::Closed(late))
+    );
 
     let in_dimension = file_keys(server.world());
     let on_host = file_keys(server.app.world());
     assert_eq!(on_host, in_dimension);
     assert!(on_host.contains(&SCORE_KEYS[0]));
-    assert!(!on_host.contains(&"test:dimension_only"));
-    assert!(!on_host.contains(&"test:late"));
 }
 
 const SEED: i64 = 4;

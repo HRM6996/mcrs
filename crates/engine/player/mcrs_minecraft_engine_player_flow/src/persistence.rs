@@ -67,56 +67,75 @@ pub struct PlayerPersistencePlugin;
 
 impl Plugin for PlayerPersistencePlugin {
     fn build(&self, app: &mut App) {
-        app.register_persisted_codec(POSE_KEYS, PersistScope::Persisted, capture_pose, apply_pose)
-            .register_persisted_codec(UUID_KEYS, PersistScope::Persisted, capture_uuid, apply_uuid)
-            .register_persisted::<PlayerFileState>(player_state_keys(), PersistScope::Persisted)
-            .register_persisted::<ClientOnGround>(ON_GROUND_KEYS, PersistScope::Persisted)
-            .register_persisted_as::<PlayerGameMode, GameType>(
+        for registered in [
+            app.register_persisted_codec(
+                POSE_KEYS,
+                PersistScope::Persisted,
+                capture_pose,
+                apply_pose,
+            ),
+            app.register_persisted_codec(
+                UUID_KEYS,
+                PersistScope::Persisted,
+                capture_uuid,
+                apply_uuid,
+            ),
+            app.register_persisted::<PlayerFileState>(player_state_keys(), PersistScope::Persisted),
+            app.register_persisted::<ClientOnGround>(ON_GROUND_KEYS, PersistScope::Persisted),
+            app.register_persisted_as::<PlayerGameMode, GameType>(
                 GAME_TYPE_KEYS,
                 PersistScope::Persisted,
-            )
-            .register_persisted_codec(
+            ),
+            app.register_persisted_codec(
                 ABILITIES_KEYS,
                 PersistScope::Persisted,
                 capture_abilities,
                 apply_abilities,
-            )
-            .register_persisted_codec(
+            ),
+            app.register_persisted_codec(
                 DIMENSION_KEYS,
                 PersistScope::Persisted,
                 capture_dimension,
                 |_, _, _| Ok(()),
-            )
-            .register_persisted::<PlayerOpLevel>(OP_LEVEL_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<ListedGameMode>(LISTED_GAME_MODE_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<AnnouncedOpLevel>(
+            ),
+            app.register_persisted::<PlayerOpLevel>(OP_LEVEL_KEYS, PersistScope::TravelOnly),
+            app.register_persisted::<ListedGameMode>(
+                LISTED_GAME_MODE_KEYS,
+                PersistScope::TravelOnly,
+            ),
+            app.register_persisted::<AnnouncedOpLevel>(
                 ANNOUNCED_OP_LEVEL_KEYS,
                 PersistScope::TravelOnly,
-            )
-            .register_persisted::<GameProfile>(PROFILE_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<ClientInfo>(CLIENT_INFO_KEYS, PersistScope::TravelOnly)
-            .register_persisted_as::<PlayerViewDistance, ViewDistance>(
+            ),
+            app.register_persisted::<GameProfile>(PROFILE_KEYS, PersistScope::TravelOnly),
+            app.register_persisted::<ClientInfo>(CLIENT_INFO_KEYS, PersistScope::TravelOnly),
+            app.register_persisted_as::<PlayerViewDistance, ViewDistance>(
                 VIEW_DISTANCE_KEYS,
                 PersistScope::TravelOnly,
-            )
-            .register_persisted::<TeleportSync>(TELEPORT_KEYS, PersistScope::TravelOnly)
-            .register_persisted_as::<Attributes, SavedPlayerAttributes>(
+            ),
+            app.register_persisted::<TeleportSync>(TELEPORT_KEYS, PersistScope::TravelOnly),
+            app.register_persisted_as::<Attributes, SavedPlayerAttributes>(
                 SAVED_ATTRIBUTES_KEYS,
                 PersistScope::Persisted,
-            )
-            .register_persisted_as::<Attributes, CarriedPlayerAttributes>(
+            ),
+            app.register_persisted_as::<Attributes, CarriedPlayerAttributes>(
                 CARRIED_ATTRIBUTES_KEYS,
                 PersistScope::TravelOnly,
-            )
-            .register_persisted_codec(
+            ),
+            app.register_persisted_codec(
                 HEALTH_KEYS,
                 PersistScope::Persisted,
                 capture_health,
                 apply_health,
-            )
-            .register_persisted::<PlayerSprinting>(SPRINTING_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<ActiveEffects>(ACTIVE_EFFECTS_KEYS, PersistScope::Persisted)
-            .register_persisted::<ShiftKey>(SHIFT_KEY_KEYS, PersistScope::TravelOnly);
+            ),
+            app.register_persisted::<PlayerSprinting>(SPRINTING_KEYS, PersistScope::TravelOnly),
+            app.register_persisted::<ActiveEffects>(ACTIVE_EFFECTS_KEYS, PersistScope::Persisted),
+            app.register_persisted::<ShiftKey>(SHIFT_KEY_KEYS, PersistScope::TravelOnly),
+        ] {
+            if let Err(err) = registered {
+                error!("player codec not registered: {err}");
+            }
+        }
     }
 }
 
@@ -905,7 +924,8 @@ mod tests {
     fn persistence_test_app(dir: &std::path::Path) -> App {
         let mut app = App::new();
         app.add_plugins(PlayerPersistencePlugin);
-        app.register_persisted::<Marker>(&["TestMarker"], PersistScope::Persisted);
+        app.register_persisted::<Marker>(&["TestMarker"], PersistScope::Persisted)
+            .unwrap();
         app.insert_resource(WorldSave(dir.to_owned()));
         app
     }

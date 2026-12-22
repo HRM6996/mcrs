@@ -490,7 +490,9 @@ pub fn replicated(packets: &[PacketPayload]) -> Vec<(i32, Vec<u8>)> {
         for chunk in chunks {
             let mut rest: &[u8] = chunk;
             while let Some((length, tail)) = rest.split_first_chunk::<4>() {
-                let (mut packet, tail) = tail.split_at(u32::from_be_bytes(*length) as usize);
+                let (mut packet, tail) = tail
+                    .split_at_checked(u32::from_be_bytes(*length) as usize)
+                    .expect("a record holds its whole length");
                 let id = VarInt::decode(&mut packet)
                     .expect("a record starts with its id")
                     .0;

@@ -26,7 +26,7 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 In this tutorial you add a plugin that counts server ticks. mcrs has no plugin loader and no jar files, as [This is not the Paper API](/docs/en/plugins/not-paper/) explains, so "installing a plugin" means adding Rust code to the program that starts the server. Your plugin lives in your own copy of the mcrs repository, next to the server binary.
 
-This tutorial uses the default of one cell and one simulation world per dimension. With several static cells, the server builds the dimension plugin in each cell's world, and its query sees only local entities.
+Each dimension has one simulation world. The server builds the dimension plugin in each of those worlds, and its query sees only the entities of that dimension.
 
 <Aside type="caution" title="WIP">
 Building a plugin in its own project, with mcrs as a git dependency, is not checked. The crates are not published, so this page edits `src/main.rs` inside the clone.[^321] The code comes from test files of the repository, and we did not run these steps outside the repository tests.

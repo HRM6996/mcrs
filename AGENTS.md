@@ -173,10 +173,13 @@ Each boundary has one mechanism. Do not add another.
 
 - Main app to a dimension sub-app, and back: a field of `DimInput` and a field of
   `DimOutput` (`SubAppWorld<DimInput, DimOutput>`). Nothing else crosses.
-- The host owns the persisted codecs. A dimension gets a read-only copy when it is built.
-  Registration closes when the first dimension opens.
+- The host owns the persisted codecs. A dimension gets a closed copy when it is built.
+  Registration closes for good when the first dimension is built. See RFD 6, "Persisted codecs".
 - One host plugin owns both halves of a feature: it registers the codecs and calls
-  `add_dimension_plugin` for the systems. The dimension half is `pub(crate)`.
+  `add_dimension_plugin` for the systems. The dimension half is `pub(crate)`. The host plugin
+  does not derive `Clone`, so `add_dimension_plugin` refuses it at compile time. The engine's
+  own player systems are the exception: `DimCellsPlugin` registers their codecs, and the
+  dimension builder of the same crate adds `DimPlayerPlugin`.
 - Main world to render world: a small `Copy` setting uses Bevy `ExtractResource`.
   A buffer moves in an extract system that takes `ResMut<MainWorld>`, as
   `extract_entities` does in `mcrs_minecraft_entity_render`.

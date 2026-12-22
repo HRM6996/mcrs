@@ -179,7 +179,8 @@ mod tests {
     fn a_registered_player_component_crosses_a_dimension() {
         let mut app = App::new();
         app.add_plugins(PlayerPersistencePlugin);
-        app.register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly);
+        app.register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly)
+            .unwrap();
         app.insert_resource(GameTime(42));
         let world = app.world_mut();
         let mut tracker = mcrs_minecraft_swing::SwingTracker::default();
@@ -247,7 +248,9 @@ mod tests {
         let dir = temp_world_dir().unwrap();
         let path = player_dat_path(&dir, test_profile().id);
         let mut source = app_saving_to(&dir);
-        source.register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly);
+        source
+            .register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly)
+            .unwrap();
         let world = source.world_mut();
         let old = world
             .spawn((player_bundle(), test_profile(), CarriedMarker(9)))
