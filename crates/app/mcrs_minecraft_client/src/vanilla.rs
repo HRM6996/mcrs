@@ -10,16 +10,14 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use mcrs_engine_link::{Stage, Step, TaskEnd, TaskId, TaskOutcome};
-use mcrs_minecraft_client_jar::{self as client_jar, Files, IndexLayer, Stepped};
+use mcrs_minecraft_client_jar::{self as client_jar, Files, IndexLayer, Stepped, is_resource};
 
 use mcrs_minecraft_font::{Font, FontOptions, ImageSource, Span};
 use mcrs_minecraft_gui_atlas::inflate_zip;
 use mcrs_minecraft_gui_primitives::draw_centered_text;
 use mcrs_minecraft_gui_scene::GuiQuad;
 use mcrs_minecraft_resource_set::active_resource_set::load_on_enter;
-use mcrs_minecraft_resource_set::is_resource::is_resource;
-use mcrs_minecraft_resource_set::resource_pack::ResourcePack;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::resource_set::{ResourcePack, ResourceSet};
 use mcrs_minecraft_resource_set::vanilla_source::fill;
 
 const BAR_WIDTH: f32 = 400.0;

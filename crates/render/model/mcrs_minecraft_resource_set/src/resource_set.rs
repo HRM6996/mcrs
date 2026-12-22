@@ -10,9 +10,8 @@ use bevy::tasks::futures_lite::StreamExt;
 
 use crate::block_entity_error::BlockEntityError;
 use crate::block_entity_model::{BlockEntityModels, DATA_DIRECTORY, GEOMETRY_DIRECTORY};
-use crate::is_resource::is_resource;
-use crate::resource_pack::ResourcePack;
 use mcrs_minecraft_block::definition::CORPUS_DIRECTORY;
+use mcrs_minecraft_client_jar::is_resource;
 use mcrs_minecraft_datapack::PackDiagnostic;
 use mcrs_minecraft_resource_pack::{PackContents, PackError, PackFiles, StackedFiles};
 
@@ -52,6 +51,12 @@ impl From<PackError> for PackLoadError {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct ResourcePack {
+    pub id: String,
+    pub root: Dir,
+}
+
 #[derive(Default, Debug)]
 pub struct ResourceSet {
     files: PackFiles,
@@ -64,6 +69,15 @@ pub(crate) struct LoadedResourceSet {
     pub block_entity_errors: Vec<BlockEntityError>,
     pub diagnostics: Vec<PackDiagnostic>,
     pub empty_packs: Vec<String>,
+}
+
+impl From<PackFiles> for ResourceSet {
+    fn from(files: PackFiles) -> Self {
+        Self {
+            files,
+            block_entity_models: BlockEntityModels::default(),
+        }
+    }
 }
 
 impl ResourceSet {
@@ -90,8 +104,8 @@ impl ResourceSet {
         let loaded = BlockEntityModels::from_files(&layer);
         Ok(LoadedResourceSet {
             set: Self {
-                files: stacked.files,
                 block_entity_models: loaded.models,
+                ..stacked.files.into()
             },
             block_entity_errors: loaded.errors,
             diagnostics: stacked.diagnostics,
@@ -119,15 +133,6 @@ impl ResourceSet {
             }
         }
         Ok(set)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    #[must_use]
-    pub fn stacked(files: PackFiles) -> Self {
-        Self {
-            files,
-            block_entity_models: BlockEntityModels::default(),
-        }
     }
 
     pub fn add_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), PackError> {
@@ -383,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_file_never_replaces_a_file_of_the_client_pack() {
+    fn adding_a_path_twice_is_rejected() {
         let mut set = ResourceSet::from_files([(
             "minecraft/models/block/stone.json".to_owned(),
             b"{}".to_vec(),

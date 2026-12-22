@@ -5,7 +5,6 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_session::LocalPlayer;
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_gui_fixtures::gui_test_app::{
     click, grab_mode, key_down, menu_app, menu_app_without_assets, shown_menu, tap_escape,
@@ -14,14 +13,13 @@ use mcrs_minecraft_gui_hud::GameModeSwitcher;
 use mcrs_minecraft_gui_in_world::{PausePlugin, PauseScreen};
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
 use mcrs_minecraft_gui_options::{OptionsPlugin, OptionsScreen};
-use mcrs_minecraft_gui_primitives::gui_test_assets::{ATLAS, insert_gui_assets};
+use mcrs_minecraft_gui_primitives::gui_test_assets::{ATLAS, corpus_language, insert_gui_assets};
 use mcrs_minecraft_gui_scene::GuiPointer;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_session::{
     MessageLayer, MessageScreen, ScreenMessage, SessionScreensPlugin, TitlePlugin,
 };
 use mcrs_minecraft_gui_worlds::WorldsPlugin;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use time::UtcOffset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,9 +145,7 @@ fn escape_closes_an_open_switcher_without_opening_the_pause_screen() {
 fn escape_before_the_atlas_loads_shows_the_pause_screen_once_it_loads() {
     let mut app = menu_app_without_assets();
     install_screens(&mut app);
-    let language = ClientLanguage::load(ResourceSet::corpus().unwrap().files())
-        .unwrap()
-        .language;
+    let language = corpus_language().clone();
     tap_escape(&mut app);
     assert_eq!(stacked(&app), [Stacked::Pause]);
     assert!(shown_menu(app.world()).is_none());

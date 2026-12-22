@@ -163,17 +163,14 @@ impl BlockCatalog {
         let bake_items_too = !self.items_baked;
         self.items_baked = true;
         self.baking = Some(pool.spawn(async move {
-            let atlases = bake_items_too.then(|| catalog.sprites.load_atlases(&pack));
+            let notices = bake_items_too.then(|| catalog.sprites.load_atlases(&pack));
             block_catalog::extend(&pack, &mut catalog, &definitions, &states);
-            let items = if let Some(atlases) = atlases {
+            let items = if let Some(notices) = notices {
                 let started = bevy::platform::time::Instant::now();
-                let baked = atlases.map_err(ItemBakeError::Atlas).and_then(|notices| {
-                    for notice in &notices {
-                        warn!("{notice}");
-                    }
-                    bake_items(&pack, &mut catalog.sprites)
-                });
-                match baked {
+                for notice in &notices {
+                    warn!("{notice}");
+                }
+                match bake_items(&pack, &mut catalog.sprites) {
                     Ok(BakedItems {
                         models: items,
                         problems,

@@ -6,8 +6,7 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_datapack::Level;
 
-use crate::resource_pack::ResourcePack;
-use crate::resource_set::{LoadedResourceSet, PackLoadError, ResourceSet};
+use crate::resource_set::{LoadedResourceSet, PackLoadError, ResourcePack, ResourceSet};
 
 #[derive(Resource, Clone, Debug, Deref)]
 pub struct ActiveResourceSet(pub Arc<ResourceSet>);

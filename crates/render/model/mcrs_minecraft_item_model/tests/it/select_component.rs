@@ -6,7 +6,6 @@ use mcrs_minecraft_item_model::item_model_asset::ClientItem;
 use mcrs_minecraft_item_model::item_model_asset::DisplayContext;
 use mcrs_minecraft_item_model::item_model_bake::BakedNode;
 use mcrs_minecraft_item_model::item_model_bake::ItemModels;
-use mcrs_minecraft_item_model::item_model_bake::bake_all;
 use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
 use mcrs_minecraft_item_model::item_model_eval::Evaluator;
 use mcrs_minecraft_item_shape::NameLookup;
@@ -16,10 +15,10 @@ use mcrs_minecraft_item_stack::PatchEntry;
 use mcrs_minecraft_item_table::StackWithTable;
 use mcrs_minecraft_registry_fixtures::test_registries;
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::vanilla_source::resource_files;
 
+use crate::pack_models::pack_models;
 use crate::stack_view::BOOK;
 use crate::stack_view::SWORD;
 use crate::stack_view::TABLE;
@@ -91,11 +90,7 @@ static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
         )
         .unwrap();
     }
-    let mut sprites = SpriteRegistry::default();
-    sprites.load_atlases(&pack).unwrap();
-    let baked = bake_all(&pack, &mut sprites).unwrap();
-    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
-    baked.models
+    pack_models(&pack)
 });
 
 fn select(models: &ItemModels, name: &str, stack: &ItemStack, linked: bool) -> Option<usize> {

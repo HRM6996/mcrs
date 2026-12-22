@@ -23,17 +23,15 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_table::StackWithTable;
 use mcrs_minecraft_player_holders::{PlayerHolders, PlayerHoldersPlugin, restore_holders};
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 use crate::creative_screen_tests::VANILLA;
 use crate::creative_test_app::{ATLAS, insert_gui_assets};
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_creative::creative_screen_plugin::CreativeScreenPlugin;
 use mcrs_minecraft_gui_creative::creative_screen_state::CreativeScreenState;
 use mcrs_minecraft_gui_creative::creative_tab_content::CreativeTabContent;
 use mcrs_minecraft_gui_primitives::Tooltip;
-use mcrs_minecraft_gui_primitives::gui_test_assets::{MODELS, TABLE};
+use mcrs_minecraft_gui_primitives::gui_test_assets::{MODELS, TABLE, corpus_language};
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiPointer;
@@ -170,11 +168,7 @@ pub(crate) fn creative_app() -> App {
             scale: 1,
             ..GuiConfig::default()
         })
-        .insert_resource(
-            ClientLanguage::load(ResourceSet::corpus().unwrap().files())
-                .unwrap()
-                .language,
-        )
+        .insert_resource(corpus_language().clone())
         .add_plugins((InputPlugin, CreativeScreenPlugin))
         .insert_resource(VANILLA.clone())
         .init_resource::<Time<Real>>();

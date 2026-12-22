@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 use mcrs_minecraft_item_model::item_model_asset::ClientItem;
 use mcrs_minecraft_item_model::item_model_asset::DisplayContext;
 use mcrs_minecraft_item_model::item_model_bake::BakedNode;
-use mcrs_minecraft_item_model::item_model_bake::bake_all;
 use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
 use mcrs_minecraft_item_model::item_model_eval::Evaluator;
 use mcrs_minecraft_item_shape::NameLookup;
@@ -18,10 +17,11 @@ use mcrs_minecraft_item_table::bake;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_registry_fixtures::{RegistryLookup, test_registries};
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::vanilla_source::resource_files;
 use serde::Deserialize;
+
+use crate::pack_models::pack_models;
 
 fn item(fields: &str) -> String {
     format!(
@@ -254,11 +254,7 @@ fn a_component_condition_follows_the_experiment_imd_cond_001_to_004_imd_test_001
             loaded.push(condition);
         }
     }
-    let mut sprites = SpriteRegistry::default();
-    sprites.load_atlases(&pack).unwrap();
-    let baked = bake_all(&pack, &mut sprites).unwrap();
-    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
-    let models = baked.models;
+    let models = pack_models(&pack);
     let links = models.link(&RegistryLookup, test_registries());
     let stacks: Vec<(&str, ItemStack)> = experiment
         .stacks

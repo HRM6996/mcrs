@@ -434,10 +434,11 @@ mod tests {
         use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
         use mcrs_minecraft_item_table::StackWithTable;
         use mcrs_minecraft_resource::ResourceLocation;
-        use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
         use super::*;
-        use mcrs_minecraft_gui_primitives::gui_test_assets::{ATLAS, MODELS, TABLE, corpus_font};
+        use mcrs_minecraft_gui_primitives::gui_test_assets::{
+            ATLAS, MODELS, TABLE, corpus_font, corpus_language,
+        };
         use mcrs_minecraft_gui_scene::GuiQuad;
         use mcrs_minecraft_gui_scene::GuiSize;
         use mcrs_minecraft_gui_scene::SceneIcon;
@@ -473,11 +474,7 @@ mod tests {
                 scale: 1,
                 framebuffer: UVec2::new(427, 240),
             })
-            .insert_resource(
-                ClientLanguage::load(ResourceSet::corpus().unwrap().files())
-                    .unwrap()
-                    .language,
-            )
+            .insert_resource(corpus_language().clone())
             .insert_resource(*TABLE)
             .insert_resource(MODELS.clone())
             .init_resource::<SwitcherText>()

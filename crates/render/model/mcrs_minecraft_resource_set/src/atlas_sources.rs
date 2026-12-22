@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
+use mcrs_minecraft_codec::ObjectOnly;
 use mcrs_minecraft_datapack::Pattern;
 use mcrs_minecraft_resource::{
     DEFAULT_NAMESPACE, InvalidResourceLocation, ResourceLocation, ResourceLocationBuf,
@@ -7,11 +8,11 @@ use mcrs_minecraft_resource::{
 use mcrs_minecraft_resource_pack::{RgbaImage, pack_path};
 use serde::Deserialize;
 
-use crate::atlas::argb;
 use crate::atlas_notice::AtlasNotice;
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::SpriteAtlas;
 use crate::sprite_error::SpriteError;
+use crate::sprite_image::{Rectangle, argb};
 
 const ITEM_ATLAS: &str = "minecraft:items";
 const BLOCK_ATLAS: &str = "minecraft:blocks";
@@ -33,7 +34,7 @@ enum SpriteSource {
         name: ResourceLocationBuf,
         texture: String,
     },
-    Paletted(HashMap<ResourceLocationBuf, Permutation>),
+    Paletted(HashMap<String, Permutation>),
     Unstitch {
         texture: String,
         divisor: (f64, f64),
@@ -70,13 +71,6 @@ pub(crate) struct Region {
     height: f64,
 }
 
-pub(crate) struct Rectangle {
-    pub(crate) x: u32,
-    pub(crate) y: u32,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-}
-
 impl Region {
     pub(crate) fn rectangle(&self, divisor: (f64, f64), image: (u32, u32)) -> Option<Rectangle> {
         let (width, height) = (f64::from(image.0), f64::from(image.1));
@@ -109,33 +103,31 @@ pub(crate) enum Listing<'a> {
 }
 
 impl Atlases {
-    pub(crate) fn load(
-        pack: &ResourceSet,
-        notices: &mut Vec<AtlasNotice>,
-    ) -> Result<Self, SpriteError> {
+    pub(crate) fn load(pack: &ResourceSet, notices: &mut Vec<AtlasNotice>) -> Self {
         let files = pack.files();
         let mut atlases = Vec::new();
         for (id, stack) in files.stacks("atlases", "json") {
             let mut sources = Vec::new();
             for file in stack {
                 let pack_id = files.pack_id(file);
-                let definition: Definition = match serde_json::from_slice(&file.bytes) {
-                    Ok(definition) => definition,
-                    Err(error) => {
-                        notices.push(AtlasNotice::IgnoredFile {
-                            atlas: id.clone(),
-                            pack: pack_id.to_owned(),
-                            reason: error.to_string(),
-                        });
-                        continue;
-                    }
-                };
+                let ObjectOnly(definition) =
+                    match serde_json::from_slice::<ObjectOnly<Definition>>(&file.bytes) {
+                        Ok(definition) => definition,
+                        Err(error) => {
+                            notices.push(AtlasNotice::IgnoredFile {
+                                atlas: id.clone(),
+                                pack: pack_id.to_owned(),
+                                reason: error.to_string(),
+                            });
+                            continue;
+                        }
+                    };
                 let origin = Definer {
                     atlas: &id,
                     pack: pack_id,
                 };
-                for source in definition.sources {
-                    sources.push(SpriteSource::load(source, pack, &origin, notices)?);
+                for ObjectOnly(source) in definition.sources {
+                    sources.push(SpriteSource::load(source, pack, &origin, notices));
                 }
             }
             atlases.push(Atlas { id, sources });
@@ -145,7 +137,7 @@ impl Atlases {
             BLOCK_ATLAS => 1,
             _ => 2,
         });
-        Ok(Self(atlases))
+        Self(atlases)
     }
 
     pub(crate) fn find(
@@ -239,8 +231,8 @@ impl SpriteSource {
         pack: &ResourceSet,
         definer: &Definer<'_>,
         notices: &mut Vec<AtlasNotice>,
-    ) -> Result<Self, SpriteError> {
-        Ok(match source {
+    ) -> Self {
+        match source {
             RawSource::Directory {
                 source: DirectoryName(source),
                 prefix: PathText(prefix),
@@ -281,7 +273,7 @@ impl SpriteSource {
                     });
                     for (texture, path) in &textures {
                         sprites.insert(
-                            ResourceLocationBuf::read(&format!("{texture}{separator}{suffix}"))?,
+                            format!("{texture}{separator}{suffix}"),
                             Permutation {
                                 texture: path.clone(),
                                 mapping: mapping.clone(),
@@ -291,7 +283,7 @@ impl SpriteSource {
                 }
                 Self::Paletted(sprites)
             }
-        })
+        }
     }
 
     fn origin(&self, pack: &ResourceSet, name: ResourceLocation<'_>) -> Option<Origin<'_>> {
@@ -308,7 +300,7 @@ impl SpriteSource {
             } => (*added == name && pack.get(texture).is_some())
                 .then(|| Origin::Texture(texture.clone())),
             Self::Paletted(sprites) => {
-                let Permutation { texture, mapping } = sprites.get(&name.to_buf())?;
+                let Permutation { texture, mapping } = sprites.get(&name.to_string())?;
                 pack.get(texture)?;
                 Some(match mapping {
                     Some(mapping) => Origin::Permuted { texture, mapping },
@@ -335,7 +327,7 @@ impl SpriteSource {
 
 #[derive(Deserialize)]
 struct Definition {
-    sources: Vec<RawSource>,
+    sources: Vec<ObjectOnly<RawSource>>,
 }
 
 #[derive(Deserialize)]
@@ -401,17 +393,22 @@ impl TryFrom<String> for DirectoryName {
 }
 
 #[derive(Deserialize)]
-#[serde(try_from = "Vec<Region>")]
+#[serde(try_from = "Vec<ObjectOnly<Region>>")]
 struct Regions(Vec<Region>);
 
-impl TryFrom<Vec<Region>> for Regions {
+impl TryFrom<Vec<ObjectOnly<Region>>> for Regions {
     type Error = &'static str;
 
-    fn try_from(regions: Vec<Region>) -> Result<Self, Self::Error> {
+    fn try_from(regions: Vec<ObjectOnly<Region>>) -> Result<Self, Self::Error> {
         if regions.is_empty() {
             return Err("a list of regions is not empty");
         }
-        Ok(Self(regions))
+        Ok(Self(
+            regions
+                .into_iter()
+                .map(|ObjectOnly(region)| region)
+                .collect(),
+        ))
     }
 }
 
@@ -463,7 +460,7 @@ impl PaletteMapping {
 
 #[cfg(test)]
 pub(crate) fn permutation_count(pack: &ResourceSet) -> usize {
-    let atlases = Atlases::load(pack, &mut Vec::new()).unwrap().0;
+    let atlases = Atlases::load(pack, &mut Vec::new()).0;
     let sources = atlases.iter().flat_map(|atlas| &atlas.sources);
     sources
         .map(|source| match source {
@@ -505,7 +502,7 @@ mod tests {
         let base = packs.next().unwrap().files;
         let StackedFiles { files, diagnostics } = PackFiles::from_packs(base, packs.collect());
         assert_eq!(diagnostics, []);
-        ResourceSet::stacked(files)
+        ResourceSet::from(files)
     }
 
     fn definition(sources: &[&str]) -> String {
@@ -538,6 +535,12 @@ mod tests {
                 definition(&[&filter(""), &filter(r#""path":"(""#)]),
                 format!("{},", definition(&[&single("a", "b")])),
                 definition(&[r#"{"type":"directory","source":"block/","prefix":""}"#]),
+                format!("[[{}]]", single("a", "b")),
+                definition(&[r#"["single","block/a","block/b"]"#]),
+                definition(&[
+                    r#"{"type":"unstitch","resource":"block/a","regions":[["block/b",0,0,1,1]]}"#,
+                ]),
+                definition(&[r#"{"type":"filter","pattern":[null,"a"]}"#]),
             ])
             .map(|broken| {
                 (
@@ -679,7 +682,7 @@ mod tests {
             let texts: Vec<&str> = definitions.iter().map(String::as_str).collect();
             let pack = stacked(&texts);
             let mut notices = Vec::new();
-            let atlases = Atlases::load(&pack, &mut notices).unwrap();
+            let atlases = Atlases::load(&pack, &mut notices);
             let reported: Vec<_> = notices
                 .iter()
                 .map(|notice| {
@@ -719,7 +722,7 @@ mod tests {
             (vec![r#"{"sources":[]}"#, paletted.as_str()], "pack1"),
         ] {
             let mut notices = Vec::new();
-            let atlases = Atlases::load(&stacked(&definitions), &mut notices).unwrap();
+            let atlases = Atlases::load(&stacked(&definitions), &mut notices);
             assert_eq!(atlases.0[0].sources.len(), 2);
             assert_eq!(
                 notices,

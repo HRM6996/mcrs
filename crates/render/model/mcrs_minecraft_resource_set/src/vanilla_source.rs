@@ -17,7 +17,7 @@ pub fn fill(root: &Dir, files: Files) {
 pub fn resource_files() -> &'static Files {
     static FILES: std::sync::LazyLock<Files> = std::sync::LazyLock::new(|| {
         let mut files =
-            mcrs_minecraft_client_jar::resolve(crate::is_resource::is_resource).unwrap();
+            mcrs_minecraft_client_jar::resolve(mcrs_minecraft_client_jar::is_resource).unwrap();
         let layer = mcrs_minecraft_client_jar::index_assets(mcrs_minecraft_client_jar::OBJECTS);
         assert!(layer.failures.is_empty(), "{:?}", layer.failures);
         let layer = layer.files;

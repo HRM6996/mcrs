@@ -196,12 +196,9 @@ impl Baker<'_> {
     ) -> Result<(ResourceLocationBuf, BakedNode), ItemProblemCause> {
         let location = ResourceLocationBuf::read(id).map_err(ItemProblemCause::InvalidId)?;
         let item = ClientItem::parse(bytes).map_err(ItemProblemCause::File)?;
-        let (pending, conditions) = (self.pending.len(), self.conditions.len());
         match self.node(&item.model, Mat4::IDENTITY) {
             Ok(root) => Ok((location, root)),
             Err(error) => {
-                self.pending.truncate(pending);
-                self.conditions.truncate(conditions);
                 self.item_lacks.clear();
                 Err(ItemProblemCause::Model(error))
             }
@@ -627,7 +624,7 @@ mod tests {
         fn every_item_of_the_corpus_bakes() {
             let pack = ResourceSet::corpus().unwrap();
             let mut sprites = SpriteRegistry::default();
-            sprites.load_atlases(pack).unwrap();
+            sprites.load_atlases(pack);
             let BakedItems {
                 models,
                 problems,
@@ -653,7 +650,7 @@ mod tests {
         fn a_model_with_one_transform_is_baked_once_and_identity_reuses_the_plain_model() {
             let pack = ResourceSet::corpus().unwrap();
             let mut sprites = SpriteRegistry::default();
-            sprites.load_atlases(pack).unwrap();
+            sprites.load_atlases(pack);
             let mut baker = Baker {
                 pack,
                 resolver: ModelResolver::new(pack.files()),

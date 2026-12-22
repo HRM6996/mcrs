@@ -17,7 +17,7 @@ use mcrs_minecraft_gui_scene::WHITE;
 use mcrs_minecraft_gui_screen::GuiFade;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_item_icon::{GuiVertex, IconLayer, IconMeshes, ItemIcon, Overlays};
-use mcrs_minecraft_resource_set::atlas::rgba;
+use mcrs_minecraft_resource_set::sprite_image::rgba;
 
 fn push_polygon(vertices: &mut Vec<GuiVertex>, poly: &[ClipVertex], sprite: u32) {
     let Some((&first, rest)) = poly.split_first() else {

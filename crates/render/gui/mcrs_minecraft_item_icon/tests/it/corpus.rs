@@ -5,9 +5,9 @@ use mcrs_minecraft_creative_content::BuiltCreativeContent;
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_content::SessionInputs;
 use mcrs_minecraft_creative_report::CreativeReport;
+use mcrs_minecraft_gui_primitives::gui_test_assets::MODELS;
 use mcrs_minecraft_item_icon::{IconMeshes, IconSources, ItemIcon, resolve};
 use mcrs_minecraft_item_model::item_model_asset::DisplayContext;
-use mcrs_minecraft_item_model::item_model_bake::{ItemModels, bake_all};
 use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_shape::NameLookup;
@@ -19,19 +19,8 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_table::StackWithTable;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 pub static TABLE: LazyLock<ItemTable> = LazyLock::new(test_item_table);
-
-pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
-    let pack = ResourceSet::corpus().unwrap();
-    let mut sprites = SpriteRegistry::default();
-    sprites.load_atlases(pack).unwrap();
-    let baked = bake_all(pack, &mut sprites).expect("the item models of the corpus bake");
-    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
-    baked.models
-});
 
 pub static MESHES: LazyLock<IconMeshes> = LazyLock::new(|| IconMeshes::build(&MODELS));
 

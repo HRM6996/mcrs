@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::mem;
 
 use bevy::math::Vec3;
 use mcrs_minecraft_core::Direction;
@@ -12,6 +13,7 @@ use mcrs_minecraft_model_file::model_resolver::ModelResolver;
 use mcrs_minecraft_model_file::property_table::PropertyTable;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource_pack::pack_path;
+use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
 use mcrs_minecraft_resource_set::bake_error::BakeError;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::sprite_error::SpriteError;
@@ -109,7 +111,7 @@ pub struct BlockModels<'a> {
     resolver: ModelResolver<'a>,
     block_states: HashMap<String, Vec<BlockStateFile>>,
     errors: Vec<ContentError>,
-    pub(crate) lacking: Vec<SpriteError>,
+    lacking: Vec<SpriteError>,
 }
 
 impl<'a> BlockModels<'a> {
@@ -127,6 +129,18 @@ impl<'a> BlockModels<'a> {
     #[must_use]
     pub fn set(&self) -> &'a ResourceSet {
         self.set
+    }
+
+    pub(crate) fn intern_sprite(
+        &mut self,
+        sprites: &mut SpriteRegistry,
+        id: &str,
+    ) -> Result<u16, SpriteError> {
+        sprites.intern_or_missing(self.set, id, &mut self.lacking)
+    }
+
+    pub(crate) fn take_lacking(&mut self) -> Vec<SpriteError> {
+        mem::take(&mut self.lacking)
     }
 
     pub fn ambient_occlusion(&mut self, model: &str) -> bool {
@@ -356,7 +370,7 @@ mod tests {
                 id: "above".to_owned(),
                 files: file(upper),
             };
-            let set = ResourceSet::stacked(PackFiles::from_packs(file(LOWER), vec![above]).files);
+            let set = ResourceSet::from(PackFiles::from_packs(file(LOWER), vec![above]).files);
             let mut models = BlockModels::new(&set);
             let mut drawn = |state: usize| {
                 let parts = models.parts("minecraft:log", &properties, &[state]);

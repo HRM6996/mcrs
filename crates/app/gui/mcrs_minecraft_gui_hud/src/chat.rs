@@ -504,7 +504,6 @@ mod tests {
         #[test]
         fn the_closed_chat_hides_under_the_level_loading_screen_chb_hud_003() {
             use mcrs_minecraft_gui_primitives::gui_test_assets::{self, ATLAS};
-            use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
             let mut chat = Chat::default();
             chat.log.push(Text::text("hi"), 0, None);
@@ -517,11 +516,7 @@ mod tests {
                 .insert_resource(chat)
                 .insert_resource(lines)
                 .insert_resource(GuiTick(20))
-                .insert_resource(
-                    ClientLanguage::load(ResourceSet::corpus().unwrap().files())
-                        .unwrap()
-                        .language,
-                )
+                .insert_resource(corpus_language().clone())
                 .insert_resource(GuiConfig {
                     scale: 1,
                     ..GuiConfig::default()

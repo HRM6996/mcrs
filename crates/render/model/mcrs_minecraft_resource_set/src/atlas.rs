@@ -1,15 +1,16 @@
 use crate::anim;
 use crate::atlas_notice::AtlasNotice;
-use crate::atlas_sources::{Atlases, Listing, Origin, Rectangle};
+use crate::atlas_sources::{Atlases, Listing, Origin};
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::SpriteAtlas;
 use crate::sprite_error::SpriteError;
+use crate::sprite_image::{Source, argb, rgba};
 use bevy::prelude::*;
 use core::num::NonZero;
 use mcrs_minecraft_mesh_format::pack::{MAX_SPRITE_ARRAYS, MAX_SPRITES};
 use mcrs_minecraft_mesh_format::pass::Pass;
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_pack::{MISSING_SIZE, RgbaImage, missing_pixels, pack_path};
+use mcrs_minecraft_resource_pack::pack_path;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -73,72 +74,6 @@ pub struct SpriteRegistry {
     table: Vec<Sprite>,
     animations: Vec<Animation>,
     atlases: Atlases,
-}
-
-struct Source {
-    data: Vec<u8>,
-    width: u32,
-    height: u32,
-    animation: Option<anim::Animation>,
-    atlas: SpriteAtlas,
-}
-
-impl Source {
-    fn read(pack: &ResourceSet, texture: &str, atlas: SpriteAtlas) -> Result<Self, SpriteError> {
-        Ok(Self {
-            animation: anim::read(pack, texture)?,
-            ..Self::image(pack, texture, atlas)?
-        })
-    }
-
-    fn image(pack: &ResourceSet, texture: &str, atlas: SpriteAtlas) -> Result<Self, SpriteError> {
-        let image =
-            RgbaImage::decode_png(pack.read(texture)?).map_err(|error| SpriteError::Decode {
-                path: texture.to_owned(),
-                error,
-            })?;
-        Ok(Self {
-            data: image.rgba,
-            width: image.width,
-            height: image.height,
-            animation: None,
-            atlas,
-        })
-    }
-
-    fn missing(atlas: SpriteAtlas) -> Self {
-        Self {
-            data: missing_pixels(),
-            width: MISSING_SIZE,
-            height: MISSING_SIZE,
-            animation: None,
-            atlas,
-        }
-    }
-
-    fn crop(self, rectangle: &Rectangle) -> Self {
-        let data = self
-            .data
-            .as_chunks::<4>()
-            .0
-            .chunks(self.width as usize)
-            .skip(rectangle.y as usize)
-            .take(rectangle.height as usize)
-            .flat_map(|row| {
-                row.iter()
-                    .skip(rectangle.x as usize)
-                    .take(rectangle.width as usize)
-            })
-            .flatten()
-            .copied()
-            .collect();
-        Self {
-            data,
-            width: rectangle.width,
-            height: rectangle.height,
-            ..self
-        }
-    }
 }
 
 impl SpriteRegistry {
@@ -211,18 +146,10 @@ impl SpriteRegistry {
             .unwrap_or(Opacity::Translucent)
     }
 
-    pub fn load_atlases(&mut self, pack: &ResourceSet) -> Result<Vec<AtlasNotice>, SpriteError> {
+    pub fn load_atlases(&mut self, pack: &ResourceSet) -> Vec<AtlasNotice> {
         let mut notices = Vec::new();
-        self.atlases = Atlases::load(pack, &mut notices)?;
-        for (name, &id) in &self.index {
-            if let Some(sprite) = self.table.get_mut(usize::from(id)) {
-                sprite.atlas = match self.atlases.find(pack, ResourceLocation::read(name)?)? {
-                    Listing::Listed { atlas, .. } => atlas,
-                    Listing::Removed | Listing::Unlisted => SpriteAtlas::Block,
-                };
-            }
-        }
-        Ok(notices)
+        self.atlases = Atlases::load(pack, &mut notices);
+        notices
     }
 
     fn source(&self, pack: &ResourceSet, id: &str) -> Result<Source, SpriteError> {
@@ -253,12 +180,10 @@ impl SpriteRegistry {
                     },
             } => {
                 let image = Source::image(pack, texture, atlas)?;
-                Ok(
-                    match region.rectangle(divisor, (image.width, image.height)) {
-                        Some(rectangle) => image.crop(&rectangle),
-                        None => Source::missing(atlas),
-                    },
-                )
+                Ok(region
+                    .rectangle(divisor, (image.width, image.height))
+                    .and_then(|rectangle| image.crop(&rectangle))
+                    .unwrap_or_else(|| Source::missing(atlas)))
             }
             Listing::Listed {
                 atlas,
@@ -449,15 +374,6 @@ impl SpriteRegistry {
             found => found,
         }
     }
-}
-
-pub(crate) fn argb(rgba: &[u8; 4]) -> u32 {
-    u32::from_be_bytes([rgba[3], rgba[0], rgba[1], rgba[2]])
-}
-
-pub fn rgba(argb: u32) -> [u8; 4] {
-    let [a, r, g, b] = argb.to_be_bytes();
-    [r, g, b, a]
 }
 
 fn entity_square(id: &str, source: Source) -> Source {
@@ -696,6 +612,8 @@ impl From<Opacity> for Pass {
 
 #[cfg(test)]
 mod tests {
+    use mcrs_minecraft_resource_pack::{RgbaImage, missing_pixels};
+
     use super::*;
     use crate::atlas_sources::permutation_count;
 
@@ -792,7 +710,6 @@ mod tests {
             a_sprite_is_interned_once();
             every_atlas_parses_and_the_item_trims_permute_into_sprites();
             the_missing_sprite_is_a_generated_checker();
-            sprites_interned_before_the_atlas_lists_load_take_their_atlas();
         }
     }
 
@@ -1023,7 +940,7 @@ mod tests {
         let pack = ResourceSet::corpus().unwrap();
         assert_eq!(permutation_count(pack), 64);
         let mut registry = SpriteRegistry::default();
-        assert_eq!(registry.load_atlases(pack).unwrap(), []);
+        assert_eq!(registry.load_atlases(pack), []);
         let quartz = registry
             .intern(pack, "minecraft:trims/items/chestplate_trim_quartz")
             .unwrap();
@@ -1062,7 +979,7 @@ mod tests {
             pack.add_file(path, text.as_bytes().to_vec()).unwrap();
         }
         let mut registry = SpriteRegistry::default();
-        assert_eq!(registry.load_atlases(&pack).unwrap(), []);
+        assert_eq!(registry.load_atlases(&pack), []);
         assert_eq!(
             registry.intern(&pack, "minecraft:block/stone").unwrap_err(),
             SpriteError::NotInPack {
@@ -1072,20 +989,51 @@ mod tests {
         assert!(registry.intern(&pack, MISSING_SPRITE).is_ok());
     }
 
-    fn sprites_interned_before_the_atlas_lists_load_take_their_atlas() {
-        let pack = ResourceSet::corpus().unwrap();
-        let mut registry = SpriteRegistry::default();
-        let cases = [
-            ("minecraft:item/stick", SpriteAtlas::Item),
-            ("minecraft:block/stone", SpriteAtlas::Block),
-        ];
-        let ids: Vec<u16> = cases
-            .iter()
-            .map(|(id, _)| registry.intern(pack, id).unwrap())
-            .collect();
-        registry.load_atlases(pack).unwrap();
-        for ((name, atlas), id) in cases.iter().zip(ids) {
-            assert_eq!(registry.atlas(id), *atlas, "{name}");
+    #[test]
+    fn an_unstitched_region_takes_the_pixels_of_its_rectangle_or_the_missing_texture() {
+        let pixel = |index: u8| [index, 0, 0, 255];
+        let image: Vec<u8> = (0..8).flat_map(pixel).collect();
+        let mut encoded = Vec::new();
+        let mut encoder = png::Encoder::new(&mut encoded, 4, 2);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&image)
+            .unwrap();
+
+        const GRID: &str = r#""divisor_x":4,"divisor_y":2,"#;
+        for (divisors, region, expected) in [
+            (
+                GRID,
+                r#""x":1.9,"y":1,"width":1,"height":1"#,
+                pixel(5).to_vec(),
+            ),
+            ("", r#""x":0,"y":0,"width":2,"height":1"#, missing_pixels()),
+            (
+                GRID,
+                r#""x":4,"y":0,"width":1,"height":1"#,
+                missing_pixels(),
+            ),
+        ] {
+            let atlas = format!(
+                r#"{{"sources":[{{"type":"unstitch","resource":"block/sheet",{divisors}"regions":[{{"sprite":"block/part",{region}}}]}}]}}"#
+            );
+            let pack = ResourceSet::from_files([
+                (
+                    "minecraft/textures/block/sheet.png".to_owned(),
+                    encoded.clone(),
+                ),
+                (
+                    "minecraft/atlases/blocks.json".to_owned(),
+                    atlas.clone().into_bytes(),
+                ),
+            ])
+            .unwrap();
+            let mut registry = SpriteRegistry::default();
+            assert_eq!(registry.load_atlases(&pack), []);
+            let part = registry.intern(&pack, "minecraft:block/part").unwrap();
+            assert_eq!(registry.frames(part), [expected.as_slice()], "{atlas}");
         }
     }
 

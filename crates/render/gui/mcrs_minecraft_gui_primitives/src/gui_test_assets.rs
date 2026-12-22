@@ -26,7 +26,7 @@ pub static TABLE: LazyLock<ItemTable> = LazyLock::new(test_item_table);
 pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
     let pack = ResourceSet::corpus().unwrap();
     let mut sprites = SpriteRegistry::default();
-    sprites.load_atlases(pack).unwrap();
+    sprites.load_atlases(pack);
     let baked = bake_all(pack, &mut sprites).unwrap();
     assert!(baked.problems.is_empty(), "{:?}", baked.problems);
     baked.models

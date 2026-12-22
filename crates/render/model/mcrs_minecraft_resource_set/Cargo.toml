@@ -14,6 +14,7 @@ workspace = true
 mcrs_minecraft_fixtures = { workspace = true, optional = true }
 mcrs_minecraft_block.workspace = true
 mcrs_minecraft_client_jar.workspace = true
+mcrs_minecraft_codec.workspace = true
 mcrs_minecraft_core.workspace = true
 mcrs_minecraft_datapack.workspace = true
 mcrs_minecraft_entity_geometry.workspace = true
@@ -44,6 +45,7 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 [dev-dependencies]
 mcrs_minecraft_block_entity_oracle.workspace = true
 mcrs_minecraft_fixtures.workspace = true
+png.workspace = true
 
 [features]
 test-support = ["dep:mcrs_minecraft_fixtures"]

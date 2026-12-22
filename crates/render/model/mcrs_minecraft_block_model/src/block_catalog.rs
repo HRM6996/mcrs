@@ -74,7 +74,7 @@ pub fn extend(
             }),
         }
     }
-    for error in std::mem::take(&mut models.lacking) {
+    for error in models.take_lacking() {
         let failure = CatalogFailure::Texture(error);
         if !catalog.failures.contains(&failure) {
             catalog.failures.push(failure);
@@ -236,7 +236,7 @@ mod tests {
             let (pack, definitions) = (ResourceSet::corpus().unwrap(), corpus());
             let mut catalog = empty();
             let states: Vec<u16> = (0..definitions.state_count() as u16).collect();
-            catalog.sprites.load_atlases(pack).unwrap();
+            catalog.sprites.load_atlases(pack);
             extend(pack, &mut catalog, definitions, &states);
             assert_eq!(catalog.failures, []);
             let baked = bake_all(pack, &mut catalog.sprites).unwrap();

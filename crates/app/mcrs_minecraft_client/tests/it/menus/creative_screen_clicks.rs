@@ -9,13 +9,13 @@ use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_click::{Click, ClickKind, Clicked};
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTab, VisibleTabs};
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_game_mode::{Abilities, GameMode};
 use mcrs_minecraft_gui_container::inventory_clicks::InventoryClicksPlugin;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_creative::creative_screen_plugin::CreativeScreenPlugin;
 use mcrs_minecraft_gui_creative::creative_screen_state::CreativeScreenState;
 use mcrs_minecraft_gui_creative::creative_tab_content::CreativeTabContent;
+use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_language;
 use mcrs_minecraft_gui_scene::{GuiConfig, GuiPointerPlugin};
 use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 use mcrs_minecraft_inventory_input::{CreativeArea, CreativeClick, MenuAction, MenuInput};
@@ -29,7 +29,6 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_protocol::Encode;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetCursorItem;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 use crate::local_world::{self, InventoryScreen, LocalWorld};
 use crate::stacks::{self, AGREED, Entry, Item, Stack};
@@ -713,11 +712,7 @@ fn add_input(app: &mut App) {
         scale: GUI_SCALE,
         ..GuiConfig::default()
     })
-    .insert_resource(
-        ClientLanguage::load(ResourceSet::corpus().unwrap().files())
-            .unwrap()
-            .language,
-    )
+    .insert_resource(corpus_language().clone())
     .init_resource::<SentActions>()
     .init_resource::<JustPressed>()
     .add_systems(Update, record_just_pressed)

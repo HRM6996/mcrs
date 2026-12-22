@@ -13,7 +13,7 @@ const GAME_NAMESPACE: &str = "minecraft";
 const PROTECTED_KEYS: [&str; 2] = ["menu.custom_options", "menu.custom_screen_info"];
 
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientLanguage(Language);
 
 #[derive(Debug, PartialEq, Eq)]

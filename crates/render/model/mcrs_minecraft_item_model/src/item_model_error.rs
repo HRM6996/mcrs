@@ -71,7 +71,6 @@ impl From<FaceBakeError> for ModelBakeError {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ItemBakeError {
-    Atlas(SpriteError),
     Colormap(SpriteError),
     Missing(ModelBakeError),
 }
@@ -79,7 +78,7 @@ pub enum ItemBakeError {
 impl fmt::Display for ItemBakeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Atlas(error) | Self::Colormap(error) => write!(formatter, "{error}"),
+            Self::Colormap(error) => write!(formatter, "{error}"),
             Self::Missing(error) => write!(formatter, "the missing model: {error}"),
         }
     }
@@ -102,21 +101,25 @@ pub enum ItemProblemCause {
     Texture(SpriteError),
 }
 
+impl fmt::Display for ItemProblemCause {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidId(error) => error.fmt(formatter),
+            Self::File(error) => error.fmt(formatter),
+            Self::Model(error) => error.fmt(formatter),
+            Self::Texture(error) => error.fmt(formatter),
+        }
+    }
+}
+
 impl fmt::Display for ItemProblem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let id = &self.id;
-        match &self.cause {
-            ItemProblemCause::InvalidId(error) => {
-                write!(formatter, "items/{id} is not loaded: {error}")
-            }
-            ItemProblemCause::File(error) => write!(formatter, "items/{id} is not loaded: {error}"),
-            ItemProblemCause::Model(error) => {
-                write!(formatter, "items/{id} is not loaded: {error}")
-            }
-            ItemProblemCause::Texture(error) => {
-                write!(formatter, "items/{id} draws the missing sprite: {error}")
-            }
-        }
+        let Self { id, cause } = self;
+        let outcome = match cause {
+            ItemProblemCause::Texture(_) => "draws the missing sprite",
+            _ => "is not loaded",
+        };
+        write!(formatter, "items/{id} {outcome}: {cause}")
     }
 }
 
