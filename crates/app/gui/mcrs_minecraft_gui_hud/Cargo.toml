@@ -26,7 +26,6 @@ mcrs_minecraft_client_player.workspace = true
 mcrs_minecraft_client_world.workspace = true
 mcrs_minecraft_client_chat.workspace = true
 mcrs_minecraft_client_column_cache.workspace = true
-mcrs_minecraft_core = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_attack_cooldown = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_damage = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_engine_damage.workspace = true
@@ -37,7 +36,6 @@ mcrs_minecraft_engine_mob_attributes.workspace = true
 mcrs_minecraft_entity_attribute.workspace = true
 mcrs_minecraft_engine_entity_visual.workspace = true
 mcrs_minecraft_entity_visual = { workspace = true, features = ["bevy"] }
-mcrs_minecraft_collision_shape.workspace = true
 mcrs_minecraft_player_holders.workspace = true
 mcrs_minecraft_experience = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_game_mode = { workspace = true, features = ["bevy"] }

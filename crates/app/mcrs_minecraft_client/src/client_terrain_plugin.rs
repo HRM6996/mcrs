@@ -4,6 +4,7 @@ use mcrs_minecraft_client_terrain::cave::CavePlugin;
 use mcrs_minecraft_client_terrain::stream;
 use mcrs_minecraft_client_terrain::terrain_debug_entry::TerrainDebugEntryPlugin;
 
+use crate::block_outline::{BlockOutlineSyncPlugin, BlockOutlineVisibility};
 use crate::config;
 use mcrs_minecraft_client_entity_view::{
     ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin,
@@ -38,9 +39,10 @@ impl Plugin for ClientTerrainPlugin {
         .add_plugins(ClientEntityRenderPlugin)
         .add_plugins(SignTextPlugin)
         .add_plugins(NameTagPlugin)
+        .add_plugins(BlockOutlineSyncPlugin)
         .add_systems(
             Update,
-            show_name_tags.run_if(resource_exists_and_changed::<HudVisibility>),
+            sync_hud_visibility.run_if(resource_exists_and_changed::<HudVisibility>),
         )
         .insert_resource(mcrs_minecraft_render_terrain::Occlusion(knobs.occlusion()))
         .add_plugins(stream::StreamPlugin::new(
@@ -71,10 +73,18 @@ impl Plugin for ClientTerrainPlugin {
     }
 }
 
-fn show_name_tags(hud: Res<HudVisibility>, mut tags: ResMut<NameTagVisibility>) {
+fn sync_hud_visibility(
+    hud: Res<HudVisibility>,
+    mut tags: ResMut<NameTagVisibility>,
+    mut outline: ResMut<BlockOutlineVisibility>,
+) {
     tags.set_if_neq(match *hud {
         HudVisibility::Shown => NameTagVisibility::Shown,
         HudVisibility::Hidden => NameTagVisibility::Hidden,
+    });
+    outline.set_if_neq(match *hud {
+        HudVisibility::Shown => BlockOutlineVisibility::Shown,
+        HudVisibility::Hidden => BlockOutlineVisibility::Hidden,
     });
 }
 

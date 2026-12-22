@@ -21,7 +21,7 @@ pub use render_path::{RenderPath, full_path};
 pub use terrain_shade::TerrainShade;
 pub use timestamps::{PassSlot, PassTimestamps};
 pub use uniform::uniform as uniform_buffer;
-pub use video_options::{Brightness, ImprovedFog, ImprovedTransparency};
+pub use video_options::{Brightness, HighContrastBlockOutline, ImprovedFog, ImprovedTransparency};
 pub use world_frame_view::{WorldFrameView, WorldFrameViewSystems};
 pub use world_light::{WorldLight, WorldLightSystems};
 pub use world_pass::WorldPass;

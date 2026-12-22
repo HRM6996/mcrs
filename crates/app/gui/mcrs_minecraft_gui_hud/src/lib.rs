@@ -8,7 +8,6 @@ mod game_mode_switcher;
 mod health_hud;
 mod hotbar;
 mod hud_visibility;
-mod spectator_blocks;
 mod title_hud;
 
 pub use air_hud::AirHudPlugin;

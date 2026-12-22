@@ -1,7 +1,13 @@
+use bevy::math::DVec3;
 use bevy::prelude::*;
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags};
+use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags, Blocks};
+use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::{Direction, Rotation};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
 use mcrs_voxel::{BlockPos, BlockStateId};
+
+use crate::frame_target::FrameTargetSystems;
 
 const MENU_BLOCKS: [&str; 21] = [
     "minecraft:crafting_table",
@@ -65,10 +71,27 @@ enum BlockRole {
 }
 
 #[derive(Resource, Debug, Default)]
-pub(crate) struct SpectatorBlocks(Vec<SpectatorBlock>);
+pub struct SpectatorBlocks(Vec<SpectatorBlock>);
+
+pub struct SpectatorBlocksPlugin;
+
+impl Plugin for SpectatorBlocksPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<SpectatorBlocks>().add_systems(
+            PostUpdate,
+            index_spectator_blocks
+                .run_if(resource_exists_and_changed::<Blocks>)
+                .before(FrameTargetSystems),
+        );
+    }
+}
+
+fn index_spectator_blocks(blocks: Res<Blocks>, mut table: ResMut<SpectatorBlocks>) {
+    *table = SpectatorBlocks::of(&blocks.0);
+}
 
 impl SpectatorBlocks {
-    pub(crate) fn of(definitions: &BlockDefinitions) -> Self {
+    pub fn of(definitions: &BlockDefinitions) -> Self {
         let mut states = vec![SpectatorBlock::Other; definitions.state_count()];
         for entry in definitions.blocks() {
             let role = block_role(entry.identifier.as_str());
@@ -84,7 +107,7 @@ impl SpectatorBlocks {
         SpectatorBlocks(states)
     }
 
-    pub(crate) fn is_target(
+    pub fn is_target(
         &self,
         definitions: &BlockDefinitions,
         pos: BlockPos,
@@ -110,6 +133,21 @@ impl SpectatorBlocks {
             }
         }
     }
+}
+
+pub fn sitting_cat_in_box_above(
+    cats: &Query<(&ClientEntity, &SyncedData, &Motion)>,
+    pos: BlockPos,
+) -> bool {
+    let above = DVec3::new(f64::from(pos.x), f64::from(pos.y + 1), f64::from(pos.z));
+    let lid_box = Aabb::new(above, above + DVec3::ONE);
+    cats.iter().any(|(client, data, motion)| {
+        client.kind == EntityType::Cat
+            && data.is_sitting()
+            && client.dimensions(data).is_some_and(|size| {
+                Aabb::of_body(motion.current.position, size.width, size.height).intersects(&lid_box)
+            })
+    })
 }
 
 fn lid_blocked(

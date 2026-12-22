@@ -52,6 +52,7 @@ pub struct ClientOptions {
     pub text_background_opacity: f32,
     pub text_background: TextBackground,
     pub pause_on_lost_focus: bool,
+    pub high_contrast_block_outline: bool,
 }
 
 impl Default for ClientOptions {
@@ -80,6 +81,7 @@ impl Default for ClientOptions {
             text_background_opacity: 0.5,
             text_background: TextBackground::default(),
             pause_on_lost_focus: true,
+            high_contrast_block_outline: false,
         }
     }
 }
@@ -147,6 +149,7 @@ impl ClientOptions {
             text_background_opacity,
             text_background,
             pause_on_lost_focus,
+            high_contrast_block_outline,
         } = *after;
         let kept = *self;
         take_change(&mut self.fov, before.fov, fov);
@@ -219,6 +222,11 @@ impl ClientOptions {
             &mut self.pause_on_lost_focus,
             before.pause_on_lost_focus,
             pause_on_lost_focus,
+        );
+        take_change(
+            &mut self.high_contrast_block_outline,
+            before.high_contrast_block_outline,
+            high_contrast_block_outline,
         );
         *self != kept
     }

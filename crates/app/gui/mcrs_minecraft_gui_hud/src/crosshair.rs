@@ -1,5 +1,5 @@
 use crate::attack_range::AttackRange;
-use bevy::math::{DVec3, IRect, IVec2};
+use bevy::math::{IRect, IVec2};
 use bevy::prelude::*;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_block::definition::Blocks;
@@ -9,7 +9,7 @@ use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
-use mcrs_minecraft_collision_shape::Aabb;
+use mcrs_minecraft_client_world::sitting_cat_in_box_above;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_engine_item::Stacks;
@@ -38,7 +38,7 @@ use crate::attack_indicator::{
     INDICATOR_LEFT_OF_CENTRE, Indicator, attack_indicator, charging,
 };
 use crate::hud_visibility::{HudVisibility, hud_hidden};
-use crate::spectator_blocks::SpectatorBlocks;
+use mcrs_minecraft_client_world::{SpectatorBlocks, SpectatorBlocksPlugin};
 use mcrs_minecraft_gui_screen::HidesHud;
 
 const CROSSHAIR: IVec2 = IVec2::splat(15);
@@ -54,6 +54,9 @@ pub struct CrosshairPlugin;
 
 impl Plugin for CrosshairPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<SpectatorBlocksPlugin>() {
+            app.add_plugins(SpectatorBlocksPlugin);
+        }
         app.world_mut().spawn(CrosshairLayer);
         app.world_mut()
             .get_resource_or_init::<StitchRequests>()
@@ -64,17 +67,13 @@ impl Plugin for CrosshairPlugin {
                 INDICATOR_PROGRESS_SPRITE,
             ]);
         app.init_resource::<CrosshairAim>()
-            .init_resource::<SpectatorBlocks>()
             .add_systems(
                 PostUpdate,
-                (
-                    index_spectator_blocks.run_if(resource_exists_and_changed::<Blocks>),
-                    aim_crosshair.run_if(
+                aim_crosshair
+                    .run_if(
                         any_with_component::<FrameTarget>
                             .or_else(not(resource_equals(CrosshairAim::default()))),
-                    ),
-                )
-                    .chain()
+                    )
                     .after(FrameTargetSystems),
             )
             .add_systems(
@@ -130,10 +129,6 @@ struct CrosshairAim {
     aim: Aim,
 }
 
-fn index_spectator_blocks(blocks: Res<Blocks>, mut table: ResMut<SpectatorBlocks>) {
-    *table = SpectatorBlocks::of(&blocks.0);
-}
-
 fn aim_crosshair(
     player: Query<
         (
@@ -151,7 +146,7 @@ fn aim_crosshair(
     stacks: Option<Stacks>,
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
-    table: Res<SpectatorBlocks>,
+    table: Option<Res<SpectatorBlocks>>,
     mut aim: ResMut<CrosshairAim>,
 ) {
     let Ok((FrameTarget(target), PlayerGameMode(mode), transform, motion, slots, selected)) =
@@ -181,11 +176,17 @@ fn aim_crosshair(
     let spectator_target = *mode == GameMode::Spectator
         && match (target, entity) {
             (Some(Target::Entity(_)), Some((client, ..))) => carries_chest(client.kind),
-            (Some(Target::Block(hit)), _) => blocks.zip(store).is_some_and(|(blocks, store)| {
-                let block_at = |pos| store.block_or_air(pos);
-                let sitting_cat_above = |pos: BlockPos| sitting_cat_in_box_above(&cats, pos);
-                table.is_target(&blocks.0, hit.pos, block_at, sitting_cat_above)
-            }),
+            (Some(Target::Block(hit)), _) => {
+                blocks
+                    .zip(store)
+                    .zip(table)
+                    .is_some_and(|((blocks, store), table)| {
+                        let block_at = |pos| store.block_or_air(pos);
+                        let sitting_cat_above =
+                            |pos: BlockPos| sitting_cat_in_box_above(&cats, pos);
+                        table.is_target(&blocks.0, hit.pos, block_at, sitting_cat_above)
+                    })
+            }
             _ => false,
         };
     aim.set_if_neq(CrosshairAim {
@@ -196,21 +197,6 @@ fn aim_crosshair(
             Aim::Other
         },
     });
-}
-
-fn sitting_cat_in_box_above(
-    cats: &Query<(&ClientEntity, &SyncedData, &Motion)>,
-    pos: BlockPos,
-) -> bool {
-    let above = DVec3::new(f64::from(pos.x), f64::from(pos.y + 1), f64::from(pos.z));
-    let lid_box = Aabb::new(above, above + DVec3::ONE);
-    cats.iter().any(|(client, data, motion)| {
-        client.kind == EntityType::Cat
-            && data.is_sitting()
-            && client.dimensions(data).is_some_and(|size| {
-                Aabb::of_body(motion.current.position, size.width, size.height).intersects(&lid_box)
-            })
-    })
 }
 
 fn in_attack_reach(range: Option<AttackRange>, mode: GameMode, distance: f64) -> bool {
@@ -317,6 +303,7 @@ fn draw_crosshair(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+    use bevy::math::DVec3;
     use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
     use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
     use mcrs_minecraft_entity::attribute_bases;

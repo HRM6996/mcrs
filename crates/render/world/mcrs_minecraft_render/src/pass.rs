@@ -14,6 +14,7 @@ use bevy::render::view::{ViewDepthStencilTexture, ViewTarget, ViewUniformOffset}
 
 use wgpu::RenderPassTimestampWrites;
 
+use super::block_outline::OutlineDraws;
 use super::pipeline::{DeferredPipelines, TransparencyPipelines, Wireframe, terrain_slot};
 use super::show::{DepthDisplay, DepthSource};
 use super::sky::SkyDraws;
@@ -56,6 +57,7 @@ pub(crate) struct DeferredParams<'w> {
     timestamps: Res<'w, PassTimestamps>,
     selected: Res<'w, SelectedView>,
     sky: SkyDraws<'w>,
+    outline: OutlineDraws<'w>,
     improved_transparency: Option<Res<'w, ImprovedTransparency>>,
 }
 
@@ -339,6 +341,7 @@ impl DeferredParams<'_> {
                 },
             );
         }
+        self.outline.draw_translucent(&mut pass);
         if !self.clouds_in_image() {
             draws += self
                 .sky

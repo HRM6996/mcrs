@@ -25,3 +25,7 @@ impl Default for ImprovedFog {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, ExtractResource)]
 #[extract_app(RenderApp)]
 pub struct ImprovedTransparency(pub bool);
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, ExtractResource)]
+#[extract_app(RenderApp)]
+pub struct HighContrastBlockOutline(pub bool);

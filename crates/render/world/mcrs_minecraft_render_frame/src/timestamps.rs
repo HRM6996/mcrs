@@ -23,13 +23,14 @@ pub enum PassSlot {
     EntityGbuffer,
     NameTags,
     WorldText,
+    BlockOutline,
     Gui,
     Present,
     LightColour,
 }
 
 impl PassSlot {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Cull,
         Self::Hiz,
         Self::CullSecond,
@@ -50,6 +51,7 @@ impl PassSlot {
         Self::EntityGbuffer,
         Self::NameTags,
         Self::WorldText,
+        Self::BlockOutline,
         Self::Gui,
         Self::Present,
         Self::LightColour,
@@ -77,6 +79,7 @@ impl PassSlot {
             Self::EntityGbuffer => "entity gbuffer",
             Self::NameTags => "name tags",
             Self::WorldText => "world text",
+            Self::BlockOutline => "block outline",
             Self::Gui => "gui",
             Self::Present => "present",
             Self::LightColour => "light colour",

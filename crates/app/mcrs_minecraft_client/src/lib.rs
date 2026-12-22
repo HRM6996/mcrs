@@ -4,6 +4,7 @@
 )]
 #![recursion_limit = "256"]
 
+mod block_outline;
 mod client_plugins;
 mod client_terrain_plugin;
 pub mod config;
