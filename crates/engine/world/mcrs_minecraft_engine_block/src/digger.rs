@@ -15,13 +15,13 @@ use mcrs_minecraft_item_equipment::{
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_table::{ItemTable, StackWithTable};
-use mcrs_minecraft_registries::Registries;
+use mcrs_minecraft_registries::Tags;
 use mcrs_minecraft_volume::BlockVolume;
 use mcrs_voxel::BlockStateId;
 
 pub(crate) struct Digger<'a, 'w, 's> {
     pub(crate) blocks: &'a BlockDefinitions,
-    pub(crate) registries: Option<&'a Registries>,
+    pub(crate) tags: Option<&'a Tags<Block>>,
     pub(crate) stacks: Option<&'a Stacks<'w, 's>>,
     pub(crate) main_hand: Option<Entity>,
     pub(crate) attributes: Option<&'a Attributes>,
@@ -90,9 +90,8 @@ impl Digger<'_, '_, '_> {
             return MiningStats::EMPTY_HAND;
         };
         let tool: Option<Tool<'_>> = view.get();
-        let tags = self.registries.and_then(Registries::tags::<Block>);
         tool.map_or(MiningStats::EMPTY_HAND, |tool| {
-            tool.mining_stats(block, tags.as_ref())
+            tool.mining_stats(block, self.tags)
         })
     }
 }

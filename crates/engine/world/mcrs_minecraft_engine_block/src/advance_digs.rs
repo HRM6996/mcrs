@@ -9,6 +9,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{Message, MessageReader, MessageWriter};
 use bevy_ecs::system::{Query, Res, ResMut};
 use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
+use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_engine_block_update::BlockBroken;
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, OutboundPlayerPacket};
 use mcrs_minecraft_engine_dimension::InDimension;
@@ -99,6 +100,9 @@ pub(crate) fn advance_digs(
     let Some(definitions) = definitions else {
         return;
     };
+    let tags = registries
+        .as_deref()
+        .and_then(|registries| registries.tags::<Block>());
     diggers.0.retain(|&player| {
         let Ok((
             &Owner(session),
@@ -117,7 +121,7 @@ pub(crate) fn advance_digs(
         let dimensions = body.dimensions();
         let digger = Digger {
             blocks: &definitions,
-            registries: registries.as_deref().map(|registries| &**registries),
+            tags: tags.as_ref(),
             stacks: stacks.as_ref(),
             main_hand: main_hand_entity(slots, selected),
             attributes: body.attributes,

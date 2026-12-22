@@ -377,10 +377,13 @@ pub(crate) fn break_requested_block(
     else {
         return;
     };
+    let tags = registries
+        .as_deref()
+        .and_then(|registries| registries.tags::<Block>());
     let dimensions = body.dimensions();
     let digger = Digger {
         blocks: &definitions,
-        registries: registries.as_deref().map(|registries| &**registries),
+        tags: tags.as_ref(),
         stacks: stacks.as_ref(),
         main_hand: main_hand_entity(slots, selected),
         attributes: body.attributes,
