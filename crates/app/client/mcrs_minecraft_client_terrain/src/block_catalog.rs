@@ -7,7 +7,7 @@ use mcrs_minecraft_block_model::block_catalog::{self, Catalog};
 use mcrs_minecraft_font::{ClientLanguage, Font, FontOptions};
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_atlas::inflate_zip;
-use mcrs_minecraft_item_model::item_model_bake::{ItemModels, bake_all as bake_items};
+use mcrs_minecraft_item_model::item_model_bake::{BakedItems, ItemModels, bake_all as bake_items};
 use mcrs_minecraft_item_model::item_model_error::ItemBakeError;
 use mcrs_minecraft_mesh_block::block::BlockInfo;
 use mcrs_minecraft_render_layout::SpriteEntry;
@@ -173,7 +173,13 @@ impl BlockCatalog {
                     bake_items(&pack, &mut catalog.sprites)
                 });
                 match baked {
-                    Ok(items) => {
+                    Ok(BakedItems {
+                        models: items,
+                        problems,
+                    }) => {
+                        for problem in &problems {
+                            warn!("{problem}");
+                        }
                         info!(items = items.by_id.len(), elapsed = ?started.elapsed(), "baked the item models");
                         ItemBake::Baked(Box::new(items))
                     }

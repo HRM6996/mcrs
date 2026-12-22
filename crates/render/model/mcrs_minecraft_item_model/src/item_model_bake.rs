@@ -13,7 +13,7 @@ use crate::item_model_asset::{
     ClientItem, ComponentKind, ComponentMatches, ComponentSwitch, ConditionProperty, RangeProperty,
     SelectSwitch, SpecialModel, TintSource, UnbakedItemModel,
 };
-use crate::item_model_error::{ItemBakeError, ModelBakeError};
+use crate::item_model_error::{ItemBakeError, ItemProblem, ItemProblemCause, ModelBakeError};
 use crate::item_model_generator;
 use crate::item_model_transform::compose;
 use crate::model_id::ModelId;
@@ -25,6 +25,7 @@ use mcrs_minecraft_model_file::model_resolver::{MergedModel, ModelResolver};
 use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, SpriteRegistry};
 use mcrs_minecraft_resource_set::colormap::load_colormap;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
 use crate::item_quad::{ItemQuad, element_quads, plain_element};
 
@@ -122,12 +123,20 @@ struct Baker<'a> {
     missing: ModelId,
     pending: Vec<PendingCase>,
     conditions: Vec<PendingCondition>,
+    lacking: HashMap<ModelId, Vec<SpriteError>>,
+    item_lacks: Vec<SpriteError>,
+}
+
+pub struct BakedItems {
+    pub models: ItemModels,
+    pub problems: Vec<ItemProblem>,
 }
 
 pub fn bake_all(
     pack: &ResourceSet,
     sprites: &mut SpriteRegistry,
-) -> Result<ItemModels, ItemBakeError> {
+) -> Result<BakedItems, ItemBakeError> {
+    let grass_colormap = load_colormap(pack, "grass").map_err(ItemBakeError::Colormap)?;
     let missing = missing_model(pack, sprites).map_err(ItemBakeError::Missing)?;
     let mut baker = Baker {
         pack,
@@ -139,26 +148,29 @@ pub fn bake_all(
         missing: ModelId(0),
         pending: Vec::new(),
         conditions: Vec::new(),
+        lacking: HashMap::new(),
+        item_lacks: Vec::new(),
     };
     let mut by_id = hashbrown::HashMap::new();
+    let mut problems = Vec::new();
     for (id, bytes) in pack.entries("items", "json") {
-        let item = ClientItem::parse(bytes).map_err(|error| ItemBakeError::Asset {
+        match baker.item(&id, bytes) {
+            Ok((location, root)) => {
+                by_id.insert(location, root);
+            }
+            Err(cause) => problems.push(ItemProblem {
+                id: id.clone(),
+                cause,
+            }),
+        }
+        problems.extend(baker.item_lacks.drain(..).map(|error| ItemProblem {
             id: id.clone(),
-            error,
-        })?;
-        let root =
-            baker
-                .node(&item.model, Mat4::IDENTITY)
-                .map_err(|error| ItemBakeError::Item {
-                    id: id.clone(),
-                    error,
-                })?;
-        let location = ResourceLocationBuf::read(&id).map_err(ItemBakeError::InvalidId)?;
-        by_id.insert(location, root);
+            cause: ItemProblemCause::Texture(error),
+        }));
     }
-    Ok(ItemModels {
+    let models = ItemModels {
         by_id,
-        grass_colormap: Some(load_colormap(pack, "grass").map_err(ItemBakeError::Colormap)?),
+        grass_colormap: Some(grass_colormap),
         missing: BakedNode::Model {
             model: baker.missing,
             tints: Vec::new(),
@@ -166,10 +178,30 @@ pub fn bake_all(
         models: baker.models,
         pending: baker.pending,
         conditions: baker.conditions,
-    })
+    };
+    Ok(BakedItems { models, problems })
 }
 
 impl Baker<'_> {
+    fn item(
+        &mut self,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<(ResourceLocationBuf, BakedNode), ItemProblemCause> {
+        let location = ResourceLocationBuf::read(id).map_err(ItemProblemCause::InvalidId)?;
+        let item = ClientItem::parse(bytes).map_err(ItemProblemCause::File)?;
+        let (pending, conditions) = (self.pending.len(), self.conditions.len());
+        match self.node(&item.model, Mat4::IDENTITY) {
+            Ok(root) => Ok((location, root)),
+            Err(error) => {
+                self.pending.truncate(pending);
+                self.conditions.truncate(conditions);
+                self.item_lacks.clear();
+                Err(ItemProblemCause::Model(error))
+            }
+        }
+    }
+
     fn node(
         &mut self,
         unbaked: &UnbakedItemModel,
@@ -335,14 +367,23 @@ impl Baker<'_> {
     }
 
     fn model(&mut self, id: &str) -> Result<ModelId, ModelBakeError> {
-        if let Some(model) = self.ids.get(id) {
-            return Ok(*model);
+        let model = if let Some(model) = self.ids.get(id) {
+            *model
+        } else {
+            let pack = self.pack;
+            let resolved = self.resolver.resolve(id);
+            let mut lacking = Vec::new();
+            let baked = bake_model(pack, self.sprites, resolved, &mut lacking)?;
+            let model = self.push(baked)?;
+            self.ids.insert(id.to_string(), model);
+            self.lacking.insert(model, lacking);
+            model
+        };
+        for error in self.lacking.get(&model).into_iter().flatten() {
+            if !self.item_lacks.contains(error) {
+                self.item_lacks.push(error.clone());
+            }
         }
-        let pack = self.pack;
-        let resolved = self.resolver.resolve(id);
-        let model = bake_model(pack, self.sprites, resolved)?;
-        let model = self.push(model)?;
-        self.ids.insert(id.to_string(), model);
         Ok(model)
     }
 
@@ -426,6 +467,7 @@ fn bake_model(
     pack: &ResourceSet,
     sprites: &mut SpriteRegistry,
     model: &MergedModel,
+    lacking: &mut Vec<SpriteError>,
 ) -> Result<BakedItemModel, ModelBakeError> {
     let mut quads = Vec::new();
     if model.generated {
@@ -433,7 +475,7 @@ fn bake_model(
             let Some(texture) = model.textures.get(&format!("layer{layer}")) else {
                 break;
             };
-            let sprite = sprites.intern(pack, &texture.sprite)?;
+            let sprite = intern_or_missing(pack, sprites, &texture.sprite, lacking)?;
             let side = sprites
                 .side(sprite)
                 .ok_or_else(|| ModelBakeError::NoTextureArray(texture.sprite.clone()))?;
@@ -448,7 +490,8 @@ fn bake_model(
         }
     } else {
         for face in face_bake::bake_elements(&model.elements, VariantTransform::default())? {
-            let sprite = sprites.intern(pack, &model.sprite(&face.texture).sprite)?;
+            let texture = model.sprite(&face.texture);
+            let sprite = intern_or_missing(pack, sprites, &texture.sprite, lacking)?;
             quads.push(ItemQuad {
                 positions: face.positions,
                 uvs: face.uvs,
@@ -466,6 +509,18 @@ fn bake_model(
             .display(DisplayContext::Gui)
             .unwrap_or(DisplayTransform::IDENTITY),
         gui_light: model.gui_light,
+    })
+}
+
+fn intern_or_missing(
+    pack: &ResourceSet,
+    sprites: &mut SpriteRegistry,
+    texture: &str,
+    lacking: &mut Vec<SpriteError>,
+) -> Result<u16, SpriteError> {
+    sprites.intern(pack, texture).or_else(|error| {
+        lacking.push(error);
+        sprites.intern(pack, MISSING_SPRITE)
     })
 }
 
@@ -579,7 +634,8 @@ mod tests {
             let pack = ResourceSet::corpus().unwrap();
             let mut sprites = SpriteRegistry::default();
             sprites.load_atlases(pack).unwrap();
-            let models = bake_all(pack, &mut sprites).unwrap();
+            let BakedItems { models, problems } = bake_all(pack, &mut sprites).unwrap();
+            assert!(problems.is_empty(), "{problems:?}");
             assert_eq!(
                 models.by_id.len(),
                 ResourceSet::corpus()
@@ -609,6 +665,8 @@ mod tests {
                 missing: ModelId(0),
                 pending: Vec::new(),
                 conditions: Vec::new(),
+                lacking: HashMap::new(),
+                item_lacks: Vec::new(),
             };
             let stick = baker.model("minecraft:item/stick").unwrap();
             let offset = Mat4::from_translation(Vec3::Z);

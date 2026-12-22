@@ -74,9 +74,6 @@ pub enum ItemBakeError {
     Atlas(SpriteError),
     Colormap(SpriteError),
     Missing(ModelBakeError),
-    Asset { id: String, error: ClientItemError },
-    Item { id: String, error: ModelBakeError },
-    InvalidId(InvalidResourceLocation),
 }
 
 impl fmt::Display for ItemBakeError {
@@ -84,11 +81,43 @@ impl fmt::Display for ItemBakeError {
         match self {
             Self::Atlas(error) | Self::Colormap(error) => write!(formatter, "{error}"),
             Self::Missing(error) => write!(formatter, "the missing model: {error}"),
-            Self::Asset { id, error } => write!(formatter, "items/{id}: {error}"),
-            Self::Item { id, error } => write!(formatter, "items/{id}: {error}"),
-            Self::InvalidId(error) => write!(formatter, "{error}"),
         }
     }
 }
 
 impl Error for ItemBakeError {}
+
+#[derive(Debug)]
+pub struct ItemProblem {
+    pub id: String,
+    pub cause: ItemProblemCause,
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ItemProblemCause {
+    InvalidId(InvalidResourceLocation),
+    File(ClientItemError),
+    Model(ModelBakeError),
+    Texture(SpriteError),
+}
+
+impl fmt::Display for ItemProblem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let id = &self.id;
+        match &self.cause {
+            ItemProblemCause::InvalidId(error) => {
+                write!(formatter, "items/{id} is not loaded: {error}")
+            }
+            ItemProblemCause::File(error) => write!(formatter, "items/{id} is not loaded: {error}"),
+            ItemProblemCause::Model(error) => {
+                write!(formatter, "items/{id} is not loaded: {error}")
+            }
+            ItemProblemCause::Texture(error) => {
+                write!(formatter, "items/{id} draws the missing sprite: {error}")
+            }
+        }
+    }
+}
+
+impl Error for ItemProblem {}

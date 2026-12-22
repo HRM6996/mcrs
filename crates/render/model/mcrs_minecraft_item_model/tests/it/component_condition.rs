@@ -256,7 +256,9 @@ fn a_component_condition_follows_the_experiment_imd_cond_001_to_004_imd_test_001
     }
     let mut sprites = SpriteRegistry::default();
     sprites.load_atlases(&pack).unwrap();
-    let models = bake_all(&pack, &mut sprites).unwrap();
+    let baked = bake_all(&pack, &mut sprites).unwrap();
+    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
+    let models = baked.models;
     let links = models.link(&RegistryLookup, test_registries());
     let stacks: Vec<(&str, ItemStack)> = experiment
         .stacks

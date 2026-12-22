@@ -28,7 +28,9 @@ pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
     let pack = ResourceSet::corpus().unwrap();
     let mut sprites = SpriteRegistry::default();
     sprites.load_atlases(pack).unwrap();
-    bake_all(pack, &mut sprites).expect("the item models of the corpus bake")
+    let baked = bake_all(pack, &mut sprites).expect("the item models of the corpus bake");
+    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
+    baked.models
 });
 
 pub static MESHES: LazyLock<IconMeshes> = LazyLock::new(|| IconMeshes::build(&MODELS));

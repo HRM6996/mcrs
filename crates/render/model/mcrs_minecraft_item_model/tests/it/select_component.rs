@@ -93,7 +93,9 @@ static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
     }
     let mut sprites = SpriteRegistry::default();
     sprites.load_atlases(&pack).unwrap();
-    bake_all(&pack, &mut sprites).unwrap()
+    let baked = bake_all(&pack, &mut sprites).unwrap();
+    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
+    baked.models
 });
 
 fn select(models: &ItemModels, name: &str, stack: &ItemStack, linked: bool) -> Option<usize> {

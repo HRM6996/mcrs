@@ -138,7 +138,8 @@ mod tests {
             catalog.sprites.load_atlases(pack).unwrap();
             extend(pack, &mut catalog, definitions, &states);
             assert_eq!(catalog.failures, []);
-            bake_all(pack, &mut catalog.sprites).unwrap();
+            let problems = bake_all(pack, &mut catalog.sprites).unwrap().problems;
+            assert!(problems.is_empty(), "{problems:?}");
         }
     }
 }
