@@ -9,10 +9,11 @@ use crate::font_error::FontError;
 use crate::font_glyph::{Glyph, GlyphStyle, ImageSource, MISSING, Slant, Weight};
 use crate::font_notice::FontNotice;
 use crate::font_unihex::{CELL_BYTES, InflatedFile};
+use mcrs_minecraft_resource::{ResourceLocation, rl};
 use mcrs_minecraft_resource_pack::PackFiles;
 use mcrs_minecraft_text::FormatCode;
 
-const DEFAULT_FONT: &str = "minecraft:default";
+pub(crate) const DEFAULT_FONT: ResourceLocation<'static> = rl!("minecraft:default");
 
 #[derive(Clone, Debug)]
 pub struct LoadedFont {

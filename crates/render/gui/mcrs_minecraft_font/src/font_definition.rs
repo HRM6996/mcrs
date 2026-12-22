@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use bevy_math::{Rect, URect, UVec2};
 
 use mcrs_minecraft_codec::ObjectOnly;
-use mcrs_minecraft_resource::ResourceLocation;
+use mcrs_minecraft_resource::{ResourceLocation, ResourceLocationBuf};
 use mcrs_minecraft_resource_pack::{PackError, PackFiles, StackFile, pack_path};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
@@ -78,9 +78,8 @@ impl Definition {
             .try_for_each(|ObjectOnly(provider)| match provider {
                 Provider::Bitmap(spec) => spec.check(),
                 Provider::Unihex(spec) => spec.check(),
-                Provider::Reference(spec) => check_id(&spec.id),
                 Provider::Ttf(spec) => spec.check(),
-                Provider::Space(_) => Ok(()),
+                Provider::Reference(_) | Provider::Space(_) => Ok(()),
             })
     }
 }
@@ -101,7 +100,7 @@ const MAX_SHIFT: f32 = 512.0;
 struct TtfSpec {
     #[serde(default, rename = "filter")]
     _filter: Filter,
-    file: String,
+    file: ResourceLocationBuf,
     #[serde(default, rename = "size")]
     _size: f32,
     #[serde(default, rename = "oversample")]
@@ -114,12 +113,11 @@ struct TtfSpec {
 
 impl TtfSpec {
     fn check(&self) -> Result<(), DefinitionError> {
-        check_id(&self.file)?;
         if self.shift.iter().all(|shift| shift.abs() <= MAX_SHIFT) {
             Ok(())
         } else {
             Err(DefinitionError::ShiftOutOfRange {
-                file: self.file.clone(),
+                file: self.file.to_string(),
             })
         }
     }
@@ -165,7 +163,7 @@ impl<'de> Deserialize<'de> for CodePoint {
 struct ReferenceSpec {
     #[serde(default)]
     filter: Filter,
-    id: String,
+    id: ResourceLocationBuf,
 }
 
 #[derive(Deserialize)]
@@ -180,21 +178,20 @@ struct UnihexSizeOverride {
 struct UnihexSpec {
     #[serde(default)]
     filter: Filter,
-    hex_file: String,
+    hex_file: ResourceLocationBuf,
     #[serde(default)]
     size_overrides: Vec<ObjectOnly<UnihexSizeOverride>>,
 }
 
 impl UnihexSpec {
     fn check(&self) -> Result<(), DefinitionError> {
-        check_id(&self.hex_file)?;
         match self
             .size_overrides
             .iter()
             .find(|ObjectOnly(size)| size.from.0 >= size.to.0)
         {
             Some(ObjectOnly(size)) => Err(DefinitionError::UnorderedOverride {
-                hex_file: self.hex_file.clone(),
+                hex_file: self.hex_file.to_string(),
                 from: size.from.0,
                 to: size.to.0,
             }),
@@ -236,13 +233,12 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
         self.notices
     }
 
-    pub(crate) fn sources(&mut self, id: &str) -> Result<Vec<Source>, FontError> {
-        let location = parse_id(id)?;
-        let id = format!("{}:{}", location.namespace(), location.path());
+    pub(crate) fn sources(&mut self, font: ResourceLocation<'_>) -> Result<Vec<Source>, FontError> {
+        let id = font.to_string();
         if self.stack.contains(&id) {
             return Err(FontError::SelfReference { id });
         }
-        let path = pack_path(location, "font", "json");
+        let path = pack_path(font, "font", "json");
         let files = self.pack.stack(&path);
         if files.is_empty() {
             return Err(PackError::Missing { path }.into());
@@ -309,12 +305,12 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
         for ObjectOnly(provider) in providers {
             let (data_file, loaded) = match provider {
                 Provider::Reference(reference) => {
-                    match self.sources(&reference.id) {
+                    match self.sources(reference.id.as_location()) {
                         Ok(named) => sources.extend(named.into_iter().map(|source| Source {
                             filter: source.filter.overridden_by(reference.filter),
                             ..source
                         })),
-                        Err(error) if file.is_base() && self.is_hidden(&reference.id)? => {
+                        Err(error) if file.is_base() && self.is_hidden(&reference.id) => {
                             self.notices.push(FontNotice::HiddenReference {
                                 font: font.to_owned(),
                                 pack: pack.to_owned(),
@@ -338,12 +334,12 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
                     continue;
                 }
                 Provider::Ttf(spec) => {
-                    let data_file = data_path(&spec.file, "font/")?;
+                    let data_file = data_path(&spec.file, "font/");
                     let read = self.pack.read(&data_file).map(|_| None);
                     (data_file, read.map_err(FontError::from))
                 }
                 Provider::Bitmap(spec) => {
-                    let data_file = data_path(&spec.file, "textures/")?;
+                    let data_file = data_path(&spec.file, "textures/");
                     let source = self.bitmap(&spec, &data_file).map(|page| Source {
                         filter: spec.filter,
                         kind: Kind::Bitmap(page),
@@ -351,7 +347,7 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
                     (data_file, source.map(Some))
                 }
                 Provider::Unihex(spec) => {
-                    let data_file = data_path(&spec.hex_file, "")?;
+                    let data_file = data_path(&spec.hex_file, "");
                     let source = self.unihex(&spec, &data_file).map(|glyphs| Source {
                         filter: spec.filter,
                         kind: Kind::Unihex(glyphs),
@@ -381,9 +377,9 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
         Ok(sources)
     }
 
-    fn is_hidden(&self, font: &str) -> Result<bool, FontError> {
-        let path = pack_path(parse_id(font)?, "font", "json");
-        Ok(self.pack.stack(&path).is_empty() && self.pack.data_pack(&path).is_some())
+    fn is_hidden(&self, font: &ResourceLocationBuf) -> bool {
+        let path = pack_path(font.as_location(), "font", "json");
+        self.pack.stack(&path).is_empty() && self.pack.data_pack(&path).is_some()
     }
 
     fn bitmap(&self, spec: &BitmapSpec, texture: &str) -> Result<BitmapPage, FontError> {
@@ -405,23 +401,8 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
     }
 }
 
-fn data_path(id: &str, folder: &str) -> Result<String, FontError> {
-    let location = parse_id(id)?;
-    Ok(format!(
-        "{}/{folder}{}",
-        location.namespace(),
-        location.path()
-    ))
-}
-
-fn parse_id(id: &str) -> Result<ResourceLocation<'_>, FontError> {
-    ResourceLocation::read(id).map_err(FontError::InvalidId)
-}
-
-fn check_id(id: &str) -> Result<(), DefinitionError> {
-    ResourceLocation::read(id)
-        .map(|_| ())
-        .map_err(DefinitionError::InvalidId)
+fn data_path(file: &ResourceLocationBuf, folder: &str) -> String {
+    format!("{}/{folder}{}", file.namespace(), file.path())
 }
 
 const DEFAULT_HEIGHT: i32 = 8;
@@ -431,7 +412,7 @@ const BASELINE: i32 = 7;
 pub(crate) struct BitmapSpec {
     #[serde(default)]
     pub(crate) filter: Filter,
-    pub(crate) file: String,
+    pub(crate) file: ResourceLocationBuf,
     #[serde(default = "default_height")]
     height: i32,
     ascent: i32,
@@ -440,10 +421,9 @@ pub(crate) struct BitmapSpec {
 
 impl BitmapSpec {
     pub(crate) fn check(&self) -> Result<(), DefinitionError> {
-        check_id(&self.file)?;
         if self.ascent > self.height {
             return Err(DefinitionError::AscentAboveHeight {
-                texture: self.file.clone(),
+                texture: self.file.to_string(),
                 ascent: self.ascent,
                 height: self.height,
             });
@@ -451,7 +431,7 @@ impl BitmapSpec {
         let columns = self.chars.first().map_or(0, |row| row.chars().count());
         if columns == 0 || self.chars.iter().any(|row| row.chars().count() != columns) {
             return Err(DefinitionError::UnevenRows {
-                texture: self.file.clone(),
+                texture: self.file.to_string(),
             });
         }
         Ok(())
@@ -493,7 +473,7 @@ impl BitmapPage {
             .filter(|_| cell_width != 0 && cell_height != 0)
         else {
             return Err(FontError::Grid {
-                texture: spec.file.clone(),
+                texture: spec.file.to_string(),
             });
         };
         let scale = spec.height as f32 / cell_height as f32;
@@ -571,6 +551,7 @@ mod tests {
     use mcrs_minecraft_resource_pack::{PackContents, RgbaImage, StackedFiles};
 
     use super::*;
+    use crate::font::DEFAULT_FONT;
 
     const DEFAULT: &str = "minecraft/font/default.json";
     const METADATA: &str = "pack.mcmeta";
@@ -585,7 +566,7 @@ mod tests {
         let mut loading = Loading::new(pack, |_: &[u8]| {
             Ok::<_, core::convert::Infallible>(Vec::new())
         });
-        let sources = loading.sources("minecraft:default").unwrap();
+        let sources = loading.sources(DEFAULT_FONT).unwrap();
         (sources, loading.into_notices())
     }
 
@@ -875,7 +856,7 @@ mod tests {
             Ok::<_, core::convert::Infallible>(Vec::new())
         });
         assert_eq!(
-            loading.sources("minecraft:default").unwrap_err(),
+            loading.sources(DEFAULT_FONT).unwrap_err(),
             FontError::Definition {
                 font: "minecraft:default".to_owned(),
                 pack: VANILLA_PACK.to_owned(),

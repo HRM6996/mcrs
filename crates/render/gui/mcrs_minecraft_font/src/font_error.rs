@@ -1,7 +1,6 @@
 use core::error::Error;
 use core::fmt;
 
-use mcrs_minecraft_resource::InvalidResourceLocation;
 use mcrs_minecraft_resource_pack::PackError;
 
 use crate::unihex_error::UnihexError;
@@ -25,7 +24,6 @@ pub enum FontError {
         pack: String,
         error: Box<FontError>,
     },
-    InvalidId(InvalidResourceLocation),
 }
 
 impl fmt::Display for FontError {
@@ -41,13 +39,6 @@ impl fmt::Display for FontError {
                 formatter,
                 "the definition of the font {font} in the pack {pack}: {error}"
             ),
-            Self::InvalidId(error) => {
-                write!(
-                    formatter,
-                    "{:?} is not an id: {}",
-                    error.input, error.reason
-                )
-            }
         }
     }
 }
