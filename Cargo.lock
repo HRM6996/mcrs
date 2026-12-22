@@ -5213,6 +5213,7 @@ dependencies = [
  "mcrs_minecraft_registries",
  "mcrs_minecraft_registry_fixtures",
  "mcrs_minecraft_render",
+ "mcrs_minecraft_resource_pack",
  "mcrs_minecraft_resource_set",
  "mcrs_minecraft_skin_textures",
  "mcrs_minecraft_text",

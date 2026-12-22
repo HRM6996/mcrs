@@ -40,6 +40,7 @@ pub fn gui_atlas(requests: &StitchRequests) -> GuiAtlasParts {
         ResourceSet::corpus().unwrap().files(),
         corpus_font(),
         requests,
+        2048,
     )
 }
 

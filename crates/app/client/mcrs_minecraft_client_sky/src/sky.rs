@@ -36,6 +36,7 @@ use mcrs_minecraft_mob_effect::{
 };
 use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRenderPlugin};
+use mcrs_minecraft_render::texture_side;
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
@@ -56,8 +57,6 @@ fn celestial_paths() -> impl Iterator<Item = String> {
 const CLOUDS: &str = "minecraft/textures/environment/clouds.png";
 
 const MAX_CELESTIAL_SIDE: u32 = 1024;
-
-const LEAST_TEXTURE_SIDE: u32 = 2048;
 
 #[derive(Resource)]
 pub struct SkyTextures {
@@ -582,9 +581,7 @@ fn load_sky_textures(
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
 ) {
-    let limit = device.map_or(LEAST_TEXTURE_SIDE, |device| {
-        device.limits().max_texture_dimension_2d
-    });
+    let limit = texture_side(device.as_deref());
     let LoadedCelestials {
         image: celestials,
         errors,

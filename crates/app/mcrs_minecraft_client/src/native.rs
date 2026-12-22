@@ -10,6 +10,7 @@ use bevy::log::{BoxedLayer, LogPlugin};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::render_resource::WgpuFeatures;
+use bevy::render::renderer::RenderDevice;
 use bevy::render::settings::WgpuSettings;
 use bevy::transform::TransformSystems;
 use bevy::window::ExitCondition;
@@ -28,6 +29,7 @@ use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_in_world::PauseScreen;
 use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_render::texture_side;
 
 use mcrs_minecraft_assets::packs::PackRoots;
 use mcrs_minecraft_client::config::{Knobs, MAX_VIEW_DISTANCE, TerrainLimits};
@@ -572,9 +574,11 @@ fn load_gui_atlas(
     pack: Res<ActiveResourceSet>,
     font: Res<Font>,
     requests: Res<StitchRequests>,
+    device: Option<Res<RenderDevice>>,
     commands: Commands,
 ) {
-    mcrs_minecraft_gui_atlas::load_gui_atlas(pack.files(), &font, &requests, commands);
+    let limit = texture_side(device.as_deref());
+    mcrs_minecraft_gui_atlas::load_gui_atlas(pack.files(), &font, &requests, limit, commands);
 }
 
 fn log_registry_counts(registries: Res<CurrentRegistries>) {

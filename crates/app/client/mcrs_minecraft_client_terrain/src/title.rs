@@ -6,6 +6,7 @@ use bevy::render::render_resource::{
 };
 use bevy::render::renderer::RenderDevice;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use mcrs_minecraft_render::texture_side;
 use mcrs_minecraft_render_panorama::{CUBE_FACES, PanoramaImages, PanoramaPlugin};
 use mcrs_minecraft_resource_pack::{PackError, PackFiles, RgbaImage};
 use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
@@ -48,7 +49,7 @@ fn start_load(
     device: Option<Res<RenderDevice>>,
     mut commands: Commands,
 ) {
-    let limit = device.map_or(u32::MAX, |device| device.limits().max_texture_dimension_2d);
+    let limit = texture_side(device.as_deref());
     let pack = pack.clone();
     commands.insert_resource(PanoramaLoad(
         AsyncComputeTaskPool::get().spawn(async move { decode(pack.files(), limit) }),

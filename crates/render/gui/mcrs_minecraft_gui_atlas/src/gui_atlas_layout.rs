@@ -60,11 +60,10 @@ impl GuiAtlasLayout {
     ) -> Option<Rect> {
         match source {
             ImageSource::Bitmap { source, texels } => {
-                let (_, origin) = self.page_origins.iter().find(|(page, _)| *page == source)?;
-                Some(Rect::from_corners(
-                    texels.min + origin.as_vec2(),
-                    texels.max + origin.as_vec2(),
-                ))
+                let page = self.page_origins.iter().find(|(page, _)| *page == source);
+                Some(page.map_or(self.missing_glyph.as_rect(), |(_, origin)| {
+                    Rect::from_corners(texels.min + origin.as_vec2(), texels.max + origin.as_vec2())
+                }))
             }
             ImageSource::Missing => Some(self.missing_glyph.as_rect()),
             ImageSource::Unifont { columns, .. } => {

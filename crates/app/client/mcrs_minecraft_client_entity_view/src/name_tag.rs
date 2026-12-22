@@ -579,7 +579,7 @@ mod tests {
         use mcrs_minecraft_protocol::uuid::Uuid;
 
         let font = Font::default();
-        let (page, _, _) = GlyphPage::new(&font);
+        let (page, _) = GlyphPage::new(&font, 2048);
         let mut app = App::new();
         app.add_plugins(NameTagPlugin)
             .init_resource::<Assets<Image>>()
