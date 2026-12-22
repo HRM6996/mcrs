@@ -114,10 +114,6 @@ pub struct TagPieces {
     pub world: Vec<Piece>,
 }
 
-fn levels(light: EntityLight, floor: u8) -> [f32; 2] {
-    [light.block.max(floor), light.sky.max(floor)].map(|level| f32::from(level.min(15)) * 16.0)
-}
-
 #[must_use]
 pub fn pieces(
     draw: TagDraw,
@@ -142,7 +138,7 @@ pub fn pieces(
         ],
         face: Face::Solid,
         rgba: [0.0, 0.0, 0.0, opacity],
-        light: levels(light, 0),
+        light: crate::entity_light::light_levels(light, 0),
     };
     let line = |alpha: f32, floor: u8| {
         glyphs.iter().map(move |quad| {
@@ -151,7 +147,7 @@ pub fn pieces(
                 corners: quad.corners,
                 face: Face::Glyph(*quad),
                 rgba: [red, green, blue, alpha],
-                light: levels(light, floor),
+                light: crate::entity_light::light_levels(light, floor),
             }
         })
     };
