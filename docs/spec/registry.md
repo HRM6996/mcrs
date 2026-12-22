@@ -361,9 +361,9 @@ Provenance: `source_suggested`. Confidence: medium.
 - **Inputs:** an optional `filter` section in a pack's `pack.mcmeta`: `{"filter": {"block": [{"namespace": <regex>?, "path": <regex>?}, ...]}}`.
 - **Relevant state:** the pack stack. The filter of pack P affects only packs below P.
 - **Behavior:**
-  - A missing `namespace` or `path` matches anything.
+  - A missing `namespace` or `path` matches anything. A field with the value `null` is a missing field.
   - The patterns use the regular-expression syntax of the Java platform's standard library, with default flags. That syntax includes backreferences (`\1`), look-ahead and look-behind (`(?=…)`, `(?<=…)`), possessive quantifiers (`a*+`), atomic groups (`(?>…)`) and inline flags (`(?i)`). A conforming implementation accepts every pattern that syntax accepts and matches it the same way. A pattern it cannot evaluate faithfully must be treated as an invalid pattern (next rule), never matched approximately.
-  - When any pattern of the section does not compile, or the `filter` section is malformed, the pack's whole filter is ignored: an error naming the pack is logged, the pack still loads, and it hides nothing. The section is read only when the stack's files are assembled, not when packs are discovered, so a broken filter never removes the pack from the available list.
+  - When any pattern of the section does not compile, or the `filter` section is malformed, the pack's whole filter is ignored: an error naming the pack is logged, the pack still loads, and it hides nothing. The section is read only when the stack's files are assembled, not when packs are discovered, so a broken filter never removes the pack from the available list. A malformed section includes `null`, a section without `block`, `block` with the value `null`, and a `null` in the list `block`.
   - A regex matches when it matches any substring. It is not anchored.
   - The path tested is the file path inside the namespace, including directories and the extension, for example `worldgen/biome/plains.json` or `tags/block/logs.json`.
   - A file at `(ns, path)` in a pack below P is hidden when both of these hold:
@@ -382,7 +382,9 @@ Provenance: `source_suggested`. Confidence: medium.
 - **Experiment:** use a pack with filter `{"block":[{"path":"cat_variant/black"}]}`. The vanilla `cat_variant/all_black.json` is not hidden, because `cat_variant/black` does not occur in `cat_variant/all_black.json`. `cat_variant/black.json` is hidden. No vanilla tag names `minecraft:black` in `cat_variant` (there are no `cat_variant` tags at this version), so stage 1 loads. The advancement `minecraft:husbandry/complete_catalogue` names the cat variant `minecraft:black` in a criterion; that reference goes to an earlier stage, so the advancement fails to decode and startup fails, naming `minecraft:advancement` and `minecraft:husbandry/complete_catalogue` (REG-REF-002, REG-ERR-001). That is the first expected outcome. (`husbandry/whole_pack.json` also names `minecraft:black`, but as a wolf variant, which the filter does not touch.) Then add a second block entry `{"path":"advancement/husbandry/complete_catalogue"}` to the filter. The server starts; count the `minecraft:cat_variant` entries in a capture of the registry data packet: 10 instead of 11 (`names.json` lists 11). See OQ-07.
 - **Experiment (dialect):** the stack `[vanilla, file/a, file/b]`; `file/a` adds `t:damage_type/arrow2.json` and `t:damage_type/x.json`; `file/b` has the filter `{"block":[{"namespace":"^t$","path":"^damage_type/(?!arrow)"}]}`. Expected: `t:arrow2` remains and `t:x` is hidden. A regex engine without look-ahead cannot express this filter.
 
-Provenance: `source_suggested`. Confidence: medium (low for the cross-pattern
+Provenance: `source_suggested`, except the outcome of a malformed section and of a `null`
+(`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`, step 22, for both
+pack types). Confidence: high for that part, medium for the others (low for the cross-pattern
 case; see OQ-07).
 
 ### REG-PACK-005: `pack.mcmeta`
@@ -421,9 +423,9 @@ case; see OQ-07).
 | `pack` present but its format fields break a format rule | pack available, with only its `description` read and its compatibility unknown; a warning is logged |
 | `description` itself invalid | pack not available; warning naming the pack |
 
-  - **A format field with the value `null`:** `min_format`, `max_format`, `pack_format`, `supported_formats` and `formats` with the value `null` are absent fields. The format rules then apply as for an absent field. A `null` inside an array is a value of a wrong type. A required field (`description`, `directory`), or the section `pack` or `overlays`, with the value `null` is malformed. The pack is then not available.
+  - **A format field with the value `null`:** `min_format`, `max_format`, `pack_format`, `supported_formats` and `formats` with the value `null` are absent fields. The format rules then apply as for an absent field. A `null` inside an array is a value of a wrong type. A required field (`description`, `directory`), or the section `pack`, `overlays` or `features`, with the value `null` is malformed. The pack is then not available. The section `filter` with the value `null` is also malformed, but the pack stays available without a filter (REG-PACK-004).
   - **Compatibility:** formats compare by major, then minor. A pack whose `max_format` is below the current format is too old; one whose `min_format` is above it is too new; otherwise it is compatible. A dedicated server does not act on this: an incompatible pack is listed, appended and loaded like a compatible one (REG-PACK-002).
-  - **`features` section** (optional): `{"enabled": [<feature id>...]}`, the features the pack requests (REG-PACK-002). A feature id the game does not know makes the pack unavailable, with a warning naming the pack. A malformed section has the same outcome.
+  - **`features` section** (optional): `{"enabled": [<feature id>...]}`, the features the pack requests (REG-PACK-002). A feature id the game does not know makes the pack unavailable, with a warning naming the pack. A malformed section has the same outcome. This includes `null`, a section without `enabled`, and `enabled` with the value `null`. An empty list `enabled` is valid.
   - **`filter` section** (optional): REG-PACK-004.
   - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` has one or more characters of `[-_a-zA-Z0-9.]`. The empty name and the name `..` are not valid (REG-DEV-001). An entry can also have `formats`, with the type of `supported_formats`. Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
   - **Format rules of the `overlays` section:** format rules 1, 2, 3 and 6 of the `pack` section apply to each entry, with `formats` in place of `supported_formats`. An entry has no `pack_format`, and that field is ignored. These rules apply to the list:
@@ -458,7 +460,7 @@ case; see OQ-07).
 
 Provenance: `source_suggested`, except the shipped feature pack fields
 (`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`), and the format rules, the
-compatibility and the outcomes of the sections `pack` and `overlays`
+compatibility, the outcomes of the sections `pack` and `overlays`, and a malformed `features`
 (`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`), and the name `..`
 (`design`, REG-DEV-001). Kind: semantic, and deviation for the name `..`.
 Confidence: high for the confirmed parts, medium for the others. Experiment: the conformance

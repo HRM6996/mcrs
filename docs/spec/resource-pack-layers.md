@@ -770,7 +770,11 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 21. Give the overlay of step 7 the `directory` `..`. Put the text file also in the directory that
     holds the pack. Read the text for a directory pack and for a `.zip` pack (REG-DEV-001 of
     `registry.md`).
-22. Repeat steps 1 to 21 for a data pack. Use 81 for 64, `data_major` for `R` and `data/` for
+22. Give a compatible pack `"features": null`, and then `{}` and `{"enabled": null}`. The pack is not
+    available. Give it `"filter": null`, and then `{}`, `{"block": null}` and `{"block": [null]}`.
+    The pack is compatible, and it hides no file of a lower pack. Give it the filter
+    `{"block": [{"path": null}]}`. It hides each file of the lower pack.
+23. Repeat steps 1 to 22 for a data pack. Use 81 for 64, `data_major` for `R` and `data/` for
     `assets/`. Move the numbers from 60 to 66 by the same difference. Each result is the same, except
     for 70 in step 1. That data pack is too old.
 
