@@ -27,10 +27,10 @@ const SURVIVAL: Abilities = Abilities {
     may_fly: false,
     instant_build: false,
     may_build: true,
-    speeds: AbilitySpeeds {
-        flying: 0.05,
-        walking: 0.1,
-    },
+};
+const FAST: AbilitySpeeds = AbilitySpeeds {
+    flying: 0.1,
+    walking: 0.2,
 };
 const CREATIVE: Abilities = Abilities {
     invulnerable: true,
@@ -52,6 +52,7 @@ const SPECTATOR: Abilities = Abilities {
 struct Row {
     step: Step,
     abilities: Abilities,
+    speeds: AbilitySpeeds,
     flight0: bool,
 }
 
@@ -68,74 +69,76 @@ fn rows() -> [Row; 12] {
         Row {
             step: Step::Login(GameMode::Survival),
             abilities: SURVIVAL,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Login(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Survival),
             abilities: SURVIVAL,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Spectator),
             abilities: SPECTATOR,
+            speeds: AbilitySpeeds::default(),
             flight0: true,
         },
         Row {
             step: Step::Change(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: true,
         },
         Row {
             step: Step::Change(GameMode::Survival),
             abilities: SURVIVAL,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Adventure),
             abilities: ADVENTURE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Packet(flying_creative),
             abilities: Abilities {
                 may_build: false,
-                speeds: AbilitySpeeds {
-                    flying: 0.1,
-                    walking: 0.2,
-                },
                 ..CREATIVE
             },
+            speeds: FAST,
             flight0: true,
         },
         Row {
             step: Step::Change(GameMode::Creative),
-            abilities: Abilities {
-                speeds: AbilitySpeeds {
-                    flying: 0.1,
-                    walking: 0.2,
-                },
-                ..CREATIVE
-            },
+            abilities: CREATIVE,
+            speeds: FAST,
             flight0: true,
         },
         Row {
             step: Step::Respawn(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Respawn(GameMode::Spectator),
             abilities: SPECTATOR,
+            speeds: AbilitySpeeds::default(),
             flight0: true,
         },
     ]
@@ -164,6 +167,11 @@ fn login_and_mode_changes_set_abilities_and_flight_state() {
         assert_eq!(
             session.app.world().get::<Abilities>(session.player),
             Some(&row.abilities),
+            "step {index}"
+        );
+        assert_eq!(
+            session.app.world().get::<AbilitySpeeds>(session.player),
+            Some(&row.speeds),
             "step {index}"
         );
         assert_eq!(

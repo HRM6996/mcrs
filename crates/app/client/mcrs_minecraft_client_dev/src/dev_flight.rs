@@ -26,13 +26,14 @@ pub(crate) fn fly_scripted(
         (
             &mut PhysicsTransform,
             &mut Abilities,
+            &mut AbilitySpeeds,
             &LocalMotion,
             &PlayerLoad,
         ),
         With<LocalPlayer>,
     >,
 ) {
-    let (mut transform, mut abilities, motion, load) = player.into_inner();
+    let (mut transform, mut abilities, speeds, motion, load) = player.into_inner();
     if *load != PlayerLoad::Loaded {
         return;
     }
@@ -51,13 +52,12 @@ pub(crate) fn fly_scripted(
     }
     let flying = Abilities {
         may_fly: true,
-        speeds: AbilitySpeeds {
-            flying: scripted.flying_speed,
-            ..abilities.speeds
-        },
         ..*abilities
     };
     abilities.set_if_neq(flying);
+    speeds
+        .map_unchanged(|speeds| &mut speeds.flying)
+        .set_if_neq(scripted.flying_speed);
     if !motion.0.flight0 {
         input.set_if_neq(MovementInput {
             jump: !motion.0.jump0,

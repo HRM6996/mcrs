@@ -11,7 +11,7 @@ use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_client_world::hotbar_sync::HotbarSyncPlugin;
 use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelNotches};
 use mcrs_minecraft_engine_slots::Selected;
-use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_screen::{GuiScreenPlugin, ScreenEntry};
 use mcrs_schedule_fixtures::ambiguous_schedule;
 
@@ -97,6 +97,7 @@ impl WheelSession {
             .spawn((
                 LocalPlayer,
                 Abilities::new(GameMode::Survival),
+                AbilitySpeeds::default(),
                 Selected(START_SLOT),
             ))
             .id();
@@ -140,9 +141,9 @@ impl WheelSession {
     fn flying_speed(&self) -> f32 {
         self.app
             .world()
-            .get::<Abilities>(self.player)
+            .get::<AbilitySpeeds>(self.player)
             .unwrap()
-            .flying_speed
+            .flying
     }
 }
 

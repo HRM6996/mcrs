@@ -14,7 +14,7 @@ use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::hotbar_sync::SelectSlot;
 use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelNotches};
-use mcrs_minecraft_game_mode::Abilities;
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds};
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
@@ -189,19 +189,19 @@ fn read_wheel(
 
 fn apply_wheel(
     mut input: ResMut<WheelInput>,
-    mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<LocalPlayer>>,
+    mut player: Query<(&mut AbilitySpeeds, Option<&PlayerGameMode>), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let notches = input.claim();
-    let Ok((abilities, game_mode)) = player.single_mut() else {
+    let Ok((speeds, game_mode)) = player.single_mut() else {
         return;
     };
     if game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator) {
-        let speed = notches.fold(abilities.speeds.flying, |speed, notches| {
+        let speed = notches.fold(speeds.flying, |speed, notches| {
             fly_speed_after(speed, notches.vertical)
         });
-        abilities
-            .map_unchanged(|abilities| &mut abilities.speeds.flying)
+        speeds
+            .map_unchanged(|speeds| &mut speeds.flying)
             .set_if_neq(speed);
     } else {
         requests.write_batch(notches.map(|notches| SelectSlot::Scroll(notches.dominant())));

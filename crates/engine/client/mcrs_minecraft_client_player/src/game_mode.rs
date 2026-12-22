@@ -2,7 +2,7 @@ use crate::abilities;
 use bevy::prelude::*;
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundEntityEvent, ClientboundGameEvent,
 };
@@ -41,9 +41,11 @@ fn on_local_player_spawned(
     mut commands: Commands,
 ) {
     if let Ok(mode) = player.get(event.entity) {
-        commands
-            .entity(event.entity)
-            .insert((PermissionLevel::default(), Abilities::new(mode.0)));
+        commands.entity(event.entity).insert((
+            PermissionLevel::default(),
+            Abilities::new(mode.0),
+            AbilitySpeeds::default(),
+        ));
     }
 }
 

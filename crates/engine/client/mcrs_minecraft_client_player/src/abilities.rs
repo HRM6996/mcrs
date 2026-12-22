@@ -15,10 +15,6 @@ pub(crate) fn received(abilities: Abilities, packet: ClientboundPlayerAbilities)
         invulnerable: packet.invulnerable,
         may_fly: packet.may_fly,
         instant_build: packet.instant_build,
-        speeds: AbilitySpeeds {
-            flying: packet.flying_speed,
-            walking: packet.walking_speed,
-        },
         ..abilities
     }
 }
@@ -35,8 +31,7 @@ pub(crate) fn on_game_event(
         return;
     };
     if let Ok(mut abilities) = abilities.single_mut() {
-        let next = abilities.changed_to(mode);
-        abilities.set_if_neq(next);
+        abilities.set_if_neq(Abilities::new(mode));
     }
     if let Ok(motion) = motion.single_mut() {
         let flying = mode.flying_after_change(motion.0.flight0);
@@ -48,15 +43,19 @@ pub(crate) fn on_game_event(
 
 pub(crate) fn on_player_abilities(
     event: On<Received<ClientboundPlayerAbilities>>,
-    mut abilities: Query<&mut Abilities, With<LocalPlayer>>,
+    mut abilities: Query<(&mut Abilities, &mut AbilitySpeeds), With<LocalPlayer>>,
     mut motion: Query<&mut LocalMotion, With<LocalPlayer>>,
 ) {
     let Some(packet) = event.packet() else {
         return;
     };
-    if let Ok(mut abilities) = abilities.single_mut() {
+    if let Ok((mut abilities, mut speeds)) = abilities.single_mut() {
         let next = received(*abilities, packet);
         abilities.set_if_neq(next);
+        speeds.set_if_neq(AbilitySpeeds {
+            flying: packet.flying_speed,
+            walking: packet.walking_speed,
+        });
     }
     if let Ok(motion) = motion.single_mut() {
         motion
