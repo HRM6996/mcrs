@@ -7,5 +7,4 @@ mod light_codec;
 
 pub use column_packet::packet_entry;
 pub use column_streams::{ColumnRequests, ColumnStreamPlugin, ColumnStreams};
-pub use hot_ticket::HotTicket;
 pub use landed_columns::LandedColumns;

@@ -1,6 +1,7 @@
 mod column_loading;
 mod column_ticket;
 mod coverage;
+mod hot_ticket;
 mod light_gate;
 mod pending_spawn;
 mod simulation;
@@ -10,6 +11,7 @@ mod trace;
 pub use column_loading::{ColumnLoading, LOADING_RINGS};
 pub use column_ticket::{ColumnCoverage, ColumnTicket, ColumnTicketSet};
 pub use coverage::Coverage;
+pub use hot_ticket::HotTicket;
 pub use light_gate::ColumnAwaitsLight;
 pub use light_gate::ColumnLightGate;
 pub use light_gate::ColumnLightSettled;

@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use crate::column_loading::ColumnLoading;
 use crate::column_ticket::{ColumnCoverage, ColumnTicket, ColumnTicketSet};
+use crate::hot_ticket::{raise_hot_ticket, release_hot_ticket};
 use crate::pending_spawn::PendingSpawn;
 use crate::simulation::{
     SimulationDistance, raise_simulation_ticket, release_simulation_ticket,
@@ -37,6 +38,8 @@ impl Plugin for TicketPlugin {
         app.add_message::<ColumnCoverage>();
         app.init_resource::<Condemned>();
         app.init_resource::<SimulationDistance>();
+        app.add_observer(raise_hot_ticket);
+        app.add_observer(release_hot_ticket);
         app.add_observer(raise_simulation_ticket);
         app.add_observer(release_simulation_ticket);
         app.configure_sets(

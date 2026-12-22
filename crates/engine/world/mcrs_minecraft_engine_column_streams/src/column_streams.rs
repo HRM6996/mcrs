@@ -37,9 +37,7 @@ use tracing::warn;
 
 use crate::column_packet::{DirectBits, StoredLight, encode_stored_column};
 use crate::held_light::{HeldLight, RelitSections};
-use crate::hot_ticket::{
-    hot_tickets_stale, raise_hot_ticket, release_hot_ticket, track_hot_tickets,
-};
+use crate::hot_ticket::{hot_tickets_stale, track_hot_tickets};
 use crate::landed_columns::LandedColumns;
 use crate::light_codec::{build_delta_light_data, build_stored_light_data};
 use mcrs_minecraft_anvil::StoredColumn;
@@ -109,8 +107,6 @@ impl Plugin for ColumnStreamPlugin {
         app.add_message::<ColumnVersion>();
         app.add_message::<ColumnChange>();
         app.add_observer(close_player_view);
-        app.add_observer(raise_hot_ticket);
-        app.add_observer(release_hot_ticket);
     }
 }
 

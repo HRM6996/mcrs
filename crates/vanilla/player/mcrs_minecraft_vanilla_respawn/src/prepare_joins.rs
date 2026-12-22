@@ -8,9 +8,9 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Query, Res};
 use mcrs_minecraft_engine_channel::{JoinPose, JoinPrepared, PrepareJoin};
 use mcrs_minecraft_engine_column_lifecycle::{
-    ColumnAwaitsLight, ColumnLightSettled, ColumnLoading, ColumnTicket, LightGated,
+    ColumnAwaitsLight, ColumnLightSettled, ColumnLoading, ColumnTicket, HotTicket, LightGated,
 };
-use mcrs_minecraft_engine_column_streams::{HotTicket, LandedColumns};
+use mcrs_minecraft_engine_column_streams::LandedColumns;
 use mcrs_minecraft_engine_columns::ColumnStoreLink;
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_entity::{Rotation, Transform};
