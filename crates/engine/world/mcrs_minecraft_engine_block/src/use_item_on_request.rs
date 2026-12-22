@@ -35,7 +35,7 @@ pub enum UseRefusal {
 
 #[derive(Event, Debug)]
 pub struct UseItemOnCheck {
-    pub(crate) request: UseItemOnRequest,
+    request: UseItemOnRequest,
 }
 
 impl UseItemOnRequest {
@@ -46,6 +46,10 @@ impl UseItemOnRequest {
 }
 
 impl UseItemOnCheck {
+    pub(crate) fn new(request: UseItemOnRequest) -> Self {
+        Self { request }
+    }
+
     #[must_use]
     pub fn request(&self) -> &UseItemOnRequest {
         &self.request

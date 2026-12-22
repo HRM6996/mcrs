@@ -64,14 +64,14 @@ fn settle_use(world: &mut World, mut request: UseItemOnRequest) {
             .get::<MainHandClaimed>(request.entity)
             .is_some_and(|main_hand| main_hand.0);
     if request.state == UseItemOnState::Open {
-        let mut check = UseItemOnCheck { request };
+        let mut check = UseItemOnCheck::new(request);
         if covered {
             let _ = check.claim();
         } else {
             world.trigger_ref(&mut check);
             world.flush();
         }
-        request = check.request;
+        request = *check.request();
     }
     if request.hand == Hand::Main
         && let Some(mut main_hand) = world.get_mut::<MainHandClaimed>(request.entity)
