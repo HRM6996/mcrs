@@ -127,7 +127,7 @@ fn handle_move_pos(on: On<Received<ServerboundMovePlayerPos>>, mut players: Movi
             on.entity,
             PlayerMove {
                 position: Some(p.position.into()),
-                on_ground: Some(ClientOnGround(p.flags.on_ground())),
+                on_ground: ClientOnGround(p.flags.on_ground()),
                 ..PlayerMove::default()
             },
         );
@@ -141,7 +141,7 @@ fn handle_move_pos_rot(on: On<Received<ServerboundMovePlayerPosRot>>, mut player
             PlayerMove {
                 position: Some(p.position.into()),
                 look: Some(Rotation::new(p.look.yaw, p.look.pitch)),
-                on_ground: Some(ClientOnGround(p.flags.on_ground())),
+                on_ground: ClientOnGround(p.flags.on_ground()),
             },
         );
     }
@@ -153,7 +153,7 @@ fn handle_move_rot(on: On<Received<ServerboundMovePlayerRot>>, mut players: Movi
             on.entity,
             PlayerMove {
                 look: Some(Rotation::new(p.look.yaw, p.look.pitch)),
-                on_ground: Some(ClientOnGround(p.flags.on_ground())),
+                on_ground: ClientOnGround(p.flags.on_ground()),
                 ..PlayerMove::default()
             },
         );
@@ -168,7 +168,7 @@ fn handle_move_status_only(
         players.accept(
             on.entity,
             PlayerMove {
-                on_ground: Some(ClientOnGround(p.flags.on_ground())),
+                on_ground: ClientOnGround(p.flags.on_ground()),
                 ..PlayerMove::default()
             },
         );
@@ -177,7 +177,7 @@ fn handle_move_status_only(
 
 fn handle_move_vehicle(on: On<Received<ServerboundMoveVehicle>>, mut players: MovingPlayers) {
     if on.packet().is_some() {
-        players.accept(on.entity, PlayerMove::default());
+        players.answer_pending_teleport(on.entity, None);
     }
 }
 
@@ -204,7 +204,7 @@ fn handle_client_tick_end(
 struct PlayerMove {
     position: Option<DVec3>,
     look: Option<Rotation>,
-    on_ground: Option<ClientOnGround>,
+    on_ground: ClientOnGround,
 }
 
 type MovingPlayer = (
@@ -225,47 +225,52 @@ struct MovingPlayers<'w, 's> {
 }
 
 impl MovingPlayers<'_, '_> {
+    fn answer_pending_teleport(&mut self, player: Entity, look: Option<Rotation>) -> bool {
+        let Ok((owner, mut state, mut transform, ..)) = self.players.get_mut(player) else {
+            return false;
+        };
+        if state.pending().is_none() {
+            return false;
+        }
+        let time = *self.time;
+        if let Some(look) = look {
+            let in_sync = state.diverged_from(*transform).is_none();
+            transform.set_if_neq(transform.with_rotation(look));
+            if in_sync {
+                state.client_moved_to(*transform);
+            }
+        }
+        if let Some(destination) = state.resend_due(time) {
+            let destination = destination.with_rotation(transform.rotation);
+            let id = state.sent(destination, time);
+            self.packets
+                .write(resend(owner, id, destination, transform.rotation));
+        }
+        true
+    }
+
     fn accept(&mut self, player: Entity, movement: PlayerMove) {
-        let Ok((owner, mut state, mut transform, mut on_ground, last_move, file_state, flying)) =
+        if self.answer_pending_teleport(player, movement.look) {
+            return;
+        }
+        let Ok((_, mut state, mut transform, mut on_ground, last_move, file_state, flying)) =
             self.players.get_mut(player)
         else {
             return;
         };
-        let time = *self.time;
-        if state.pending().is_some() {
-            if let Some(look) = movement.look {
-                let in_sync = state.diverged_from(*transform).is_none();
-                transform.set_if_neq(transform.with_rotation(look));
-                if in_sync {
-                    state.client_moved_to(*transform);
-                }
-            }
-            if let Some(destination) = state.resend_due(time) {
-                let destination = destination.with_rotation(transform.rotation);
-                let id = state.sent(destination, time);
-                self.packets
-                    .write(resend(owner, id, destination, transform.rotation));
-            }
-            return;
-        }
-        let mut delta = DVec3::ZERO;
-        if let Some(position) = movement.position {
-            let next = reachable(position);
-            delta = next - transform.translation;
-            transform.set_if_neq(transform.with_translation(next));
-            if let Some(mut last_move) = last_move {
-                last_move.set_if_neq(LastMove {
-                    horizontal_sq: delta.x * delta.x + delta.z * delta.z,
-                    moved_this_tick: true,
-                });
-            }
+        let next = movement.position.map_or(transform.translation, reachable);
+        let delta = next - transform.translation;
+        transform.set_if_neq(transform.with_translation(next));
+        if let Some(mut last_move) = last_move {
+            last_move.set_if_neq(LastMove {
+                horizontal_sq: delta.x * delta.x + delta.z * delta.z,
+                moved_this_tick: true,
+            });
         }
         if let Some(look) = movement.look {
             transform.set_if_neq(transform.with_rotation(look));
         }
-        if let Some(reported) = movement.on_ground {
-            on_ground.set_if_neq(reported);
-        }
+        on_ground.set_if_neq(movement.on_ground);
         if let Some(file_state) = file_state {
             let stops_fall = on_ground.0 || delta.y > 0.0 || flying.is_some_and(|flying| flying.0);
             let mut fall_distance = file_state.map_unchanged(|state| &mut state.fall_distance);
@@ -497,7 +502,7 @@ mod tests {
                 PlayerMove {
                     position: Some(DVec3::new(9.0, 64.0, 0.0)),
                     look: Some(look),
-                    on_ground: None,
+                    ..PlayerMove::default()
                 },
             );
             world.run_system_once(teleport).unwrap();
