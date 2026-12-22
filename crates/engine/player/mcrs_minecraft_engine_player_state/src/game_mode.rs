@@ -19,6 +19,9 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 )]
 pub struct ListedGameMode(pub GameMode);
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct SentAbilitySpeeds(pub AbilitySpeeds);
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GameModeSendSet;
 
@@ -32,7 +35,7 @@ impl Plugin for GameModePlugin {
             Update,
             GameModeSendSet.after(AnnounceOpLevel).after(AnswerOpLevel),
         );
-        app.add_systems(Update, send_game_mode.in_set(GameModeSendSet));
+        app.add_systems(Update, send_abilities.in_set(GameModeSendSet));
     }
 }
 
@@ -74,34 +77,38 @@ fn handle_player_abilities(
     }
 }
 
-fn send_game_mode(
+fn send_abilities(
     mut players: Populated<
         (
             &PlayerGameMode,
             &mut ListedGameMode,
             &AbilitySpeeds,
+            &mut SentAbilitySpeeds,
             &mut PlayerFlying,
             &Owner,
         ),
-        Changed<PlayerGameMode>,
+        Or<(Changed<PlayerGameMode>, Changed<AbilitySpeeds>)>,
     >,
     mut writer: MessageWriter<OutboundPlayerPacket>,
 ) {
-    for (mode, listed, &speeds, mut flying, &Owner(session)) in &mut players {
-        if !listed
+    for (mode, listed, &speeds, mut sent_speeds, mut flying, &Owner(session)) in &mut players {
+        let mode_changed = listed
             .map_unchanged(|listed| &mut listed.0)
-            .set_if_neq(mode.0)
-        {
+            .set_if_neq(mode.0);
+        let speeds_changed = sent_speeds.set_if_neq(SentAbilitySpeeds(speeds));
+        if !mode_changed && !speeds_changed {
             continue;
         }
         let packet = ClientboundPlayerAbilities::new(mode.0, speeds, flying.0);
         flying.set_if_neq(PlayerFlying(packet.flying));
-        writer.write(to(
-            session,
-            PacketPayload::GameEvent(ClientboundGameEvent {
-                game_event: GameEventKind::ChangeGameMode(mode.0),
-            }),
-        ));
+        if mode_changed {
+            writer.write(to(
+                session,
+                PacketPayload::GameEvent(ClientboundGameEvent {
+                    game_event: GameEventKind::ChangeGameMode(mode.0),
+                }),
+            ));
+        }
         writer.write(to(session, PacketPayload::PlayerAbilities(packet)));
     }
 }

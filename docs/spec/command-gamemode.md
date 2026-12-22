@@ -189,7 +189,10 @@ falls.
   other bits. The client sends this packet when it starts or stops a flight.
 - **On join** (kind: wire): the player receives clientbound `player_abilities` after `login`
   and `change_difficulty`, and before `set_held_slot`. A join without this packet is a
-  deviation. The player also receives it after each change of dimension.
+  deviation. The player also receives it after each change of dimension and after each respawn
+  (`player-death.md`, PLD-NET-001).
+- **On a change of a speed** (`design`): when the server changes the flying speed or the walking
+  speed of a player, the player receives `player_abilities` with the new speeds.
 
 Provenance: `source_suggested`. Kind: wire. Confidence: medium. Experiment: join in survival
 mode with the default speeds. Capture the first `player_abilities`. Its bytes are
@@ -208,3 +211,13 @@ mode with the default speeds. Capture the first `player_abilities`. Its bytes ar
 - **Visible to the client:** no.
 - **Test:** a differential test does not compare the order of these packets. It does not
   require the first `player_abilities`.
+
+### CMD-GM-010: Colliders of the ground rule
+
+- **Rule:** CMD-GM-003, the ground rule.
+- **Reference:** each collider near the target stops the flight. An entity that collides, for
+  example a boat, is such a collider.
+- **mcrs:** only the collision shapes of blocks stop the flight.
+- **Visible to the client:** yes. A target less than 1 block above a boat continues its flight
+  when no block is near.
+- **Test:** a differential test of the ground rule uses blocks only.

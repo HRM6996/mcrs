@@ -880,6 +880,7 @@ the packets that other players receive.
 |------|--------|---------|
 | 0 | `game_event` | event 0, value 0.0. Only when the respawn point is not valid (PLD-RSP-002 step 5) |
 | 1 | `respawn` | PLD-NET-002 |
+| 1a | `player_abilities` | the abilities of the respawned player (PLD-RST-002). The recording of PHY-ORD-015 of `entity-physics.md` shows it before step 2 |
 | 2 | `player_position` | a new teleport id, the respawn position, the rotation and an empty relative set. The player must confirm it (`teleport-confirmation.md`) |
 | 3 | `set_default_spawn_position` | the world spawn of the respawn dimension: the dimension (Identifier), the block position, the yaw (f32) and the pitch (f32) |
 | 4 | `change_difficulty` | as DIM-CHG-003 step 2 |

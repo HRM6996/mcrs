@@ -11,7 +11,8 @@ use mcrs_minecraft_engine_dimension::Dimension;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_mob::PhysicsTables;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
-use mcrs_minecraft_engine_player_state::{GameModeSendSet, ListedGameMode, ShiftKey, player_scale};
+use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
+use mcrs_minecraft_engine_player_state::{ListedGameMode, ShiftKey, player_scale};
 use mcrs_minecraft_engine_section::WorldView;
 use mcrs_minecraft_engine_shared::PlayerFlying;
 use mcrs_minecraft_entity_key::EntityUuid;
@@ -28,7 +29,7 @@ impl Plugin for LandedFlightPlugin {
             Update,
             stop_flight_near_ground
                 .run_if(resource_exists::<PhysicsTables>)
-                .before(GameModeSendSet),
+                .before(InboundPlayerSpawnSet),
         );
     }
 }

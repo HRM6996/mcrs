@@ -3,6 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{Component, Res, ResMut, Resource, With};
 use bevy_ecs::world::World;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_engine_damage::{
     Dying, DyingCause, Health, HurtTimers, InitialHealth, player_max_health, spawn_health,
@@ -10,9 +11,10 @@ use mcrs_minecraft_engine_damage::{
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_mob_attributes::{
-    Attributes, CarriedPlayerAttributes, SavedPlayerAttributes,
+    AttributeEdit, Attributes, CarriedPlayerAttributes, SavedPlayerAttributes,
 };
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
+use mcrs_minecraft_entity_attribute::InstanceEdit;
 use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
@@ -33,7 +35,7 @@ use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_columns::SaveRequest;
 use mcrs_minecraft_engine_player_state::{
     ClientInfo, ClientOnGround, Ints, ListedGameMode, PlayerFileState, PlayerSprinting,
-    SavedTransform, ShiftKey, TeleportSync, player_state_keys,
+    SavedTransform, SentAbilitySpeeds, ShiftKey, TeleportSync, player_state_keys,
 };
 use mcrs_minecraft_engine_shared::{
     BackgroundWriter, CaptureCause, GameProfile, OutboundPlayerReleased, PersistScope,
@@ -386,10 +388,15 @@ fn capture_abilities(
 
 fn apply_abilities(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
     let saved: SavedAbilities = decode(ABILITIES_KEY, tag)?;
+    let speeds = saved.speeds();
     world
         .get_entity_mut(player)
         .map_err(|_| PersistedError::NoEntity(player))?
-        .insert((PlayerFlying(saved.flying), saved.speeds()));
+        .insert((
+            PlayerFlying(saved.flying),
+            speeds,
+            SentAbilitySpeeds(speeds),
+        ));
     Ok(())
 }
 
@@ -758,6 +765,26 @@ pub fn apply_join_snapshot(world: &mut World, player: Entity, snapshot: &Persist
     if let Err(err) = result {
         error!(?player, "player data not loaded, never saving it: {err}");
         world.entity_mut(player).insert(UnreadablePlayerDat);
+        return;
+    }
+    set_movement_speed_base(world, player);
+}
+
+fn set_movement_speed_base(world: &mut World, player: Entity) {
+    let Some(speeds) = world.get::<AbilitySpeeds>(player) else {
+        return;
+    };
+    let walking = f64::from(speeds.walking);
+    let differs = world
+        .get::<Attributes>(player)
+        .and_then(|attributes| attributes.instances().base(Attribute::MovementSpeed))
+        .is_some_and(|base| base != walking);
+    if differs {
+        world.write_message(AttributeEdit::instance(
+            player,
+            Attribute::MovementSpeed,
+            InstanceEdit::SetBase(walking),
+        ));
     }
 }
 

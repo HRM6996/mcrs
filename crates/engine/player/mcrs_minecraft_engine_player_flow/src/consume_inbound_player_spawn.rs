@@ -20,7 +20,7 @@ use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeId, GameRules, InD
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_player_state::Arrival;
 use mcrs_minecraft_engine_player_state::{
-    LevelState, ListedGameMode, PlayerFileState, TeleportSync, player_network_id,
+    LevelState, ListedGameMode, PlayerFileState, SentAbilitySpeeds, TeleportSync, player_network_id,
 };
 use mcrs_minecraft_engine_session::{Owner, PlayerViewDistance, SentChunkView};
 use mcrs_minecraft_engine_shared::{
@@ -48,6 +48,7 @@ struct PlayerBundle {
     view_distance: PlayerViewDistance,
     game_mode: PlayerGameMode,
     ability_speeds: AbilitySpeeds,
+    sent_ability_speeds: SentAbilitySpeeds,
     flying: PlayerFlying,
     op_level: PlayerOpLevel,
     listed_game_mode: ListedGameMode,
@@ -166,11 +167,21 @@ pub(crate) fn consume_inbound_player_spawn(
         let position = arrival.position_packet(login_teleport_id);
         let level_info = level.level_info();
         let spawns_in_air = spawn_override.is_some();
+        let default_mode = default_game_mode.0;
         commands.queue(move |world: &mut World| {
             persistence::apply_join_snapshot(world, new_entity, &joined);
-            let Some(abilities) = join_abilities(world, new_entity, spawns_in_air) else {
-                return;
-            };
+            let abilities =
+                join_abilities(world, new_entity, spawns_in_air).unwrap_or_else(|| {
+                    tracing::error!(
+                        ?session,
+                        "the joined player has no abilities; the client gets those of the default game mode"
+                    );
+                    ClientboundPlayerAbilities::new(
+                        default_mode,
+                        AbilitySpeeds::default(),
+                        default_mode.always_flies(),
+                    )
+                });
             enter_level_packets(
                 session,
                 op_level,

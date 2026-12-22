@@ -12,7 +12,7 @@ use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_shared::{
     InboundPlayerDespawn, PersistedRegistry, PersistedSnapshot, PlayerFlying,
 };
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_player_file_fixtures::temp_world_dir;
 use mcrs_minecraft_protocol::Bounded;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -149,12 +149,16 @@ fn cmd_gm_003_a_change_to_creative_near_the_ground_stops_the_flight() {
                     .ticks(anchor, 1)
                     .into_iter()
                     .filter_map(|packet| match packet {
-                        PacketPayload::PlayerAbilities(abilities) => Some(abilities.flying),
+                        PacketPayload::PlayerAbilities(abilities) => Some(abilities),
                         _ => None,
                     }),
             );
         }
-        assert_eq!(told, [true, flies], "{height} blocks above the ground");
+        let expected =
+            [(GameMode::Spectator, true), (GameMode::Creative, flies)].map(|(mode, flying)| {
+                ClientboundPlayerAbilities::new(mode, AbilitySpeeds::default(), flying)
+            });
+        assert_eq!(told, expected, "{height} blocks above the ground");
         assert_eq!(
             flying(&mut server, anchor),
             PlayerFlying(flies),

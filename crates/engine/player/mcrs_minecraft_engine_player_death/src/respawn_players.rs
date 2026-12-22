@@ -5,7 +5,7 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::{Has, With};
 use bevy_ecs::system::{Commands, Query, Res};
 use mcrs_minecraft_damage::max_health;
-use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
+use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_damage::{Health, HealthRequest, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_dimension::RunningDimensions;
@@ -13,13 +13,14 @@ use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause,
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player::HiddenPlayer;
 use mcrs_minecraft_engine_player_state::{
-    Arrival, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, ShiftKey, UnloadedClient,
-    respawn_packet,
+    Arrival, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, SentAbilitySpeeds,
+    ShiftKey, UnloadedClient, respawn_packet,
 };
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_shared::{PlayerEnteredWorld, PlayerFlying};
 use mcrs_minecraft_game_mode::{AbilitySpeeds, PlayerGameMode};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
 
 use crate::send_health::SentHealth;
 
@@ -32,6 +33,7 @@ type RespawnedPlayer<'a> = (
     &'a mut PlayerFileState,
     &'a PlayerGameMode,
     &'a mut AbilitySpeeds,
+    &'a mut SentAbilitySpeeds,
     &'a mut PlayerFlying,
     &'a Owner,
     &'a Attributes,
@@ -67,6 +69,7 @@ pub(crate) fn respawn_players(
             mut file_state,
             game_mode,
             mut speeds,
+            mut sent_speeds,
             mut flying,
             &Owner(session),
             attributes,
@@ -123,7 +126,7 @@ pub(crate) fn respawn_players(
             });
             continue;
         }
-        packets.write(mcrs_minecraft_engine_bus::to(
+        packets.write(to(
             session,
             respawn_packet(
                 dimension.dimension_type,
@@ -131,6 +134,15 @@ pub(crate) fn respawn_players(
                 game_mode.0,
                 KeptPlayerData::new(),
             ),
+        ));
+        sent_speeds.set_if_neq(SentAbilitySpeeds(*speeds));
+        packets.write(to(
+            session,
+            PacketPayload::PlayerAbilities(ClientboundPlayerAbilities::new(
+                game_mode.0,
+                *speeds,
+                flying.0,
+            )),
         ));
         placements.write(PlayerRequest::place(
             player,

@@ -65,9 +65,10 @@ pub(crate) fn fly_scripted(
         });
         return;
     }
+    let press_keeps_flight = motion.0.jump0 || motion.0.jump_timer == 0;
     input.set_if_neq(MovementInput {
         forward: !climbing,
-        jump: climbing || blocked,
+        jump: (climbing || blocked) && press_keeps_flight,
         sprint: !climbing,
         ..MovementInput::EMPTY
     });

@@ -10,6 +10,7 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::Msaa;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_options::{ClientOptions, VIEW_DISTANCE_DEFAULT};
@@ -32,8 +33,6 @@ use mcrs_minecraft_render_terrain::RenderDistance;
 const DEFAULT_WALKING_SPEED: f32 = 0.1;
 const BASE_MOVEMENT_SPEED: f32 = 0.1;
 const SPRINT_SPEED_MODIFIER: f32 = 0.3;
-const MIN_MOVEMENT_SPEED: f64 = 0.0;
-const MAX_MOVEMENT_SPEED: f64 = 1024.0;
 const FLYING_MODIFIER: f32 = 1.1;
 const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 1.5;
@@ -164,16 +163,21 @@ impl CameraFilters {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Motion {
     flying: bool,
-    sprinting: bool,
+    movement_speed: f32,
 }
 
 #[must_use]
-fn movement_speed(sprinting: bool) -> f32 {
-    let mut speed = f64::from(BASE_MOVEMENT_SPEED);
-    if sprinting {
-        speed *= 1.0 + f64::from(SPRINT_SPEED_MODIFIER);
-    }
-    speed.clamp(MIN_MOVEMENT_SPEED, MAX_MOVEMENT_SPEED) as f32
+fn movement_speed(attributes: Option<&Attributes>, sprint: Sprint) -> f32 {
+    let received =
+        attributes.and_then(|attributes| attributes.instances().value(Attribute::MovementSpeed));
+    received.unwrap_or_else(|| {
+        let base = f64::from(BASE_MOVEMENT_SPEED);
+        if sprint.active {
+            base * (1.0 + f64::from(SPRINT_SPEED_MODIFIER))
+        } else {
+            base
+        }
+    }) as f32
 }
 
 #[must_use]
@@ -183,7 +187,7 @@ fn target_zoom(motion: Motion, walking_speed: f32, effect_scale: f32) -> f32 {
         modifier *= FLYING_MODIFIER;
     }
     if walking_speed != 0.0 {
-        modifier *= (movement_speed(motion.sprinting) / walking_speed + 1.0) / 2.0;
+        modifier *= (motion.movement_speed / walking_speed + 1.0) / 2.0;
     }
     1.0 + (modifier - 1.0) * effect_scale
 }
@@ -327,14 +331,22 @@ fn apply_perspective_presses(
 
 fn tick_camera(
     options: Res<FovOptions>,
-    player: Single<(Option<&LocalMotion>, Option<&Abilities>, &Sprint), With<LocalPlayer>>,
+    player: Single<
+        (
+            Option<&LocalMotion>,
+            Option<&Abilities>,
+            Option<&Attributes>,
+            &Sprint,
+        ),
+        With<LocalPlayer>,
+    >,
     mut filters: Single<&mut CameraFilters, With<PlayerCamera>>,
 ) {
-    let (motion, abilities, sprint) = *player;
+    let (motion, abilities, attributes, &sprint) = *player;
     let eye = eye_height(motion);
     let flight = Motion {
         flying: flies(motion),
-        sprinting: sprint.active,
+        movement_speed: movement_speed(attributes, sprint),
     };
     let zoom = target_zoom(flight, walking_speed(abilities), options.effect_scale);
     filters.get_or_settle(eye, zoom).tick(eye, zoom);
@@ -368,12 +380,12 @@ fn place_camera(
     >,
     origin: Option<ResMut<CameraOrigin>>,
 ) {
-    let (current, previous, motion, abilities, sprint, instances, mut body_transform) =
+    let (current, previous, motion, abilities, &sprint, attributes, mut body_transform) =
         player.into_inner();
     let (mut filters, mut camera, mut projection, &previous_medium) = camera.into_inner();
     let flight = Motion {
         flying: flies(motion),
-        sprinting: sprint.active,
+        movement_speed: movement_speed(attributes, sprint),
     };
     let filters = *filters.get_or_settle(
         eye_height(motion),
@@ -406,7 +418,7 @@ fn place_camera(
             _ => 1.0,
         };
         let offset = camera_distance::corner_offset(fov_degrees, options.fov, aspect_ratio);
-        let distance = third_person.distance(instances.map(Attributes::instances), view, offset);
+        let distance = third_person.distance(attributes.map(Attributes::instances), view, offset);
         eye - direction * f64::from(distance)
     };
     let placed = Transform {
@@ -466,11 +478,11 @@ mod tests {
         let options = FovOptions::default();
         let flying = Motion {
             flying: true,
-            sprinting: false,
+            movement_speed: movement_speed(None, Sprint { active: false }),
         };
         let sprinting = Motion {
             flying: true,
-            sprinting: true,
+            movement_speed: movement_speed(None, Sprint { active: true }),
         };
         let walking_speed = DEFAULT_WALKING_SPEED;
         let start = target_zoom(flying, walking_speed, options.effect_scale);
