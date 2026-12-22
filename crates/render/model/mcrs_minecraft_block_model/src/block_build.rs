@@ -115,10 +115,9 @@ pub(crate) fn build_one(
     let pick = parts.pick(properties, &values);
     let varies = parts.parts.iter().any(|part| part.len() > 1) && pick.choices().is_some();
     let first: Vec<&Variant> = parts.parts.iter().filter_map(|part| part.first()).collect();
-    let model_ambient_occlusion = match first.first() {
-        Some(variant) => models.ambient_occlusion(&variant.model),
-        None => false,
-    };
+    let model_ambient_occlusion = first
+        .first()
+        .is_some_and(|variant| models.ambient_occlusion(&variant.model));
 
     let fixed: Vec<&Variant> = match (varies, parts.source) {
         (true, PartSource::Multipart) => parts

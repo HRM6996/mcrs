@@ -1,4 +1,4 @@
-use mcrs_minecraft_item_model::item_model_bake::{BakedItems, BakedNode, bake_all};
+use mcrs_minecraft_item_model::item_model_bake::{BakedItems, BakedNode, ItemModels, bake_all};
 use mcrs_minecraft_item_model::item_model_error::ItemProblemCause;
 use mcrs_minecraft_model_file::content_error::{ContentError, ContentErrorKind};
 use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, SpriteRegistry};
@@ -20,6 +20,29 @@ enum Reported {
 
 const STICK: &str = "minecraft:item/stick";
 const APPLE: &str = "minecraft:item/apple";
+
+fn drawn_by(models: &ItemModels, id_of: &mut impl FnMut(&str) -> u16, id: &str) -> Drawn {
+    match models.by_id.iter().find(|(key, _)| key.as_str() == id) {
+        None => Drawn::NotLoaded,
+        Some((_, BakedNode::Model { model, .. })) => {
+            let mut used: Vec<u16> = models
+                .model(*model)
+                .unwrap()
+                .quads
+                .iter()
+                .map(|quad| quad.sprite)
+                .collect();
+            used.dedup();
+            let known = [MISSING_SPRITE, STICK, APPLE];
+            Drawn::Textures(
+                used.iter()
+                    .filter_map(|sprite| known.into_iter().find(|name| id_of(name) == *sprite))
+                    .collect(),
+            )
+        }
+        Some((_, other)) => panic!("{id} is {other:?}"),
+    }
+}
 
 #[test]
 fn each_item_bakes_on_its_own() {
@@ -91,27 +114,7 @@ fn each_item_bakes_on_its_own() {
         ),
     ];
     for (id, drawn, reported) in cases {
-        let found = match models.by_id.iter().find(|(key, _)| key.as_str() == id) {
-            None => Drawn::NotLoaded,
-            Some((_, BakedNode::Model { model, .. })) => {
-                let mut used: Vec<u16> = models
-                    .model(*model)
-                    .unwrap()
-                    .quads
-                    .iter()
-                    .map(|quad| quad.sprite)
-                    .collect();
-                used.dedup();
-                let known = [MISSING_SPRITE, STICK, APPLE];
-                Drawn::Textures(
-                    used.iter()
-                        .filter_map(|sprite| known.into_iter().find(|name| id_of(name) == *sprite))
-                        .collect(),
-                )
-            }
-            Some((_, other)) => panic!("{id} is {other:?}"),
-        };
-        assert_eq!(found, drawn, "{id}");
+        assert_eq!(drawn_by(&models, &mut id_of, id), drawn, "{id}");
         let causes: Vec<Reported> = problems
             .iter()
             .filter(|problem| problem.id == id)

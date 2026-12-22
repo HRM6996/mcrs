@@ -246,9 +246,10 @@ impl BlockCatalog {
             uploads.push(sprites);
         }
         for failure in baked.catalog.failures.iter().skip(self.failures) {
-            match failure {
-                CatalogFailure::Texture(_) => warn!("{failure}"),
-                _ => warn!("no model for {failure}"),
+            if let CatalogFailure::Texture(_) = failure {
+                warn!("{failure}");
+            } else {
+                warn!("no model for {failure}");
             }
         }
         self.failures = baked.catalog.failures.len();
