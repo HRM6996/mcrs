@@ -10,10 +10,15 @@ pub enum AtlasNotice {
         pack: String,
         reason: String,
     },
-    IgnoredSource {
+    BrokenPalette {
         atlas: String,
         pack: String,
         error: SpriteError,
+    },
+    AbsentTexture {
+        atlas: String,
+        pack: String,
+        path: String,
     },
 }
 
@@ -28,9 +33,13 @@ impl fmt::Display for AtlasNotice {
                 f,
                 "the atlas {atlas} of the pack {pack} is ignored: {reason}"
             ),
-            AtlasNotice::IgnoredSource { atlas, pack, error } => write!(
+            AtlasNotice::BrokenPalette { atlas, pack, error } => write!(
                 f,
-                "a source of the atlas {atlas} of the pack {pack} is ignored: {error}"
+                "a palette of the atlas {atlas} of the pack {pack} gives the missing texture: {error}"
+            ),
+            AtlasNotice::AbsentTexture { atlas, pack, path } => write!(
+                f,
+                "a source of the atlas {atlas} of the pack {pack} names {path}, which no pack holds"
             ),
         }
     }

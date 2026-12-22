@@ -1,6 +1,6 @@
 use crate::anim;
 use crate::atlas_notice::AtlasNotice;
-use crate::atlas_sources::{Atlases, Listing, Origin};
+use crate::atlas_sources::{Atlases, Listing, Origin, Rectangle};
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::SpriteAtlas;
 use crate::sprite_error::SpriteError;
@@ -85,6 +85,13 @@ struct Source {
 
 impl Source {
     fn read(pack: &ResourceSet, texture: &str, atlas: SpriteAtlas) -> Result<Self, SpriteError> {
+        Ok(Self {
+            animation: anim::read(pack, texture)?,
+            ..Self::image(pack, texture, atlas)?
+        })
+    }
+
+    fn image(pack: &ResourceSet, texture: &str, atlas: SpriteAtlas) -> Result<Self, SpriteError> {
         let image =
             RgbaImage::decode_png(pack.read(texture)?).map_err(|error| SpriteError::Decode {
                 path: texture.to_owned(),
@@ -94,9 +101,43 @@ impl Source {
             data: image.rgba,
             width: image.width,
             height: image.height,
-            animation: anim::read(pack, texture)?,
+            animation: None,
             atlas,
         })
+    }
+
+    fn missing(atlas: SpriteAtlas) -> Self {
+        Self {
+            data: missing_pixels(),
+            width: MISSING_SIZE,
+            height: MISSING_SIZE,
+            animation: None,
+            atlas,
+        }
+    }
+
+    fn crop(self, rectangle: &Rectangle) -> Self {
+        let data = self
+            .data
+            .as_chunks::<4>()
+            .0
+            .chunks(self.width as usize)
+            .skip(rectangle.y as usize)
+            .take(rectangle.height as usize)
+            .flat_map(|row| {
+                row.iter()
+                    .skip(rectangle.x as usize)
+                    .take(rectangle.width as usize)
+            })
+            .flatten()
+            .copied()
+            .collect();
+        Self {
+            data,
+            width: rectangle.width,
+            height: rectangle.height,
+            ..self
+        }
     }
 }
 
@@ -196,22 +237,39 @@ impl SpriteRegistry {
                 atlas,
                 origin: Origin::Permuted { texture, mapping },
             } => {
-                let mut source = Source::read(pack, texture, atlas)?;
+                let mut source = Source::image(pack, texture, atlas)?;
                 for pixel in source.data.as_chunks_mut::<4>().0 {
                     *pixel = rgba(mapping.apply(argb(pixel)));
                 }
                 Ok(source)
             }
+            Listing::Listed {
+                atlas,
+                origin:
+                    Origin::Region {
+                        texture,
+                        region,
+                        divisor,
+                    },
+            } => {
+                let image = Source::image(pack, texture, atlas)?;
+                Ok(
+                    match region.rectangle(divisor, (image.width, image.height)) {
+                        Some(rectangle) => image.crop(&rectangle),
+                        None => Source::missing(atlas),
+                    },
+                )
+            }
+            Listing::Listed {
+                atlas,
+                origin: Origin::Missing,
+            } => Ok(Source::missing(atlas)),
             Listing::Unlisted if pack.get(&path).is_some() => {
                 Source::read(pack, &path, SpriteAtlas::Block)
             }
-            Listing::Unlisted if location == MISSING_SPRITE => Ok(Source {
-                data: missing_pixels(),
-                width: MISSING_SIZE,
-                height: MISSING_SIZE,
-                animation: None,
-                atlas: SpriteAtlas::Block,
-            }),
+            Listing::Unlisted if location == MISSING_SPRITE => {
+                Ok(Source::missing(SpriteAtlas::Block))
+            }
             Listing::Removed | Listing::Unlisted => Err(SpriteError::NotInPack { path }),
         }
     }

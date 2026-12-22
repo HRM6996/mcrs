@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use mcrs_minecraft_datapack::Pattern;
-use mcrs_minecraft_resource::{ResourceLocation, ResourceLocationBuf};
+use mcrs_minecraft_resource::{
+    DEFAULT_NAMESPACE, InvalidResourceLocation, ResourceLocation, ResourceLocationBuf,
+};
 use mcrs_minecraft_resource_pack::{RgbaImage, pack_path};
 use serde::Deserialize;
 
@@ -32,12 +34,17 @@ enum SpriteSource {
         texture: String,
     },
     Paletted(HashMap<ResourceLocationBuf, Permutation>),
+    Unstitch {
+        texture: String,
+        divisor: (f64, f64),
+        regions: Vec<Region>,
+    },
     Filter(Box<Pattern>),
 }
 
 struct Permutation {
     texture: String,
-    mapping: PaletteMapping,
+    mapping: Option<PaletteMapping>,
 }
 
 pub(crate) enum Origin<'a> {
@@ -46,6 +53,50 @@ pub(crate) enum Origin<'a> {
         texture: &'a str,
         mapping: &'a PaletteMapping,
     },
+    Region {
+        texture: &'a str,
+        region: &'a Region,
+        divisor: (f64, f64),
+    },
+    Missing,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Region {
+    sprite: ResourceLocationBuf,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+pub(crate) struct Rectangle {
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+impl Region {
+    pub(crate) fn rectangle(&self, divisor: (f64, f64), image: (u32, u32)) -> Option<Rectangle> {
+        let (width, height) = (f64::from(image.0), f64::from(image.1));
+        let across = |value: f64| (value * width / divisor.0).floor();
+        let down = |value: f64| (value * height / divisor.1).floor();
+        let (x, y) = (across(self.x), down(self.y));
+        let (columns, rows) = (across(self.width), down(self.height));
+        let inside = x >= 0.0
+            && y >= 0.0
+            && columns >= 1.0
+            && rows >= 1.0
+            && x + columns <= width
+            && y + rows <= height;
+        inside.then_some(Rectangle {
+            x: x as u32,
+            y: y as u32,
+            width: columns as u32,
+            height: rows as u32,
+        })
+    }
 }
 
 pub(crate) enum Listing<'a> {
@@ -79,16 +130,12 @@ impl Atlases {
                         continue;
                     }
                 };
+                let origin = Definer {
+                    atlas: &id,
+                    pack: pack_id,
+                };
                 for source in definition.sources {
-                    match SpriteSource::load(source, pack) {
-                        Ok(source) => sources.push(source),
-                        Err(error) if file.is_base() => return Err(error),
-                        Err(error) => notices.push(AtlasNotice::IgnoredSource {
-                            atlas: id.clone(),
-                            pack: pack_id.to_owned(),
-                            error,
-                        }),
-                    }
+                    sources.push(SpriteSource::load(source, pack, &origin, notices)?);
                 }
             }
             atlases.push(Atlas { id, sources });
@@ -146,13 +193,71 @@ impl Atlas {
     }
 }
 
+struct Definer<'a> {
+    atlas: &'a str,
+    pack: &'a str,
+}
+
+impl Definer<'_> {
+    fn texture(
+        &self,
+        pack: &ResourceSet,
+        id: &ResourceLocationBuf,
+        notices: &mut Vec<AtlasNotice>,
+    ) -> String {
+        let path = pack_path(id.as_location(), "textures", "png");
+        if pack.get(&path).is_none() {
+            notices.push(AtlasNotice::AbsentTexture {
+                atlas: self.atlas.to_owned(),
+                pack: self.pack.to_owned(),
+                path: path.clone(),
+            });
+        }
+        path
+    }
+
+    fn palette<T>(
+        &self,
+        palette: Result<T, SpriteError>,
+        notices: &mut Vec<AtlasNotice>,
+    ) -> Option<T> {
+        palette
+            .map_err(|error| {
+                notices.push(AtlasNotice::BrokenPalette {
+                    atlas: self.atlas.to_owned(),
+                    pack: self.pack.to_owned(),
+                    error,
+                });
+            })
+            .ok()
+    }
+}
+
 impl SpriteSource {
-    fn load(source: RawSource, pack: &ResourceSet) -> Result<Self, SpriteError> {
+    fn load(
+        source: RawSource,
+        pack: &ResourceSet,
+        definer: &Definer<'_>,
+        notices: &mut Vec<AtlasNotice>,
+    ) -> Result<Self, SpriteError> {
         Ok(match source {
-            RawSource::Directory { source, prefix } => Self::Directory { source, prefix },
+            RawSource::Directory {
+                source: DirectoryName(source),
+                prefix: PathText(prefix),
+            } => Self::Directory { source, prefix },
             RawSource::Single { resource, sprite } => Self::Single {
-                texture: texture_path(&resource),
+                texture: definer.texture(pack, &resource, notices),
                 name: sprite.unwrap_or(resource),
+            },
+            RawSource::Unstitch {
+                resource,
+                divisor_x,
+                divisor_y,
+                regions: Regions(regions),
+            } => Self::Unstitch {
+                texture: definer.texture(pack, &resource, notices),
+                divisor: (divisor_x.unwrap_or(1.0), divisor_y.unwrap_or(1.0)),
+                regions,
             },
             RawSource::Filter { pattern } => Self::Filter(Box::new(pattern)),
             RawSource::PalettedPermutations {
@@ -161,15 +266,24 @@ impl SpriteSource {
                 permutations,
                 separator,
             } => {
-                let base = Palette::load(pack, &palette_key)?;
+                let separator = separator.map_or_else(|| "_".to_owned(), |PathText(text)| text);
+                let base = definer.palette(Palette::load(pack, &palette_key), notices);
+                let textures: Vec<_> = textures
+                    .iter()
+                    .map(|texture| (texture, definer.texture(pack, texture, notices)))
+                    .collect();
                 let mut sprites = HashMap::new();
-                for (suffix, palette) in permutations {
-                    let mapping = PaletteMapping::create(&base, &Palette::load(pack, &palette)?)?;
-                    for texture in &textures {
+                for (PathText(suffix), palette) in permutations {
+                    let mapping = base.as_ref().and_then(|base| {
+                        let mapping = Palette::load(pack, &palette)
+                            .and_then(|target| PaletteMapping::create(base, &target));
+                        definer.palette(mapping, notices)
+                    });
+                    for (texture, path) in &textures {
                         sprites.insert(
                             ResourceLocationBuf::read(&format!("{texture}{separator}{suffix}"))?,
                             Permutation {
-                                texture: texture_path(texture),
+                                texture: path.clone(),
                                 mapping: mapping.clone(),
                             },
                         );
@@ -196,25 +310,36 @@ impl SpriteSource {
             Self::Paletted(sprites) => {
                 let Permutation { texture, mapping } = sprites.get(&name.to_buf())?;
                 pack.get(texture)?;
-                Some(Origin::Permuted { texture, mapping })
+                Some(match mapping {
+                    Some(mapping) => Origin::Permuted { texture, mapping },
+                    None => Origin::Missing,
+                })
+            }
+            Self::Unstitch {
+                texture,
+                divisor,
+                regions,
+            } => {
+                let region = regions.iter().rev().find(|region| region.sprite == name)?;
+                pack.get(texture)?;
+                Some(Origin::Region {
+                    texture,
+                    region,
+                    divisor: *divisor,
+                })
             }
             Self::Filter(_) => None,
         }
     }
 }
 
-fn texture_path(id: &ResourceLocationBuf) -> String {
-    pack_path(id.as_location(), "textures", "png")
-}
-
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Definition {
     sources: Vec<RawSource>,
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "type", deny_unknown_fields)]
+#[serde(tag = "type")]
 enum RawSource {
     #[serde(
         rename = "minecraft:paletted_permutations",
@@ -223,23 +348,71 @@ enum RawSource {
     PalettedPermutations {
         textures: Vec<ResourceLocationBuf>,
         palette_key: ResourceLocationBuf,
-        permutations: BTreeMap<String, ResourceLocationBuf>,
-        #[serde(default = "underscore")]
-        separator: String,
+        permutations: BTreeMap<PathText, ResourceLocationBuf>,
+        separator: Option<PathText>,
     },
     #[serde(rename = "minecraft:directory", alias = "directory")]
-    Directory { source: String, prefix: String },
+    Directory {
+        source: DirectoryName,
+        prefix: PathText,
+    },
     #[serde(rename = "minecraft:single", alias = "single")]
     Single {
         resource: ResourceLocationBuf,
         sprite: Option<ResourceLocationBuf>,
     },
+    #[serde(rename = "minecraft:unstitch", alias = "unstitch")]
+    Unstitch {
+        resource: ResourceLocationBuf,
+        divisor_x: Option<f64>,
+        divisor_y: Option<f64>,
+        regions: Regions,
+    },
     #[serde(rename = "minecraft:filter", alias = "filter")]
     Filter { pattern: Pattern },
 }
 
-fn underscore() -> String {
-    "_".to_string()
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(try_from = "String")]
+struct PathText(String);
+
+impl TryFrom<String> for PathText {
+    type Error = InvalidResourceLocation;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        ResourceLocation::new(DEFAULT_NAMESPACE, &text)?;
+        Ok(Self(text))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+struct DirectoryName(String);
+
+impl TryFrom<String> for DirectoryName {
+    type Error = &'static str;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        if name.is_empty() || name.ends_with('/') {
+            return Err("a source directory is not empty and does not end with `/`");
+        }
+        Ok(Self(name))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(try_from = "Vec<Region>")]
+struct Regions(Vec<Region>);
+
+impl TryFrom<Vec<Region>> for Regions {
+    type Error = &'static str;
+
+    fn try_from(regions: Vec<Region>) -> Result<Self, Self::Error> {
+        if regions.is_empty() {
+            return Err("a list of regions is not empty");
+        }
+        Ok(Self(regions))
+    }
 }
 
 struct Palette(Vec<u32>);
@@ -297,6 +470,7 @@ pub(crate) fn permutation_count(pack: &ResourceSet) -> usize {
             SpriteSource::Paletted(sprites) => sprites.len(),
             SpriteSource::Directory { .. }
             | SpriteSource::Single { .. }
+            | SpriteSource::Unstitch { .. }
             | SpriteSource::Filter(_) => 0,
         })
         .sum()
@@ -338,40 +512,57 @@ mod tests {
         format!(r#"{{"sources":[{}]}}"#, sources.join(","))
     }
 
-    #[test]
-    fn the_definitions_of_several_packs_join_from_the_lowest_pack() {
-        let single = |resource: &str, sprite: &str| {
-            format!(
-                r#"{{"type":"single","resource":"block/{resource}","sprite":"block/{sprite}"}}"#
-            )
-        };
-        let filter = |pattern: &str| format!(r#"{{"type":"filter","pattern":{{{pattern}}}}}"#);
+    fn single(resource: &str, sprite: &str) -> String {
+        format!(r#"{{"type":"single","resource":"block/{resource}","sprite":"block/{sprite}"}}"#)
+    }
+
+    fn filter(pattern: &str) -> String {
+        format!(r#"{{"type":"filter","pattern":{{{pattern}}}}}"#)
+    }
+
+    fn unstitch(resource: &str, sprite: &str) -> String {
+        format!(
+            r#"{{"type":"unstitch","resource":"block/{resource}","divisor_x":null,"regions":[{{"sprite":"block/{sprite}","x":0,"y":0,"width":1,"height":1,"no":1}}]}}"#
+        )
+    }
+
+    type Case = (Vec<String>, [&'static str; 3]);
+
+    fn broken_cases() -> Vec<Case> {
         let base = definition(&[DIRECTORY]);
-        let malformed = ["", "[]", r#"{"sources":[{"type":"no"}]}"#]
+        ["", "[]", r#"{"sources":[{"type":"no"}]}"#]
             .map(str::to_owned)
             .into_iter()
             .chain([
                 definition(&[&single("a", "b"), r#"{"type":"no"}"#]),
                 definition(&[&filter(""), &filter(r#""path":"(""#)]),
                 format!("{},", definition(&[&single("a", "b")])),
+                definition(&[r#"{"type":"directory","source":"block/","prefix":""}"#]),
             ])
             .map(|broken| {
                 (
                     vec![base.clone(), broken, definition(&[])],
                     ["a", "ab", "b"],
                 )
-            });
-        let cases = [
+            })
+            .collect()
+    }
+
+    fn accepted_cases() -> Vec<Case> {
+        let base = definition(&[DIRECTORY]);
+        let unknown_and_null = concat!(
+            r#"{"no":1,"sources":["#,
+            r#"{"type":"minecraft:single","resource":"block/b","sprite":null,"no":1},"#,
+            r#"{"type":"minecraft:filter","pattern":{"path":"/b","namespace":null,"no":1},"no":1},"#,
+            r#"{"type":"minecraft:directory","source":"no","prefix":"","no":1}]}"#
+        );
+        vec![
             (
                 vec![base.clone(), definition(&[&single("b", "a")])],
                 ["b", "ab", "b"],
             ),
             (
                 vec![definition(&[&single("b", "a"), DIRECTORY])],
-                ["a", "ab", "b"],
-            ),
-            (
-                vec![base.clone(), definition(&[&single("no", "a")])],
                 ["a", "ab", "b"],
             ),
             (
@@ -397,68 +588,150 @@ mod tests {
                 ],
                 ["a", "ab", "b"],
             ),
-        ];
-        let broken = malformed.map(|case| (case, 1));
-        for ((definitions, expected), ignored) in
-            cases.into_iter().map(|case| (case, 0)).chain(broken)
-        {
+            (
+                vec![
+                    base.clone(),
+                    definition(&[&filter(r#""path":"a""#), &unstitch("b", "a")]),
+                ],
+                ["region of b", "removed", "b"],
+            ),
+            (
+                vec![
+                    base.clone(),
+                    definition(&[&unstitch("b", "a"), &filter(r#""path":"a""#)]),
+                ],
+                ["removed", "removed", "b"],
+            ),
+            (
+                vec![base.clone(), unknown_and_null.to_owned()],
+                ["a", "ab", "removed"],
+            ),
+        ]
+    }
+
+    fn reported_cases() -> Vec<(Case, &'static str)> {
+        let base = definition(&[DIRECTORY]);
+        vec![
+            (
+                (
+                    vec![base.clone(), definition(&[&single("no", "a")])],
+                    ["a", "ab", "b"],
+                ),
+                "absent texture",
+            ),
+            (
+                (
+                    vec![base.clone(), definition(&[&unstitch("no", "a")])],
+                    ["a", "ab", "b"],
+                ),
+                "absent texture",
+            ),
+            (
+                (
+                    vec![
+                        base.clone(),
+                        definition(&[
+                            r#"{"type":"paletted_permutations","textures":["block/a"],"palette_key":"no","permutations":{"b":"no"},"separator":""}"#,
+                        ]),
+                    ],
+                    ["a", "missing", "b"],
+                ),
+                "broken palette",
+            ),
+        ]
+    }
+
+    fn lookup(atlases: &Atlases, pack: &ResourceSet) -> [String; 3] {
+        ["block/a", "block/ab", "block/b"].map(|name| {
+            match atlases
+                .find(pack, ResourceLocation::read(name).unwrap())
+                .unwrap()
+            {
+                Listing::Listed {
+                    origin: Origin::Texture(texture),
+                    ..
+                } => texture,
+                Listing::Listed {
+                    origin: Origin::Region { texture, .. },
+                    ..
+                } => format!("region of {texture}"),
+                Listing::Listed {
+                    origin: Origin::Missing,
+                    ..
+                } => "missing".to_owned(),
+                Listing::Listed { .. } => "permuted".to_owned(),
+                Listing::Removed => "removed".to_owned(),
+                Listing::Unlisted => "unlisted".to_owned(),
+            }
+        })
+    }
+
+    #[test]
+    fn the_definitions_of_several_packs_join_from_the_lowest_pack() {
+        let accepted = accepted_cases().into_iter().map(|case| (case, None));
+        let reported = reported_cases()
+            .into_iter()
+            .map(|(case, notice)| (case, Some(notice)));
+        let broken = broken_cases()
+            .into_iter()
+            .map(|case| (case, Some("ignored file")));
+        for ((definitions, expected), notice) in accepted.chain(reported).chain(broken) {
             let texts: Vec<&str> = definitions.iter().map(String::as_str).collect();
             let pack = stacked(&texts);
             let mut notices = Vec::new();
             let atlases = Atlases::load(&pack, &mut notices).unwrap();
-            assert_eq!(notices.len(), ignored, "{definitions:?}: {notices:?}");
-            assert!(
-                notices.iter().all(|notice| matches!(
-                    notice,
-                    AtlasNotice::IgnoredFile { atlas, pack, .. }
-                        if atlas == BLOCK_ATLAS && pack == "pack1"
-                )),
-                "{definitions:?}: {notices:?}"
-            );
-            let found = ["block/a", "block/ab", "block/b"].map(|name| {
-                match atlases
-                    .find(&pack, ResourceLocation::read(name).unwrap())
-                    .unwrap()
-                {
-                    Listing::Listed {
-                        origin: Origin::Texture(texture),
-                        ..
-                    } => texture,
-                    Listing::Listed { .. } => "permuted".to_owned(),
-                    Listing::Removed => "removed".to_owned(),
-                    Listing::Unlisted => "unlisted".to_owned(),
-                }
-            });
+            let reported: Vec<_> = notices
+                .iter()
+                .map(|notice| {
+                    let (kind, atlas, pack) = match notice {
+                        AtlasNotice::IgnoredFile { atlas, pack, .. } => {
+                            ("ignored file", atlas, pack)
+                        }
+                        AtlasNotice::BrokenPalette { atlas, pack, .. } => {
+                            ("broken palette", atlas, pack)
+                        }
+                        AtlasNotice::AbsentTexture { atlas, pack, .. } => {
+                            ("absent texture", atlas, pack)
+                        }
+                    };
+                    assert_eq!((atlas.as_str(), pack.as_str()), (BLOCK_ATLAS, "pack1"));
+                    kind
+                })
+                .collect();
+            assert_eq!(reported, Vec::from_iter(notice), "{definitions:?}");
+            let path = |name: &str| format!("minecraft/textures/block/{name}.png");
             let expected = expected.map(|name| match name {
-                "removed" => name.to_owned(),
-                name => format!("minecraft/textures/block/{name}.png"),
+                "removed" | "missing" => name.to_owned(),
+                name => match name.strip_prefix("region of ") {
+                    Some(name) => format!("region of {}", path(name)),
+                    None => path(name),
+                },
             });
-            assert_eq!(found, expected, "{definitions:?}");
+            assert_eq!(lookup(&atlases, &pack), expected, "{definitions:?}");
         }
     }
 
     #[test]
-    fn a_source_without_its_palette_is_ignored_above_the_base_pack() {
-        let error = SpriteError::Pack(PackError::Missing {
-            path: "minecraft/textures/palettes/no.png".to_owned(),
-        });
+    fn a_source_without_its_palette_gives_the_missing_texture_in_every_pack() {
         let paletted = definition(&[PALETTED, DIRECTORY]);
-        let mut notices = Vec::new();
-        let atlases =
-            Atlases::load(&stacked(&[&definition(&[]), &paletted]), &mut notices).unwrap();
-        assert_eq!(atlases.0[0].sources.len(), 1);
-        assert_eq!(
-            notices,
-            [AtlasNotice::IgnoredSource {
-                atlas: BLOCK_ATLAS.to_owned(),
-                pack: "pack1".to_owned(),
-                error: error.clone(),
-            }]
-        );
-        assert_eq!(
-            Atlases::load(&stacked(&[&paletted]), &mut Vec::new()).err(),
-            Some(error)
-        );
+        for (definitions, pack) in [
+            (vec![paletted.as_str()], "vanilla"),
+            (vec![r#"{"sources":[]}"#, paletted.as_str()], "pack1"),
+        ] {
+            let mut notices = Vec::new();
+            let atlases = Atlases::load(&stacked(&definitions), &mut notices).unwrap();
+            assert_eq!(atlases.0[0].sources.len(), 2);
+            assert_eq!(
+                notices,
+                [AtlasNotice::BrokenPalette {
+                    atlas: BLOCK_ATLAS.to_owned(),
+                    pack: pack.to_owned(),
+                    error: SpriteError::Pack(PackError::Missing {
+                        path: "minecraft/textures/palettes/no.png".to_owned(),
+                    }),
+                }]
+            );
+        }
     }
 
     #[test]
