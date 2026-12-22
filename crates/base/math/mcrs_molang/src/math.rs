@@ -345,6 +345,12 @@ impl TernaryFn {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RandomFn {
+    Uniform,
+    Integer,
+}
+
 #[must_use]
 pub fn math_arity(name: &str) -> Option<usize> {
     MathName::lookup(name).map(MathName::arity)
@@ -356,7 +362,8 @@ pub(crate) enum MathName {
     Unary(UnaryFn),
     Binary(BinaryFn),
     Ternary(TernaryFn),
-    Random(u8),
+    Random(RandomFn),
+    DieRoll(RandomFn),
 }
 
 impl MathName {
@@ -389,8 +396,10 @@ impl MathName {
             "lerp" => Self::Ternary(TernaryFn::Lerp),
             "inverse_lerp" => Self::Ternary(TernaryFn::InverseLerp),
             "lerprotate" => Self::Ternary(TernaryFn::LerpRotate),
-            "random" | "random_integer" => Self::Random(2),
-            "die_roll" | "die_roll_integer" => Self::Random(3),
+            "random" => Self::Random(RandomFn::Uniform),
+            "random_integer" => Self::Random(RandomFn::Integer),
+            "die_roll" => Self::DieRoll(RandomFn::Uniform),
+            "die_roll_integer" => Self::DieRoll(RandomFn::Integer),
             _ => return Easing::parse(name).map(|easing| Self::Ternary(TernaryFn::Ease(easing))),
         };
         Some(found)
@@ -400,9 +409,8 @@ impl MathName {
         match self {
             Self::Pi => 0,
             Self::Unary(_) => 1,
-            Self::Binary(_) => 2,
-            Self::Ternary(_) => 3,
-            Self::Random(arity) => arity as usize,
+            Self::Binary(_) | Self::Random(_) => 2,
+            Self::Ternary(_) | Self::DieRoll(_) => 3,
         }
     }
 
@@ -411,7 +419,6 @@ impl MathName {
             Self::Pi
             | Self::Unary(UnaryFn::Sin | UnaryFn::Cos)
             | Self::Ternary(TernaryFn::Clamp | TernaryFn::Lerp) => Milestone::One,
-            Self::Random(_) => Milestone::Later,
             _ => Milestone::Two,
         }
     }

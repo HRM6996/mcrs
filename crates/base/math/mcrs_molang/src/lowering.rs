@@ -7,15 +7,17 @@ use core::ops::ControlFlow;
 
 use hashbrown::HashMap;
 
+use crate::compile_options::CompileOptions;
 use crate::diagnostic::{Diagnostic, ErrorKind, Span, Warning, WarningKind};
 use crate::ir::{Function, Op, Region, ValueData, ValueId};
 use crate::layout::VariableLayout;
-use crate::math::{BinaryFn, MathName, TernaryFn, UnaryFn};
+use crate::math::{BinaryFn, MathName, RandomFn, TernaryFn, UnaryFn};
 use crate::query::{Argument, Literal, QueryBinding, QueryHost, Resolution, UseContext};
+use crate::resource::ResourceSet;
 use crate::syntax::{
     BinaryOp, Body, Expr, ExprKind, Stmt, StmtKind, Syntax, UnaryOp, VariableSpace,
 };
-use crate::value::{Milestone, Rate, Resource, ResourceKind, ValueType};
+use crate::value::{Milestone, Rate, ValueType};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Lowered {
@@ -56,6 +58,7 @@ pub(crate) struct Lowering<'a, H> {
     pub(crate) layout: &'a mut VariableLayout,
     pub(crate) milestone: Milestone,
     pub(crate) resources: Option<&'a ResourceSet>,
+    pub(crate) random: bool,
     pub(crate) values: Vec<ValueData>,
     pub(crate) regions: Vec<Region>,
     pub(crate) tables: Vec<Vec<u64>>,
@@ -628,11 +631,11 @@ impl<H: QueryHost> Lowering<'_, H> {
                 ),
             ));
         }
-        if matches!(function, MathName::Random(_)) {
+        if matches!(function, MathName::Random(_) | MathName::DieRoll(_)) && !self.random {
             return ControlFlow::Break(self.error(
                 ErrorKind::Unsupported,
                 span,
-                format!("`math.{name}` belongs to a later milestone"),
+                format!("`math.{name}` needs a random stream, which this context does not have"),
             ));
         }
         if function.milestone() > self.milestone {
@@ -655,9 +658,33 @@ impl<H: QueryHost> Lowering<'_, H> {
             (MathName::Unary(function), [a]) => Op::Unary(function, *a),
             (MathName::Binary(function), [a, b]) => Op::Binary(function, *a, *b),
             (MathName::Ternary(function), [a, b, c]) => Op::Ternary(function, *a, *b, *c),
+            (MathName::Random(function), [a, b]) => {
+                let count = self.constant_id(1.0);
+                return self.random_op(function, [count, *a, *b], span);
+            }
+            (MathName::DieRoll(function), [count, a, b]) => {
+                return self.random_op(function, [*count, *a, *b], span);
+            }
             _ => return self.poisoned_zero(span),
         };
         let id = self.emit(op, ValueType::Number, span);
+        self.plain(id, ValueType::Number)
+    }
+
+    fn random_op(
+        &mut self,
+        function: RandomFn,
+        [count, a, b]: [ValueId; 3],
+        span: Span,
+    ) -> Lowered {
+        let op = Op::Random {
+            function,
+            count,
+            a,
+            b,
+        };
+        let rate = self.rate_of(&op).max(Rate::EntityFrame);
+        let id = self.push(op, ValueType::Number, rate, span);
         self.plain(id, ValueType::Number)
     }
 
@@ -744,63 +771,6 @@ impl PureQuery {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ResourceArray {
-    Numbers(Vec<f32>),
-    Resources(Vec<Resource>),
-}
-
-impl ResourceArray {
-    pub(crate) fn element_type(&self) -> ValueType {
-        match self {
-            Self::Numbers(_) => ValueType::Number,
-            Self::Resources(_) => ValueType::Resource,
-        }
-    }
-
-    pub(crate) fn raw(&self) -> Vec<u64> {
-        match self {
-            Self::Numbers(numbers) => numbers.iter().map(|n| u64::from(n.to_bits())).collect(),
-            Self::Resources(resources) => resources.iter().map(|r| r.to_bits()).collect(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ResourceSet {
-    names: HashMap<(ResourceKind, Box<str>), u32>,
-    arrays: HashMap<Box<str>, ResourceArray>,
-}
-
-impl ResourceSet {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn insert(&mut self, kind: ResourceKind, name: &str, id: u32) {
-        self.names
-            .insert((kind, name.to_ascii_lowercase().into_boxed_str()), id);
-    }
-
-    pub fn insert_array(&mut self, name: &str, array: ResourceArray) {
-        self.arrays
-            .insert(name.to_ascii_lowercase().into_boxed_str(), array);
-    }
-
-    #[must_use]
-    pub fn resource(&self, kind: ResourceKind, name: &str) -> Option<Resource> {
-        self.names
-            .get(&(kind, Box::from(name)))
-            .map(|id| Resource { kind, id: *id })
-    }
-
-    #[must_use]
-    pub fn array(&self, name: &str) -> Option<&ResourceArray> {
-        self.arrays.get(name)
-    }
-}
-
 pub(crate) struct LowerOutput {
     pub function: Function,
     pub warnings: Vec<Warning>,
@@ -810,14 +780,14 @@ pub(crate) fn lower<H: QueryHost>(
     syntax: &Syntax,
     layout: &mut VariableLayout,
     host: &mut H,
-    milestone: Milestone,
-    resources: Option<&ResourceSet>,
+    options: &CompileOptions<'_>,
 ) -> Result<LowerOutput, Vec<Diagnostic>> {
     let mut lowering = Lowering {
         host,
         layout,
-        milestone,
-        resources,
+        milestone: options.milestone,
+        resources: options.resources,
+        random: options.random,
         values: Vec::new(),
         regions: alloc::vec![Region::default()],
         tables: Vec::new(),

@@ -58,7 +58,7 @@ The classification needs the bytecode, so it stays in `mcrs_molang`. The module
 `mcrs_molang::wgsl` lowers a pure program to WGSL and holds the WGSL math library. It is behind
 the off-by-default feature `wgsl`, and the GPU tests of the module need `wgpu` and `naga`.
 
-`intern.rs`, `random.rs` and `disassemble.rs` come with the first consumer that needs them.
+`intern.rs` and `disassemble.rs` come with the first consumer that needs them.
 
 The crate follows the workspace style:
 
@@ -192,7 +192,8 @@ Operations:
 - `LoadVar(slot)`, `StoreVar(slot)`, `LoadQuery(slot)`, `CallQuery(id, args)`,
   `LoadContext(id)`, `This`, `Frame(id)`, `Const(value)`.
 - `Unary`, `Binary`, `Compare`, `Math(fn, args)`.
-- `Random(kind, call_site, args)`. It has an effect, and no pass folds it or merges it.
+- `Random(function, count, a, b)`. It gives the sum of `count` draws. It has an effect, and no pass
+  folds it or merges it.
 - Control: `Branch`, `Select`, `Loop { max: 1024 }`, `Return`.
 - `Coalesce(region, fallback)`. The region has an error edge to the fallback block. A missing
   value, an invalid entity reference or a guard error inside the region takes the edge.
@@ -306,6 +307,10 @@ the public interface:
 - No pass folds, hoists or merges a random draw.
 - A random draw runs only on the CPU. A channel with a random call is in the class `State`
   (section 10.1).
+- A script that draws runs in each frame, because its inputs do not show that its result changes.
+- A host gives a stream or rejects the random functions at load. The entity animation gives one.
+  The block conditions and the render controllers do not: the client evaluates them only when an
+  input changes.
 
 Thus a result depends only on the entity and on the sequence of runs of that entity. It does not
 depend on the order of lanes or on the size of a batch. Equality with the game is not a goal.
@@ -330,7 +335,8 @@ one pose tolerance that every path must meet.
 A variable that a `Pure` channel reads is a scalar pose input. A `scale` axis that reads a variable
 is `State`: the input record replaces a value that is not finite with `0.0`, and a scale of 0 hides
 the bone. An `anim_time_update` that reads a variable runs on the CPU, because a later expression
-of the same frame can write that variable.
+of the same frame can write that variable. A constant that is not finite is also `State`, because
+the client must ignore the sample of that axis.
 
 ### 10.2 Pose inputs
 

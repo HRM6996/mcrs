@@ -145,6 +145,7 @@ fn scalar(case: &Case, lane: &[f32; STRIDE]) -> f32 {
         variables: &mut variables,
         queries: &queries,
         this,
+        random: None,
     };
     match ScalarVm::new().evaluate(&case.expression, &mut subject) {
         Value::Number(value) => value,

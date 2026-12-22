@@ -52,6 +52,16 @@ pub struct StateRecord {
     pub input: u32,
 }
 
+impl StateRecord {
+    pub fn drawn_models(&self) -> impl Iterator<Item = u16> + '_ {
+        self.layers
+            .iter()
+            .enumerate()
+            .filter(|(layer, _)| self.layer_mask & (1 << layer) != 0)
+            .map(|(_, [model, _])| *model)
+    }
+}
+
 pub const MAX_LAYERS: usize = 4;
 pub const STATE_BABY: u32 = 1;
 pub const STATE_DYING: u32 = 16;

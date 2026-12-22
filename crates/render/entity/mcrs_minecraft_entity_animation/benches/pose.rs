@@ -64,7 +64,7 @@ fn bench_pig(c: &mut Criterion) {
             pitch: (index % 60) as f32 - 30.0,
         })
         .collect();
-    let mut entities = vec![EntityAnimation::new(&rig); PIGS];
+    let mut entities = vec![EntityAnimation::new(&rig, 0); PIGS];
     let mut poses = vec![Pose::new(&rig); PIGS];
     let mut clock = 0.0f32;
 

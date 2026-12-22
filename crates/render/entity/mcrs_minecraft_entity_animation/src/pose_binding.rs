@@ -32,11 +32,6 @@ impl PoseBinding {
         self.rest.get(rig_bone).copied().unwrap_or(Vec3::ZERO)
     }
 
-    #[must_use]
-    pub(crate) fn rest_rotations(&self) -> &[Vec3] {
-        &self.rest
-    }
-
     pub fn bone_poses(&self, geometry: &BakedGeometry, pose: &Pose, poses: &mut Vec<BonePose>) {
         poses.clear();
         for (bone, rig_bone) in geometry.bones.iter().zip(&self.rig_bones) {

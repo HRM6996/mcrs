@@ -20,8 +20,9 @@ use crate::frame_posed::FramePosed;
 use crate::player_skin::{PlayerModel, SkinSlot, skin_entry};
 use crate::slot_upload::{Freshness, SlotArena};
 use mcrs_minecraft_entity_library::{
-    CULL_FULL_RIG_ONLY, CULL_VALID, CullRecord, FrameQueries, MAX_LAYERS, STATE_BABY, STATE_DYING,
-    STATE_HIDDEN_SHIFT, STATE_STOPPED, TickRecord, VariantEntry, f16_up, input_record, pose_name,
+    CULL_FULL_RIG_ONLY, CULL_VALID, CullRecord, FrameQueries, InputFrame, MAX_LAYERS, STATE_BABY,
+    STATE_DYING, STATE_HIDDEN_SHIFT, STATE_STOPPED, TickRecord, VariantEntry, f16_up, input_record,
+    pose_name,
 };
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +95,10 @@ pub(crate) fn assign_slots(
             .and_then(|tables| tables.program.as_ref().ok())
             .is_some_and(|program| program.inputs.is_used());
         if let (true, Some(entry)) = (uses_input, assets.pack.entities.get(definition)) {
-            spawned.insert(CpuAnimation(EntityAnimation::new(&entry.rig)));
+            spawned.insert(CpuAnimation(EntityAnimation::new(
+                &entry.rig,
+                u64::from(client.network_id.cast_unsigned()),
+            )));
         }
     }
 }
@@ -473,6 +477,9 @@ pub(crate) fn write_inputs(
         ) else {
             continue;
         };
+        let Some(state) = arena.state(slot.slot).copied() else {
+            continue;
+        };
         let inputs = RenderInputs::from(inputs);
         let frame = inputs.frame(run.partial_tick(clock.partial_tick));
         let variant = assets
@@ -495,12 +502,15 @@ pub(crate) fn write_inputs(
             }
         }
         let record = input_record(
-            &program.inputs,
-            &entity.rig,
+            InputFrame {
+                layout: &program.inputs,
+                rig: &entity.rig,
+                state: &state,
+                clock: frame.clock,
+            },
             &mut animation.0,
             vm,
             pose,
-            frame.clock,
         );
         arena.write_input(slot.slot, record);
     }

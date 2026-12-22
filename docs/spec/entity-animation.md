@@ -310,7 +310,8 @@ its start.
      - scale: `scl = scl · (1 + (v − 1) · w)`, for each axis.
      `w` is the weight of the instance and `v` is the sample.
   4. `this` in an expression of a channel is the value of that axis of that channel of the
-     bone before the instance applies it. The value is in file space.
+     bone before the instance applies it. The value is in file space. When an entity draws more
+     than one layer, the rest rotation is that of the first drawn layer that has the bone.
   5. A sample that is not finite on an axis changes nothing on that axis. On a GPU, the pose pass clamps each sampled value to `[−1e6, 1e6]`. A NaN gives an unspecified finite value in that range. (`molang.md`,
      MOL-NUM-005, item 7). A variable that is not finite is `0.0` in a rotation or position channel
      that runs on a GPU (MOL-NUM-005, item 4). In a scale channel, item 5 applies with no exception.
@@ -320,8 +321,8 @@ its start.
   through EANIM-BLEND-003.
 
 Provenance: `documentation` for 1 to 4 (the format reference adds rotation and position per
-axis, and starts from the rest pose); `design` for the scale and for 5 (EANIM-DEV-001).
-Kind: semantic. Confidence: medium.
+axis, and starts from the rest pose); `design` for the scale, for the layer of the rest rotation
+in 4 and for 5 (EANIM-DEV-001). Kind: semantic. Confidence: medium.
 
 ### EANIM-BLEND-002: The play list and the weights
 

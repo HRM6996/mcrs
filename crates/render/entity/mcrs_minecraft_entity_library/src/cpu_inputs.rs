@@ -1,18 +1,31 @@
+use glam::Vec3;
 use mcrs_minecraft_entity_animation::{AnimateTarget, ChannelKind, EntityAnimation, Pose, Rig};
 use mcrs_molang_vm::ScalarVm;
 
 use crate::pose_program::{InputLayout, SAMPLE_LIMIT};
-use crate::records::{CLIP_PLAYING, ClipSlot, InputRecord};
+use crate::records::{CLIP_PLAYING, ClipSlot, InputRecord, StateRecord};
+
+#[derive(Clone, Copy, Debug)]
+pub struct InputFrame<'a> {
+    pub layout: &'a InputLayout,
+    pub rig: &'a Rig,
+    pub state: &'a StateRecord,
+    pub clock: f32,
+}
 
 #[must_use]
 pub fn input_record(
-    layout: &InputLayout,
-    rig: &Rig,
+    frame: InputFrame<'_>,
     animation: &mut EntityAnimation,
     vm: &mut ScalarVm,
     pose: &mut Pose,
-    clock: f32,
 ) -> InputRecord {
+    let InputFrame {
+        layout,
+        rig,
+        state,
+        clock,
+    } = frame;
     let mut record = InputRecord::default();
     for (index, (entry, inputs)) in rig.animate.iter().zip(&layout.entries).enumerate() {
         let clip = match entry.target {
@@ -22,14 +35,13 @@ pub fn input_record(
         let (Some(clip), Some(instance)) = (clip, animation.instance(index)) else {
             continue;
         };
-        let sample_time = instance.sample_time(clip);
-        let plays = sample_time.is_some();
+        let plays = instance.sample_time(clip).is_some();
         let weight = if plays { instance.weight } else { 0.0 };
         if let Some(value) = inputs.weight.and_then(|at| record.values.get_mut(at)) {
             *value = if weight.is_finite() { weight } else { 0.0 };
         }
         if let Some(value) = inputs.time.and_then(|at| record.values.get_mut(at)) {
-            *value = sample_time.filter(|time| time.is_finite()).unwrap_or(0.0);
+            *value = if plays { instance.time } else { 0.0 };
         }
         if let Some(slot) = inputs.clip.and_then(|at| record.clips.get_mut(at)) {
             *slot = ClipSlot {
@@ -63,7 +75,14 @@ pub fn input_record(
         }
     }
     if !layout.channels.is_empty() {
-        animation.sample_channels(rig, vm, &layout.rest, pose, |entry, bone, kind, sample| {
+        let rest = |bone: usize| {
+            state
+                .drawn_models()
+                .filter_map(|model| layout.rest.iter().find(|rest| rest.model == model))
+                .find_map(|rest| rest.rotations.get(bone).copied()?)
+                .unwrap_or(Vec3::ZERO)
+        };
+        animation.sample_channels(rig, vm, rest, pose, |entry, bone, kind, sample| {
             let axes = layout.state_axes(entry, bone, kind);
             for (slot, raw) in axes.into_iter().zip(sample) {
                 if let Some(value) = slot.and_then(|at| record.values.get_mut(at)) {

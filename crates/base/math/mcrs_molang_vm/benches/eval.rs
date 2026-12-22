@@ -82,6 +82,7 @@ fn bench_expression(c: &mut Criterion, name: &str, text: &str) -> anyhow::Result
                 variables: &mut variables,
                 queries: &queries,
                 this: 0.0,
+                random: None,
             };
             black_box(vm.run(black_box(&setup.program), &mut subject))
         });

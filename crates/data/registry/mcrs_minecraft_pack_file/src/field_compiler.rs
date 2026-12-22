@@ -15,6 +15,7 @@ pub struct FieldCompiler<'a> {
     diagnostics: &'a mut Vec<PackDiagnostic>,
     writers: HashMap<VariableSlot, u32>,
     warned: HashSet<String>,
+    random: bool,
 }
 
 impl<'a> FieldCompiler<'a> {
@@ -30,7 +31,14 @@ impl<'a> FieldCompiler<'a> {
             diagnostics,
             writers: HashMap::new(),
             warned: HashSet::new(),
+            random: false,
         }
+    }
+
+    #[must_use]
+    pub fn with_random_stream(mut self) -> Self {
+        self.random = true;
+        self
     }
 
     #[must_use]
@@ -94,6 +102,7 @@ impl<'a> FieldCompiler<'a> {
         let options = CompileOptions {
             milestone: Milestone::Two,
             resources,
+            random: self.random,
             ..CompileOptions::default()
         };
         match mcrs_molang::compile(source, self.layout, self.registry, &options) {

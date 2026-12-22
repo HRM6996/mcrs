@@ -3,7 +3,7 @@ use mcrs_molang::{
     Rate, Source, UseContext, Value, ValueType, VariableLayout, WarningKind, compile, compile_text,
     string_hash,
 };
-use mcrs_molang_vm::{QueryValues, ScalarVm, Subject, Variables};
+use mcrs_molang_vm::{QueryValues, RandomStream, ScalarVm, Subject, Variables};
 
 use mcrs_molang_fixtures::entity_queries::{ENTITY_QUERIES, PoseInput};
 
@@ -44,6 +44,7 @@ fn run_with(source: &Source<'_>, optimize: bool) -> Run {
         variables: &mut variables,
         queries: &queries,
         this: 0.0,
+        random: None,
     };
     let value = ScalarVm::new().evaluate(&compiled.expression, &mut subject);
     Run {
@@ -557,4 +558,75 @@ fn the_entity_query_table_equals_the_spec() {
             ),
         }
     }
+}
+
+fn draws(text: &str, seed: u64, optimize: bool) -> Vec<f32> {
+    let mut layout = VariableLayout::new();
+    let mut host = QueryRegistry::new(UseContext::Entity);
+    let options = CompileOptions {
+        optimize,
+        random: true,
+        ..CompileOptions::default()
+    };
+    let compiled = compile_text(text, &mut layout, &mut host, &options)
+        .unwrap_or_else(|errors| panic!("{text}: {errors:?}"));
+    let mut stream = RandomStream::new(seed);
+    let mut vm = ScalarVm::new();
+    (0..512)
+        .map(|_| {
+            let mut subject = Subject {
+                variables: &mut Variables::new(&layout),
+                queries: &QueryValues::new(host.slot_count()),
+                this: 0.0,
+                random: Some(&mut stream),
+            };
+            vm.evaluate(&compiled.expression, &mut subject).as_number()
+        })
+        .collect()
+}
+
+#[test]
+fn random_functions_draw_from_the_stream_of_the_subject() {
+    for (text, low, high, whole) in [
+        ("math.random(3, -2)", -2.0, 3.0, false),
+        ("math.random(0.1, 0.1)", 0.1, 0.1, false),
+        ("math.random_integer(1.9, 4.9)", 1.0, 4.0, true),
+        ("math.random_integer(-1.9, 1)", -1.0, 1.0, true),
+        ("math.die_roll(2.9, 1, 6)", 2.0, 12.0, false),
+        ("math.die_roll_integer(3, 1, 6)", 3.0, 18.0, true),
+        ("math.die_roll(0.9, 1, 6)", 0.0, 0.0, true),
+        ("math.die_roll_integer(math.sqrt(-1), 1, 6)", 0.0, 0.0, true),
+        ("math.die_roll_integer(1000000, 1, 1)", 1024.0, 1024.0, true),
+        ("math.random(0, 1) - math.random(0, 1)", -1.0, 1.0, false),
+        (
+            "1 ? math.random_integer(0, 9) * 0 : math.random(0, 1)",
+            0.0,
+            0.0,
+            true,
+        ),
+    ] {
+        let values = draws(text, 7, true);
+        assert_eq!(values, draws(text, 7, false), "{text}");
+        assert!(
+            values
+                .iter()
+                .all(|value| (low..=high).contains(value) && (!whole || value.fract() == 0.0)),
+            "{text}: {values:?}"
+        );
+        let varies = values.iter().any(|value| *value != values[0]);
+        assert_eq!(varies, low != high, "{text}");
+        assert_eq!(values != draws(text, 8, true), varies, "{text}");
+    }
+    let dice = draws("math.random_integer(1, 4)", 7, true);
+    assert!([1.0, 2.0, 3.0, 4.0].iter().all(|side| dice.contains(side)));
+    let unused = draws(
+        "t.a = math.random(0, 1); return math.random(0, 1);",
+        7,
+        true,
+    );
+    let used = draws("math.random(0, 1)", 7, true);
+    assert_eq!(
+        unused[..256],
+        used.iter().skip(1).step_by(2).copied().collect::<Vec<_>>()
+    );
 }

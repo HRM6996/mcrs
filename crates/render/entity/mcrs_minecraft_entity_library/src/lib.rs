@@ -12,7 +12,7 @@ mod variant_source;
 mod variants;
 
 pub use capacities::Capacities;
-pub use cpu_inputs::input_record;
+pub use cpu_inputs::{InputFrame, input_record};
 pub use entity_library::{
     DefinitionSource, DefinitionTables, EntityLibrary, MAX_ARRAYS, MAX_DEFINITIONS, NO_PALETTE,
     TextureArray, TextureImage, VariantRecord,

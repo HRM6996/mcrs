@@ -211,6 +211,7 @@ impl StateCondition {
                     variables: &mut variables,
                     queries,
                     this: 0.0,
+                    random: None,
                 };
                 vm.evaluate(expression, &mut subject)
             }

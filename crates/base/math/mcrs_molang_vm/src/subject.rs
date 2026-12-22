@@ -3,6 +3,8 @@ use alloc::vec::Vec;
 
 use mcrs_molang::{Bank, QuerySlot, VariableLayout, VariableSlot};
 
+use crate::random_stream::RandomStream;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Variables {
     pub(crate) numbers: Vec<f32>,
@@ -114,4 +116,5 @@ pub struct Subject<'a> {
     pub variables: &'a mut Variables,
     pub queries: &'a QueryValues,
     pub this: f32,
+    pub random: Option<&'a mut RandomStream>,
 }

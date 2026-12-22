@@ -137,7 +137,7 @@ fn set_case_clips(rig: &Rig, entity: &mut EntityAnimation, inputs: &Inputs) {
 fn compare(mob: &Mob, case: &PoseCase, vm: &mut ScalarVm) -> Errors {
     let geometry = mob.geometry(geometry_of(case));
     let binding = PoseBinding::new(&mob.rig, geometry);
-    let mut entity = EntityAnimation::new(&mob.rig);
+    let mut entity = EntityAnimation::new(&mob.rig, 0);
     let source = CaseQueries {
         inputs: &case.inputs,
     };

@@ -57,7 +57,7 @@ impl Fixture {
         assert!(diagnostics.is_empty(), "{diagnostics:#?}");
         let file: GeometryFile = GEOMETRY.parse().unwrap();
         let geometry = file.geometries[0].bake(&mut Vec::new()).unwrap();
-        let entity = EntityAnimation::new(&rig);
+        let entity = EntityAnimation::new(&rig, 0);
         Self {
             rig,
             geometry,

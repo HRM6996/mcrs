@@ -89,7 +89,7 @@ struct Built {
         reason = "builds the entity assets once for each change of the registries and returns early on every other run"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(128))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(131))]
 fn build_entity_assets(
     mut commands: Commands,
     resources: Res<ActiveResourceSet>,

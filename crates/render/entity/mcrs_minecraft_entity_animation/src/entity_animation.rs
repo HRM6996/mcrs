@@ -1,6 +1,6 @@
 use glam::Vec3;
 use mcrs_molang::{Expression, QuerySlot, Value};
-use mcrs_molang_vm::{QueryValues, ScalarVm, Subject, Variables};
+use mcrs_molang_vm::{QueryValues, RandomStream, ScalarVm, Subject, Variables};
 
 use crate::channel::Channel;
 use crate::clip::{Clip, ClipBone, TimeUpdate};
@@ -68,6 +68,7 @@ impl ChannelKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityAnimation {
     pub(crate) variables: Variables,
+    pub(crate) random: RandomStream,
     pub(crate) queries: QueryValues,
     pub(crate) instances: Vec<Instance>,
     pub(crate) previous_clock: Option<f32>,
@@ -81,9 +82,10 @@ pub struct EntityAnimation {
 
 impl EntityAnimation {
     #[must_use]
-    pub fn new(rig: &Rig) -> Self {
+    pub fn new(rig: &Rig, seed: u64) -> Self {
         Self {
             variables: Variables::new(&rig.layout),
+            random: RandomStream::new(seed),
             queries: QueryValues::new(rig.queries.count),
             instances: vec![Instance::default(); rig.animate.len()],
             previous_clock: None,
@@ -319,6 +321,7 @@ impl EntityAnimation {
                         variables: &mut self.variables,
                         queries: &self.queries,
                         this,
+                        random: Some(&mut self.random),
                     },
                 )
                 .as_number(),
@@ -326,14 +329,20 @@ impl EntityAnimation {
     }
 
     pub fn pose(&mut self, rig: &Rig, vm: &mut ScalarVm, binding: &PoseBinding, pose: &mut Pose) {
-        self.pose_with(rig, vm, binding.rest_rotations(), pose, |_, _, _, _| {});
+        self.pose_with(
+            rig,
+            vm,
+            |bone| binding.rest_rotation(bone),
+            pose,
+            |_, _, _, _| {},
+        );
     }
 
     pub fn sample_channels(
         &mut self,
         rig: &Rig,
         vm: &mut ScalarVm,
-        rest: &[Vec3],
+        rest: impl Fn(usize) -> Vec3,
         pose: &mut Pose,
         observe: impl FnMut(usize, usize, ChannelKind, [f32; 3]),
     ) {
@@ -344,7 +353,7 @@ impl EntityAnimation {
         &mut self,
         rig: &Rig,
         vm: &mut ScalarVm,
-        rest: &[Vec3],
+        rest: impl Fn(usize) -> Vec3,
         pose: &mut Pose,
         mut observe: impl FnMut(usize, usize, ChannelKind, [f32; 3]),
     ) {
@@ -374,9 +383,8 @@ impl EntityAnimation {
                 clip,
                 time,
                 weight: instance.weight,
-                rest,
             };
-            self.apply_clip(rig, vm, step, pose, &mut observe);
+            self.apply_clip(rig, vm, step, &rest, pose, &mut observe);
         }
         self.set_number(rig.queries.anim_time, 0.0);
         self.set_number(rig.queries.key_frame_lerp_time, 0.0);
@@ -387,6 +395,7 @@ impl EntityAnimation {
         rig: &Rig,
         vm: &mut ScalarVm,
         step: ClipStep<'_>,
+        rest: &impl Fn(usize) -> Vec3,
         pose: &mut Pose,
         observe: &mut impl FnMut(usize, usize, ChannelKind, [f32; 3]),
     ) {
@@ -394,7 +403,7 @@ impl EntityAnimation {
             let Some(bone) = pose.bones.get_mut(clip_bone.bone) else {
                 continue;
             };
-            let rest = step.rest.get(clip_bone.bone).copied().unwrap_or(Vec3::ZERO);
+            let rest = rest(clip_bone.bone);
             bone.begin(step.clip, clip_bone);
             for (kind, channel) in ChannelKind::of(clip_bone) {
                 let Some(channel) = channel else {
@@ -420,5 +429,4 @@ struct ClipStep<'a> {
     clip: &'a Clip,
     time: f32,
     weight: f32,
-    rest: &'a [Vec3],
 }

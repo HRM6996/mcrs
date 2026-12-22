@@ -192,6 +192,7 @@ impl RenderControllers {
                     variables: &mut variables,
                     queries: &queries,
                     this: 0.0,
+                    random: None,
                 },
             )
         };

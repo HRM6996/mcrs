@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use crate::diagnostic::Span;
 use crate::layout::VariableSlot;
-use crate::math::{BinaryFn, TernaryFn, UnaryFn};
+use crate::math::{BinaryFn, RandomFn, TernaryFn, UnaryFn};
 use crate::query::QuerySlot;
 use crate::value::{Rate, ValueType};
 
@@ -34,6 +34,12 @@ pub(crate) enum Op {
     Unary(UnaryFn, ValueId),
     Binary(BinaryFn, ValueId, ValueId),
     Ternary(TernaryFn, ValueId, ValueId, ValueId),
+    Random {
+        function: RandomFn,
+        count: ValueId,
+        a: ValueId,
+        b: ValueId,
+    },
     CompareBits {
         negate: bool,
         a: ValueId,
@@ -80,6 +86,11 @@ impl Op {
                 operands.push(*b);
                 operands.push(*c);
             }
+            Self::Random { count, a, b, .. } => {
+                operands.push(*count);
+                operands.push(*a);
+                operands.push(*b);
+            }
             Self::If { condition, .. } => operands.push(*condition),
         }
         operands
@@ -111,6 +122,11 @@ impl Op {
                 *a = map(*a);
                 *b = map(*b);
                 *c = map(*c);
+            }
+            Self::Random { count, a, b, .. } => {
+                *count = map(*count);
+                *a = map(*a);
+                *b = map(*b);
             }
             Self::If { condition, .. } => *condition = map(*condition),
         }
@@ -169,7 +185,13 @@ impl Function {
 
     pub(crate) fn has_effect(&self, id: ValueId) -> bool {
         match self.op(id) {
-            Some(Op::StoreVar { .. } | Op::MissTake | Op::MissOr(_) | Op::Return(_)) => true,
+            Some(
+                Op::StoreVar { .. }
+                | Op::Random { .. }
+                | Op::MissTake
+                | Op::MissOr(_)
+                | Op::Return(_),
+            ) => true,
             Some(Op::If {
                 then, otherwise, ..
             }) => self.region_has_effect(then) || self.region_has_effect(otherwise),

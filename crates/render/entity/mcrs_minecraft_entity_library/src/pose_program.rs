@@ -5,6 +5,7 @@ use mcrs_minecraft_entity_animation::{
     AnimateTarget, Channel, ChannelKind, Clip, EntityQuery, Keyframe, LerpMode, LoopMode, Rig,
     TimeUpdate,
 };
+use mcrs_minecraft_entity_model::BakedGeometry;
 use mcrs_molang::{Expression, QuerySlot, VariableSlot};
 use mcrs_molang_gpu::{ChannelClass, InputRange, PureInput, PureProgram};
 
@@ -39,13 +40,19 @@ pub(crate) struct StateChannel {
     pub(crate) axes: [Option<usize>; 3],
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ModelRest {
+    pub(crate) model: u16,
+    pub(crate) rotations: Vec<Option<Vec3>>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputLayout {
     pub entries: Vec<EntryInputs>,
     pub queries: Vec<QueryInput>,
     pub(crate) variables: Vec<VariableInput>,
     pub(crate) channels: Vec<StateChannel>,
-    pub(crate) rest: Vec<Vec3>,
+    pub(crate) rest: Vec<ModelRest>,
 }
 
 impl InputLayout {
@@ -129,30 +136,30 @@ struct Generator<'a> {
     rig: &'a Rig,
     inputs: &'a InputLayout,
     palette_of_bone: &'a [usize],
-    rest: &'a [Vec3],
     written_in_channels: &'a [VariableSlot],
     functions: String,
     body: String,
     next_function: usize,
+    reads_rest: bool,
 }
 
 impl PoseProgram {
     pub fn generate(
         rig: &Rig,
         palette_of_bone: &[usize],
-        rest: &[Vec3],
+        models: &[(u16, &BakedGeometry)],
     ) -> Result<Self, PoseProgramError> {
         let written_in_channels = channel_written_variables(rig);
-        let inputs = input_layout(rig, palette_of_bone, rest, &written_in_channels)?;
+        let inputs = input_layout(rig, palette_of_bone, models, &written_in_channels)?;
         let mut generator = Generator {
             rig,
             inputs: &inputs,
             palette_of_bone,
-            rest,
             written_in_channels: &written_in_channels,
             functions: String::new(),
             body: String::new(),
             next_function: 0,
+            reads_rest: false,
         };
         for (index, entry) in rig.animate.iter().enumerate() {
             let AnimateTarget::Clip(clip) = entry.target else {
@@ -166,7 +173,8 @@ impl PoseProgram {
             };
             generator.entry(index, &entry.weight, clip, layout)?;
         }
-        let mut wgsl = generator.functions;
+        let mut wgsl = format!("const READS_REST: bool = {};\n", generator.reads_rest);
+        wgsl.push_str(&generator.functions);
         wgsl.push_str("fn pose_offsets(ctx: PoseContext) {\n");
         wgsl.push_str(&generator.body);
         wgsl.push_str("}\n");
@@ -206,7 +214,8 @@ fn classify_expr(
     written_in_channels: &[VariableSlot],
 ) -> ExprClass {
     match expression {
-        Expression::Constant(_) => ExprClass::Constant,
+        Expression::Constant(value) if value.as_number().is_finite() => ExprClass::Constant,
+        Expression::Constant(_) => ExprClass::State,
         Expression::Program(_) => match classify(rig, expression) {
             ChannelClass::Pure(program) => {
                 if program.inputs().iter().any(|input| match input {
@@ -397,8 +406,7 @@ fn scan_channel(
 
 fn assign_layout(
     rig: &Rig,
-    palette_of_bone: &[usize],
-    rest: &[Vec3],
+    models: &[(u16, &BakedGeometry)],
     plans: &[Option<EntryPlan>],
     needs_input: bool,
     scan: InputScan,
@@ -465,12 +473,11 @@ fn assign_layout(
         });
     }
     if !layout.channels.is_empty() {
-        layout.rest = (0..rig.bones.len())
-            .map(|bone| {
-                palette_of_bone
-                    .get(bone)
-                    .and_then(|&palette| rest.get(palette).copied())
-                    .unwrap_or(Vec3::ZERO)
+        layout.rest = models
+            .iter()
+            .map(|(model, geometry)| ModelRest {
+                model: *model,
+                rotations: rest_rotations(rig, geometry),
             })
             .collect();
     }
@@ -483,13 +490,32 @@ fn assign_layout(
     Ok(layout)
 }
 
+fn rest_rotations(rig: &Rig, geometry: &BakedGeometry) -> Vec<Option<Vec3>> {
+    rig.bones
+        .iter()
+        .map(|name| {
+            geometry
+                .bones
+                .iter()
+                .find(|bone| bone.name.eq_ignore_ascii_case(name))
+                .map(|bone| bone.file_rotation)
+        })
+        .collect()
+}
+
+fn has_constant_weight(weight: &Expression, blend: &Expression) -> bool {
+    weight
+        .as_constant()
+        .zip(blend.as_constant())
+        .is_some_and(|(weight, blend)| (weight.as_number() * blend.as_number()).is_finite())
+}
+
 fn input_layout(
     rig: &Rig,
     palette_of_bone: &[usize],
-    rest: &[Vec3],
+    models: &[(u16, &BakedGeometry)],
     written_in_channels: &[VariableSlot],
 ) -> Result<InputLayout, PoseProgramError> {
-    let constant = |expression: &Expression| expression.as_constant().is_some();
     let mut scan = InputScan {
         queries: Vec::new(),
         variables: Vec::new(),
@@ -535,8 +561,7 @@ fn input_layout(
             written_in_channels,
             &mut scan,
         );
-        needs_input |= !constant(&entry.weight)
-            || !constant(&clip.blend_weight)
+        needs_input |= !has_constant_weight(&entry.weight, &clip.blend_weight)
             || has_start_delay
             || has_loop_delay
             || needs_cpu_time;
@@ -547,7 +572,7 @@ fn input_layout(
     }
     needs_input |=
         !scan.queries.is_empty() || !scan.variables.is_empty() || !scan.pending_channels.is_empty();
-    assign_layout(rig, palette_of_bone, rest, &plans, needs_input, scan)
+    assign_layout(rig, models, &plans, needs_input, scan)
 }
 
 fn classify(rig: &Rig, expression: &Expression) -> ChannelClass {
@@ -604,30 +629,31 @@ impl Generator<'_> {
             }
             (TimeUpdate::Expression(_), Some(_), None) => "0.0".to_owned(),
         };
-        let _ = writeln!(body, "    var t = {time};");
+        let _ = writeln!(body, "    var anim_time = {time};");
         let length = clip.length;
+        let mut sample_time = "anim_time".to_owned();
         if length > 0.0 {
             match clip.loop_mode {
                 LoopMode::Loop => {
                     let _ = writeln!(
                         body,
-                        "    t = t - floor(t / {l}) * {l};\n    t = select(t, 0.0, t >= {l});",
+                        "    anim_time = anim_time - floor(anim_time / {l}) * {l};\n    anim_time = select(anim_time, 0.0, anim_time >= {l});",
                         l = literal(length)
                     );
                 }
                 LoopMode::HoldOnLastFrame => {
-                    let _ = writeln!(body, "    t = min(t, {});", literal(length));
+                    sample_time = format!("min(anim_time, {})", literal(length));
                 }
                 LoopMode::Once => {
-                    let _ = writeln!(body, "    if (t < {}) {{", literal(length));
+                    let _ = writeln!(body, "    if (anim_time < {}) {{", literal(length));
                 }
             }
         }
+        let _ = writeln!(body, "    let t = {sample_time};");
         for (bone_index, clip_bone) in clip.bones.iter().enumerate() {
             let Some(&palette) = self.palette_of_bone.get(clip_bone.bone) else {
                 continue;
             };
-            let rest = self.rest.get(palette).copied().unwrap_or(Vec3::ZERO);
             if clip_bone.relative_to_entity {
                 let _ = writeln!(body, "    relative_to_entity[{palette}] = true;");
             }
@@ -641,15 +667,14 @@ impl Generator<'_> {
                 }
             }
             for (kind, channel) in ChannelKind::of(clip_bone) {
-                let Some(channel) = channel else {
+                let Some(channel) = channel.filter(|channel| !channel.keyframes.is_empty()) else {
                     continue;
                 };
                 let name = channel_name(kind);
                 let this = |axis: usize| match kind {
-                    ChannelKind::Rotation => format!(
-                        "({} + rotation[{palette}][{axis}])",
-                        literal(rest.to_array().get(axis).copied().unwrap_or(0.0))
-                    ),
+                    ChannelKind::Rotation => {
+                        format!("(rest[{palette}][{axis}] + rotation[{palette}][{axis}])")
+                    }
                     ChannelKind::Position | ChannelKind::Scale => {
                         format!("{name}[{palette}][{axis}]")
                     }
@@ -700,7 +725,7 @@ impl Generator<'_> {
                 if state_axes.get(axis).copied().flatten().is_some() {
                     axes.push("0.0".to_owned());
                 } else {
-                    axes.push(generator.scalar(expression, &this(axis), "t", context)?);
+                    axes.push(generator.scalar(expression, &this(axis), "anim_time", context)?);
                 }
             }
             Ok::<String, PoseProgramError>(format!("vec3<f32>({})", axes.join(", ")))
@@ -783,7 +808,10 @@ impl Generator<'_> {
                         let mut call = format!("{name}(frame.opaque_zero");
                         for input in program.inputs() {
                             let argument = match input {
-                                PureInput::This => this.to_owned(),
+                                PureInput::This => {
+                                    self.reads_rest = true;
+                                    this.to_owned()
+                                }
                                 PureInput::Query(slot) => self.query(*slot, time, context)?,
                                 PureInput::Variable(slot) => self.variable(*slot, context)?,
                                 _ => {
@@ -873,8 +901,7 @@ mod tests {
         assert!(pack.diagnostics.is_empty(), "{:?}", pack.diagnostics);
         let (_, entry) = pack.entity("test:many").unwrap();
         let palette: Vec<usize> = (0..entry.rig.bones.len()).collect();
-        let rest = vec![Vec3::ZERO; entry.rig.bones.len()];
-        PoseProgram::generate(&entry.rig, &palette, &rest)
+        PoseProgram::generate(&entry.rig, &palette, &[])
     }
 
     #[test]

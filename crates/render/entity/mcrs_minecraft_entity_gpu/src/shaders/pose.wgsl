@@ -7,6 +7,7 @@ var<private> rotation: array<vec3<f32>, PALETTE>;
 var<private> position: array<vec3<f32>, PALETTE>;
 var<private> scale: array<vec3<f32>, PALETTE>;
 var<private> relative_to_entity: array<bool, PALETTE>;
+var<private> rest: array<vec3<f32>, PALETTE>;
 
 struct PoseContext {
     input: u32,
@@ -104,6 +105,23 @@ fn write_model_bones(model: ModelRecord, first: u32) {
     }
 }
 
+fn read_rest(state: StateRecord, mask: u32) {
+    for (var after = 4u; after > 0u; after = after - 1u) {
+        let layer = after - 1u;
+        if ((mask & (1u << layer)) == 0u) {
+            continue;
+        }
+        let model = models[layer_word(state, layer) & 0xffffu];
+        for (var index = 0u; index < model.bone_count; index = index + 1u) {
+            let bone = bones[model.first_bone + index];
+            let palette = bone.parent_palette >> 16u;
+            if (palette < PALETTE) {
+                rest[palette] = vec3<f32>(-bone.rest_x, -bone.rest_y, bone.rest_z);
+            }
+        }
+    }
+}
+
 @compute @workgroup_size(64)
 fn pose(@builtin(global_invocation_id) id: vec3<u32>) {
     let count = min(atomicLoad(&counters[COUNTER_VISIBLE + DEFINITION]), frame.visible_capacity);
@@ -158,11 +176,15 @@ fn pose(@builtin(global_invocation_id) id: vec3<u32>) {
         position[palette] = vec3<f32>(0.0);
         scale[palette] = vec3<f32>(1.0);
         relative_to_entity[palette] = false;
+        rest[palette] = vec3<f32>(0.0);
+    }
+    let mask = layer_mask(state);
+    if (READS_REST) {
+        read_rest(state, mask);
     }
     pose_offsets(ctx);
 
     var first = entry.y;
-    let mask = layer_mask(state);
     for (var layer = 0u; layer < 4u; layer = layer + 1u) {
         if ((mask & (1u << layer)) != 0u) {
             let model = models[layer_word(state, layer) & 0xffffu];

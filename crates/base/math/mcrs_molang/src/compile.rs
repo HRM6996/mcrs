@@ -2,34 +2,18 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::compile_options::CompileOptions;
 use crate::diagnostic::{Diagnostic, ErrorKind, Span, Warning, WarningKind};
 use crate::ir::{Function, Op};
 use crate::layout::VariableLayout;
-use crate::lowering::{ResourceSet, lower};
+use crate::lowering::lower;
 use crate::parse;
 use crate::pass;
 use crate::program::{self, Expression};
 use crate::query::QueryHost;
-use crate::value::{Milestone, Value};
+use crate::value::Value;
 
 const MODERN_MOLANG_VERSION: f64 = 7.0;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CompileOptions<'a> {
-    pub milestone: Milestone,
-    pub optimize: bool,
-    pub resources: Option<&'a ResourceSet>,
-}
-
-impl Default for CompileOptions<'_> {
-    fn default() -> Self {
-        Self {
-            milestone: Milestone::default(),
-            optimize: true,
-            resources: None,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source<'a> {
@@ -105,7 +89,7 @@ pub fn compile_text<H: QueryHost>(
     options: &CompileOptions<'_>,
 ) -> Result<Compiled, Vec<Diagnostic>> {
     let syntax = parse::parse(text)?;
-    let lowered = lower(&syntax, layout, host, options.milestone, options.resources)?;
+    let lowered = lower(&syntax, layout, host, options)?;
     let mut function = lowered.function;
     if options.optimize {
         pass::optimize(&mut function);

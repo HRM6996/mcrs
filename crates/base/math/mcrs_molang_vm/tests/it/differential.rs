@@ -135,6 +135,7 @@ fn compile_both(text: &str) -> Result<Compiled, TestCaseError> {
             milestone: Milestone::Later,
             optimize,
             resources: None,
+            random: false,
         };
         compile(&Source::Text(text), &mut layout, &mut registry, &options)
             .map(|compiled| compiled.expression)
@@ -157,6 +158,7 @@ fn scalar(expression: &Expression, compiled: &Compiled, lane: &Lane) -> (Value, 
         variables: &mut variables,
         queries: &queries,
         this: lane.this,
+        random: None,
     };
     let value = ScalarVm::new().evaluate(expression, &mut subject);
     (value, variables)

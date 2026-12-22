@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use crate::diagnostic::Span;
 use crate::ir::{Function, Op, Region, ValueId};
 use crate::layout::{Bank, VariableSlot};
-use crate::math::{BinaryFn, TernaryFn, UnaryFn};
+use crate::math::{BinaryFn, RandomFn, TernaryFn, UnaryFn};
 use crate::query::QuerySlot;
 use crate::value::{Rate, Value, ValueType};
 
@@ -88,6 +88,13 @@ pub enum Instr {
         function: BinaryFn,
         dst: Reg,
         k: f32,
+        b: Reg,
+    },
+    Random {
+        function: RandomFn,
+        dst: Reg,
+        count: Reg,
+        a: Reg,
         b: Reg,
     },
     Ternary {
@@ -249,6 +256,7 @@ static NO_ACCESSES: Accesses = Accesses {
     variables_read: Vec::new(),
     variables_written: Vec::new(),
     queries_read: Vec::new(),
+    draws_random: false,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -297,6 +305,7 @@ pub struct Accesses {
     pub variables_read: Vec<VariableSlot>,
     pub variables_written: Vec<VariableSlot>,
     pub queries_read: Vec<QuerySlot>,
+    pub draws_random: bool,
 }
 
 impl Accesses {
@@ -312,6 +321,7 @@ impl Accesses {
         self.variables_written
             .extend_from_slice(&other.variables_written);
         self.queries_read.extend_from_slice(&other.queries_read);
+        self.draws_random |= other.draws_random;
         self.normalize();
     }
 
@@ -622,6 +632,18 @@ impl Emitter<'_> {
                 b: self.reg(b),
                 c: self.reg(c),
             },
+            Op::Random {
+                function,
+                count,
+                a,
+                b,
+            } => Instr::Random {
+                function,
+                dst,
+                count: self.reg(count),
+                a: self.reg(a),
+                b: self.reg(b),
+            },
             Op::CompareBits { negate, a, b } => Instr::CompareBits {
                 negate,
                 dst,
@@ -728,6 +750,7 @@ fn accesses_of(code: &[Instr]) -> Accesses {
             Instr::StoreVarBits { slot, .. } => {
                 accesses.variables_written.push(variable(slot, Bank::Bits));
             }
+            Instr::Random { .. } => accesses.draws_random = true,
             _ => {}
         }
     }

@@ -13496,9 +13496,11 @@ version = "0.5.8"
 dependencies = [
  "anyhow",
  "criterion",
+ "libm",
  "mcrs_molang",
  "mcrs_molang_fixtures",
  "proptest",
+ "rand_xoshiro",
  "serde",
  "serde_json",
 ]

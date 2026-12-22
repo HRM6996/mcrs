@@ -23,6 +23,7 @@ pub enum ChannelClass {
 pub enum StateReason {
     String,
     Write,
+    Random,
     MissingValue,
     Table,
     NotGpuInput(QuerySlot),
@@ -215,6 +216,7 @@ impl<F: FnMut(QuerySlot) -> Option<InputRange>> Converter<F> {
             Instr::EndIf => self.close(),
             Instr::Return { src } => self.code.push(PureInstr::Return { src: Register(src) }),
             Instr::StoreVar { .. } => return Err(StateReason::Write),
+            Instr::Random { .. } => return Err(StateReason::Random),
             Instr::QueryMissing { .. }
             | Instr::VarMissing { .. }
             | Instr::MissTake { .. }

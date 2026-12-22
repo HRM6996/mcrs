@@ -9,8 +9,8 @@ use mcrs_minecraft_entity_animation::{
 };
 use mcrs_minecraft_entity_gpu::{EntityGpu, FrameUniform, RigBuffer};
 use mcrs_minecraft_entity_library::{
-    CULL_VALID, Capacities, CullRecord, DefinitionTables, EntityLibrary, PackEntity, StateRecord,
-    TickRecord, f16_up, input_record,
+    CULL_VALID, Capacities, CullRecord, DefinitionTables, EntityLibrary, InputFrame, PackEntity,
+    StateRecord, TickRecord, f16_up, input_record,
 };
 use mcrs_minecraft_entity_view::{EntityViews, Freshness, SlotArena};
 use mcrs_minecraft_fixtures::fixture;
@@ -224,7 +224,7 @@ fn geometry_of(case: &PoseCase) -> &'static str {
 }
 
 fn animate(rig: &Rig, inputs: &Inputs, vm: &mut ScalarVm) -> EntityAnimation {
-    let mut entity = EntityAnimation::new(rig);
+    let mut entity = EntityAnimation::new(rig, 0);
     entity.update(
         rig,
         vm,
@@ -357,38 +357,39 @@ fn write_case(
     let age = spec.inputs.age_ticks.floor() as i32;
     let program = spec.tables.program.as_ref().unwrap();
     let uses_input = program.inputs.is_used();
+    let state = StateRecord {
+        definition: spec.definition as u16,
+        layer_mask: 1,
+        layers: [
+            [spec.tables.models[spec.geometry].unwrap(), 0],
+            [0; 2],
+            [0; 2],
+            [0; 2],
+        ],
+        hurt_start: -1e9,
+        scale: f16_up(1.0),
+        section: u32::MAX,
+        clock_offset: TICK as i32 - age,
+        input: if uses_input { slot } else { u32::MAX },
+        ..StateRecord::default()
+    };
     if uses_input {
         arena.write_input(
             slot,
             input_record(
-                &program.inputs,
-                &spec.entity.rig,
+                InputFrame {
+                    layout: &program.inputs,
+                    rig: &spec.entity.rig,
+                    state: &state,
+                    clock: age as f32,
+                },
                 animation,
                 vm,
                 pose,
-                age as f32,
             ),
         );
     }
-    arena.write_state(
-        slot,
-        StateRecord {
-            definition: spec.definition as u16,
-            layer_mask: 1,
-            layers: [
-                [spec.tables.models[spec.geometry].unwrap(), 0],
-                [0; 2],
-                [0; 2],
-                [0; 2],
-            ],
-            hurt_start: -1e9,
-            scale: f16_up(1.0),
-            section: u32::MAX,
-            clock_offset: TICK as i32 - age,
-            input: if uses_input { slot } else { u32::MAX },
-            ..StateRecord::default()
-        },
-    );
+    arena.write_state(slot, state);
     let pitch = (spec.inputs.head_pitch_degrees / 180.0 * 32767.0).round() as i16;
     arena.write_tick(
         slot,

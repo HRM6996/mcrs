@@ -175,7 +175,7 @@ impl EntityLibrary {
                     .unwrap_or(0)
             })
             .collect();
-        let rest = rest_rotations(source.geometries, &palette);
+        let first_geometry = baked.len();
         let first_model = self.models.len() as u32;
         let mut models = Vec::with_capacity(source.geometries.len());
         let mut cuboid_counts = Vec::new();
@@ -211,7 +211,13 @@ impl EntityLibrary {
             counts.sort_unstable_by(|a, b| b.cmp(a));
             counts.iter().take(MAX_LAYERS).sum::<u32>().max(1)
         };
-        let program = PoseProgram::generate(rig, &palette_of_bone, &rest);
+        let drawable: Vec<(u16, &BakedGeometry)> = models
+            .iter()
+            .copied()
+            .flatten()
+            .zip(baked.iter().copied().skip(first_geometry))
+            .collect();
+        let program = PoseProgram::generate(rig, &palette_of_bone, &drawable);
         if let Err(error) = &program {
             self.diagnostics
                 .push(format!("{}: no GPU pose: {error}", rig.identifier));
@@ -347,25 +353,6 @@ fn box_size(identifier: &str, rest_points: &[Vec3]) -> (f32, f32) {
         box_height,
         traits.and_then(|traits| traits.baby_scale).unwrap_or(1.0),
     )
-}
-
-fn rest_rotations(geometries: &[Option<BakedGeometry>], palette: &[String]) -> Vec<Vec3> {
-    palette
-        .iter()
-        .map(|name| {
-            geometries
-                .iter()
-                .flatten()
-                .find_map(|geometry| {
-                    geometry
-                        .bones
-                        .iter()
-                        .find(|bone| bone.name.eq_ignore_ascii_case(name))
-                        .map(|bone| bone.file_rotation)
-                })
-                .unwrap_or(Vec3::ZERO)
-        })
-        .collect()
 }
 
 fn rest_corners(geometry: &BakedGeometry) -> impl Iterator<Item = Vec3> + '_ {

@@ -13,7 +13,9 @@ doctest = false
 workspace = true
 
 [dependencies]
+libm.workspace = true
 mcrs_molang.workspace = true
+rand_xoshiro.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true

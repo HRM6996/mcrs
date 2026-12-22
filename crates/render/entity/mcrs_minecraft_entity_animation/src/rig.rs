@@ -71,7 +71,8 @@ impl Rig {
     ) -> Self {
         let mut registry = EntityQuery::registry();
         let mut layout = VariableLayout::new();
-        let mut compiler = FieldCompiler::new(&mut registry, &mut layout, diagnostics);
+        let mut compiler =
+            FieldCompiler::new(&mut registry, &mut layout, diagnostics).with_random_stream();
         let identifier = definition.identifier.as_str();
         let scripts = &definition.scripts;
         let initialize = (!scripts.initialize.is_empty()).then(|| {
@@ -256,7 +257,10 @@ impl Script {
         for expression in &expressions {
             accesses.merge(expression.accesses());
         }
-        let evaluation = if accesses.reads_own_write() || compiler.has_other_writer(&accesses) {
+        let evaluation = if accesses.draws_random
+            || accesses.reads_own_write()
+            || compiler.has_other_writer(&accesses)
+        {
             Evaluation::EveryFrame
         } else {
             Evaluation::OnChange {

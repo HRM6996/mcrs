@@ -1021,8 +1021,10 @@ unspecified. Confidence: high.
 | `die_roll(n, lo, hi)` | the sum of `trunc(n)` draws of `random(lo, hi)`; `0.0` when `trunc(n) ≤ 0` |
 | `die_roll_integer(n, lo, hi)` | the sum of `trunc(n)` draws of `random_integer(lo, hi)`; `0.0` when `trunc(n) ≤ 0` |
 
+The count `trunc(n)` is limited to the range 0 to 1024, as in MOL-STMT-004. A NaN count is 0.
+
 Provenance: `documentation`; equal and reversed limits: community test; the conversion of
-`random_integer` limits: `design`. Kind: semantic. Confidence: medium.
+`random_integer` limits and the limit of the count: `design`. Kind: semantic. Confidence: medium.
 
 ---
 

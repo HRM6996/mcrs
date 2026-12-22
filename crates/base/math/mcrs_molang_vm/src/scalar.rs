@@ -222,6 +222,20 @@ impl Machine<'_, '_> {
                     b,
                     c,
                 } => self.set_n(dst, function.apply(self.n(a), self.n(b), self.n(c))),
+                Instr::Random {
+                    function,
+                    dst,
+                    count,
+                    a,
+                    b,
+                } => {
+                    let (count, a, b) = (self.n(count), self.n(a), self.n(b));
+                    let value = match &mut self.subject.random {
+                        Some(stream) => stream.sum(function, count, a, b),
+                        None => 0.0,
+                    };
+                    self.set_n(dst, value);
+                }
                 Instr::CompareBits { negate, dst, a, b } => {
                     self.set_n(dst, math::number((self.b(a) == self.b(b)) != negate));
                 }
