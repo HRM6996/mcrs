@@ -28,6 +28,30 @@ const DEGREES_PER_MOTION_UNIT: f32 = 0.15;
 
 const TOOLBAR_ACTIVATORS: [KeyCode; 2] = [KeyCode::KeyC, KeyCode::KeyX];
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WheelInputSet {
+    Intercept,
+    Apply,
+}
+
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ClaimedWheel(bool);
+
+impl ClaimedWheel {
+    pub fn claim(&mut self) {
+        self.0 = true;
+    }
+
+    #[must_use]
+    pub fn is_claimed(&self) -> bool {
+        self.0
+    }
+
+    pub(crate) fn take(&mut self) -> bool {
+        core::mem::take(&mut self.0)
+    }
+}
+
 pub struct ClientInputPlugin;
 
 impl Plugin for ClientInputPlugin {
@@ -36,7 +60,18 @@ impl Plugin for ClientInputPlugin {
         #[cfg(feature = "dev")]
         let read_movement = read_movement.before(mcrs_minecraft_client_dev::ScriptedFlightSystems);
         app.init_resource::<AttackInput>()
+            .init_resource::<ClaimedWheel>()
             .add_message::<SelectSlot>()
+            .configure_sets(
+                RunFixedMainLoop,
+                (
+                    WheelInputSet::Intercept,
+                    WheelInputSet::Apply
+                        .after(WheelInputSet::Intercept)
+                        .before(ApplySelectedSlot),
+                )
+                    .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+            )
             .add_systems(PreUpdate, track_cursor_focus)
             .add_systems(FixedUpdate, read_movement)
             .add_systems(
@@ -45,10 +80,19 @@ impl Plugin for ClientInputPlugin {
                     read_attack_input,
                     read_hotbar_keys
                         .run_if(cursor_grabbed_without_screen)
+                        .before(WheelInputSet::Apply)
                         .before(ApplySelectedSlot),
-                    read_wheel.before(ApplySelectedSlot),
                 )
                     .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+            )
+            .add_systems(
+                RunFixedMainLoop,
+                (
+                    claim_wheel_for_interface
+                        .before(WheelInputSet::Intercept)
+                        .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
+                    read_wheel.in_set(WheelInputSet::Apply),
+                ),
             )
             .add_systems(Update, (apply_mouse_look, grab_cursor_on_click).chain());
         #[cfg(not(target_family = "wasm"))]
@@ -151,24 +195,34 @@ fn fly_speed_after(speed: f32, vertical_notches: i32) -> f32 {
     (speed + vertical_notches as f32 * FLY_SPEED_PER_NOTCH).clamp(FLY_SPEED_MIN, FLY_SPEED_MAX)
 }
 
+fn claim_wheel_for_interface(
+    screens: OpenScreens,
+    cursor: Single<&CursorOptions, With<PrimaryWindow>>,
+    mut claimed: ResMut<ClaimedWheel>,
+) {
+    if !cursor_grabbed_without_screen(screens, cursor) {
+        claimed.claim();
+    }
+}
+
 fn read_wheel(
     mut wheel: MessageReader<MouseWheel>,
     mut sums: Local<WheelSums>,
-    screens: OpenScreens,
-    window: Single<(&CursorOptions, &Window), With<PrimaryWindow>>,
+    window: Single<&Window, With<PrimaryWindow>>,
     mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
+    mut claimed: ResMut<ClaimedWheel>,
 ) {
-    let (cursor, window) = *window;
-    let screen_open = cursor.grab_mode == CursorGrabMode::None || !screens.none();
+    if claimed.is_claimed() {
+        let _ = claimed.take();
+        *sums = WheelSums::default();
+        wheel.clear();
+        return;
+    }
     let Ok((mut abilities, game_mode)) = player.single_mut() else {
         wheel.clear();
         return;
     };
-    if screen_open {
-        wheel.clear();
-        return;
-    }
     let spectator = game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator);
     let mut speed = abilities.flying_speed;
     for event in wheel.read() {

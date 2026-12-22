@@ -1073,11 +1073,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_client::input::ClientInputPlugin",
-      "fingerprint": "69851e83b679902a"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_client::options::ClientOptionsPlugin",
       "fingerprint": "c008e381c92c6806"
     },

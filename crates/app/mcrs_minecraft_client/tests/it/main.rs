@@ -2,6 +2,7 @@
 mod boot;
 #[cfg(all(feature = "singleplayer", unix))]
 mod control;
+mod input;
 #[cfg(feature = "singleplayer")]
 mod local_server;
 #[cfg(feature = "singleplayer")]
