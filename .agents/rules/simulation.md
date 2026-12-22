@@ -37,6 +37,8 @@ detection set to error.
 - **A server state that a client mirrors has one projection into packets.** The join, the
   respawn, the dimension change and each later change use that projection. A projection that
   runs only at the join is a defect: the client keeps a stale value after the next change.
+- **The server never stores a value that the game mode gives.** It stores the game mode and
+  derives the value where a packet, a rule or the player file needs it.
 
 ## Ticks and budgets
 
