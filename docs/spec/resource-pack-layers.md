@@ -31,6 +31,11 @@ architecture.
   `sources`.
 - **Source**: one object of `sources`. It adds sprites to the atlas or removes sprites from it.
 - **Sprite name**: the identifier under which an atlas holds a sprite.
+- **Missing texture**: the check pattern of magenta and black that GSPR-MISS-001 of
+  `client-gui-sprite.md` states.
+- **Colormap**: an image from which the client takes the colour of grass or leaves.
+- **Report**: the client writes a log line that names the file or the sprite, the pack and the
+  defect. It writes the line one time for each load.
 
 A pack filter hides files, as section 7 states. "Holds" does not include a hidden file.
 
@@ -38,7 +43,7 @@ A pack filter hides files, as section 7 states. "Holds" does not include a hidde
 
 The labels of `registry.md`, section 0.3, apply. The kinds of rule are those of `README.md`,
 section "Semantics, not accidents". The artefact of a rule with the label
-`source_suggested_black_box_confirmed` is an experiment of section 9, which the rule names.
+`source_suggested_black_box_confirmed` is an experiment of section 10, which the rule names.
 
 ### 0.3 Comparison of names
 
@@ -58,6 +63,7 @@ translation key, a language code, a font id, a sprite name or a sound event.
 | `RPL-FILT` | pack filters |
 | `RPL-FMT` | the format fields of `pack.mcmeta` |
 | `RPL-OTH` | the other file kinds that combine |
+| `RPL-TEX` | textures: size, limits, missing texture, sky, GUI and colormaps |
 | `RPL-EXP` | experiments |
 | `RPL-DEV` | intentional deviations |
 
@@ -68,11 +74,13 @@ In scope:
 - The files that the client uses, and the order in which it joins them.
 - The effect of a content error in the file of one pack.
 - The check of the format fields of `pack.mcmeta`, and the overlay directories inside one pack.
+- The result of a texture that is defective, absent or of an unusual size.
 
 Out of scope:
 
 - The choice and the order of the active packs.
 - The placeholders of a template, and a change of a template at the load.
+- The animation of an image of the sky and of the GUI.
 
 ---
 
@@ -188,7 +196,7 @@ in item 2, because a player must not see a different text after a restart. Kind:
   than `minecraft`, is a language with a file. The other keys show the `en_us` text.
 
 Provenance: `source_suggested_black_box_confirmed` for items 1 to 3 and the postcondition
-(RPL-EXP-02); `source_suggested` for the screen of item 4 (section 11). Kind: semantic.
+(RPL-EXP-02); `source_suggested` for the screen of item 4 (section 12). Kind: semantic.
 Confidence: high for items 1 to 3, medium for item 4.
 
 ### RPL-LANG-005: The content of a language file
@@ -296,16 +304,45 @@ old key in its `en_us` language file). Kind: semantic. Confidence: high.
   4. A definition with a content error gives no provider, also when its other providers are valid.
      A provider of an unknown type is a content error. A valid `ttf` provider is not
      (FONT-PROV-009). The definitions of the other packs stay (FONT-DEF-001, item 4).
-  5. A definition of a pack above the base pack gives no provider when the client cannot read the
-     data of one of its providers, for example an absent texture or an absent font file of a `ttf`
-     provider. The definitions of the other packs stay (RPL-DEV-002). For the base pack,
-     FONT-DEF-001, item 5, applies.
-- **Example:** the numbers are the advances of `space` providers. The file of the base pack gives
-  `A` = 10, `B` = 10 and `C` = 10. The file of a higher pack has two providers: `A` = 20, then `A`
-  = 21 and `B` = 21. The font has `A` = 20, `B` = 21 and `C` = 10.
+  5. The **data file** of a provider is the texture of a `bitmap` provider, the archive of a
+     `unihex` provider or the font file of a `ttf` provider. The **data pack** of the provider is
+     the pack of the winning data file. When a pack filter hides the data file and no file remains,
+     the data pack is the highest pack whose filter hides it. The client cannot read a data file
+     that is absent or that breaks a rule of its provider.
+  6. When the client cannot read the data file, and the data pack is above the pack of the
+     definition, the definition loses only that provider. Its other providers stay, and the font
+     loads. This also applies to a definition of the base pack.
+  7. In each other case in which the client cannot read the data file, the definition is defective:
+     - A definition of a pack above the base pack gives no provider. The definitions of the other
+       packs stay, and the font loads.
+     - A definition of the base pack stops the load of the font (FONT-DEF-001, item 5).
+  8. A `reference` uses the glyph sources that the font of its id has after items 4 to 7. Thus a
+     provider that items 4 to 7 remove is also absent from each font that references its font. A
+     removed provider never stops the load of a font that references it.
+  9. When a `reference` of a definition is not valid by FONT-PROV-001, item 4:
+     - A definition of a pack above the base pack gives no provider.
+     - A definition of the base pack loses only that `reference` when a filter hides the definition
+       files of the named font.
+     - In a cycle with a definition of a pack above the base pack, the definitions of the base pack
+       keep their providers. At least one definition above the base pack gives no provider.
+  10. For items 6, 7 and 9, the client reports the font id, the pack of the definition and the data
+      file or the named font. For item 6, it also reports the data pack.
+- **Example of the choice:** the numbers are the advances of `space` providers. The file of the base
+  pack gives `A` = 10, `B` = 10 and `C` = 10. The file of a higher pack has two providers: `A` = 20,
+  then `A` = 21 and `B` = 21. The font has `A` = 20, `B` = 21 and `C` = 10.
+- **Example of the data:** `minecraft:default` of the base pack references `include/default`. That
+  definition has three `bitmap` providers, and pack 1 and pack 2 are above the base pack.
+
+| Definition | Defective data file | Result |
+|------------|---------------------|--------|
+| base pack | `textures/font/ascii.png` of pack 1 | `include/default` and `minecraft:default` load without the glyphs of `ascii.png`; the other glyphs stay |
+| pack 1 | a texture of pack 2 | the definition of pack 1 loses only that provider |
+| pack 1 | a texture of pack 1, or one that no pack holds | the definition of pack 1 gives no provider |
+| base pack | a texture of the base pack | the font does not load |
 
 Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-06) for items 1 to 4; `design` for
-item 5. Kind: client agreement for items 1 to 4, deviation for item 5. Confidence: high.
+items 5 to 10. Kind: client agreement for items 1 to 4, deviation for items 5 to 10 (RPL-DEV-002),
+and unspecified for the choice of the definition in a cycle. Confidence: high.
 
 ---
 
@@ -348,11 +385,17 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05). Kind: semantic.
      REG-PACK-004 of `registry.md`.
   5. The pattern tests the sprite name, not the path of the texture. For example, it tests
      `item/apple`, not `textures/item/apple.png`.
+  6. A valid pattern can reach a limit of the client before it gives a result for a sprite name. The
+     filter then does not remove that sprite. The pattern still applies to each other sprite name.
+     The client reports the atlas, the pack and the pattern, one time for each filter source.
+  7. Item 6 replaces the rule of REG-PACK-004 for a pattern that the client cannot evaluate. A
+     pattern that is not valid stays a content error of the file (RPL-ATLAS-003).
 - **Postconditions:** a sprite that the filter removes does not exist in the atlas. Its texture
-  file stays available to each other use.
+  file stays available to each other use. A model that names the sprite follows RPL-TEX-005.
 
 Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05); `source_suggested` for the syntax
-of the regular expression. Kind: semantic. Confidence: high.
+of the regular expression; `design` for item 6. Kind: semantic, and deviation for item 6
+(RPL-DEV-011). Confidence: high.
 
 ### RPL-ATLAS-003: A content error in the atlas definition of one pack
 
@@ -499,8 +542,8 @@ semantic. Confidence: high.
 - **Behavior:**
   1. REG-PACK-004 of `registry.md` states the match of a file, also for a resource pack. The path
      that it tests is the path inside the namespace, for example `lang/en_us.json`.
-  2. A file that the filter matches in a pack below `F` is hidden. Each rule of sections 1 to 6
-     and 8 acts as if the lower pack does not hold that file.
+  2. A file that the filter matches in a pack below `F` is hidden. Each rule of sections 1 to 6,
+     8 and 9 acts as if the lower pack does not hold that file.
   3. The filter does not hide a file of `F` or of a pack above `F`.
   4. The filter can hide the texture metadata and not the texture. The texture then has no
      metadata from the packs below `F`.
@@ -579,7 +622,223 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic.
 
 ---
 
-## 9. Experiments
+## 9. Textures
+
+### RPL-TEX-001: An image that the client cannot read
+
+- **Inputs:** an image that a model, an entity, the sky or the GUI uses, and its winning file.
+- **Behavior:**
+  1. An image is **unreadable** when its winning file is not a valid PNG image, or when the image
+     is larger than the graphics device permits. The image of a sprite is also unreadable when its
+     texture metadata has a content error (RPL-META-002).
+  2. Each use of an unreadable image shows the missing texture. No other image changes.
+  3. A use of an image that no pack holds shows the missing texture.
+  4. The load of the resource packs continues, and each pack stays active. The client reports the
+     path of an unreadable image and the pack of its winning file.
+- **Edge cases:** these images have another result:
+
+| Image | Rule |
+|-------|------|
+| the texture of a font provider | RPL-FONT-001, items 5 to 7 |
+| a texture that a source names | RPL-ATLAS-001, edge cases |
+| a palette | RPL-ATLAS-004 |
+| the clouds | RPL-TEX-007 |
+| a colormap | RPL-TEX-009 |
+
+Provenance: `source_suggested`; `design` for item 4 and for the image that is too large. Kind:
+semantic for items 1 to 3, deviation for item 4 (RPL-DEV-005) and for the image that is too large
+(RPL-DEV-006). Confidence: medium.
+
+### RPL-TEX-002: The size of a sprite and of its frames
+
+- **Inputs:** the image of a sprite with `W` × `H` pixels, and the section `animation` of its
+  texture metadata.
+- **Behavior:**
+  1. Without the section `animation`, the sprite is the whole image. `W` and `H` can be different,
+     and they need no relation to 16.
+  2. With the section `animation`, the sprite is one frame of `w` × `h` pixels at a time:
+
+| Fields of `animation` | `w` | `h` |
+|-----------------------|-----|-----|
+| `width` and `height` | `width` | `height` |
+| only `width` | `width` | `H` |
+| only `height` | `W` | `height` |
+| neither | the smaller of `W` and `H` | the smaller of `W` and `H` |
+
+  3. `W` must be a multiple of `w`, and `H` must be a multiple of `h`. Otherwise the sprite shows
+     the missing texture.
+  4. The image has `(W / w) · (H / h)` frames. The frame 0 is at the top left. The frames go from
+     left to right in a row, and the rows go from top to bottom.
+  5. A sprite of `unstitch` is its whole rectangle, with any relation of width to height.
+  6. The texture coordinates 0 to 16 of a model face cover the full width and the full height of
+     the sprite. Thus a full face stretches a sprite that is not square over the square face.
+  7. An item with the generated model stretches the sprite over 16 × 16 units. One pixel of a
+     sprite of `w` × `h` pixels is `16 / w` units wide and `16 / h` units high.
+- **Example:** the client can read each image.
+
+| Image | `animation` | Sprite |
+|-------|-------------|--------|
+| 32 × 16 | absent | 32 × 16, one image |
+| 16 × 32 | absent | 16 × 32, one image |
+| 16 × 32 | `{}` | 16 × 16, two frames |
+| 32 × 32 | `{"height": 16}` | 32 × 16, two frames |
+| 32 × 24 | `{}` | the missing texture |
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
+
+### RPL-TEX-003: Limits of an animation and of the space for sprites
+
+- **Behavior:**
+  1. `width`, `height`, `frametime` and the `time` of a frame must be greater than 0. The `index`
+     of a frame must not be less than 0. Another value is a content error of the texture metadata.
+     The sprite then shows the missing texture (RPL-META-002).
+  2. A frame that is wider or higher than the image breaks RPL-TEX-002, item 3. The sprite then
+     shows the missing texture.
+  3. A frame of the list `frames` whose `index` the image does not have is not part of the
+     animation. The client writes a warning. The other frames stay.
+  4. When fewer than two frames stay, the sprite shows the frame 0 with no animation.
+  5. The **length** of an animation is the sum of the times of its frames, divided by the greatest
+     common divisor of these times. A sprite with a length greater than 2048 shows the missing
+     texture.
+  6. When the client has no space for a sprite, that sprite shows the missing texture. The sprites
+     that have space do not change. The missing texture always has space.
+  7. For items 1, 2, 5 and 6, the client reports the name of the sprite and the reason. The load
+     continues, and each pack stays active.
+- **Postconditions:** two loads of the same packs on the same device leave the same sprites
+  without space.
+- **Example:** an animation with the times 2, 6 and 2 has the length 10 / 2 = 5. An animation with
+  the times 1 and 4000 has the length 4001, so its sprite shows the missing texture.
+
+Provenance: `source_suggested` for items 1 to 4; `design` for items 5 to 7 and the postcondition.
+Kind: semantic for items 1 to 4, deviation for items 5 and 6 (RPL-DEV-006). Confidence: medium.
+
+### RPL-TEX-004: No pack changes the missing texture
+
+- **Behavior:**
+  1. The missing texture is always the image of GSPR-MISS-001 of `client-gui-sprite.md`. This
+     applies to blocks, items, entities, the sky and the GUI.
+  2. A file `assets/minecraft/textures/missingno.png` has no effect on the missing texture.
+  3. A source that adds the sprite name `minecraft:missingno` does not add that sprite. The other
+     sprites of the source stay. The client reports the atlas and the pack.
+  4. A filter that matches `minecraft:missingno` does not remove the missing texture.
+- **Postconditions:** a model that names the texture `minecraft:missingno` shows the missing
+  texture, with each set of packs.
+- **Edge cases:** a source can add the file `textures/missingno.png` with another sprite name. That
+  sprite shows the image of the file.
+
+Provenance: `source_suggested`; `design` for item 3. Kind: semantic, and deviation for item 3
+(RPL-DEV-007). Confidence: medium.
+
+### RPL-TEX-005: A texture that no atlas adds
+
+- **Inputs:** a sprite name `<namespace>:<path>` that a block model or an item model names.
+- **Behavior:**
+  1. The client takes the sprite of the atlas `minecraft:items`. When that atlas does not have the
+     sprite, it takes the sprite of the atlas `minecraft:blocks`.
+  2. When neither atlas has the sprite, but a source of one of them adds the sprite name, the model
+     shows the missing texture. This occurs when a filter removed the sprite, and when the image of
+     the sprite is defective.
+  3. When no source of the two atlases adds the sprite, the model shows the winning file of
+     `assets/<namespace>/textures/<path>.png`, with its texture metadata.
+  4. When item 3 applies and no pack holds the file, the model shows the missing texture.
+  5. An atlas definition has no effect on the texture of a block entity. The client uses the
+     winning file of the texture (RPL-DEV-012).
+
+Provenance: `source_suggested` for items 1, 2 and 4; `design` for items 3 and 5. Kind: semantic
+for items 1, 2 and 4, deviation for item 3 (RPL-DEV-008) and item 5 (RPL-DEV-012). Confidence:
+medium.
+
+### RPL-TEX-006: The sun, the moon and the End sky
+
+- **Inputs:** the images `sun.png` and `end_flash.png`, and the image `moon/<phase>.png` of each
+  moon phase, all in `assets/minecraft/textures/environment/celestial/`. Also the image
+  `assets/minecraft/textures/environment/end_sky.png`.
+- **Behavior:**
+  1. The sun, the End flash and each moon phase show their whole image on a square in the sky. The
+     size of the image does not change the size of the square.
+  2. The images can have different sizes. An image that is not square stretches over the square.
+  3. When one image is unreadable or absent, only its object shows the missing texture. For the
+     moon, this is only the phase of that image.
+  4. When the image of the End sky is unreadable or absent, the End sky shows the missing texture.
+- **Postconditions:** an image of this rule never changes the sky colour, the stars, the clouds or
+  another object of the sky.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
+
+### RPL-TEX-007: The clouds texture
+
+- **Inputs:** the image `assets/minecraft/textures/environment/clouds.png` with `W` × `H` pixels.
+- **Behavior:**
+  1. One pixel is one cloud cell of 12 × 12 blocks. The column of the pixel goes along the x axis,
+     and the row goes along the z axis.
+  2. A pixel with an alpha less than 10 has no cloud.
+  3. The pattern repeats after `W` cells along the x axis and after `H` cells along the z axis.
+     `W` and `H` can be different, and they need not be a power of two.
+  4. Two cells with cloud that touch have no side face between them. A cell at one edge of the image
+     touches the cell at the opposite edge of the same row or column.
+  5. When the image is unreadable or absent, the client draws no clouds and reports the error. The
+     other parts of the sky do not change.
+- **Example:** with an image of 100 × 30 pixels, the pattern repeats after 1200 blocks along x and
+  after 360 blocks along z.
+
+Provenance: `source_suggested`. Kind: semantic, and deviation for item 4 with an image that is not
+square (RPL-DEV-009). Confidence: medium.
+
+### RPL-TEX-008: The textures of the GUI
+
+- **Behavior:**
+  1. A GUI sprite `<namespace>:<path>` is the winning file of
+     `assets/<namespace>/textures/gui/sprites/<path>.png`. The GUI sprite
+     `<namespace>:mob_effect/<name>` is the file `textures/mob_effect/<name>.png` of its namespace.
+     The atlas definition `minecraft:gui` has no effect.
+  2. When the image or the metadata of a GUI sprite is defective, only that sprite shows the
+     missing texture (GSPR-META-002, GSPR-MISS-001).
+  3. When the background texture of a container is unreadable or absent, the missing texture covers
+     the area of that background. The slots, the items, the texts and the other screens do not
+     change. The size of the squares of the check pattern is unspecified.
+  4. When the glint texture is unreadable or absent, the glint samples the missing texture with the
+     nearest filter, and the texture repeats (GSPR-GLINT-001). The items stay visible, and an item
+     without the glint does not change.
+  5. One pixel of a background texture is one GUI unit. The client draws only the pixels of the
+     source rectangle that the rule of the screen states (CCS-LAY-002 of
+     `client-container-screen.md`).
+
+Provenance: `source_suggested` for items 2 to 4; `design` for items 1 and 5. Kind: semantic for
+items 2 to 4, deviation for item 1 (RPL-DEV-012) and item 5 (RPL-DEV-013). Confidence: medium.
+
+### RPL-TEX-009: The colormaps
+
+- **Inputs:** one colormap of the table; a temperature `t` and a downfall `d`, each limited to the
+  range from 0 to 1. A biome or an item tint gives `t` and `d`.
+
+| Colormap | Default colour |
+|----------|----------------|
+| `assets/minecraft/textures/colormap/grass.png` | `FFFF00FF` |
+| `assets/minecraft/textures/colormap/foliage.png` | `FF48B518` |
+| `assets/minecraft/textures/colormap/dry_foliage.png` | `FF5C3C32` |
+
+- **Behavior:**
+  1. A colormap is a list of colours. The pixels go row by row, from the top left corner. The first
+     pixel has the index 0.
+  2. The index of the colour is `256 · floor((1 − d · t) · 255) + floor((1 − t) · 255)`.
+  3. When the list has no pixel with that index, the colour is the default colour of the colormap.
+  4. Items 1 to 3 apply to an image of each size. An image of 256 × 256 pixels has a pixel for each
+     index.
+  5. When a colormap is unreadable or absent, each colour from it is its default colour. The client
+     reports the error.
+  6. A colormap has an effect only on the colours that come from it. Each other colormap, each other
+     tint, each item and each block stays.
+- **Edge cases:** a biome with a fixed colour does not use the colormap for that colour.
+- **Example:** `t` = 0.8 and `d` = 0.4 give the index 256 · 173 + 50 = 44338. In an image of
+  512 × 512 pixels, this is the pixel in the column 306 of the row 86. An image of 16 × 16 pixels
+  has 256 colours, so the result is the default colour.
+
+Provenance: `source_suggested`; `design` for item 5. Kind: semantic, and deviation for item 5
+(RPL-DEV-010). Confidence: medium.
+
+---
+
+## 10. Experiments
 
 Each experiment calls the game with the class path of `tools/vanilla-oracle`. No server and no
 client window run. Each pack is a directory with only the files that the step names. Pack `L` is
@@ -780,7 +1039,7 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 
 ---
 
-## 10. Intentional deviations
+## 11. Intentional deviations
 
 ### RPL-DEV-001: A content error in the language file of one pack
 
@@ -798,16 +1057,20 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 - **Bug reference:** none.
 - **Test:** a differential test does not compare a language file with a content error.
 
-### RPL-DEV-002: A font definition whose data the client cannot read
+### RPL-DEV-002: A font provider whose data the client cannot read
 
-- **Rule:** RPL-FONT-001, item 5.
-- **Reference:** the font does not load for all packs. When the font is `minecraft:default`, the
-  reference deactivates each pack above the base pack, loads again, and shows a message.
-- **Reason:** a defect in one file of a pack must not remove the glyphs of the other packs or
-  deactivate the packs.
-- **Visible to the client:** yes. With mcrs, the player keeps the glyphs of the other packs.
+- **Rule:** RPL-FONT-001, items 5 to 10.
+- **Reference:** the font does not load for all packs, and each font that references it does not
+  load. The pack of the data file has no effect. When `minecraft:default` does not load, the
+  reference deactivates each pack above the base pack, loads again, and shows a message. A
+  `reference` that is not valid has the same result.
+- **Reason:** a defect in one file of a pack must not remove the glyphs of the other files or
+  deactivate the packs. A definition of the base pack is not defective when a higher pack breaks its
+  texture.
+- **Visible to the client:** yes. With mcrs, the player keeps each glyph that the defective file
+  does not give.
 - **Bug reference:** none.
-- **Test:** a differential test does not compare a font with such a definition.
+- **Test:** a differential test does not compare a font with such a provider.
 
 ### RPL-DEV-003: An unknown property in the `multipart` of one pack
 
@@ -834,9 +1097,119 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 - **Bug reference:** none.
 - **Test:** a differential test does not compare an atlas with such a source.
 
+### RPL-DEV-005: An unreadable image in a reload
+
+- **Rule:** RPL-TEX-001, item 4.
+- **Reference:** at the first use of an image, the result is that of the rule. In a reload, an
+  unreadable image that is already in use and that is not a sprite stops the load of all resource
+  packs. The reference then deactivates each pack above the base pack and shows a message.
+- **Reason:** a defect in one image must not deactivate the packs. The result must not depend on
+  the time of the first use.
+- **Visible to the client:** yes. With mcrs, the player keeps the packs and sees the missing
+  texture.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a reload with an unreadable image.
+
+### RPL-DEV-006: Limits of the space for sprites
+
+- **Rule:** RPL-TEX-001, item 1, for the image that is too large; RPL-TEX-003, items 5 and 6.
+- **Reference:** an animation has no limit of its length. When the sprites of one atlas do not fit
+  in the largest texture of the graphics device, the load of all resource packs fails. An image
+  that is larger than the device permits can stop the load or the client.
+- **Reason:** a limit must remove one sprite, not the whole atlas. The limit of 2048 is greater
+  than the length of each vanilla animation.
+- **Visible to the client:** yes, only with a pack that is over a limit. With mcrs, the player sees
+  the missing texture for the sprites that have no space.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a pack that is over a limit.
+
+### RPL-DEV-007: A source that adds `minecraft:missingno`
+
+- **Rule:** RPL-TEX-004, item 3.
+- **Reference:** the atlas has two sprites with the name `minecraft:missingno`. The place of the
+  sprites in the atlas decides which image a use of the name shows. That image can then be the
+  missing texture of the full atlas.
+- **Reason:** the result is an accident of the packing. The missing texture tells the player about
+  a defect, so a pack must not hide it.
+- **Visible to the client:** yes, only with a pack that has such a source.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare an atlas with such a source.
+
+### RPL-DEV-008: A model texture that no atlas adds
+
+- **Rule:** RPL-TEX-005, item 3.
+- **Reference:** the model shows the missing texture, and the client writes a warning.
+- **Reason:** the pack holds the texture that the model names. The image is the result that the
+  author of the pack expects.
+- **Visible to the client:** yes, only for a texture outside the directories of the atlas
+  definitions. With mcrs, the player sees the image of the file.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a model with such a texture.
+
+### RPL-DEV-009: Side faces of clouds with an image that is not square
+
+- **Rule:** RPL-TEX-007, item 4.
+- **Reference:** the search for the neighbour along the x axis uses the height of the image as its
+  width. When the image is wider than it is high, some side faces are absent and some are too many.
+  When the image is higher than it is wide, the load of all resource packs can fail.
+- **Reason:** the reference has a defect. The rest of its cloud pattern supports an image that is
+  not square.
+- **Visible to the client:** yes, only with a clouds texture that is not square.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare clouds with such an image.
+
+### RPL-DEV-010: An unreadable colormap
+
+- **Rule:** RPL-TEX-009, item 5.
+- **Reference:** the load of all resource packs fails. The reference deactivates each pack above
+  the base pack, loads again, and shows a message.
+- **Reason:** a defect in one colormap must not remove the other files of the packs.
+- **Visible to the client:** yes. With mcrs, the player keeps the packs and sees the default colour
+  on each block and each item that uses the colormap.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare an unreadable colormap.
+
+### RPL-DEV-011: A filter pattern that the client cannot evaluate for one name
+
+- **Rule:** RPL-ATLAS-002, item 6.
+- **Reference:** the evaluation of a pattern has no limit of its steps. A pattern with many
+  backtracks can stop the load for a long time, and it then gives an exact result.
+- **Reason:** one pattern must not stop the client, and it must not remove a sprite without a
+  match.
+- **Visible to the client:** yes, only with such a pattern. With mcrs, a sprite that the reference
+  removes can stay.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare an atlas with such a pattern.
+
+### RPL-DEV-012: Images that do not use their atlas definition
+
+- **Rule:** RPL-TEX-005, item 5; RPL-TEX-006; RPL-TEX-008, item 1.
+- **Reference:** the GUI sprites come from the atlas `minecraft:gui`. The sun, the moon and the End
+  flash come from the atlas `minecraft:celestials`. A block entity such as a chest, a shulker box
+  or a banner uses its own atlas. A source of a pack can add, rename or remove these sprites. A
+  name that the atlas does not have shows the missing texture.
+- **Reason:** mcrs finds these images by their path. The vanilla atlas definitions take the images
+  from the same paths, so a pack that only replaces images has the same result.
+- **Visible to the client:** yes, only with a pack that changes one of these atlas definitions.
+  With mcrs, the sources and the filters of these definitions have no effect.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a pack that changes one of these definitions.
+
+### RPL-DEV-013: A container background with another size
+
+- **Rule:** RPL-TEX-008, item 5.
+- **Reference:** the full image is a sheet of 256 × 256 units, with each number of pixels. Thus an
+  image of 512 × 512 pixels shows the same background with four times the detail.
+- **Reason:** mcrs cuts the background at a fixed size in pixels. The result is the same for each
+  image with the size of the vanilla image.
+- **Visible to the client:** yes, only with an image of another size. With a larger image, the
+  player sees only the top left part of the background.
+- **Bug reference:** none.
+- **Test:** a differential test compares a background only with an image of 256 × 256 pixels.
+
 ---
 
-## 11. Unresolved
+## 12. Unresolved
 
 1. RPL-LANG-004, item 4: no experiment shows the screen. To close this point:
    1. Give a pack a language in `pack.mcmeta`, and no language file for it.

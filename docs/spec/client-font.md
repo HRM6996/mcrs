@@ -106,8 +106,9 @@ Out of scope:
      - One provider in it has a field that is not valid, or has no value for a required field.
   5. When a provider is valid but the client cannot read its data (a missing texture, an archive
      that is not readable, a line of Unifont data that is not valid, a font file that is absent),
-     the font does not load. The client writes a warning. For a file of a pack above the base pack,
-     RPL-FONT-001, item 5, of `resource-pack-layers.md` applies.
+     the font does not load. The client writes a warning. This applies only when the definition and
+     its data are of the base pack. RPL-FONT-001, items 5 to 10, of `resource-pack-layers.md` states
+     each case with a pack above the base pack. In those cases the font loads.
   6. The glyph sources of the stack are in the search order of FONT-ORD-001.
 - **Postconditions:** a font that does not load acts as a font with no definition. A font that
   references it does not load either (FONT-PROV-001, step 4). The client cannot start when
@@ -178,7 +179,8 @@ FONT-ORD-001.
      (FONT-PROV-002).
   3. The font `id` loads before the font that references it.
   4. When the font `id` does not exist, fails to load, or is part of a reference cycle, the
-     referencing font does not load. The client writes a warning.
+     referencing font does not load. The client writes a warning. RPL-FONT-001, items 8 and 9, of
+     `resource-pack-layers.md` states each case that a pack above the base pack causes.
 - **Postconditions:** the effective list of the font `minecraft:default` is the list of
   `include/space`, then the list of `include/default`, then the list of `include/unifont`.
 

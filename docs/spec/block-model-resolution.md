@@ -442,6 +442,9 @@ Provenance: `source_suggested_black_box_confirmed` (the artefact: `textures` and
   4. The particle texture of the model is the texture value of the slot `particle`. When that
      slot has no texture, the particle texture is the missing texture.
 - **Postconditions:** the value `force_translucent` goes with the texture to BFB.
+- **Edge cases:** `resource-pack-layers.md` states the image of a texture value: RPL-TEX-001 for an
+  unreadable or absent file, RPL-TEX-002 for a size that is not square, and RPL-TEX-005 for a
+  texture that no atlas adds.
 
 Provenance: `source_suggested` (the model files `minecraft:block/heavy_core` use the face
 texture `all` without `#`). Kind: semantic. Confidence: medium. Experiment:
