@@ -108,6 +108,9 @@ fn pick_up_single<M: Menu<Slot = S::Slot>, S: Slots>(
     ops: &mut Ops<S>,
 ) -> Result<(), ClickError> {
     for index in drag.entries() {
+        if !view.menu.permits_drag(index) {
+            continue;
+        }
         if let Some(op) = pick_up::on_entry(view, index, button)? {
             ops.push(op)?;
         }

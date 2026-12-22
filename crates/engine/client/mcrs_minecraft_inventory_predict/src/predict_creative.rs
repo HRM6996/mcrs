@@ -303,7 +303,7 @@ fn plan_creative(
                 },
             };
             let planned = if is_hotbar {
-                clicks.plan_within(viewer, click, clicker, HOTBAR)
+                clicks.plan_with_pick_up_all_and_drag_in(viewer, click, clicker, HOTBAR)
             } else {
                 clicks.plan(viewer, click, clicker)
             };

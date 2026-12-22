@@ -548,6 +548,39 @@ const ROWS: &[Row] = &[
         )
     },
     Row {
+        given: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::at(38, Item::Stone, 5),
+            stacks::at(39, Item::Stone, 3),
+        ],
+        given_cursor: stacks::held(Item::Dirt, 3),
+        frames: &[
+            &[
+                Event::Key(SHIFT),
+                over(Pointer::Hotbar(2)),
+                Event::Press(LEFT),
+            ],
+            &[Event::Release(LEFT)],
+            &[Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+        ],
+        sent: &[
+            sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(38)),
+            sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(10)),
+            sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(39)),
+        ],
+        entries: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::empty(38),
+            stacks::empty(39),
+        ],
+        cursor: stacks::held(Item::Dirt, 3),
+        ..row(
+            "a shift double click on the hotbar row of an items tab deletes each alike hotbar stack",
+            NATURAL_BLOCKS_TAB,
+        )
+    },
+    Row {
         given_cursor: stacks::held(Item::Stone, 10),
         frames: &[
             &[over(Pointer::Hotbar(4)), Event::Press(LEFT)],

@@ -55,14 +55,14 @@ impl MenuClicks<'_, '_> {
         self.plan_with(viewer, click, clicker, None)
     }
 
-    pub fn plan_within(
+    pub fn plan_with_pick_up_all_and_drag_in(
         &mut self,
         viewer: Entity,
         click: Click,
         clicker: MenuClicker,
-        allowed: core::ops::Range<u16>,
+        entries: core::ops::Range<u16>,
     ) -> Result<Request, MenuClickError> {
-        self.plan_with(viewer, click, clicker, Some(allowed))
+        self.plan_with(viewer, click, clicker, Some(entries))
     }
 
     fn plan_with(
