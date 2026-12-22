@@ -56,6 +56,7 @@ translation key, a language code, a font id, a sprite name or a sound event.
 | `RPL-ATLAS` | atlas definitions |
 | `RPL-META` | texture metadata |
 | `RPL-FILT` | pack filters |
+| `RPL-FMT` | the format fields of `pack.mcmeta` |
 | `RPL-OTH` | the other file kinds that combine |
 | `RPL-EXP` | experiments |
 | `RPL-DEV` | intentional deviations |
@@ -66,11 +67,11 @@ In scope:
 
 - The files that the client uses, and the order in which it joins them.
 - The effect of a content error in the file of one pack.
+- The check of the format fields of `pack.mcmeta`, and the overlay directories inside one pack.
 
 Out of scope:
 
-- The choice and the order of the active packs, and the check of the pack format.
-- The overlay directories inside one pack. They give one pack a different set of files.
+- The choice and the order of the active packs.
 - The placeholders of a template, and a change of a template at the load.
 - The fields of each source type, except the filter (RPL-ATLAS-002).
 
@@ -407,7 +408,7 @@ semantic. Confidence: high.
 
 ---
 
-## 7. Pack filters
+## 7. The file `pack.mcmeta`
 
 ### RPL-FILT-001: The effect of a pack filter on this document
 
@@ -429,6 +430,30 @@ semantic. Confidence: high.
 
 Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-01); `source_suggested` for item 5.
 Kind: semantic. Confidence: high.
+
+### RPL-FMT-001: The format fields of a resource pack
+
+- **Inputs:** the sections `pack` and `overlays` in the `pack.mcmeta` of a resource pack.
+- **Relevant state:** the current resource pack format. Its major is `resource_major` and its minor
+  is `resource_minor` of `assets/minecraft/version.json`.
+- **Behavior:** REG-PACK-005 of `registry.md` states the check of both sections, also for a
+  resource pack. Only these values are different:
+  1. The last format that a pack can declare without `min_format` and `max_format` is 64. Each
+     statement of REG-PACK-005 about format 81 applies to format 64.
+  2. The current format is the resource pack format, not the data pack format.
+  3. The files of an overlay are under `<directory>/assets/`, not under `<directory>/data/`.
+- **Postconditions:** a pack whose `pack` section breaks a format rule stays available, and its
+  compatibility is unknown. The client reads the files and the overlays of that pack as those of a
+  compatible pack.
+- **Edge cases:**
+  - A pack with only `"pack_format": 70` breaks the rules as a resource pack. As a data pack, it
+    obeys the rules and is too old.
+  - A malformed `overlays` section makes the pack unavailable. An overlay entry whose format fields
+    break the rules makes the section malformed.
+  - An overlay entry with no format field does not make the section malformed. The client ignores
+    that entry.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-08). Kind: semantic. Confidence: high.
 
 ---
 
@@ -572,6 +597,31 @@ the lowest pack, and it counts as a pack that the game ships. Pack `H` is above 
    sound of `L`, then the sound of `H`, and the subtitle of `L`.
 7. Add `"replace": true` to the event of `H`. The event has only the sound and the subtitle of
    `H`.
+
+### RPL-EXP-08: Format fields
+
+`R` is `resource_major`. Each pack has a `description`, and the same text file with a different text
+in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text of the file.
+
+1. Give the pack `"pack_format": 64`. The pack is too old. Repeat with 65, 70 and `R`. The pack is
+   available, its compatibility is unknown, and the client reads its file.
+2. Give the pack `"pack_format": 15` and `"supported_formats": [15, 64]`. The pack is too old.
+   Repeat with `[15, 65]`. The compatibility is unknown.
+3. Give the pack `min_format` 65 and `max_format` `R`. The pack is compatible. Add
+   `"supported_formats": [65, R]`. The compatibility is unknown.
+4. Give the pack `min_format` 64 and `max_format` `R`. The compatibility is unknown. Add
+   `"supported_formats": [64, 64]` and `"pack_format": 64`. The pack is compatible.
+5. Give the pack only `min_format`, then a `min_format` above `max_format`, then no format field.
+   The pack is available each time, and its compatibility is unknown.
+6. Remove `description`. The pack is not available. Repeat without the section `pack`, and with a
+   file that is not JSON.
+7. Give a compatible pack an overlay `o` for the format `R`. The text is that of the overlay. Give
+   the section `pack` only `min_format`. The text does not change.
+8. Give the overlay only `"formats": [15, 64]`. The text is that of `assets/`. Repeat with
+   `[15, 65]`. The pack is not available.
+9. Put an entry with only `directory` before the overlay of step 7. The text is that of the overlay.
+10. Repeat steps 1 to 9 for a data pack, with 81 for 64, 82 for 65, `data_major` for `R` and `data/`
+    for `assets/`. Each result is the same, except for 70 in step 1. That data pack is too old.
 
 ---
 
