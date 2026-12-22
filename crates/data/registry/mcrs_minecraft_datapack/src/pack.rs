@@ -5,6 +5,7 @@ use mcrs_minecraft_resource::{ResourceLocationBuf, rl};
 use crate::PackDiagnostic;
 use crate::Typed;
 use crate::filter::Filter;
+use crate::pattern_error::PatternError;
 
 pub const VANILLA_PACK: &str = "vanilla";
 
@@ -264,12 +265,12 @@ impl PackStack {
                 .iter()
                 .enumerate()
                 .filter(|(_, f)| f.pack.index() < above);
-            let hides: Result<Vec<usize>, String> = below
+            let hides: Result<Vec<usize>, PatternError> = below
                 .filter_map(
                     |(at, file)| match filter.hides(file.namespace, file.relative) {
                         Ok(true) => Some(Ok(at)),
                         Ok(false) => None,
-                        Err(reason) => Some(Err(reason)),
+                        Err(error) => Some(Err(error)),
                     },
                 )
                 .collect();
@@ -281,9 +282,9 @@ impl PackStack {
                         }
                     }
                 }
-                Err(reason) => diagnostics.push(PackDiagnostic::FilterIgnored {
+                Err(error) => diagnostics.push(PackDiagnostic::FilterIgnored {
                     pack: pack.id().to_owned(),
-                    reason,
+                    reason: error.to_string(),
                 }),
             }
         }
