@@ -13,7 +13,8 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockSimulationSet, PendingBlocks, UseItemOnRequest, block_state, eye_position, in_reach, reach,
+    BlockSimulationSet, PendingBlocks, UseItemOnRequest, UseItemOnState, block_state, eye_position,
+    in_reach, reach,
 };
 use mcrs_minecraft_engine_block_update::{
     BlockPlaceRequest, BlockSetRequest, BlockWriteOutcome, WriteAnswerSet, WriteIds,
@@ -198,13 +199,16 @@ fn request_placement(
     };
     let bounds = view.bounds();
     let heights = (bounds.min.y, bounds.max.y);
+    let is_claimed = request.state() == UseItemOnState::Claimed;
     if !(heights.0..=heights.1).contains(&clicked.y) {
-        let side = if clicked.y > heights.1 {
-            Direction::Up
-        } else {
-            Direction::Down
-        };
-        packets.write_batch(height_message(session, side, heights));
+        if !is_claimed {
+            let side = if clicked.y > heights.1 {
+                Direction::Up
+            } else {
+                Direction::Down
+            };
+            packets.write_batch(height_message(session, side, heights));
+        }
         return;
     }
     let void_air = definitions.default_state_of(Block::VoidAir.id());
@@ -247,7 +251,7 @@ fn request_placement(
         can_place_on && placer.allows(block)
     };
     let accepted = held
-        .filter(|&(stack, ref item)| !teleporting && passes(stack, item.block))
+        .filter(|&(stack, ref item)| !is_claimed && !teleporting && passes(stack, item.block))
         .zip(slot);
     let taken = accepted.map(|((stack, item), slot)| {
         let consumes = mode.0 != GameMode::Creative;
@@ -291,7 +295,9 @@ fn request_placement(
         adjacent,
         heights,
         void_air,
-        limit_message: (holds_block || ignites) && at_limit(request.face, clicked.y, heights),
+        limit_message: !is_claimed
+            && (holds_block || ignites)
+            && at_limit(request.face, clicked.y, heights),
         taken,
         result: None,
     });

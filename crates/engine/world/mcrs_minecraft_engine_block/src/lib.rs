@@ -22,4 +22,4 @@ pub use block_simulation::{
 };
 pub use pending_writes::{BlockWrites, PendingBlocks};
 pub use random_tick_speed::RandomTickSpeed;
-pub use use_item_on_request::UseItemOnRequest;
+pub use use_item_on_request::{UseItemOnCheck, UseItemOnRequest, UseItemOnState};
