@@ -294,10 +294,13 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
         let mut sources = Vec::new();
         for provider in providers {
             match provider {
-                Provider::Ttf(_) => self.notices.push(FontNotice::UnsupportedProvider {
-                    file: file.to_owned(),
-                    pack: pack.to_owned(),
-                }),
+                Provider::Ttf(spec) => {
+                    self.ttf(&spec)?;
+                    self.notices.push(FontNotice::UnsupportedProvider {
+                        file: file.to_owned(),
+                        pack: pack.to_owned(),
+                    });
+                }
                 Provider::Reference(reference) => {
                     for mut source in self.sources(&reference.id)? {
                         source.filter = source.filter.overridden_by(reference.filter);
@@ -326,6 +329,13 @@ impl<'a, E: fmt::Display, F: Fn(&[u8]) -> Result<Vec<InflatedFile>, E>> Loading<
             }
         }
         Ok(sources)
+    }
+
+    fn ttf(&self, spec: &TtfSpec) -> Result<(), FontError> {
+        let location = parse_id(&spec.file)?;
+        let font = format!("{}/font/{}", location.namespace(), location.path());
+        self.pack.read(&font)?;
+        Ok(())
     }
 
     fn bitmap(&self, spec: &BitmapSpec) -> Result<BitmapPage, FontError> {
@@ -526,9 +536,10 @@ mod tests {
 
     #[test]
     fn a_ttf_provider_is_skipped_and_the_other_providers_stay() {
-        let pack = pack(
+        let mut pack = pack(
             r#"{"providers":[{"type":"ttf","file":"x.ttf","size":8,"oversample":4,"shift":[-512,512],"skip":["a","b"]},{"type":"space","advances":{"a":3}}]}"#,
         );
+        pack.add_file("minecraft/font/x.ttf", Vec::new()).unwrap();
         let (sources, notices) = load(&pack);
         assert_eq!(sources.len(), 1);
         assert!(matches!(sources[0].kind, Kind::Space(_)));
@@ -601,7 +612,7 @@ mod tests {
             error,
         };
         type Files = &'static [(&'static str, &'static str)];
-        let cases: [(Files, Files, &str, Vec<FontNotice>); 5] = [
+        let cases: [(Files, Files, &str, Vec<FontNotice>); 6] = [
             (
                 &[(DEFAULT, LOWER)],
                 &[(
@@ -631,6 +642,15 @@ mod tests {
                 )],
                 "10 10 10",
                 vec![unreadable(missing("minecraft/textures/font/no.png"))],
+            ),
+            (
+                &[(DEFAULT, LOWER)],
+                &[(
+                    DEFAULT,
+                    r#"{"providers":[{"type":"space","advances":{"A":20}},{"type":"ttf","file":"no.ttf"}]}"#,
+                )],
+                "10 10 10",
+                vec![unreadable(missing("minecraft/font/no.ttf"))],
             ),
             (
                 &[(DEFAULT, LOWER)],
