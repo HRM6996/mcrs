@@ -120,6 +120,9 @@ with no other packet of the list, when the client predicts one of these results:
 
 - the clicked block acts. The tested block is a chest, with an empty main hand and with a stick;
 - the item in the main hand places a block;
+- the item in the main hand acts on the clicked block. The tested item is `minecraft:debug_stick`, in
+  creative mode and in survival mode. The click ends also when the server refuses the use
+  (`debug-stick.md`, DBG-HND-005 and experiment E7 of that document);
 - the placement of the item in the main hand is refused. The tested case is a target position in the box of
   the placer. An item that adventure mode refuses (PLC-INV-010) does not end the click;
 - the placer is in spectator mode.
@@ -130,8 +133,11 @@ item in the main hand decides the next packets:
 | Main hand | Packets after the main-hand request | Sequence of the off-hand request |
 |-----------|-------------------------------------|----------------------------------|
 | empty | the off-hand request | the sequence of the main-hand request plus 1 |
-| an item whose `use_item` has no effect: a stick, a bow with no arrow, dirt that adventure mode refuses | `use_item` with the hand value 0, and then the off-hand request | the sequence of the main-hand request plus 2 |
+| an item whose `use_item` has no effect: `minecraft:stick`, a bow with no arrow, dirt that adventure mode refuses | `use_item` with the hand value 0, and then the off-hand request | the sequence of the main-hand request plus 2 |
 | an item whose `use_item` has an effect: a snowball | `use_item` with the hand value 0 | no off-hand request |
+
+The table does not apply to `minecraft:debug_stick` in creative mode or in survival mode, because
+PLC-HND-002 ends that click. The client then sends no `use_item` and no off-hand request.
 
 The client sends the off-hand request also when the off hand is empty. After an off-hand request that has
 no effect, the client sends `use_item` with the hand value 1 when the off hand holds an item. The tested case

@@ -220,8 +220,7 @@ same result. Only the stack in the hand of the request counts (PLC-INV-001). A s
 does nothing. Its only effect is that the user holds an item for PLC-INT-002.
 
 For the hand value 1, a lever does not act (PLC-INT-006). Thus a stick in the off hand changes the lever
-without sneak. The vanilla client sends the hand value 1 only when the main hand did not act.
-Experiment E2.
+without sneak. DBG-HND-005 states when the vanilla client sends the hand value 1. Experiment E2.
 
 **DBG-HND-002** (`source_suggested_black_box_confirmed`, semantic). A right click that succeeds starts an
 observer-only swing of the hand of the request (`arm-swing.md`, SWG-SRC-006, SWG-SRC-007 and
@@ -234,6 +233,26 @@ stack: its count and its components stay. The user gets no slot update. Experime
 **DBG-HND-004** (`source_suggested_black_box_confirmed`, semantic). A right click that succeeds adds 1 to
 the statistic `minecraft.used:minecraft.debug_stick` of the user. A refused right click does not.
 Experiments E1 and E3.
+
+**DBG-HND-005** (`source_suggested_black_box_confirmed`, client agreement). In creative mode and in
+survival mode, a user with a stick in the main hand clicks a block that does not act. The vanilla client
+sends one `use_item_on` with the hand value 0. It sends no `use_item` and no `use_item_on` with the hand
+value 1 for that click. This does not depend on the result on the server: the client does the same when
+the right click is refused. The observed results of one
+click without sneak are:
+
+| Main hand | Off hand | Game mode | Clicked block | Hand values of the requests | Result |
+|-----------|----------|-----------|---------------|-----------------------------|--------|
+| stick | stone | creative | oak log | 0 | one step of `axis`, and one message `update` |
+| stick | stone | creative | stone | 0 | no change, and one message `empty` |
+| stick | stick | creative | oak log | 0 | one step of `axis`, and one message `update` |
+| stick | stone | survival | oak log | 0 | no change, and no message |
+| empty | stick | creative | oak log | 0, and then 1 | one step of `axis`, and one message `update` |
+
+Thus one click makes a maximum of one step, also with a stick in each hand, and the stone in the off hand
+is not placed. The server must not use the off hand on its own when the right click of the main hand is
+refused. The off hand acts only for a request with the hand value 1. For the last row, `block-placing.md`,
+PLC-HND-003, states the sequences. Experiment E7.
 
 ## 7. The left click
 
@@ -314,3 +333,4 @@ clients, the component of the stick with `data get entity`, and the score of the
 | E4 | For each block with a property, set the default state. Right-click it with sneak and with no selection. Compare the message with the first name of the property order and with the previous value of the value order. | DBG-PRP-001, DBG-PRP-002, DBG-MSG-003 |
 | E5 | Set each block of the table of DBG-SET-002, select its property with the component, and right-click it. Read the neighbours with `execute if block`. Then set a block next to the fence and next to the slab. Right-click an anvil two blocks above the ground, a repeater with a redstone lamp at each end, and a chest with an item in it. | DBG-SET-001 to DBG-SET-005 |
 | E6 | Left-click a stone, an oak fence and an oak log, with and without sneak, and with and without an entry in the selection. Continue until the selection wraps in each direction. Repeat with the component removed, with the stick in the off hand, at level 1 and with no level. In survival mode, left-click a torch, then dig oak leaves to the finish action. | DBG-SEL-001 to DBG-SEL-005 |
+| E7 | Connect the vanilla client as an operator of level 4 through a proxy that records each packet. Set the pitch to 45. For each row of the table of DBG-HND-005, set the clicked block at `(0, -61, 2)`, give the two items, and press the use key for one client tick. Set the oak log with `axis=x`. Read the requests, the messages, the clicked block and the block above it. The input is `tools/vanilla-client/scenarios/debug-stick-hands.txt`. | DBG-HND-005 |
