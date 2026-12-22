@@ -29,8 +29,13 @@ impl Dig {
     }
 
     #[must_use]
+    pub fn stage_of(progress: f32) -> u8 {
+        (progress * 10.0) as u32 as u8
+    }
+
+    #[must_use]
     pub fn stage(&self) -> u8 {
-        (self.progress * 10.0) as u32 as u8
+        Self::stage_of(self.progress)
     }
 
     #[must_use]

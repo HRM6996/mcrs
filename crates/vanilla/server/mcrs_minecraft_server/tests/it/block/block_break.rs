@@ -15,7 +15,7 @@ use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
-use mcrs_minecraft_engine_item::Dropped;
+use mcrs_minecraft_engine_item::{Dropped, ItemCommandsExt, StackCommandsExt};
 use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
 use mcrs_minecraft_engine_player_state::ClientOnGround;
 use mcrs_minecraft_engine_player_state::player_network_id;
@@ -24,22 +24,26 @@ use mcrs_minecraft_engine_section::{
     BlockEntity, BlockEntityPos, InSection, RandomTickIndex, SectionIndex, Ticking, air_section,
 };
 use mcrs_minecraft_engine_session::PlayerSession;
+use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_item_key::item_keys::Item;
-use mcrs_minecraft_item_stack::{Count, Kind};
+use mcrs_minecraft_item_registries::registry_names::RegistryNames;
+use mcrs_minecraft_item_stack::{Count, ItemStack, Kind};
+use mcrs_minecraft_item_stack_saved::read_saved;
 use mcrs_minecraft_loot_table::BakedLoot;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_field::player::PlayerAction;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAction;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
-use mcrs_minecraft_registry_fixtures::test_item_table;
+use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_server::{
     VanillaBlocksPlugin, VanillaCreativeRangePlugin, VanillaEntityAttributesPlugin,
     VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin,
 };
+use mcrs_minecraft_snbt::parse_compound;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, LocalPos, SectionPos};
 
 use crate::host_app::{self, PlayServer};
@@ -1552,6 +1556,109 @@ fn loot_out_003_no_item_entity_appears_while_block_drops_is_off() {
     break_at(&mut server, GameMode::Survival, dandelion, NEAR);
 
     assert_eq!(item_entities(&mut server), []);
+}
+
+#[test]
+fn brk_srv_003_held_tool_matches_authoritative_survival_dig_rate() {
+    let mut tool_server = looting_server();
+    let stone = default_state(&mut tool_server, STONE);
+    let breaker = digger_at(&mut tool_server, stone, NEAR);
+    let player = tool_server.player(breaker.anchor);
+    let pickaxe = ItemStack::new(
+        Kind(Item::WoodenPickaxe.id().number()),
+        Count::new(1).unwrap(),
+    );
+    let world = tool_server.world();
+    world
+        .entity_mut(player)
+        .insert((Slots::new(9), Selected(0)));
+    world.commands().spawn_stack(pickaxe).put_at(player, 0);
+    world.flush();
+    dig_to(&mut tool_server, &breaker, NEAR, 22);
+    let out = send(&mut tool_server, &breaker, &finish_action(NEAR));
+    let answer = answers(&out, &breaker, NEAR);
+    assert_eq!(
+        answer.breaker,
+        ["block_update 0", "ack 11"],
+        "wooden pickaxe must break stone immediately at tick 22"
+    );
+    assert_eq!(
+        answer.watcher,
+        [
+            crack(&breaker, -1),
+            format!("level_event 2001 {}", stone.number()),
+            "block_update 0".to_owned(),
+        ]
+    );
+
+    let mut bare_server = looting_server();
+    let stone = default_state(&mut bare_server, STONE);
+    let bare = digger_at(&mut bare_server, stone, NEAR);
+    dig_to(&mut bare_server, &bare, NEAR, 22);
+    let out = send(&mut bare_server, &bare, &finish_action(NEAR));
+    let answer = answers(&out, &bare, NEAR);
+    assert_eq!(
+        answer.breaker,
+        ["ack 11"],
+        "bare hand must not break stone at tick 22"
+    );
+    assert_eq!(answer.watcher, Vec::<String>::new());
+}
+
+#[test]
+fn brk_srv_003_silk_touch_pickaxe_drops_stone_instead_of_cobblestone() {
+    let table = test_item_table();
+    let names = RegistryNames::new(test_registries(), &table);
+    let saved = parse_compound(
+        r#"{id:"minecraft:wooden_pickaxe",count:1,components:{"minecraft:enchantments":{"minecraft:silk_touch":1}}}"#,
+    )
+    .unwrap();
+    let silk = ItemStack::normalize(read_saved(&saved, &names).unwrap(), &table);
+    let plain = ItemStack::new(
+        Kind(Item::WoodenPickaxe.id().number()),
+        Count::new(1).unwrap(),
+    );
+
+    for (pickaxe, expected) in [(silk, Item::Stone), (plain, Item::Cobblestone)] {
+        let mut srv = looting_server();
+        let stone = default_state(&mut srv, STONE);
+        let breaker = digger_at(&mut srv, stone, NEAR);
+        let player = srv.player(breaker.anchor);
+        let world = srv.world();
+        world
+            .entity_mut(player)
+            .insert((Slots::new(9), Selected(0)));
+        world.commands().spawn_stack(pickaxe).put_at(player, 0);
+        world.flush();
+        dig_to(&mut srv, &breaker, NEAR, 22);
+        send(&mut srv, &breaker, &finish_action(NEAR));
+        assert_eq!(item_entities(&mut srv), one(expected));
+    }
+}
+
+#[test]
+fn brk_srv_003_delayed_break_with_silk_touch_drops_stone() {
+    let table = test_item_table();
+    let names = RegistryNames::new(test_registries(), &table);
+    let saved = parse_compound(
+        r#"{id:"minecraft:wooden_pickaxe",count:1,components:{"minecraft:enchantments":{"minecraft:silk_touch":1}}}"#,
+    )
+    .unwrap();
+    let silk = ItemStack::normalize(read_saved(&saved, &names).unwrap(), &table);
+    let mut srv = looting_server();
+    let stone = default_state(&mut srv, STONE);
+    let breaker = digger_at(&mut srv, stone, NEAR);
+    let player = srv.player(breaker.anchor);
+    let world = srv.world();
+    world
+        .entity_mut(player)
+        .insert((Slots::new(9), Selected(0)));
+    world.commands().spawn_stack(silk).put_at(player, 0);
+    world.flush();
+    dig_to(&mut srv, &breaker, NEAR, 10);
+    send(&mut srv, &breaker, &finish_action(NEAR));
+    ticks(&mut srv, 20);
+    assert_eq!(item_entities(&mut srv), one(Item::Stone));
 }
 
 #[test]
