@@ -1,7 +1,8 @@
 use bevy_app::{App, Last, Plugin};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::observer::On;
-use bevy_ecs::system::Local;
+use bevy_ecs::resource::Resource;
+use bevy_ecs::system::{Local, ResMut};
 use bevy_math::{DVec3, IVec3, Vec3};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_support::SupportAndConnections;
@@ -485,7 +486,15 @@ fn plc_rep_001_a_server_without_the_placement_plugin_places_nothing() {
     assert_eq!(air, BlockStateId::AIR);
 }
 
-fn claim_first(mut check: On<UseItemOnCheck>, mut done: Local<bool>) {
+#[derive(Resource, Default)]
+struct CheckedHands(Vec<Hand>);
+
+fn claim_first(
+    mut check: On<UseItemOnCheck>,
+    mut hands: ResMut<CheckedHands>,
+    mut done: Local<bool>,
+) {
+    hands.0.push(check.request().hand);
     if !*done {
         *done = check.event_mut().claim();
     }
@@ -496,6 +505,7 @@ struct ClaimFirst;
 
 impl Plugin for ClaimFirst {
     fn build(&self, app: &mut App) {
+        app.init_resource::<CheckedHands>();
         app.add_observer(claim_first);
     }
 }
@@ -537,20 +547,23 @@ fn a_claim_stops_only_the_claimed_click() {
 fn plc_hnd_006_a_claim_of_the_main_hand_covers_the_off_hand_of_the_same_click() {
     const MAIN: Hand = Hand::Main;
     const OFF: Hand = Hand::Off;
-    for (case, requests, placed) in [
+    for (case, requests, checked, placed) in [
         (
             "an empty main hand",
             &[(MAIN, 1, false), (OFF, 2, false)][..],
+            &[MAIN][..],
             false,
         ),
         (
             "an item in the main hand",
             &[(MAIN, 1, false), (OFF, 3, false)],
+            &[MAIN],
             false,
         ),
         (
             "the off hand in a later tick",
             &[(MAIN, 1, true), (OFF, 3, false)],
+            &[MAIN],
             false,
         ),
         (
@@ -561,6 +574,7 @@ fn plc_hnd_006_a_claim_of_the_main_hand_covers_the_off_hand_of_the_same_click() 
                 (MAIN, 4, false),
                 (OFF, 5, false),
             ],
+            &[MAIN, MAIN, OFF],
             true,
         ),
     ] {
@@ -594,6 +608,8 @@ fn plc_hnd_006_a_claim_of_the_main_hand_covers_the_off_hand_of_the_same_click() 
             .into_iter()
             .collect();
         assert_eq!(watched, expected, "{case}");
+        let hands = &server.world().resource::<CheckedHands>().0;
+        assert_eq!(hands, checked, "{case}");
     }
 }
 
