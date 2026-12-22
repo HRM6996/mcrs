@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
 use mcrs_minecraft_protocol::table::TABLES;
 use mcrs_minecraft_protocol_translation_core::Domain;
 use mcrs_minecraft_protocol_translation_core::PlanError;
@@ -5,8 +8,8 @@ use mcrs_minecraft_protocol_translation_core::Registry;
 use mcrs_minecraft_protocol_translation_core::Remap;
 use mcrs_minecraft_protocol_translation_core::Schema;
 
-use crate::registry_keys;
 use crate::reports;
+use crate::wire_names;
 
 fn domains() -> Vec<Domain> {
     Registry::all()
@@ -77,8 +80,8 @@ fn registry_entries_and_block_states_keep_their_names() {
     let oldest = reports::oldest();
     for registry in Registry::all() {
         let (Some(old), Some(new)) = (
-            registry_keys::of(oldest).get(registry.name()),
-            registry_keys::of(native).get(registry.name()),
+            wire_names::of(oldest, "registries.json").get(registry.name()),
+            wire_names::of(native, "registries.json").get(registry.name()),
         ) else {
             continue;
         };
@@ -86,14 +89,17 @@ fn registry_entries_and_block_states_keep_their_names() {
         for (id, name) in new.iter().enumerate() {
             let substituted = path(native, oldest).into_iter().any(|schema| {
                 schema != oldest
-                    && registry_keys::of(schema)
+                    && wire_names::of(schema, "registries.json")
                         .get(registry.name())
                         .is_some_and(|keys| !keys.contains(name))
             });
             if substituted {
                 continue;
             }
-            let expected = old.iter().position(|other| other == name);
+            let expected = old.iter().position(|other| other == name).or_else(|| {
+                let target = substitute(registry.name(), name)?;
+                old.iter().position(|other| *other == target)
+            });
             let got = remap.get(u32::try_from(id).unwrap());
             assert_eq!(
                 got.map(|id| id as usize),
@@ -126,8 +132,78 @@ fn registry_entries_and_block_states_keep_their_names() {
         if old.iter().any(|other| other.name == block.name) && expected.is_none() {
             continue;
         }
+        let target = substitute("minecraft:block", &block.name)
+            .and_then(|target| old.iter().find(|other| other.name == target));
+        if let (None, Some(target)) = (expected, target) {
+            let got = remap.get(default).unwrap();
+            if target.properties == block.properties {
+                assert_eq!(
+                    got,
+                    target.first_state + block.default_offset,
+                    "{}",
+                    block.name
+                );
+                continue;
+            }
+            assert!(
+                (target.first_state..target.first_state + state_count(target)).contains(&got),
+                "{} maps to {got}, not a state of {}",
+                block.name,
+                target.name
+            );
+            continue;
+        }
         assert_eq!(remap.get(default), expected, "{}", block.name);
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Substitution {
+    Key(String),
+    Row { to: String },
+}
+
+type Manifest = BTreeMap<String, BTreeMap<String, Substitution>>;
+
+static OLDEST_MANIFESTS: LazyLock<[Manifest; 2]> = LazyLock::new(|| {
+    let oldest = reports::oldest();
+    let next = Schema::all().nth(1).unwrap();
+    ["renames", "substitutes"].map(|kind| {
+        let path = format!(
+            "{}/assets/mcrs/protocol_translation/manifest/{kind}/{}-{}.json",
+            std::fs::canonicalize("../../../..").unwrap().display(),
+            oldest.protocol(),
+            next.protocol()
+        );
+        std::fs::read(&path)
+            .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+            .unwrap_or_default()
+    })
+});
+
+fn substitute(registry: &str, key: &str) -> Option<String> {
+    let [renames, substitutes] = &*OLDEST_MANIFESTS;
+    fn row<'a>(file: &'a Manifest, registry: &str, key: &str) -> Option<&'a Substitution> {
+        file.get(registry)?.get(key)
+    }
+    let found = row(renames, registry, key)
+        .or_else(|| row(substitutes, registry, key))
+        .or_else(|| {
+            (registry == "minecraft:item").then(|| row(substitutes, "minecraft:block", key))?
+        })?;
+    let text = match found {
+        Substitution::Key(text) | Substitution::Row { to: text } => text,
+    };
+    Some(text.split('[').next()?.to_owned())
+}
+
+fn state_count(block: &reports::BlockRow) -> u32 {
+    block
+        .properties
+        .iter()
+        .map(|property| u32::try_from(property.values.len()).unwrap())
+        .product()
 }
 
 fn target_777() -> Schema {
@@ -139,7 +215,7 @@ fn registry(name: &str) -> Domain {
 }
 
 fn key_id(schema: Schema, registry: &str, key: &str) -> u32 {
-    let keys = &registry_keys::of(schema)[registry];
+    let keys = &wire_names::of(schema, "registries.json")[registry];
     let id = keys.iter().position(|other| other == key);
     u32::try_from(id.unwrap_or_else(|| panic!("{key} is not in {registry}"))).unwrap()
 }
@@ -196,7 +272,10 @@ fn every_native_id_reaches_the_777_client_except_the_keys_the_spec_leaves_withou
     let native = Schema::native();
     for (name, exceptions) in unmapped {
         let remap = Remap::new(native, target_777(), registry(name)).unwrap();
-        for (id, key) in registry_keys::of(native)[name].iter().enumerate() {
+        for (id, key) in wire_names::of(native, "registries.json")[name]
+            .iter()
+            .enumerate()
+        {
             let got = remap.get(u32::try_from(id).unwrap());
             assert_eq!(
                 got.is_none(),

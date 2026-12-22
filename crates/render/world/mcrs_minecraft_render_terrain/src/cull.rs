@@ -655,7 +655,6 @@ mod tests {
     use super::*;
 
     use std::fmt::Write as _;
-    use std::path::Path;
 
     use mcrs_minecraft_render_fixtures::{ShaderPackage, ShaderSources, TestGpu};
     use mcrs_minecraft_render_layout::{CameraUniform, SectionDesc};
@@ -744,21 +743,19 @@ mod tests {
         let packages = [
             ShaderPackage {
                 name: "mcrs_minecraft_render_terrain",
-                directory: Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+                directory: std::path::Path::new("src"),
             },
             ShaderPackage {
                 name: "mcrs_minecraft_render_layout",
-                directory: Path::new(concat!(
-                    env!("MCRS_WORKSPACE_ROOT"),
-                    "/crates/render/world/mcrs_minecraft_render_layout/src"
-                )),
+                directory: &std::fs::canonicalize("../../../..")
+                    .unwrap()
+                    .join("crates/render/world/mcrs_minecraft_render_layout/src"),
             },
             ShaderPackage {
                 name: "mcrs_minecraft_render_format",
-                directory: Path::new(concat!(
-                    env!("MCRS_WORKSPACE_ROOT"),
-                    "/crates/render/world/mcrs_minecraft_render_format/src"
-                )),
+                directory: &std::fs::canonicalize("../../../..")
+                    .unwrap()
+                    .join("crates/render/world/mcrs_minecraft_render_format/src"),
             },
         ];
         let mut options = CompileOptions {

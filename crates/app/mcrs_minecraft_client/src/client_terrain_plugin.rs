@@ -70,9 +70,6 @@ impl Plugin for ClientTerrainPlugin {
         }
         #[cfg(not(target_family = "wasm"))]
         app.add_plugins(mcrs_minecraft_client_terrain::title::TitlePanoramaPlugin);
-        if let Some(tick) = knobs.frozen_time() {
-            app.insert_resource(mcrs_minecraft_render_sprites::PinnedTick(tick));
-        }
     }
 }
 

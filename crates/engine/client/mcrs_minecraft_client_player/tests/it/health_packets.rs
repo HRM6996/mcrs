@@ -5,6 +5,7 @@ use mcrs_minecraft_engine_damage::{Dying, Health, HurtTimers};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_protocol::{Encode, Packet, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundDamageEvent, ClientboundLogin, ClientboundRespawn, ClientboundSetEntityData,
     ClientboundSetHealth,
@@ -129,7 +130,7 @@ fn apply(session: &mut TestSession, step: Step) {
         Step::Respawn => session
             .receive(ClientboundRespawn {
                 player_spawn_info: spawn_info(GameMode::Survival).unwrap(),
-                data_to_keep: 0,
+                data_to_keep: KeptPlayerData::new(),
             })
             .unwrap(),
     }
@@ -215,7 +216,7 @@ fn chh_src_001_003_and_chh_blk_001_the_packets_write_health_absorption_and_hurt_
 
 #[derive(Clone, Copy, Debug)]
 enum Renewal {
-    Respawn(u8),
+    Respawn(KeptPlayerData),
     Login,
     UndecodableLogin,
 }
@@ -223,14 +224,16 @@ enum Renewal {
 #[test]
 fn a_login_or_a_respawn_resets_the_health_and_the_food_unless_it_keeps_the_entity_data() {
     for (renewal, expected) in [
-        (Renewal::Respawn(0x00), (20.0, 0.0, 20, 0)),
+        (Renewal::Respawn(KeptPlayerData::new()), (20.0, 0.0, 20, 0)),
         (
-            Renewal::Respawn(ClientboundRespawn::KEEP_ATTRIBUTE_MODIFIERS),
+            Renewal::Respawn(KeptPlayerData::new().with_attribute_modifiers(true)),
             (20.0, 0.0, 20, 0),
         ),
         (
             Renewal::Respawn(
-                ClientboundRespawn::KEEP_ATTRIBUTE_MODIFIERS | ClientboundRespawn::KEEP_ENTITY_DATA,
+                KeptPlayerData::new()
+                    .with_attribute_modifiers(true)
+                    .with_entity_data(true),
             ),
             (6.0, 4.0, 20, 0),
         ),

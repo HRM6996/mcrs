@@ -78,6 +78,7 @@ pub fn take_dim_outputs(world: &mut World) {
                             label: found.label,
                             key: found.key.clone(),
                             dimension_type: found.dimension_type,
+                            has_weather: found.has_weather,
                         })
                 }),
                 departure,

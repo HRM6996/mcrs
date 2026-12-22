@@ -143,21 +143,7 @@ files are:
 
 The tool fails when an id is not dense, a state breaks the property order, or a source is absent.
 The output holds no clock value, so a second run writes the same bytes. The tool needs Java 25 for
-every release 1.21.7 to 26.4.
-
-## The remap tables
-
-```sh
-cargo run -p mcrs_minecraft_update -- translation-remap
-```
-
-`translation-remap` reads `assets/mcrs/protocol_translation` and `assets/minecraft/version.json`,
-and needs no network. It writes `assets/mcrs/protocol_translation/remap.bin`, the files
-`generated/tables.rs` and `generated/packet_ids.rs` of the crate
-`mcrs_minecraft_protocol_translation_core`, and the file `generated/tables.rs` of the crate
-`mcrs_minecraft_protocol_translation_777`. Run it after `translation` and after a change of a
-manifest file. The output holds no clock value, so a second
-run writes the same bytes.
+every release 1.21.6 to 26.4.
 
 ## The names report
 
@@ -201,6 +187,18 @@ update writes this report after the names report. The reader knows the tabs from
 the registry key sources that the binary was built with. When a version adds or
 renames a tab, the full update stops at this step with an unknown tab. Run
 `creative-tabs` again: the rebuild takes the new key sources.
+
+## The entity size table
+
+```sh
+cargo run -p mcrs_minecraft_update -- entity-sizes
+```
+
+`crates/data/entity/mcrs_minecraft_entity/src/entity_size_table.rs` holds the width, the height
+and the eye height of each entity type, in the order of the protocol ids of `EntityType`. The
+command reads them from the fixture `entity_types`, which the task `dumpEntityTypes` of
+`tools/vanilla-oracle` captures from the game. It stops when the fixture lacks a type of the
+registry, or has a type that the registry lacks. Run it after `recapture entity_types`.
 
 ## The registry key sources
 

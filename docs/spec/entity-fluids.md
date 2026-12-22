@@ -81,7 +81,9 @@ Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
 
 - **Inputs:** a fluid cell; the block above it.
 - **Behavior:** the eyes and the camera use another surface height. It is 1 when the fluid is a
-  source and the bottom face of the block above is sturdy. Else it is the surface height.
+  source and the bottom face of the block above is sturdy. Else it is the surface height. A face is
+  sturdy when the face of the support shape passes the full test (`block-support.md`, SUP-FACE-001
+  and SUP-FACE-002).
 - **Postconditions:** under a ceiling of full blocks, a source has the surface height 1 for the
   eyes and `8/9` for the box of an entity.
 

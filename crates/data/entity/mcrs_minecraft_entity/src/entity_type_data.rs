@@ -1,4 +1,6 @@
+use crate::ageable::is_ageable;
 use crate::client_motion::{ClientMotion, PreciseSync};
+use crate::entity_size::EntitySize;
 use crate::life::{Life, MobData};
 use mcrs_minecraft_attribute_key::AttributeBases;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -37,13 +39,18 @@ const MOB_DEFAULTS: EntityTypeData = EntityTypeData {
     variant_indices: VariantIndices::NONE,
 };
 
-const ANIMAL: Life = Life::Mob(MobData {
-    ageable: true,
-    ..MobData::DEFAULT
-});
+const fn sized(entity_type: EntityType) -> EntityTypeData {
+    let size = EntitySize::of(entity_type);
+    EntityTypeData {
+        entity_type,
+        width: size.width,
+        height: size.height,
+        eye_height: size.eye_height,
+        ..MOB_DEFAULTS
+    }
+}
 
 const TAME_ANIMAL: Life = Life::Mob(MobData {
-    ageable: true,
     tame: true,
     ..MobData::DEFAULT
 });
@@ -52,149 +59,92 @@ impl EntityTypeData {
     pub const DEFAULT_UPDATE_INTERVAL: u32 = 3;
 
     pub const PIG: Self = Self {
-        entity_type: EntityType::Pig,
-        width: 0.9,
-        height: 0.9,
-        eye_height: 0.765,
         baby_scale: Some(0.5),
-        life: ANIMAL,
         variant_indices: VariantIndices::PIG,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Pig)
     };
 
     pub const COW: Self = Self {
-        entity_type: EntityType::Cow,
-        width: 0.9,
-        height: 1.4,
-        eye_height: 1.3,
         baby_scale: Some(0.5),
-        life: ANIMAL,
         variant_indices: VariantIndices::COW,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Cow)
     };
 
     pub const SHEEP: Self = Self {
-        entity_type: EntityType::Sheep,
-        width: 0.9,
-        height: 1.3,
-        eye_height: 1.235,
         baby_scale: Some(0.5),
-        life: ANIMAL,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Sheep)
     };
 
     pub const CHICKEN: Self = Self {
-        entity_type: EntityType::Chicken,
-        width: 0.4,
-        height: 0.7,
-        eye_height: 0.644,
-        life: ANIMAL,
         variant_indices: VariantIndices::CHICKEN,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Chicken)
     };
 
     pub const CAT: Self = Self {
-        entity_type: EntityType::Cat,
-        width: 0.6,
-        height: 0.7,
-        eye_height: 0.35,
         tracking_range: 8,
         baby_scale: Some(0.5),
         life: TAME_ANIMAL,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Cat)
     };
 
     pub const WOLF: Self = Self {
-        entity_type: EntityType::Wolf,
-        width: 0.6,
-        height: 0.85,
-        eye_height: 0.68,
         baby_scale: Some(0.5),
         life: TAME_ANIMAL,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Wolf)
     };
 
     pub const ZOMBIFIED_PIGLIN: Self = Self {
-        entity_type: EntityType::ZombifiedPiglin,
-        width: 0.6,
-        height: 1.95,
-        eye_height: 1.79,
         tracking_range: 8,
         fire_immune: true,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::ZombifiedPiglin)
     };
 
     pub const FROG: Self = Self {
-        entity_type: EntityType::Frog,
-        width: 0.5,
-        height: 0.5,
-        eye_height: 0.425,
         walk_target_factor: 25.0,
         life: Life::Mob(MobData {
             head_yaw_limit: 5.0,
-            ageable: true,
             ..MobData::DEFAULT
         }),
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Frog)
     };
 
     pub const PLAYER: Self = Self {
-        entity_type: EntityType::Player,
-        width: 0.6,
-        height: 1.8,
-        eye_height: 1.62,
         tracking_range: 32,
         update_interval: 2,
         tracks_velocity: false,
         life: Life::Living,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Player)
     };
 
     pub const ITEM: Self = Self {
-        entity_type: EntityType::Item,
-        width: 0.25,
-        height: 0.25,
-        eye_height: 0.2125,
         tracking_range: 6,
         update_interval: 20,
         client_motion: ClientMotion::Simulated(PreciseSync::LostPrecision),
         life: Life::Lifeless,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Item)
     };
 
     pub const FALLING_BLOCK: Self = Self {
-        entity_type: EntityType::FallingBlock,
-        width: 0.98,
-        height: 0.98,
-        eye_height: 0.833_000_06,
         update_interval: 20,
         client_motion: ClientMotion::Simulated(PreciseSync::AfterCollision),
         life: Life::Lifeless,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::FallingBlock)
     };
 
     pub const TNT: Self = Self {
-        entity_type: EntityType::Tnt,
-        width: 0.98,
-        height: 0.98,
-        eye_height: 0.15,
         update_interval: 10,
         client_motion: ClientMotion::Simulated(PreciseSync::AfterCollision),
         fire_immune: true,
         life: Life::Lifeless,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::Tnt)
     };
 
     pub const EXPERIENCE_ORB: Self = Self {
-        entity_type: EntityType::ExperienceOrb,
-        width: 0.5,
-        height: 0.5,
-        eye_height: 0.425,
         tracking_range: 6,
         update_interval: 20,
         client_motion: ClientMotion::Simulated(PreciseSync::Never),
         life: Life::Lifeless,
-        ..MOB_DEFAULTS
+        ..sized(EntityType::ExperienceOrb)
     };
 
     pub const ALL: [&'static Self; 13] = [
@@ -253,7 +203,7 @@ impl EntityTypeData {
 
     #[must_use]
     pub const fn is_ageable(&self) -> bool {
-        matches!(self.life, Life::Mob(MobData { ageable: true, .. }))
+        is_ageable(self.entity_type)
     }
 
     #[must_use]

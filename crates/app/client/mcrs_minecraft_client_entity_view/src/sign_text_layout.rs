@@ -297,7 +297,7 @@ pub fn span_quads(
     let mut glyphs = Vec::new();
     let mut x = start.x;
     for span in spans {
-        let chars = span.text.chars().map(|ch| (ch, span.weight()));
+        let chars = span.text.chars().map(|ch| (ch, span.style));
         let color = forced.unwrap_or(span.color);
         x = draw_glyphs(
             font,
@@ -314,22 +314,22 @@ pub fn span_quads(
             glyph,
             image,
             color,
-            weight,
+            style,
         } = *quad
         else {
             continue;
         };
-        let rect = image.strike(pen, weight);
-        let corner = |x: f32, y: f32| {
-            let point = DVec3::new(f64::from(x), f64::from(y), lift);
+        let [top_left, top_right, bottom_right, bottom_left] = image.corners(pen, style);
+        let corner = |at: Vec2| {
+            let point = DVec3::new(f64::from(at.x), f64::from(at.y), lift);
             matrix.transform_point3(point).as_vec3()
         };
         out.push(SignQuad {
             corners: [
-                corner(rect.min.x, rect.min.y),
-                corner(rect.min.x, rect.max.y),
-                corner(rect.max.x, rect.max.y),
-                corner(rect.max.x, rect.min.y),
+                corner(top_left),
+                corner(bottom_left),
+                corner(bottom_right),
+                corner(top_right),
             ],
             glyph,
             source: image.source,
@@ -343,7 +343,7 @@ pub fn span_quads(
 mod tests {
     use super::*;
     use mcrs_minecraft_client_column_cache::yaw_of;
-    use mcrs_minecraft_font::Weight;
+    use mcrs_minecraft_font::{GlyphStyle, Slant, Weight};
     use mcrs_minecraft_gui_primitives::gui_test_assets::{corpus_font, corpus_language};
     use serde::Deserialize;
 
@@ -781,6 +781,48 @@ mod tests {
             assert!(matches!(line[2].source, ImageSource::Bitmap { .. }));
             assert_eq!(line[3].corners[0].x - line[2].corners[0].x, 1.0);
             assert!(line[0].corners[0].z > out[0].corners[0].z);
+        }
+
+        #[test]
+        fn an_italic_sign_span_shears_top_and_bottom_corners() {
+            let font = corpus_font();
+            let mut upright = Vec::new();
+            let mut italic = Vec::new();
+            span_quads(
+                font,
+                &[Span::new("A", 0xFF00_0000)],
+                Vec2::ZERO,
+                None,
+                0.0,
+                (&DMat4::IDENTITY, 0),
+                &mut upright,
+            );
+            span_quads(
+                font,
+                &[Span::new("A", 0xFF00_0000).italic()],
+                Vec2::ZERO,
+                None,
+                0.0,
+                (&DMat4::IDENTITY, 0),
+                &mut italic,
+            );
+            assert_eq!(upright.len(), 1);
+            assert_eq!(italic.len(), 1);
+            let image = font.glyph('A').image.unwrap();
+            let slanted = image.corners(
+                Vec2::ZERO,
+                GlyphStyle {
+                    slant: Slant::Italic,
+                    ..GlyphStyle::default()
+                },
+            );
+            let straight = image.corners(Vec2::ZERO, GlyphStyle::default());
+            for (sign_corner, glyph_corner) in [(0, 0), (1, 3), (2, 2), (3, 1)] {
+                assert_eq!(
+                    italic[0].corners[sign_corner].x - upright[0].corners[sign_corner].x,
+                    slanted[glyph_corner].x - straight[glyph_corner].x,
+                );
+            }
         }
     }
 }

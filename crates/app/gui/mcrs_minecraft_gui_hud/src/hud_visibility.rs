@@ -1,5 +1,7 @@
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
+use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_gui_screen::ScreenStack;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HudVisibility {
@@ -21,8 +23,12 @@ pub struct HudVisibilityPlugin;
 
 impl Plugin for HudVisibilityPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<HudVisibility>()
-            .add_systems(Update, toggle_hud.run_if(input_just_pressed(KeyCode::F1)));
+        app.init_resource::<HudVisibility>().add_systems(
+            Update,
+            toggle_hud.run_if(
+                input_just_pressed(KeyCode::F1).and_then(any_with_component::<LocalPlayer>),
+            ),
+        );
     }
 }
 
@@ -30,6 +36,8 @@ pub(crate) fn hud_hidden(hud: Option<&HudVisibility>) -> bool {
     hud == Some(&HudVisibility::Hidden)
 }
 
-fn toggle_hud(mut hud: ResMut<HudVisibility>) {
-    hud.toggle();
+fn toggle_hud(stack: Option<Res<ScreenStack>>, mut hud: ResMut<HudVisibility>) {
+    if stack.as_deref().is_none_or(ScreenStack::is_empty) {
+        hud.toggle();
+    }
 }

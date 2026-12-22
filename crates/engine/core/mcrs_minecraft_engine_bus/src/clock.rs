@@ -1,5 +1,6 @@
 use crate::PacketPayload;
-use bevy_ecs::prelude::{Event, Resource};
+use bevy_ecs::change_detection::DetectChangesMut;
+use bevy_ecs::prelude::{Event, ResMut, Resource};
 use mcrs_minecraft_environment::{ClockEdit, ClockTime, WorldClocks};
 use mcrs_minecraft_environment_key::registry_keys::WorldClock;
 use mcrs_minecraft_protocol::{VarInt, VarLong};
@@ -16,6 +17,11 @@ pub struct EditClock {
     Resource, Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize,
 )]
 pub struct GameTime(pub i64);
+
+pub fn count_game_tick(mut time: ResMut<GameTime>) {
+    let next = GameTime(time.0.saturating_add(1));
+    time.set_if_neq(next);
+}
 
 #[must_use]
 pub fn clock_update(clock: Id<WorldClock>, state: &ClockTime, advance_time: bool) -> ClockUpdate {

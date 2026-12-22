@@ -379,6 +379,7 @@ mod tests {
     use crate::container_test_app::insert_gui_assets;
     use crate::item_tooltip_plugin::ItemTooltipPlugin;
     use crate::menu_screen_kind::ContainerScreen;
+    use mcrs_minecraft_font::Slant;
     use mcrs_minecraft_gui_primitives::gui_test_assets::GUI;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 
@@ -520,8 +521,20 @@ mod tests {
     #[test]
     fn the_hovered_entry_shows_the_name_of_its_stack_unless_the_cursor_holds_one() {
         let (mut app, player) = chest_app();
-        assert_eq!(hover(&mut app, 0).as_deref(), Some("Rock"));
-        assert_eq!(hover(&mut app, 1).as_deref(), Some("Stone"));
+        for (entry, name, slant) in [(0, "Rock", Slant::Italic), (1, "Stone", Slant::Upright)] {
+            assert_eq!(hover(&mut app, entry).as_deref(), Some(name));
+            let tooltip = app
+                .world_mut()
+                .query::<&Tooltip>()
+                .single(app.world())
+                .unwrap();
+            assert!(
+                tooltip.lines().unwrap()[0]
+                    .iter()
+                    .all(|span| span.style.slant == slant),
+                "{name}"
+            );
+        }
         assert_eq!(hover(&mut app, 2), None);
         let cursor = app.world().get::<PlayerHolders>(player).unwrap().cursor;
         let carried = stack(app.world().resource::<ItemTable>(), "minecraft:dirt");

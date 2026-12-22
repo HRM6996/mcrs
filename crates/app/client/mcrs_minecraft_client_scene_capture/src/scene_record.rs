@@ -13,6 +13,7 @@ use mcrs_minecraft_item::definition::Items;
 use mcrs_minecraft_item_equipment::EquipmentSlot;
 use mcrs_minecraft_item_stack::{Count, ItemTemplate, Kind};
 use mcrs_minecraft_motion_state::Age;
+use mcrs_minecraft_numeric::Ticked;
 use mcrs_minecraft_pose::Pose;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource::ResourceLocation;
@@ -154,8 +155,7 @@ pub fn place_recorded_entities(
         living.body_yaw = row.body_yaw;
         living.previous_body_yaw = row.body_yaw;
         living.walk.position = row.walk_position;
-        living.walk.speed = row.walk_speed;
-        living.walk.previous_speed = row.walk_speed;
+        living.walk.speed = Ticked::new(row.walk_speed);
         living.hurt_time = row.hurt_time;
         living.death_time = row.death_time;
         let mut data = SyncedData {
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(age.get(), 7);
         assert_eq!(living.body_yaw, 90.0);
         assert_eq!(living.walk.position, 3.0);
-        assert_eq!(living.walk.speed, 0.5);
+        assert_eq!(living.walk.speed.current, 0.5);
         assert_eq!((living.hurt_time, living.death_time), (4, 2));
         assert_eq!(data.pose, Pose::Sleeping);
         assert!(data.baby);

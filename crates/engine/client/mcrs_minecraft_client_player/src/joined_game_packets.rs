@@ -5,26 +5,24 @@ use mcrs_minecraft_engine_damage::InitialHealth;
 use mcrs_minecraft_engine_damage::spawn_health;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode, PreviousGameMode};
+use mcrs_minecraft_game_mode::{PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundLogin, ClientboundRespawn, ClientboundSetEntityData,
+    ClientboundRespawn, ClientboundSetEntityData,
 };
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
-use mcrs_minecraft_registries::{CurrentRegistries, Namer, Registries};
+use mcrs_minecraft_registries::CurrentRegistries;
 
-use crate::game_mode::PermissionLevel;
 use crate::hardcore_mode::HardcoreMode;
 use crate::health_packets::{NEW_PLAYER_FOOD, NEW_PLAYER_HEALTH};
-use crate::local_motion::LocalMotion;
-use crate::local_player::LastSentInput;
 use crate::player_at::player_at;
 use crate::player_load::{LoadProgress, PlayerLoad};
 use crate::respawn_screen::RespawnScreen;
-use mcrs_minecraft_client_session::{CurrentDimension, InSession, JoinedGame, Player};
+use mcrs_minecraft_client_session::{
+    InSession, JoinSettings, LocalPlayer, LocalPlayerSpawned, PlayerSpawn,
+};
 use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
-use mcrs_minecraft_entity_visual::SyncedData;
 use mcrs_minecraft_inventory_file::PlayerItems;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_shape::NoNames;
@@ -33,7 +31,7 @@ use mcrs_minecraft_player_holders::restore_holders;
 
 pub(crate) fn add_observers(app: &mut App) {
     app.world_mut().register_system_cached(restore_holders);
-    app.add_observer(on_login)
+    app.add_observer(on_joined)
         .add_observer(on_respawn)
         .add_observer(on_set_entity_data);
 }
@@ -54,98 +52,71 @@ fn refuse_packet(
     );
 }
 
-fn in_session(registries: Option<&Registries>, spawn: &PlayerSpawnInfo) -> anyhow::Result<()> {
-    let id = spawn.dimension_type_id;
-    anyhow::ensure!(
-        registries.is_some_and(|registries| Namer::name(registries, id).is_some()),
-        "dimension type {} is not an entry of the session registries",
-        id.number()
-    );
-    Ok(())
+fn game_modes(spawn: &PlayerSpawnInfo) -> (PlayerGameMode, PreviousGameMode) {
+    (
+        PlayerGameMode(spawn.game_mode),
+        PreviousGameMode(spawn.prev_game_mode.0),
+    )
 }
 
-fn on_login(
-    event: On<Received<ClientboundLogin>>,
-    registries: Option<Res<CurrentRegistries>>,
-    players: Query<Entity, With<Player>>,
+fn on_joined(
+    event: On<Insert<JoinSettings>>,
+    settings: Query<&JoinSettings>,
+    players: Query<Entity, With<LocalPlayer>>,
     mut commands: Commands,
 ) {
-    let Some(login) = event.packet() else {
+    let Ok(settings) = settings.get(event.entity) else {
         return;
     };
-    let respawn_screen = RespawnScreen::from_login(&login);
-    let hardcore_mode = HardcoreMode::from_login(&login);
-    let session = registries.as_deref().map(|registries| &**registries);
-    match in_session(session, &login.player_spawn_info) {
-        Ok(()) => {
-            commands.entity(event.entity).insert((
-                JoinedGame {
-                    player_id: login.player_id,
-                    dimensions: login.dimensions,
-                },
-                CurrentDimension::of(&login.player_spawn_info),
-            ));
-            if let Ok(player) = players.single() {
-                commands
-                    .entity(player)
-                    .insert((respawn_screen, hardcore_mode));
-            } else if players.is_empty() {
-                let mode = login.player_spawn_info.game_mode;
-                let mut player = commands.spawn((
-                    player_at(DVec3::ZERO, 0.0, 0.0),
-                    Abilities::new(mode),
-                    LocalMotion::spawned(mode, DVec3::ZERO),
-                    SyncedData::default(),
-                    LastSentInput::default(),
-                    PermissionLevel::default(),
-                    respawn_screen,
-                    hardcore_mode,
-                    NEW_PLAYER_FOOD,
-                    InSession(event.entity),
-                    PlayerLoad::Loading(LoadProgress::default()),
-                ));
-                spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
-                player.insert((
-                    PlayerGameMode(mode),
-                    PreviousGameMode(login.player_spawn_info.prev_game_mode.0),
-                ));
-                if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
-                    spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
-                }
-                let player = player.id();
-                commands.run_system_cached_with(restore_holders, (player, PlayerItems::default()));
-            }
+    let respawn_screen = RespawnScreen::from_settings(settings);
+    let hardcore_mode = HardcoreMode::from_settings(settings);
+    let player = if let Ok(player) = players.single() {
+        commands
+            .entity(player)
+            .insert((respawn_screen, hardcore_mode));
+        player
+    } else if players.is_empty() {
+        let mut player = commands.spawn((
+            player_at(DVec3::ZERO, 0.0, 0.0),
+            respawn_screen,
+            hardcore_mode,
+            NEW_PLAYER_FOOD,
+            InSession(event.entity),
+            PlayerLoad::Loading(LoadProgress::default()),
+        ));
+        spawn_health(player.reborrow(), InitialHealth::new(NEW_PLAYER_HEALTH));
+        if let Some(bases) = mcrs_minecraft_entity::attribute_bases(EntityType::Player) {
+            spawn_attributes(player.reborrow(), AttributeInstances::new(bases));
         }
-        Err(error) => refuse_packet(
-            commands.reborrow(),
-            event.entity,
-            ClientboundLogin::NAME,
-            error,
-        ),
-    }
+        let player = player.id();
+        commands.run_system_cached_with(restore_holders, (player, PlayerItems::default()));
+        player
+    } else {
+        return;
+    };
+    commands.entity(player).insert(game_modes(&settings.spawn));
+    commands.trigger(LocalPlayerSpawned {
+        entity: player,
+        spawn: PlayerSpawn::Login,
+    });
 }
 
 fn on_respawn(
     event: On<Received<ClientboundRespawn>>,
-    registries: Option<Res<CurrentRegistries>>,
+    players: Query<Entity, With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     let Some(respawn) = event.packet() else {
         return;
     };
-    let session = registries.as_deref().map(|registries| &**registries);
-    match in_session(session, &respawn.player_spawn_info) {
-        Ok(()) => {
-            commands
-                .entity(event.entity)
-                .insert(CurrentDimension::of(&respawn.player_spawn_info));
-        }
-        Err(error) => refuse_packet(
-            commands.reborrow(),
-            event.entity,
-            ClientboundRespawn::NAME,
-            error,
-        ),
+    if let Ok(player) = players.single() {
+        commands
+            .entity(player)
+            .insert(game_modes(&respawn.player_spawn_info));
+        commands.trigger(LocalPlayerSpawned {
+            entity: player,
+            spawn: PlayerSpawn::Respawn(respawn.data_to_keep),
+        });
     }
 }
 
@@ -186,19 +157,19 @@ fn on_set_entity_data(
 mod tests {
     use super::*;
     use mcrs_minecraft_datapack::ReadError;
-    use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_NETHER};
+    use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
     use mcrs_minecraft_dimension_key::registry_keys::DIMENSION_TYPE;
-    use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
-    use mcrs_minecraft_engine_packet_events::PacketDispatcher;
+    use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
     use mcrs_minecraft_entity_data_key::registry_keys::CAT_VARIANT;
     use mcrs_minecraft_entity_data_key::registry_keys::CatVariant;
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::ConnectionState;
     use mcrs_minecraft_protocol::{Encode, VarInt};
     use mcrs_minecraft_protocol_field::entity::{MetaDataValue, Metadata, MetadataEntry};
+    use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
     use mcrs_minecraft_registries::{Declaration, RegistriesBuilder};
     use mcrs_minecraft_registry_receive::{Received, receive};
-    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+    use mcrs_minecraft_resource::ResourceLocationBuf;
     use mcrs_minecraft_resource_id::Id;
 
     fn name(text: &str) -> ResourceLocationBuf {
@@ -230,38 +201,15 @@ mod tests {
         CurrentRegistries::new(registries)
     }
 
-    fn dimension_type(number: u16) -> Id<DimensionType> {
-        Id::checked(number, 8).unwrap()
-    }
-
-    fn login(player_id: i32, dimension_type: Id<DimensionType>) -> ClientboundLogin {
-        ClientboundLogin {
-            player_id,
+    fn settings() -> JoinSettings {
+        JoinSettings {
             hardcore: false,
-            dimensions: vec![OVERWORLD.into()],
-            max_players: VarInt(1),
-            chunk_radius: VarInt(8),
-            simulation_distance: VarInt(8),
-            reduced_debug_info: false,
             show_death_screen: true,
-            do_limited_crafting: false,
-            player_spawn_info: PlayerSpawnInfo::new(
-                dimension_type,
+            spawn: PlayerSpawnInfo::new(
+                Id::<DimensionType>::checked(0, 8).unwrap(),
                 OVERWORLD.into(),
                 GameMode::Survival,
             ),
-            online_mode: false,
-            enforces_secure_chat: false,
-        }
-    }
-
-    fn respawn(
-        dimension: ResourceKeyBuf<Dimension>,
-        dimension_type: Id<DimensionType>,
-    ) -> ClientboundRespawn {
-        ClientboundRespawn {
-            player_spawn_info: PlayerSpawnInfo::new(dimension_type, dimension, GameMode::Survival),
-            data_to_keep: 0,
         }
     }
 
@@ -282,26 +230,8 @@ mod tests {
         }
 
         fn deliver<P: Packet + Encode>(&mut self, packet: &P) {
-            let mut data = Vec::new();
-            packet.encode(&mut data).unwrap();
-            let trigger = PacketDispatcher::clientbound()
-                .with_play(mcrs_minecraft_client_session::GAME_CLIENTBOUND)
-                .dispatch(P::STATE, P::ID, &data)
-                .unwrap()
+            mcrs_minecraft_client_session_fixtures::receive(&mut self.app, self.connection, packet)
                 .unwrap();
-            trigger.raise(
-                self.app.world_mut().commands(),
-                self.connection,
-                data.into(),
-            );
-            self.app.world_mut().flush();
-        }
-
-        fn current(&self) -> Option<CurrentDimension> {
-            self.app
-                .world()
-                .get::<CurrentDimension>(self.connection)
-                .cloned()
         }
 
         fn dropped(&self) -> bool {
@@ -310,41 +240,18 @@ mod tests {
     }
 
     #[test]
-    fn a_respawn_moves_the_current_dimension_to_the_key_and_type_it_names() {
-        let mut client = Client::playing(Some(session(0)));
-
-        client.deliver(&login(7, dimension_type(3)));
-        let first = client.current().expect("the login names type 3");
-        assert_eq!(first.key, OVERWORLD);
-        assert_eq!(first.dimension_type.index(), 3);
-
-        client.deliver(&respawn(THE_NETHER.into(), dimension_type(1)));
-        let second = client.current().expect("the respawn names type 1");
-        assert_eq!(second.key, THE_NETHER);
-        assert_eq!(second.dimension_type.index(), 1);
-        assert_eq!(
-            client
-                .app
-                .world()
-                .get::<JoinedGame>(client.connection)
-                .unwrap()
-                .player_id,
-            7
-        );
-
-        client.deliver(&respawn(OVERWORLD.into(), dimension_type(4)));
-        assert!(client.dropped(), "a type number past the dimension types");
-    }
-
-    #[test]
     fn the_player_that_the_first_login_spawns_waits_for_the_level() {
         let mut client = Client::playing(Some(session(0)));
-        client.deliver(&login(7, dimension_type(0)));
+        client
+            .app
+            .world_mut()
+            .entity_mut(client.connection)
+            .insert(settings());
 
         let mut players = client
             .app
             .world_mut()
-            .query_filtered::<&PlayerLoad, With<Player>>();
+            .query_filtered::<&PlayerLoad, With<LocalPlayer>>();
         assert_eq!(
             players.single(client.app.world()).ok(),
             Some(&PlayerLoad::Loading(LoadProgress::default())),
@@ -369,16 +276,5 @@ mod tests {
 
         client.deliver(&entity_data(2));
         assert!(client.dropped(), "one past the session's cat variants");
-    }
-
-    #[test]
-    fn a_login_naming_a_type_outside_the_session_registries_drops_the_connection() {
-        let mut client = Client::playing(Some(session(0)));
-        client.deliver(&login(7, dimension_type(4)));
-        assert!(client.dropped());
-
-        let mut without = Client::playing(None);
-        without.deliver(&login(7, dimension_type(0)));
-        assert!(without.dropped(), "no session registries at all");
     }
 }

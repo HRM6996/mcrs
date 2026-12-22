@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::time::Duration;
 
-use bevy::ecs::prelude::{On, Res, ResMut, Resource};
+use bevy::ecs::prelude::{Insert, On, Query, Res, ResMut, Resource};
 use bevy::log::{error, warn};
 use bevy::math::IVec3;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
@@ -17,11 +17,9 @@ use mcrs_minecraft_protocol::{Decode, Error};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundBlockChangedAck, ClientboundBlockEntityData, ClientboundBlockUpdate,
     ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk,
-    ClientboundLevelChunkWithLight, ClientboundLightUpdate, ClientboundLogin, ClientboundRespawn,
-    ClientboundSectionBlocksUpdate,
+    ClientboundLevelChunkWithLight, ClientboundLightUpdate, ClientboundSectionBlocksUpdate,
 };
 use mcrs_minecraft_protocol_clientbound::light_codec::{ColumnLight, unpack_light_data};
-use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
 use mcrs_minecraft_registries::{CurrentRegistries, Registries};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
@@ -33,7 +31,6 @@ use mcrs_minecraft_volume::ColumnLayout;
 #[derive(Resource)]
 pub struct Arrivals {
     queue: VecDeque<Arrival>,
-    extent: Option<ColumnLayout>,
     batch_started_at: Option<Instant>,
     nanos_per_column: f64,
     old_samples_weight: u32,
@@ -43,7 +40,6 @@ impl Default for Arrivals {
     fn default() -> Self {
         Self {
             queue: VecDeque::new(),
-            extent: None,
             batch_started_at: None,
             nanos_per_column: START_NANOS_PER_COLUMN,
             old_samples_weight: 1,
@@ -103,25 +99,11 @@ impl Arrivals {
 
     pub(crate) fn clear(&mut self) {
         self.queue.clear();
-        self.extent = None;
         self.batch_started_at = None;
     }
 
     pub(crate) fn holds_nothing(&self) -> bool {
-        self.queue.is_empty() && self.extent.is_none() && self.batch_started_at.is_none()
-    }
-
-    fn enter(&mut self, registries: &Registries, spawn: &PlayerSpawnInfo) {
-        let current = CurrentDimension::of(spawn);
-        if let Some(dimension) = dimension_of(registries, &current) {
-            self.extent = Some(dimension.extent);
-            self.queue.push_back(Arrival::Enter(dimension));
-        } else {
-            error!(
-                "dimension type {} has no extent: columns have nowhere to sit",
-                spawn.dimension_type_id.number()
-            );
-        }
+        self.queue.is_empty() && self.batch_started_at.is_none()
     }
 
     pub(crate) fn push(&mut self, arrival: Arrival) {
@@ -162,39 +144,57 @@ impl Arrivals {
     }
 }
 
-fn dimension_of(registries: &Registries, current: &CurrentDimension) -> Option<Dimension> {
+fn dimension_type_of<'a>(
+    registries: &'a Registries,
+    current: &CurrentDimension,
+) -> Option<&'a DimensionTypeFile> {
     let dimension_types = registries.registry::<DimensionTypeFile>()?;
-    let dimension_type = dimension_types.get(Id::checked(
+    dimension_types.get(Id::checked(
         current.dimension_type.number(),
         dimension_types.len(),
-    )?)?;
+    )?)
+}
+
+fn extent_of(dimension_type: &DimensionTypeFile) -> Option<ColumnLayout> {
+    ColumnLayout::new(
+        dimension_type.min_y >> SectionPos::BITS,
+        dimension_type.height >> SectionPos::BITS,
+    )
+}
+
+fn dimension_of(registries: &Registries, current: &CurrentDimension) -> Option<Dimension> {
+    let dimension_type = dimension_type_of(registries, current)?;
     Some(Dimension {
         name: current.key.to_string(),
-        extent: ColumnLayout::new(
-            dimension_type.min_y >> SectionPos::BITS,
-            dimension_type.height >> SectionPos::BITS,
-        )?,
+        extent: extent_of(dimension_type)?,
         sky_light: dimension_type.has_skylight,
     })
 }
 
-pub(crate) fn on_login(
-    event: On<Received<ClientboundLogin>>,
-    registries: Option<Res<CurrentRegistries>>,
-    mut arrivals: ResMut<Arrivals>,
-) {
-    if let (Some(login), Some(registries)) = (event.packet(), registries.as_deref()) {
-        arrivals.enter(registries, &login.player_spawn_info);
-    }
+fn current_extent(
+    registries: Option<&CurrentRegistries>,
+    current: &Query<&CurrentDimension>,
+) -> Option<ColumnLayout> {
+    let current = current.single().ok()?;
+    extent_of(dimension_type_of(registries?, current)?)
 }
 
-pub(crate) fn on_respawn(
-    event: On<Received<ClientboundRespawn>>,
+pub(crate) fn on_enter_dimension(
+    event: On<Insert<CurrentDimension>>,
+    current: Query<&CurrentDimension>,
     registries: Option<Res<CurrentRegistries>>,
     mut arrivals: ResMut<Arrivals>,
 ) {
-    if let (Some(respawn), Some(registries)) = (event.packet(), registries.as_deref()) {
-        arrivals.enter(registries, &respawn.player_spawn_info);
+    let (Ok(current), Some(registries)) = (current.get(event.entity), registries.as_deref()) else {
+        return;
+    };
+    if let Some(dimension) = dimension_of(registries, current) {
+        arrivals.push(Arrival::Enter(dimension));
+    } else {
+        error!(
+            "dimension type {} has no extent: columns have nowhere to sit",
+            current.dimension_type.number()
+        );
     }
 }
 
@@ -202,9 +202,10 @@ pub(crate) fn on_level_chunk(
     event: On<Received<ClientboundLevelChunkWithLight<'static>>>,
     blocks: Res<Blocks>,
     registries: Option<Res<CurrentRegistries>>,
+    current: Query<&CurrentDimension>,
     mut arrivals: ResMut<Arrivals>,
 ) {
-    let extent = arrivals.extent;
+    let extent = current_extent(registries.as_deref(), &current);
     let biome_count = registries
         .as_deref()
         .and_then(|registries| registries.registry::<BiomeFile>())
@@ -244,9 +245,14 @@ pub(crate) fn on_level_chunk(
 
 pub(crate) fn on_light_update(
     event: On<Received<ClientboundLightUpdate<'static>>>,
+    registries: Option<Res<CurrentRegistries>>,
+    current: Query<&CurrentDimension>,
     mut arrivals: ResMut<Arrivals>,
 ) {
-    let (Some(update), Some(extent)) = (event.packet(), arrivals.extent) else {
+    let (Some(update), Some(extent)) = (
+        event.packet(),
+        current_extent(registries.as_deref(), &current),
+    ) else {
         return;
     };
     let pos = ColumnPos::new(update.x.0, update.z.0);
@@ -406,7 +412,6 @@ mod tests {
         assert!(store.holds_nothing());
 
         let mut arrivals = Arrivals {
-            extent: Some(EXTENT),
             batch_started_at: Some(Instant::now()),
             ..Arrivals::default()
         };
@@ -414,7 +419,6 @@ mod tests {
         assert!(!arrivals.holds_nothing());
         arrivals.clear();
         assert_eq!(arrivals.pending(), 0);
-        assert!(arrivals.extent.is_none());
         assert!(arrivals.holds_nothing());
     }
 
@@ -422,19 +426,17 @@ mod tests {
     fn the_vertical_extent_comes_from_the_dimension_type_the_login_named() {
         use mcrs_minecraft_dimension_key::dimension_keys::{OVERWORLD, THE_NETHER};
         use mcrs_minecraft_dimension_key::registry_keys::Dimension;
-        use mcrs_minecraft_game_mode::GameMode;
-
         let registries = mcrs_minecraft_registry_fixtures::test_registries();
         let types = registries.registry::<DimensionTypeFile>().unwrap();
         let named = |key: &str, dimension: ResourceKeyBuf<Dimension>| {
             let id = types
                 .by_name(&ResourceLocationBuf::read(key).unwrap())
                 .unwrap();
-            CurrentDimension::of(&PlayerSpawnInfo::new(
-                Id::checked(id.number(), types.len()).unwrap(),
-                dimension,
-                GameMode::Survival,
-            ))
+            CurrentDimension {
+                key: dimension,
+                dimension_type: Id::checked(id.number(), types.len()).unwrap(),
+                is_flat: false,
+            }
         };
 
         let overworld = named("minecraft:overworld", OVERWORLD.into());
@@ -451,11 +453,11 @@ mod tests {
             reach(&nether),
             Some((ColumnLayout::new(0, 16).expect("a column extent"), false))
         );
-        let past = CurrentDimension::of(&PlayerSpawnInfo::new(
-            Id::checked(types.len() as u16, types.len() + 1).unwrap(),
-            OVERWORLD.into(),
-            GameMode::Survival,
-        ));
+        let past = CurrentDimension {
+            key: OVERWORLD.into(),
+            dimension_type: Id::checked(types.len() as u16, types.len() + 1).unwrap(),
+            is_flat: false,
+        };
         assert_eq!(reach(&past), None, "no such dimension type");
     }
 }

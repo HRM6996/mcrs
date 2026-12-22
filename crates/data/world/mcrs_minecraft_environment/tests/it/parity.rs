@@ -9,9 +9,11 @@ use serde_json::Value;
 use mcrs_minecraft_environment::{ClockTime, ClockTimeMarker};
 use mcrs_minecraft_environment::{Easing, NamedEasing, Timeline};
 use mcrs_minecraft_environment_attribute::{
-    Argument, AttributeType, AttributeValue, Interpolation, Operation, read_argument,
+    Argument, ArgumentKind, AttributeType, AttributeValue, Interpolation, PlainValue, info,
+    read_argument,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_environment_modifier::Operation;
 
 static ARTEFACT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_slice(&fixture("environment").bytes()).unwrap());
@@ -84,9 +86,9 @@ fn value(kind: AttributeType, value: &Value) -> AttributeValue {
 
 fn floats(value: &AttributeValue) -> Vec<f32> {
     match value {
-        AttributeValue::Float(value) => vec![*value],
-        AttributeValue::Rgb(channels) => channels.to_vec(),
-        AttributeValue::Argb(channels) => channels.to_vec(),
+        AttributeValue::Plain(PlainValue::Float(value)) => vec![*value],
+        AttributeValue::Plain(PlainValue::Rgb(channels)) => channels.to_vec(),
+        AttributeValue::Plain(PlainValue::Argb(channels)) => channels.to_vec(),
         _ => Vec::new(),
     }
 }
@@ -104,19 +106,24 @@ fn the_modifiers_agree_with_the_artefact() {
     let mut count = 0;
     for (type_name, modifiers) in entries(section("modifiers")) {
         let kind = kind(type_name);
+        let attribute = EnvironmentAttribute::ALL
+            .iter()
+            .copied()
+            .find(|attribute| info(*attribute).kind == kind);
         for (modifier_name, cases) in entries(modifiers) {
-            let modifier: Operation = modifier_name.parse().unwrap();
-            let argument_kind = modifier.argument_kind(kind).unwrap();
+            let modifier = Operation::from_name(modifier_name).unwrap();
+            let argument_kind = ArgumentKind::of(modifier, kind).unwrap();
             for case in rows(cases) {
                 let subject = value(kind, &case["subject"]);
                 let argument = match argument_kind {
-                    mcrs_minecraft_environment_attribute::ArgumentKind::Value(
-                        AttributeType::Integer,
-                    ) => Argument::Value(value(AttributeType::Integer, &case["argument"])),
-                    other => Argument::read(other, &tag(&case["argument"])).unwrap(),
+                    ArgumentKind::Value(AttributeType::Integer) => {
+                        Argument::Value(value(AttributeType::Integer, &case["argument"]))
+                    }
+                    _ => read_argument(attribute.unwrap(), modifier, &tag(&case["argument"]))
+                        .unwrap(),
                 };
                 let expected = value(kind, &case["result"]);
-                let actual = modifier.apply(&subject, &argument).unwrap();
+                let actual = argument.apply(modifier, &subject).unwrap();
                 assert_exact(
                     &actual,
                     &expected,
@@ -277,7 +284,7 @@ fn the_vanilla_timelines_sample_as_the_artefact() {
         for (attribute_name, track) in entries(&expected["tracks"]) {
             let attribute = EnvironmentAttribute::read(attribute_name).unwrap();
             let actual = &timeline.tracks[&attribute];
-            let modifier: Operation = track["modifier"].as_str().unwrap().parse().unwrap();
+            let modifier = Operation::from_name(track["modifier"].as_str().unwrap()).unwrap();
             assert_eq!(actual.modifier(), modifier, "{name} {attribute_name}");
             let eased = !matches!(
                 actual.ease(),
@@ -312,14 +319,18 @@ fn a_value_outside_its_range_becomes_the_nearer_bound() {
     for case in rows(section("range_clamp")) {
         let attribute = EnvironmentAttribute::read(case["attribute"].as_str().unwrap()).unwrap();
         let float = |name: &str| case[name].as_f64().unwrap() as f32;
-        let sum = Operation::Add
+        let sum = Argument::Value(AttributeValue::Plain(PlainValue::Float(float("add"))))
             .apply(
-                &AttributeValue::Float(float("value")),
-                &Argument::Value(AttributeValue::Float(float("add"))),
+                Operation::Add,
+                &AttributeValue::Plain(PlainValue::Float(float("value"))),
             )
             .unwrap()
             .sanitized(attribute);
-        assert_eq!(sum, AttributeValue::Float(float("result")), "{case}");
+        assert_eq!(
+            sum,
+            AttributeValue::Plain(PlainValue::Float(float("result"))),
+            "{case}"
+        );
     }
 }
 

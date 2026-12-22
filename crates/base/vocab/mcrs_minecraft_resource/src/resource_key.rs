@@ -4,7 +4,7 @@ use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{ResourceLocation, ResourceLocationBuf};
+use crate::{InvalidResourceLocation, ResourceLocation, ResourceLocationBuf};
 
 pub struct ResourceKey<'a, T> {
     location: ResourceLocation<'a>,
@@ -151,6 +151,14 @@ impl<T> ResourceKeyBuf<T> {
     #[inline]
     pub fn path(&self) -> &str {
         self.location.path()
+    }
+}
+
+impl<T> core::str::FromStr for ResourceKeyBuf<T> {
+    type Err = InvalidResourceLocation;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        ResourceLocationBuf::read(text).map(Self::from_location)
     }
 }
 

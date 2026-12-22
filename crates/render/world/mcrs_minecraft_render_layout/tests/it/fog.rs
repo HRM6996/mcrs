@@ -8,6 +8,7 @@ use wgpu::{
 struct FogCase {
     offset: [f32; 3],
     environmental: [f32; 2],
+    environmental_strength: f32,
     render_distance: [f32; 2],
     value: f32,
 }
@@ -15,23 +16,41 @@ struct FogCase {
 const NOON: [[f32; 2]; 2] = [[0.0, 1024.0], [172.8, 192.0]];
 const NO_FOG: [f32; 2] = [f32::MAX, f32::MAX];
 
-const fn fog_case(offset: [f32; 3], ramps: [[f32; 2]; 2], value: f32) -> FogCase {
+const fn fog_case(
+    offset: [f32; 3],
+    environmental_strength: f32,
+    ramps: [[f32; 2]; 2],
+    value: f32,
+) -> FogCase {
     FogCase {
         offset,
         environmental: ramps[0],
+        environmental_strength,
         render_distance: ramps[1],
         value,
     }
 }
 
-const FOG_CASES: [FogCase; 7] = [
-    fog_case([180.0, 0.0, 0.0], NOON, 0.375),
-    fog_case([100.0, -20.0, 50.0], NOON, 0.110916),
-    fog_case([150.0, -100.0, 0.0], NOON, 0.176052),
-    fog_case([0.0, -200.0, 0.0], NOON, 1.0),
-    fog_case([1.0e6, 3.0e5, -2.0e6], [NO_FOG, NO_FOG], 0.0),
-    fog_case([0.0, 0.0, 10.0], [NO_FOG, [10.0, 10.0]], 0.0),
-    fog_case([0.0, 0.0, 10.5], [NO_FOG, [10.0, 4.0]], 1.0),
+const FOG_CASES: [FogCase; 9] = [
+    fog_case([180.0, 0.0, 0.0], 1.0, NOON, 0.375),
+    fog_case([100.0, -20.0, 50.0], 1.0, NOON, 0.110916),
+    fog_case([150.0, -100.0, 0.0], 1.0, NOON, 0.176052),
+    fog_case([0.0, -200.0, 0.0], 1.0, NOON, 1.0),
+    fog_case([1.0e6, 3.0e5, -2.0e6], 0.0, [NO_FOG, NO_FOG], 0.0),
+    fog_case([0.0, 0.0, 10.0], 0.0, [NO_FOG, [10.0, 10.0]], 0.0),
+    fog_case([0.0, 0.0, 10.5], 0.0, [NO_FOG, [10.0, 4.0]], 1.0),
+    fog_case(
+        [1200.0, 0.0, 0.0],
+        0.5,
+        [[-80.0, 896.0], [1472.0, 1536.0]],
+        0.5,
+    ),
+    fog_case(
+        [0.0, 0.0, 1100.0],
+        0.0001,
+        [[1023.984, 1023.9744], NO_FOG],
+        0.0001,
+    ),
 ];
 
 const FOG_KERNEL: &str = "
@@ -40,8 +59,9 @@ const FOG_KERNEL: &str = "
 
 @compute @workgroup_size(1)
 fn fog_value_kernel(@builtin(global_invocation_id) id: vec3<u32>) {
+    let head = cases[id.x * 2u];
     let ramps = cases[id.x * 2u + 1u];
-    values[id.x] = fog_value(cases[id.x * 2u].xyz, ramps.xy, ramps.zw);
+    values[id.x] = fog_value(head.xyz, vec3<f32>(ramps.xy, head.w), vec3<f32>(ramps.zw, 1.0));
 }
 ";
 
@@ -120,7 +140,7 @@ fn fog_values(gpu: &TestGpu) -> Vec<f32> {
                 case.offset[0],
                 case.offset[1],
                 case.offset[2],
-                0.0,
+                case.environmental_strength,
                 case.environmental[0],
                 case.environmental[1],
                 case.render_distance[0],

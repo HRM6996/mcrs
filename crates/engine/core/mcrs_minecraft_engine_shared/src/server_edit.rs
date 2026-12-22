@@ -1,9 +1,11 @@
 use bevy_ecs::prelude::*;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_tick::{PaceEdit, TickPace, TickState};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundTickingState, ClientboundTickingStep,
+    ClientboundGameEvent, ClientboundTickingState, ClientboundTickingStep,
 };
 
 use mcrs_minecraft_engine_dimension::GameRules;
@@ -17,13 +19,36 @@ pub enum ServerEdit {
     Pace(PaceEdit),
 }
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Weather {
     pub clear_ticks: u32,
     pub rain_ticks: u32,
     pub thunder_ticks: u32,
     pub raining: bool,
     pub thundering: bool,
+    pub level: WeatherLevel,
+}
+
+impl Weather {
+    #[must_use]
+    pub fn initial_level(&self) -> WeatherLevel {
+        WeatherLevel {
+            rain: strength(self.raining),
+            thunder: strength(self.raining && self.thundering),
+        }
+    }
+
+    #[must_use]
+    pub fn target_level(&self) -> WeatherLevel {
+        WeatherLevel {
+            rain: strength(self.raining),
+            thunder: strength(self.thundering),
+        }
+    }
+}
+
+fn strength(on: bool) -> f32 {
+    if on { 1.0 } else { 0.0 }
 }
 
 pub fn apply_edit(world: &mut World, edit: ServerEdit) {
@@ -35,8 +60,10 @@ pub fn apply_edit(world: &mut World, edit: ServerEdit) {
         }
         ServerEdit::ClearWeather { ticks } => {
             if let Some(mut weather) = world.get_resource_mut::<Weather>() {
+                let level = weather.level;
                 weather.set_if_neq(Weather {
                     clear_ticks: ticks,
+                    level,
                     ..Weather::default()
                 });
             }
@@ -62,4 +89,33 @@ pub fn ticking_step(steps: u64) -> PacketPayload {
     PacketPayload::TickingStep(ClientboundTickingStep {
         steps: VarInt(i32::try_from(steps).unwrap_or(i32::MAX)),
     })
+}
+
+pub fn weather_packets(
+    previous: Option<WeatherLevel>,
+    current: WeatherLevel,
+) -> impl Iterator<Item = PacketPayload> {
+    let crossing = match previous {
+        Some(previous) => previous.rains() != current.rains(),
+        None => current.rains(),
+    }
+    .then_some(if current.rains() {
+        GameEventKind::BeginRaining
+    } else {
+        GameEventKind::EndRaining
+    });
+    let changed = |strength: fn(WeatherLevel) -> f32| {
+        previous.is_some_and(|previous| strength(previous) != strength(current))
+    };
+    [
+        changed(|level| level.rain).then_some(GameEventKind::RainLevelChange(current.rain)),
+        changed(|level| level.thunder)
+            .then_some(GameEventKind::ThunderLevelChange(current.thunder)),
+        crossing,
+        crossing.map(|_| GameEventKind::RainLevelChange(current.rain)),
+        crossing.map(|_| GameEventKind::ThunderLevelChange(current.thunder)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|game_event| PacketPayload::GameEvent(ClientboundGameEvent { game_event }))
 }

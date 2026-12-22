@@ -27,8 +27,6 @@ use mcrs_minecraft_server::MinecraftServerPlugins;
 use mcrs_minecraft_vanilla_light::LightLink;
 use mcrs_minecraft_vanilla_worldgen_noise::WorldGeneration;
 use mcrs_voxel::{ColumnPos, SectionPos};
-
-const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets");
 const OVERWORLD: &str = "minecraft:overworld";
 const MAX_SIDE: i32 = 128;
 const MARGIN_COLUMNS: i32 = 8;
@@ -98,7 +96,9 @@ fn start(seed: u64) -> App {
         .with_max_level(tracing::Level::INFO)
         .try_init();
     let mut plugins = MinecraftServerPlugins::embedded();
-    plugins.core.asset_path = Some(ASSETS.to_owned());
+    plugins.core.asset_path = std::fs::canonicalize("../../../..")
+        .ok()
+        .map(|root| root.join("assets").display().to_string());
     plugins.core.worlds = Placement::Inline;
     plugins.core.muxer = Placement::Inline;
     plugins.network.announce_on_lan = false;

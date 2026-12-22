@@ -473,6 +473,8 @@ nearest 26.3 form with the same meaning for the client. Kind: wire. Confidence: 
   `minecraft:block_sound_set`, `minecraft:dispense_behavior`,
   `minecraft:command_suggestion_type`, `minecraft:dispense_behavior_type` and
   `minecraft:rule_test_type`.
+- **Unknown registry:** the down hop keeps a registry that neither version names. It sends the
+  tags of that registry with no change, and it adds to no counter.
 - **Behavior:** each tag of each other registry keeps its name. Each entry maps by a join by key.
   The down hop removes an entry with a source-only key. It does not put the substitute in the
   tag. Then each 26.3 block keeps the tags that 26.4 gives to the same block.
@@ -800,6 +802,7 @@ time. Kind: semantic. Confidence: low.
 - **Behavior:** the menu `minecraft:jukebox` has no form in 26.3. The down hop does not send an
   `open_screen` packet for it, or a later packet for the container of that screen. Each such packet
   adds 1 to `dropped` (TR777-GEN-004).
+- **End:** at the change to CONFIGURATION, the down hop forgets each window of a jukebox.
 - **Result:** the 26.3 player does not see the screen of a jukebox. Each other menu keeps its key.
 
 Provenance: `design`. Reason: no menu of 26.3 has the slots of the jukebox menu. Kind: semantic.
@@ -1298,8 +1301,12 @@ medium.
   to the client. Its values map by TR777-ENT-002. TR777-ENT-002 changes no index below 19, so the
   packet is correct for each type. This exception is a rule of this hop only. A hop of another
   specification that cites this rule for its kept types does not get it.
-- **Behavior:** the server never removes a kept type before `remove_entities` for its id. A type
-  that the server removed too early gives wrong entity data.
+- **End of the level:** the client drops its entities at a `respawn` to another level. The server
+  can omit their `remove_entities` (`dimension-change.md`, DIM-CHG-007). Thus the hop forgets each
+  kept type except that of the player at that `respawn` and at each `login`. A `respawn` in the
+  same level keeps the types. At the change to CONFIGURATION, the hop forgets each kept type.
+- **Behavior:** the server never removes a kept type for another reason. A type that the server
+  removed too early gives wrong entity data.
 
 Provenance: `design`. Reason: an owner decision sets the limit. Kind: semantic. Confidence: medium.
 

@@ -11,14 +11,13 @@ use mcrs_minecraft_biome::source::BiomeSource;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_predicate::provider::Holder;
+use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_registries::{IdSet, Namer, Registries, Tags};
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_world_preset::chunk_generator::ChunkGenerator;
 use mcrs_minecraft_worldgen_feature::{
     compile::build_feature_steps,
-    placer::{
-        ColumnDecoration, DeniedAccesses, FeatureBuffers, SurviveRules, WorldStates, decorate,
-    },
+    placer::{ColumnDecoration, DeniedAccesses, FeatureBuffers, WorldStates, decorate},
     proto::FeatureStepList,
 };
 use mcrs_minecraft_worldgen_seed_map::StructureIndex;
@@ -54,6 +53,7 @@ impl DimensionWorldgen {
         generator: &ChunkGenerator,
         min_y: i32,
         section_count: u32,
+        support: &BlockSupport,
     ) -> Result<Self, DimensionWorldgenError> {
         let carvers = TerrainPlan::carvers(inputs.tables, dimension, generator)?;
         let decoration = FeatureDecoration::plan(
@@ -63,6 +63,7 @@ impl DimensionWorldgen {
             inputs.seed,
             dimension,
             &carvers.generator.biome_source,
+            support,
         )?;
         let climate = biome_climates(&tables.features.climate, inputs.registries)
             .map_err(PlanError::FeatureProgram)?;
@@ -154,6 +155,7 @@ pub struct FeatureDecoration {
     pub features: FeaturePlan,
     pub structures: Arc<DimensionStructureTables>,
     pub seed: u64,
+    pub support: BlockSupport,
 }
 
 impl FeatureDecoration {
@@ -164,6 +166,7 @@ impl FeatureDecoration {
         seed: u64,
         dimension: &ResourceLocationBuf,
         source: &BiomeSource,
+        support: &BlockSupport,
     ) -> Result<Self, PlanError> {
         let biome_order = possible_biomes(source, registries, &tables.parameter_lists)
             .ok_or(PlanError::UnknownBiomeSource)?;
@@ -181,6 +184,7 @@ impl FeatureDecoration {
             features,
             structures,
             seed,
+            support: support.clone(),
         })
     }
 
@@ -198,11 +202,6 @@ impl FeatureDecoration {
     #[must_use]
     pub fn world_states(&self) -> &WorldStates {
         &self.features.world
-    }
-
-    #[must_use]
-    pub fn survive_rules(&self) -> &SurviveRules {
-        self.features.program.survive_rules()
     }
 
     pub fn run(

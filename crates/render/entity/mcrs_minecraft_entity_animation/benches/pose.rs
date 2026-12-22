@@ -5,7 +5,6 @@
 )]
 
 use std::hint::black_box;
-use std::path::Path;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use mcrs_minecraft_entity_animation::{
@@ -40,7 +39,9 @@ impl QuerySource for PigInputs {
 }
 
 fn read(path: &str) -> String {
-    let pack = Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets/mcrs/entity");
+    let pack = std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("assets/mcrs/entity");
     std::fs::read_to_string(pack.join(path)).unwrap()
 }
 

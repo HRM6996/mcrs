@@ -54,9 +54,6 @@
         "down": "harp"
       },
       "minecraft:replaceable": {},
-      "minecraft:flammable": {
-        "lava_flammable": "always"
-      },
       "minecraft:destructible_by_mining": {
         "seconds_to_destroy": 0.2
       },
@@ -776,6 +773,11 @@
         "condition": "q.block_state(\u0027waterlogged\u0027) \u003d\u003d true",
         "components": {
           "minecraft:light_dampening": 1,
+          "minecraft:flammable": {
+            "catch_chance_modifier": 0,
+            "destroy_chance_modifier": 0,
+            "lava_flammable": "always"
+          },
           "mcrs:fluid_state": {
             "fluid": "minecraft:water",
             "level": 8,
@@ -786,7 +788,12 @@
       {
         "condition": "q.block_state(\u0027waterlogged\u0027) \u003d\u003d false",
         "components": {
-          "minecraft:light_dampening": 0
+          "minecraft:light_dampening": 0,
+          "minecraft:flammable": {
+            "catch_chance_modifier": 15,
+            "destroy_chance_modifier": 100,
+            "lava_flammable": "always"
+          }
         }
       }
     ]

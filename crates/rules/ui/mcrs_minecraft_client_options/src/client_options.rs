@@ -36,6 +36,10 @@ pub struct ClientOptions {
     pub menu_background_blur: u8,
     pub operator_items_tab: bool,
     pub advanced_tooltips: bool,
+    pub save_unsent_chats: bool,
+    pub auto_suggest_commands: bool,
+    pub text_background_opacity: f32,
+    pub pause_on_lost_focus: bool,
 }
 
 impl Default for ClientOptions {
@@ -58,6 +62,10 @@ impl Default for ClientOptions {
             menu_background_blur: MENU_BACKGROUND_BLUR_DEFAULT,
             operator_items_tab: false,
             advanced_tooltips: false,
+            save_unsent_chats: false,
+            auto_suggest_commands: true,
+            text_background_opacity: 0.5,
+            pause_on_lost_focus: true,
         }
     }
 }
@@ -92,6 +100,11 @@ impl ClientOptions {
         if !MENU_BACKGROUND_BLUR_RANGE.contains(&self.menu_background_blur) {
             return Err(OptionsError::MenuBackgroundBlur(self.menu_background_blur));
         }
+        if !(0.0..=1.0).contains(&self.text_background_opacity) {
+            return Err(OptionsError::TextBackgroundOpacity(
+                self.text_background_opacity,
+            ));
+        }
         Ok(())
     }
 
@@ -114,6 +127,10 @@ impl ClientOptions {
             menu_background_blur,
             operator_items_tab,
             advanced_tooltips,
+            save_unsent_chats,
+            auto_suggest_commands,
+            text_background_opacity,
+            pause_on_lost_focus,
         } = *after;
         let kept = *self;
         take_change(&mut self.fov, before.fov, fov);
@@ -156,6 +173,26 @@ impl ClientOptions {
             &mut self.advanced_tooltips,
             before.advanced_tooltips,
             advanced_tooltips,
+        );
+        take_change(
+            &mut self.save_unsent_chats,
+            before.save_unsent_chats,
+            save_unsent_chats,
+        );
+        take_change(
+            &mut self.auto_suggest_commands,
+            before.auto_suggest_commands,
+            auto_suggest_commands,
+        );
+        take_change(
+            &mut self.text_background_opacity,
+            before.text_background_opacity,
+            text_background_opacity,
+        );
+        take_change(
+            &mut self.pause_on_lost_focus,
+            before.pause_on_lost_focus,
+            pause_on_lost_focus,
         );
         *self != kept
     }
@@ -220,6 +257,13 @@ mod tests {
                     ..options
                 },
                 OptionsError::MenuBackgroundBlur(11),
+            ),
+            (
+                ClientOptions {
+                    text_background_opacity: -0.1,
+                    ..options
+                },
+                OptionsError::TextBackgroundOpacity(-0.1),
             ),
         ];
         for (options, error) in out_of_range {

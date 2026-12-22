@@ -7,10 +7,7 @@ use std::io;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const WORKSPACE_ROOT: &str = match option_env!("MCRS_WORKSPACE_ROOT") {
-    Some(root) => root,
-    None => concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."),
-};
+const WORKSPACE_ROOT: &str = "../../..";
 
 const WEB_ASSETS: [&str; 8] = [
     "minecraft/version.json",

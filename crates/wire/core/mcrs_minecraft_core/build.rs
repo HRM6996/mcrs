@@ -16,10 +16,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-const WORKSPACE_ROOT: &str = match option_env!("MCRS_WORKSPACE_ROOT") {
-    Some(root) => root,
-    None => concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.."),
-};
+const WORKSPACE_ROOT: &str = "../../../..";
 
 fn version_file() -> String {
     format!("{WORKSPACE_ROOT}/assets/minecraft/version.json")

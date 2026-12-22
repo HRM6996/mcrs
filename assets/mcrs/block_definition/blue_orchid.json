@@ -28,6 +28,10 @@
       "minecraft:instrument_sound": {
         "down": "harp"
       },
+      "minecraft:flammable": {
+        "catch_chance_modifier": 60,
+        "destroy_chance_modifier": 100
+      },
       "minecraft:destructible_by_mining": true,
       "minecraft:loot": "minecraft:blocks/blue_orchid",
       "minecraft:placement_filter": {

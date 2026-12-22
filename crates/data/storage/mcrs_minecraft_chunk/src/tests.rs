@@ -1,4 +1,5 @@
 use super::*;
+use crate::section::Blocks;
 
 fn bits_of(bits: u32) -> Bits {
     Bits::new(bits).unwrap()
@@ -24,11 +25,9 @@ fn packing_and_unpacking_are_inverses() {
             PackedArray::packed_len(bits_of(bits), cells.len())
         );
 
+        let bytes: Vec<u8> = packed.iter().flat_map(|word| word.to_be_bytes()).collect();
         let mut out = vec![0u16; Section16::ENTRY_COUNT];
-        PackedArray::new(bits_of(bits), &packed, cells.len())
-            .unwrap()
-            .unpack_into(&mut out)
-            .unwrap();
+        PackedArray::unpack_be_bytes(bits_of(bits), &bytes, &mut out).unwrap();
         assert_eq!(out, cells, "{bits} bits");
     }
 }
@@ -45,8 +44,10 @@ fn a_data_array_of_the_wrong_length_is_an_error() {
     );
 
     let mut out = [0u16; 64];
-    let fits_48 = PackedArray::new(bits_of(4), &[0i64; 3], 48).unwrap();
-    assert_eq!(fits_48.unpack_into(&mut out), Err(short));
+    assert_eq!(
+        PackedArray::unpack_be_bytes(bits_of(4), &[0; 24], &mut out),
+        Err(short)
+    );
 }
 
 #[test]
@@ -357,4 +358,35 @@ fn an_index_wider_than_sixteen_bits_is_a_width_error() {
         PalettedContainer::<u16, 1>::from_indices(bits_of(17), &[65_536], &[7]).err(),
         Some(RemapError::Width(17))
     );
+}
+
+#[test]
+fn a_direct_container_repacks_at_the_target_width() {
+    let cells: Vec<u16> = (0..Blocks::ENTRY_COUNT)
+        .map(|i| (i as u16).wrapping_mul(2654) & 0x1FFF)
+        .collect();
+    let packed = PackedArray::pack_from(bits_of(15), &cells, |&c| u32::from(c));
+    let mut wire = vec![15u8];
+    wire.extend(packed.iter().flat_map(|word| word.to_be_bytes()));
+    let mut input = wire.as_slice();
+    let container = WireContainer::read::<Blocks>(&mut input, DirectWidth::Declared).unwrap();
+    let mut out = Vec::new();
+    container
+        .write_mapped_direct(&mut out, 14, Ok::<_, ()>)
+        .unwrap();
+    assert_eq!(out[0], 14);
+    let mut output = out.as_slice();
+    let repacked = WireContainer::read::<Blocks>(&mut output, DirectWidth::Declared).unwrap();
+    let mut unpacked = vec![0u16; Blocks::ENTRY_COUNT];
+    repacked.unpack(&mut unpacked).unwrap();
+    assert_eq!(unpacked, cells);
+    assert!(output.is_empty());
+    let narrow = container.write_mapped_direct(Vec::new(), 12, Ok::<_, ()>);
+    assert!(matches!(
+        narrow,
+        Err(MapError::Container(ContainerError::MappedWidth {
+            bits: 12,
+            ..
+        }))
+    ));
 }

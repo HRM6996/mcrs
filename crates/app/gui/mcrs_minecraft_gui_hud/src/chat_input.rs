@@ -69,11 +69,12 @@ impl Plugin for ChatScreenPlugin {
         }
         app.init_resource::<ChatLines>()
             .add_observer(despawn_without_entry::<ChatScreen>)
+            .add_observer(leave_draft)
             .add_systems(PreUpdate, chat_keys.after(InputSystems))
             .add_systems(
                 Update,
                 project_lines
-                    .after(mcrs_minecraft_client_chat::log_messages)
+                    .after(mcrs_minecraft_client_chat::ChatLogSystems)
                     .run_if(
                         resource_exists_and_changed::<Chat>
                             .or_else(resource_exists_and_changed::<ClientLanguage>)
@@ -223,7 +224,7 @@ fn opening(
         reason = "the edit box, the suggestions and the command history copy text, only on the frames of a chat key, a click, an open or a close"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(15))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(14))]
 fn chat_keys(
     mut keys: ChatKeys,
     mut state: ChatState,
@@ -306,22 +307,14 @@ fn chat_keys(
         state.lines.lines.scroll_by(typed.page * lines, page);
     }
     capture_keys(&mut keys.keys);
-    if let Some(closed) = typed.closed {
-        close(
-            chat,
-            screen,
-            closed,
-            state.history_file.as_deref_mut(),
-            &mut state.lines,
-            &mut sends,
-        );
+    if let Some(closed) = screen.closed() {
+        close(chat, closed, state.history_file.as_deref_mut(), &mut sends);
         state.commands.entity(entity).try_despawn();
         grab(&mut cursor, CursorGrab::Grabbed);
     }
 }
 
 struct Typed {
-    closed: Option<Closed>,
     page: isize,
     scroll: bool,
 }
@@ -336,12 +329,11 @@ fn type_keys(
 ) -> Typed {
     let control = modifiers.control;
     let mut typed = Typed {
-        closed: None,
         page: 0,
         scroll: false,
     };
     for event in keys.keyboard.read() {
-        if event.state != ButtonState::Pressed || typed.closed.is_some() {
+        if event.state != ButtonState::Pressed || screen.closed().is_some() {
             continue;
         }
         let key = screen_key(event.key_code, modifiers);
@@ -364,7 +356,6 @@ fn type_keys(
             typed.scroll = key != Some(Key::Edit(Edit::SelectAll));
         }
         match outcome {
-            Outcome::Closed(how) => typed.closed = Some(how),
             Outcome::Page(direction) => typed.page += direction,
             Outcome::Copy(text) => copy_text(keys.clipboard.as_deref_mut(), &text),
             _ => {}
@@ -374,17 +365,15 @@ fn type_keys(
 }
 
 fn close(
-    chat: &mut Chat,
-    screen: &ChatScreen,
-    closed: Closed,
+    chat: &Chat,
+    closed: &Closed,
     history_file: Option<&mut CommandHistoryFile>,
-    lines: &mut ChatLines,
     sends: &mut MessageWriter<SendChat>,
 ) {
     if let Closed::Sent {
         send: Some(sent),
         history,
-    } = &closed
+    } = closed
     {
         sends.write(SendChat(sent.clone()));
         if *history == HistoryChange::Changed
@@ -393,22 +382,26 @@ fn close(
             file.save(chat.history.command_file());
         }
     }
-    leave_draft(chat, screen, Some(&closed), lines);
 }
 
 fn leave_draft(
-    chat: &mut Chat,
-    screen: &ChatScreen,
-    closed: Option<&Closed>,
-    lines: &mut ChatLines,
+    remove: On<Remove<ChatScreen>>,
+    screens: Query<&ChatScreen>,
+    chat: ResMut<Chat>,
+    mut lines: ResMut<ChatLines>,
 ) {
+    let Ok(screen) = screens.get(remove.event().entity) else {
+        return;
+    };
+    let closed = screen.closed();
     let unsent = if chat.options.save_unsent {
         UnsentDraft::Save
     } else {
         UnsentDraft::Discard
     };
-    chat.draft = mcrs_minecraft_chat_client::keeps_draft(screen.input(), closed, unsent)
+    let draft = mcrs_minecraft_chat_client::keeps_draft(screen.input(), closed, unsent)
         .then(|| screen.input().to_owned());
+    chat.map_unchanged(|chat| &mut chat.draft).set_if_neq(draft);
     lines.lines.reset_scroll();
 }
 
@@ -517,7 +510,7 @@ mod tests {
     use mcrs_minecraft_client_chat::{CommandTree, OnlinePlayers};
     use mcrs_minecraft_client_session::JoinedGame;
     use mcrs_minecraft_edit_box::Step;
-    use mcrs_minecraft_gui_fixtures::gui_test_app::hold;
+    use mcrs_minecraft_gui_fixtures::gui_test_app::{hold, press};
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
     use mcrs_minecraft_gui_screen::ScreenReplace;
     use mcrs_minecraft_text::IntoText;
@@ -617,6 +610,7 @@ mod tests {
         assert_eq!(*rule, EscapeRule::Refuse);
         assert_eq!(app.world().resource::<ScreenStack>().top(), Some(*chat));
 
+        type_a(&mut app);
         hold(
             &mut app,
             KeyCode::Escape,
@@ -624,9 +618,11 @@ mod tests {
         );
         assert!(chat_screens(&mut app).is_empty());
         assert!(app.world().resource::<ScreenStack>().is_empty());
+        assert_eq!(app.world().resource::<Chat>().draft, None);
 
         open_chat(&mut app);
         assert_eq!(chat_screens(&mut app).len(), 1);
+        type_a(&mut app);
         let covering = app
             .world_mut()
             .spawn(ScreenEntry {
@@ -636,6 +632,16 @@ mod tests {
         app.update();
         assert!(chat_screens(&mut app).is_empty());
         assert_eq!(app.world().resource::<ScreenStack>().top(), Some(covering));
+        assert_eq!(app.world().resource::<Chat>().draft.as_deref(), Some("a"));
+    }
+
+    fn type_a(app: &mut App) {
+        press(
+            app,
+            KeyCode::KeyA,
+            bevy::input::keyboard::Key::Character("a".into()),
+            Some("a"),
+        );
     }
 
     #[test]

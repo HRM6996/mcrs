@@ -1,50 +1,47 @@
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
+use mcrs_minecraft_protocol::PROTOCOL_26_3;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777 as clientbound_v777;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778 as clientbound_v778;
+use mcrs_minecraft_protocol_translation_core::Schema;
+use mcrs_minecraft_protocol_translation_rules::{AddedTag, Handled};
 
-use mcrs_minecraft_command_tree::{ArgumentParser, CommandNode, CommandNodeKind};
-use mcrs_minecraft_command_tree::{ParserProperties, SuggestionType};
-use mcrs_minecraft_keys::command_argument_type as argument;
-use mcrs_minecraft_keys::command_suggestion_type as suggestion;
-use mcrs_minecraft_protocol::configuration::{ClientboundRegistryData, ClientboundUpdateTags};
-use mcrs_minecraft_protocol::configuration::{RegistryTags, TagGroup};
 use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
-use mcrs_minecraft_protocol::nbt::without_nbt_budget;
 use mcrs_minecraft_protocol::{Decode, Encode, VarInt};
-use mcrs_minecraft_resource::{ResourceLocation, rl};
+use mcrs_minecraft_resource::rl;
 
-use crate::data::registry_ids::v777::command_argument_type as older_argument;
+use crate::state::State;
 
-use mcrs_minecraft_protocol_translation_core::ids::{v777, v778};
-use mcrs_minecraft_protocol_translation_core::{
-    ComponentDefaults, Hovers, KeySubstitute, TextPacket, apply_block_rules, child_mut,
-    direct_sound,
+use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_protocol_layout::LayoutPair;
+use mcrs_minecraft_protocol_translation_core::{Frame, Records, SessionState, next_raw};
+use mcrs_minecraft_protocol_translation_core::{MALFORMED, TranslateError};
+use mcrs_minecraft_protocol_translation_rules::any_uuid;
+use mcrs_minecraft_protocol_translation_rules::decode_registry_data;
+use mcrs_minecraft_protocol_translation_rules::{
+    Ctx, HoverItem, Hovers, KeySubstitute, KeyWalk, ListSounds, ObjectContent, Outcome,
+    RegistryEntry, SoundIdKey, SoundRule, apply_block_rules, child_mut, default_counted,
+    source_only_component,
 };
-use mcrs_minecraft_protocol_translation_core::{Cursor, Records, SessionState, read_var_int};
-use mcrs_minecraft_protocol_translation_core::{Domain, Registry, RegistryHold};
-use mcrs_minecraft_protocol_translation_core::{Fluids, HopContext, Remap, TagJoin};
-use mcrs_minecraft_protocol_translation_core::{Malformed, TranslateError};
-
-const SOURCE_ONLY_SYNCED: [&str; 2] = ["minecraft:block_sound_set", "minecraft:dispense_behavior"];
-
-const SOURCE_ONLY_COMPONENTS: [&str; 1] = ["minecraft:dispense_behavior"];
+use mcrs_minecraft_protocol_translation_rules::{insert_packet, no_before, translate_registry};
 
 pub(crate) static HOVERS: Hovers = Hovers {
+    layouts: LayoutPair::above(PROTOCOL_26_3),
     keys: &crate::data::KEY_SUBSTITUTES,
-    components: hover_components,
+    item: hover_item,
+    uuid: any_uuid,
+    atlases: &[],
+    objects: ObjectContent::Keep,
 };
 
 const TYPE: &str = "type";
 
 const PARTICLE_TYPE: &str = "minecraft:particle_type";
 
-const SOURCE_ONLY_ATTRIBUTES: [&str; 1] = ["minecraft:visual/has_sky_occluder"];
-
 const EMPTY_SOUND: &str = "minecraft:intentionally_empty";
 
-const SOUND_ID: &str = "sound_id";
-
-const FLUID: &str = "minecraft:fluid";
+const ENTITY_TYPE: &str = "minecraft:entity_type";
 
 struct SoundFirst {
     variant: &'static str,
@@ -143,217 +140,100 @@ const FLOWING_FLUIDS: [FluidFlow; 2] = [
     },
 ];
 
-struct DerivedTag {
-    name: ResourceLocation<'static>,
-    all_of: &'static [&'static str],
-}
-
-const ENTITY_TYPE_TAGS: [DerivedTag; 2] = [
-    DerivedTag {
+pub(crate) const ADDED_TAGS: [AddedTag; 2] = [
+    AddedTag {
+        registry: ENTITY_TYPE,
         name: rl!("minecraft:freeze_immune_entity_types"),
-        all_of: &["minecraft:immune_to_freezing"],
+        sources: &["minecraft:immune_to_freezing"],
     },
-    DerivedTag {
+    AddedTag {
+        registry: ENTITY_TYPE,
         name: rl!("minecraft:ignores_poison_and_regen"),
-        all_of: &[
+        sources: &[
             "minecraft:immune_to_poison",
             "minecraft:immune_to_regeneration",
         ],
     },
 ];
 
-const NODE_KIND_LITERAL: u8 = 0x01;
-const NODE_KIND_ARGUMENT: u8 = 0x02;
-const NODE_EXECUTABLE: u8 = 0x04;
-const NODE_REDIRECT: u8 = 0x08;
-const NODE_SUGGESTIONS: u8 = 0x10;
-const NODE_RESTRICTED: u8 = 0x20;
-
-const STRING_WORD: i32 = 0;
-const STRING_QUOTED: i32 = 1;
-const STRING_GREEDY: i32 = 2;
-
-pub(crate) fn down(
-    hop: &HopContext,
-    session: &mut SessionState,
-    id: i32,
-    body: &[u8],
-    out: &mut Records<'_>,
-) -> Result<bool, TranslateError> {
-    if id == v778::configuration_clientbound::REGISTRY_DATA {
-        registry_data(hop, session, body, out)?;
-        return Ok(true);
+pub(crate) fn release_held(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    if frame.id != clientbound_v778::configuration_clientbound::REGISTRY_DATA {
+        release(&mut c.state.held, None, &mut c.out)?;
     }
-    let flushed = !session.held.is_empty();
-    release(session, None, out)?;
-    if id == v778::configuration_clientbound::UPDATE_TAGS {
-        out.packet(v777::configuration_clientbound::UPDATE_TAGS, |bytes| {
-            tags(hop, session, body, bytes)
-        })?;
-        return Ok(true);
-    }
-    if id == v778::configuration_clientbound::COMMANDS {
-        session.count_drop();
-        return Ok(true);
-    }
-    if id == v778::configuration_clientbound::TRANSFER {
-        return transfer(
-            session,
-            v777::configuration_clientbound::TRANSFER,
-            body,
-            out,
-        );
-    }
-    if let Some((target, layout)) = text_packet(id)
-        && let Some(degraded) = HOVERS.rewrite(out, target, layout, body)?
-    {
-        session.count_degraded(degraded);
-        return Ok(true);
-    }
-    if flushed {
-        out.copy(id, body)?;
-    }
-    Ok(flushed)
+    Ok(Handled::Pass)
 }
 
-fn text_packet(id: i32) -> Option<(i32, TextPacket)> {
-    let packet = match id {
-        v778::configuration_clientbound::DISCONNECT => (
-            v777::configuration_clientbound::DISCONNECT,
-            TextPacket::Text,
-        ),
-        v778::configuration_clientbound::SERVER_LINKS => (
-            v777::configuration_clientbound::SERVER_LINKS,
-            TextPacket::ServerLinks,
-        ),
-        v778::configuration_clientbound::SHOW_DIALOG => (
-            v777::configuration_clientbound::SHOW_DIALOG,
-            TextPacket::Dialog,
-        ),
-        v778::configuration_clientbound::RESOURCE_PACK_PUSH => (
-            v777::configuration_clientbound::RESOURCE_PACK_PUSH,
-            TextPacket::ResourcePackPush,
-        ),
-        _ => return None,
-    };
-    Some(packet)
-}
-
-pub(crate) fn play_down(
-    hop: &HopContext,
-    session: &mut SessionState,
-    id: i32,
-    body: &[u8],
-    out: &mut Records<'_>,
-) -> Result<bool, TranslateError> {
-    if id == v778::play_clientbound::UPDATE_TAGS {
-        out.packet(v777::play_clientbound::UPDATE_TAGS, |bytes| {
-            tags(hop, session, body, bytes)
-        })?;
-        return Ok(true);
-    }
-    if id == v778::play_clientbound::COMMANDS {
-        out.packet(v777::play_clientbound::COMMANDS, |bytes| {
-            commands(hop, session, body, bytes)
-        })?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-fn malformed<E>(_: E) -> TranslateError {
-    TranslateError::Malformed(Malformed::Body)
-}
-
-fn registry_data(
-    hop: &HopContext,
-    session: &mut SessionState,
-    body: &[u8],
-    out: &mut Records<'_>,
-) -> Result<(), TranslateError> {
-    let mut input = body;
-    let mut packet =
-        without_nbt_budget(|| ClientboundRegistryData::decode(&mut input)).map_err(malformed)?;
-    if !input.is_empty() {
-        return Err(TranslateError::Malformed(Malformed::Body));
-    }
-    let registry = packet.registry;
-    if SOURCE_ONLY_SYNCED.iter().any(|name| registry == *name) {
-        session.count_pruned(1);
+pub(crate) fn registry_data(c: &mut Ctx<'_, State>, body: &[u8]) -> Result<(), TranslateError> {
+    let mut packet = decode_registry_data(body)?;
+    if translate_registry(c, &mut packet, no_before, entry)? == Outcome::SourceOnly {
         return Ok(());
     }
-    session.note_synced_registry(hop.older, &registry.to_string());
-    let form = SOUND_FORMS.iter().find(|form| registry == form.registry);
-    for entry in &mut packet.entries {
-        let data = entry.data.as_mut().ok_or(TranslateError::Unsupported)?;
-        let tag = data.to_mut();
-        let mut removed = Removed::default();
-        rewrite(tag, &mut removed);
-        session.count_pruned(removed.attributes);
-        session.count_degraded(removed.components);
-        if let Some(form) = form {
-            fill_sounds(tag, form);
-        }
-    }
+    let registry = packet.registry;
     let first = SOUND_FIRST
         .iter()
         .find(|pair| registry == pair.sound_variant);
     let held = SOUND_FIRST.iter().any(|pair| registry == pair.variant);
     if first.is_none() && !held {
-        return out.packet(v777::configuration_clientbound::REGISTRY_DATA, |c| {
-            c.put_encoded(&packet)
-        });
+        return insert_packet(
+            c,
+            clientbound_v777::configuration_clientbound::REGISTRY_DATA,
+            &packet,
+        );
     }
     let mut bytes = Vec::new();
-    VarInt(v777::configuration_clientbound::REGISTRY_DATA)
+    VarInt(clientbound_v777::configuration_clientbound::REGISTRY_DATA)
         .encode(&mut bytes)
         .map_err(|_| TranslateError::Internal)?;
     packet
         .encode(&mut bytes)
         .map_err(|_| TranslateError::Internal)?;
     if let Some(pair) = first {
-        out.raw(&bytes)?;
-        return release(session, Some(pair.variant), out);
+        c.out.raw(&bytes)?;
+        return release(&mut c.state.held, Some(pair.variant), &mut c.out);
     }
-    hold(session, &bytes)
+    Records {
+        buf: &mut c.state.held,
+    }
+    .raw(&bytes)
 }
 
-fn hold(session: &mut SessionState, packet: &[u8]) -> Result<(), TranslateError> {
-    let length = u32::try_from(packet.len()).map_err(|_| TranslateError::Internal)?;
-    session.held.extend_from_slice(&length.to_be_bytes());
-    session.held.extend_from_slice(packet);
+fn entry(c: &mut Ctx<'_, State>, entry: RegistryEntry<'_>) -> Result<(), TranslateError> {
+    let mut removed = Removed::default();
+    rewrite(entry.tag, &mut removed);
+    c.session.count_pruned(removed.attributes);
+    c.session.count_degraded(removed.components);
+    if let Some(form) = SOUND_FORMS
+        .iter()
+        .find(|form| entry.registry == form.registry)
+    {
+        fill_sounds(entry.tag, form);
+    }
     Ok(())
 }
 
 fn release(
-    session: &mut SessionState,
+    pending: &mut Vec<u8>,
     only: Option<&str>,
     out: &mut Records<'_>,
 ) -> Result<(), TranslateError> {
-    let held = core::mem::take(&mut session.held);
+    let held = core::mem::take(pending);
     let mut rest = held.as_slice();
-    while let Some((length, tail)) = rest.split_first_chunk::<4>() {
-        let length =
-            usize::try_from(u32::from_be_bytes(*length)).map_err(|_| TranslateError::Internal)?;
-        let (packet, tail) = tail
-            .split_at_checked(length)
-            .ok_or(TranslateError::Internal)?;
-        rest = tail;
+    while let Some(packet) = next_raw(&mut rest)? {
         if only.is_none_or(|name| held_registry(packet) == Some(name)) {
             out.raw(packet)?;
         } else {
-            hold(session, packet)?;
+            Records { buf: pending }.raw(packet)?;
         }
-    }
-    if !rest.is_empty() {
-        return Err(TranslateError::Internal);
     }
     Ok(())
 }
 
 fn held_registry(packet: &[u8]) -> Option<&str> {
     let mut input = packet;
-    read_var_int(&mut input).ok()?;
+    VarInt::decode(&mut input).ok()?;
     <&str>::decode(&mut input).ok()
 }
 
@@ -363,59 +243,50 @@ struct Removed {
     components: u64,
 }
 
+static WALK: KeyWalk<KeyField> = KeyWalk {
+    keys: substitute,
+    hint: |name| {
+        if name == TYPE {
+            KeyField::Particle
+        } else {
+            KeyField::Other
+        }
+    },
+    list_hint: |_| KeyField::Other,
+    sound: SoundRule::of(
+        Schema::of(PROTOCOL_26_3),
+        0,
+        ListSounds::AnyDirectsAll,
+        SoundIdKey::Skip,
+    ),
+};
+
 fn rewrite(tag: &mut NbtTag, removed: &mut Removed) {
-    match tag {
-        NbtTag::Compound(compound) => {
-            compound.child_tags.retain(|(key, _)| {
-                let counter = if SOURCE_ONLY_ATTRIBUTES.contains(&key.as_str()) {
-                    &mut removed.attributes
-                } else if source_only_component(key) {
-                    &mut removed.components
-                } else {
-                    return true;
-                };
-                *counter = counter.saturating_add(1);
-                false
-            });
-            fluid_predicate(compound);
-            apply_block_rules(compound, &crate::data::BLOCK_RULES);
-            for (name, child) in &mut compound.child_tags {
-                match child {
-                    NbtTag::String(key) if name != SOUND_ID && source_only_sound(key) => {
-                        *child = direct_sound(core::mem::take(key));
-                    }
-                    NbtTag::String(key) if name != SOUND_ID => substitute(
-                        if name == TYPE {
-                            KeyField::Particle
-                        } else {
-                            KeyField::Other
-                        },
-                        key,
-                    ),
-                    NbtTag::String(_) => {}
-                    _ => rewrite(child, removed),
-                }
-            }
-        }
-        NbtTag::List(list) => {
-            let direct = list.iter().any(|child| match child {
-                NbtTag::String(key) => source_only_sound(key),
-                _ => false,
-            });
-            for child in list {
-                match child {
-                    NbtTag::String(key) => {
-                        substitute(KeyField::Other, key);
-                        if direct {
-                            *child = direct_sound(core::mem::take(key));
-                        }
-                    }
-                    _ => rewrite(child, removed),
-                }
-            }
-        }
-        NbtTag::String(key) => substitute(KeyField::Other, key),
-        _ => {}
+    WALK.tag(tag, KeyField::Other, &mut |compound| {
+        rewrite_compound(compound, removed);
+        0
+    });
+}
+
+fn rewrite_compound(compound: &mut NbtCompound, removed: &mut Removed) {
+    compound.child_tags.retain(|(key, _)| {
+        let counter = if source_only_attribute(key) {
+            &mut removed.attributes
+        } else if source_only_component(HOVERS.layouts, key.strip_prefix('!').unwrap_or(key)) {
+            &mut removed.components
+        } else {
+            return true;
+        };
+        *counter = counter.saturating_add(1);
+        false
+    });
+    fluid_predicate(compound);
+    apply_block_rules(compound, &crate::data::BLOCK_RULES);
+    for (name, child) in &mut compound.child_tags {
+        WALK.child(name, child, &mut |inner| {
+            rewrite_compound(inner, removed);
+            0
+        });
     }
 }
 
@@ -424,20 +295,23 @@ pub(crate) fn transfer(
     id: i32,
     body: &[u8],
     out: &mut Records<'_>,
-) -> Result<bool, TranslateError> {
+) -> Result<Handled, TranslateError> {
     let mut entries = 0;
-    out.rewrite(id, body, |c| {
-        c.string()?;
-        c.var_int()?;
-        let tail = c.at();
-        entries = read_var_int(&mut c.rest())?;
-        c.seek(&[])?;
-        c.cut(tail)
+    out.edit(&mut session.edits, id, body, |e| {
+        e.read::<&[u8]>()?;
+        e.read::<VarInt>()?;
+        entries = VarInt::decode(&mut e.rest()).map_err(|_| MALFORMED)?.0;
+        let tail = e.read_to(&[])?;
+        e.remove(&tail)
     })?;
     if entries != 0 {
         session.count_degraded(1);
     }
-    Ok(true)
+    Ok(Handled::Done)
+}
+
+fn hover_item(_: &Hovers, item: &mut NbtCompound) -> HoverItem {
+    HoverItem::components(item, hover_components)
 }
 
 fn hover_components(item: &str, components: &mut NbtCompound) -> u64 {
@@ -445,7 +319,7 @@ fn hover_components(item: &str, components: &mut NbtCompound) -> u64 {
         components
             .child_tags
             .iter()
-            .filter(|(key, _)| ComponentDefaults::counted(&crate::data::HOVER_DEFAULTS, item, key))
+            .filter(|(key, _)| default_counted(HOVERS.layouts, item, key))
             .count()
     };
     let listed = counted(components);
@@ -455,15 +329,6 @@ fn hover_components(item: &str, components: &mut NbtCompound) -> u64 {
         *components = mapped;
     }
     u64::try_from(listed.saturating_sub(counted(components))).unwrap_or(u64::MAX)
-}
-
-fn source_only_component(key: &str) -> bool {
-    let key = key.strip_prefix('!').unwrap_or(key);
-    SOURCE_ONLY_COMPONENTS.contains(&key)
-}
-
-fn source_only_sound(key: &str) -> bool {
-    crate::data::SOURCE_ONLY_SOUNDS.binary_search(&key).is_ok()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -553,334 +418,12 @@ fn fill_fields(compound: &mut NbtCompound, fields: &[&str]) {
     }
 }
 
-enum TagRemap {
-    Keep,
-    Drop,
-    Join(TagJoin),
-}
-
-impl TagRemap {
-    fn of(hop: &HopContext, name: &str) -> Result<Self, TranslateError> {
-        if SOURCE_ONLY_SYNCED.contains(&name) {
-            return Ok(Self::Drop);
-        }
-        let Some(registry) = Registry::named(name) else {
-            return Ok(Self::Keep);
-        };
-        let (newer, target) = (hop.newer, hop.older);
-        let domain = Domain::Registry(registry);
-        let fluids = if name == FLUID {
-            Fluids::StillAndFlowing
-        } else {
-            Fluids::Still
-        };
-        Ok(match TagJoin::new(newer, target, domain, fluids)? {
-            Some(join) => Self::Join(join),
-            None if newer.domain_len(domain).is_none() => Self::Keep,
-            None => Self::Drop,
-        })
-    }
-}
-
-fn tags(
-    hop: &HopContext,
-    session: &mut SessionState,
-    body: &[u8],
-    out: &mut Cursor<'_, '_>,
-) -> Result<(), TranslateError> {
-    let mut input = body;
-    let packet = ClientboundUpdateTags::decode(&mut input).map_err(malformed)?;
-    if !input.is_empty() {
-        return Err(TranslateError::Malformed(Malformed::Body));
-    }
-    let mut registries = Vec::with_capacity(packet.registries.len());
-    let mut seen = Vec::new();
-    for RegistryTags { registry, tags } in packet.registries {
-        let name = registry.to_string();
-        let mut tags = match TagRemap::of(hop, &name)? {
-            TagRemap::Keep => tags,
-            TagRemap::Drop => {
-                session.count_pruned(1);
-                continue;
-            }
-            TagRemap::Join(join) => {
-                let mut joined = Vec::with_capacity(tags.len());
-                for TagGroup { name, entries } in tags {
-                    let entries = join.entries(session, &entries, &mut seen)?;
-                    joined.push(TagGroup { name, entries });
-                }
-                joined
-            }
-        };
-        if registry == "minecraft:entity_type" {
-            derive_tags(&mut tags);
-        }
-        registries.push(RegistryTags { registry, tags });
-    }
-    out.put_encoded(&ClientboundUpdateTags { registries })
-}
-
-fn derive_tags(tags: &mut Vec<TagGroup<'_>>) {
-    for derived in &ENTITY_TYPE_TAGS {
-        if tags.iter().any(|tag| tag.name == derived.name) {
-            continue;
-        }
-        let mut sources = derived
-            .all_of
-            .iter()
-            .map(|name| tags.iter().find(|tag| tag.name == *name));
-        let Some(Some(first)) = sources.next() else {
-            continue;
-        };
-        let rest: Option<Vec<&TagGroup<'_>>> = sources.collect();
-        let Some(rest) = rest else {
-            continue;
-        };
-        let entries = first
-            .entries
-            .iter()
-            .filter(|entry| rest.iter().all(|tag| tag.entries.contains(entry)))
-            .copied()
-            .collect();
-        tags.push(TagGroup {
-            name: derived.name,
-            entries,
-        });
-    }
-}
-
-fn commands(
-    hop: &HopContext,
-    session: &SessionState,
-    body: &[u8],
-    out: &mut Cursor<'_, '_>,
-) -> Result<(), TranslateError> {
-    let mut input = body;
-    let count = read_var_int(&mut input)?;
-    out.put_encoded(&VarInt(count))?;
-    for _ in 0..usize::try_from(count).map_err(malformed)? {
-        let node = CommandNode::decode(&mut input).map_err(malformed)?;
-        node_down(hop, session, &node, out)?;
-    }
-    let root = read_var_int(&mut input)?;
-    out.put_encoded(&VarInt(root))?;
-    if !input.is_empty() {
-        return Err(TranslateError::Malformed(Malformed::Body));
-    }
-    Ok(())
-}
-
-fn node_down(
-    hop: &HopContext,
-    session: &SessionState,
-    node: &CommandNode<'_>,
-    out: &mut Cursor<'_, '_>,
-) -> Result<(), TranslateError> {
-    let kind = match &node.kind {
-        CommandNodeKind::Root => 0,
-        CommandNodeKind::Literal(_) => NODE_KIND_LITERAL,
-        CommandNodeKind::Argument { suggestions, .. } => {
-            NODE_KIND_ARGUMENT
-                | if suggestions.is_some() {
-                    NODE_SUGGESTIONS
-                } else {
-                    0
-                }
-        }
+fn source_only_attribute(name: &str) -> bool {
+    let Some(older) = HOVERS
+        .layouts
+        .and_then(|pair| pair.older.environment_attributes)
+    else {
+        return false;
     };
-    let flags = kind
-        | if node.executable { NODE_EXECUTABLE } else { 0 }
-        | if node.redirect.is_some() {
-            NODE_REDIRECT
-        } else {
-            0
-        }
-        | if node.restricted { NODE_RESTRICTED } else { 0 };
-    out.put(&[flags])?;
-    out.put_encoded(&node.children)?;
-    if let Some(redirect) = node.redirect {
-        out.put_encoded(&redirect)?;
-    }
-    match &node.kind {
-        CommandNodeKind::Root => Ok(()),
-        CommandNodeKind::Literal(name) => out.put_encoded(&name.as_ref()),
-        CommandNodeKind::Argument {
-            name,
-            parser,
-            suggestions,
-        } => {
-            out.put_encoded(&name.as_ref())?;
-            parser_down(hop, session, parser, out)?;
-            match suggestions {
-                Some(SuggestionType::Key(key)) => out.put_encoded(&key),
-                Some(SuggestionType::Literal(_)) => out.put_encoded(&suggestion::ASK_SERVER),
-                None => Ok(()),
-            }
-        }
-    }
-}
-
-fn parser_down(
-    hop: &HopContext,
-    session: &SessionState,
-    parser: &ArgumentParser<'_>,
-    out: &mut Cursor<'_, '_>,
-) -> Result<(), TranslateError> {
-    let remap = &hop.down.command_argument_type;
-    let source = u32::try_from(parser.id.0).map_err(malformed)?;
-    let key = usize::try_from(source)
-        .ok()
-        .and_then(|at| argument::ENTRIES.get(at))
-        .copied()
-        .ok_or(TranslateError::MissingMapping {
-            domain: remap.domain(),
-            id: source,
-        })?;
-    let is = |keys: &[ResourceLocation<'_>]| keys.contains(&key);
-    let string_kind = if key == argument::QUOTED_STRING {
-        Some(STRING_QUOTED)
-    } else if key == argument::GREEDY_STRING {
-        Some(STRING_GREEDY)
-    } else if is(&[argument::WORD, argument::PATTERN]) {
-        Some(STRING_WORD)
-    } else {
-        None
-    };
-    if let Some(kind) = string_kind {
-        write_target(out, remap, source)?;
-        return out.put_encoded(&VarInt(kind));
-    }
-    if key == argument::TIME {
-        write_target(out, remap, source)?;
-        let minimum = match &parser.properties {
-            ParserProperties::Time(range) => range.min.unwrap_or(0),
-            _ => 0,
-        };
-        return out.put_encoded(&minimum);
-    }
-    if is(&[
-        argument::VEC2,
-        argument::VEC3,
-        argument::LOOT_TABLE,
-        argument::LOOT_PREDICATE,
-        argument::LOOT_MODIFIER,
-        argument::CONTEXT_FLOAT_PROVIDER,
-        argument::CONTEXT_INT_PROVIDER,
-        argument::SLOT_SOURCE,
-    ]) {
-        return write_target(out, remap, source);
-    }
-    if let ParserProperties::Registry(registry) = &parser.properties {
-        let hold = session.registry_hold(hop.older, &registry.to_string());
-        let key_form = if key == argument::RESOURCE {
-            Some(older_argument::RESOURCE_KEY)
-        } else if key == argument::RESOURCE_OR_TAG {
-            Some(older_argument::RESOURCE_OR_TAG_KEY)
-        } else {
-            None
-        };
-        match (hold, key_form) {
-            (RegistryHold::Held, _) => {}
-            (RegistryHold::InVersion, Some(target)) => {
-                out.put_encoded(&VarInt(i32::try_from(target).map_err(malformed)?))?;
-                return out.put_encoded(&parser.properties);
-            }
-            _ => {
-                let location = argument::ENTRIES
-                    .iter()
-                    .position(|entry| *entry == argument::RESOURCE_LOCATION)
-                    .and_then(|at| u32::try_from(at).ok())
-                    .ok_or(TranslateError::Internal)?;
-                return write_target(out, remap, location);
-            }
-        }
-    }
-    write_target(out, remap, source)?;
-    out.put_encoded(&parser.properties)
-}
-
-fn write_target(out: &mut Cursor<'_, '_>, remap: &Remap, id: u32) -> Result<(), TranslateError> {
-    let target = i32::try_from(remap.map(id)?).map_err(|_| TranslateError::Internal)?;
-    out.put_encoded(&VarInt(target))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mcrs_minecraft_protocol_translation_core::{
-        BlockRule, FixedProperty, MappedProperty, MappedValue, apply_rule,
-    };
-
-    const BLOCK_NAME: &str = "Name";
-    const BLOCK_PROPERTIES: &str = "Properties";
-
-    static RULE: BlockRule = BlockRule {
-        block: "minecraft:shelf_mushroom",
-        dropped: &["flag"],
-        fixed: &[FixedProperty {
-            property: "layers",
-            value: "3",
-        }],
-        mapped: &[MappedProperty {
-            property: "facing",
-            default: "north",
-            values: &[
-                MappedValue {
-                    from: "north",
-                    to: "south",
-                },
-                MappedValue {
-                    from: "south",
-                    to: "north",
-                },
-            ],
-        }],
-    };
-
-    fn state(properties: Option<&[(&str, &str)]>) -> NbtCompound {
-        let mut compound = NbtCompound::new();
-        compound.put_string(BLOCK_NAME, RULE.block.to_owned());
-        if let Some(properties) = properties {
-            let mut values = NbtCompound::new();
-            for (name, value) in properties {
-                values.put_string(name, (*value).to_owned());
-            }
-            compound.put(BLOCK_PROPERTIES, NbtTag::Compound(values));
-        }
-        compound
-    }
-
-    fn properties(compound: &NbtCompound) -> Vec<(String, String)> {
-        let Some(NbtTag::Compound(values)) = compound.get(BLOCK_PROPERTIES) else {
-            return Vec::new();
-        };
-        let mut rows: Vec<(String, String)> = values
-            .child_tags
-            .iter()
-            .filter_map(|(key, tag)| Some((key.clone(), tag.extract_string()?.to_owned())))
-            .collect();
-        rows.sort();
-        rows
-    }
-
-    #[test]
-    fn a_block_rule_drops_maps_and_fixes_the_properties_of_a_state() {
-        let row = |name: &str, value: &str| (name.to_owned(), value.to_owned());
-        let cases = [
-            (
-                Some(&[("facing", "south"), ("flag", "true"), ("age", "1")][..]),
-                vec![row("age", "1"), row("facing", "north"), row("layers", "3")],
-            ),
-            (None, vec![row("facing", "south"), row("layers", "3")]),
-            (
-                Some(&[("facing", "west")][..]),
-                vec![row("facing", "west"), row("layers", "3")],
-            ),
-        ];
-        for (input, expected) in cases {
-            let mut compound = state(input);
-            apply_rule(&mut compound, &RULE);
-            assert_eq!(properties(&compound), expected, "{input:?}");
-        }
-    }
+    EnvironmentAttribute::read(name).is_some_and(|key| older.id(key).is_none())
 }

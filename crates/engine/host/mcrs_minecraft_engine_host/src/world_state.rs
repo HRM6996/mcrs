@@ -55,12 +55,17 @@ fn load_world_state(
         commands.insert_resource(SavedSpawn(level.spawn));
     }
     if let Some(saved) = Loaded::read(read_weather(&save.0), "weather").present() {
-        weather.set_if_neq(Weather {
+        let loaded = Weather {
             clear_ticks: saved.clear_weather_time.max(0).cast_unsigned(),
             rain_ticks: saved.rain_time.max(0).cast_unsigned(),
             thunder_ticks: saved.thunder_time.max(0).cast_unsigned(),
             raining: saved.raining,
             thundering: saved.thundering,
+            ..Weather::default()
+        };
+        weather.set_if_neq(Weather {
+            level: loaded.initial_level(),
+            ..loaded
         });
     }
     if let Some(saved) = Loaded::read(read_game_rules(&save.0), "game rules").present() {

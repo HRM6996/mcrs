@@ -10,7 +10,7 @@ use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_dimension::WorldSave;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Transform};
+use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause, Transform};
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
 use mcrs_minecraft_engine_player_state::PlayerSprinting;
 use mcrs_minecraft_engine_player_state::player_network_id;
@@ -29,7 +29,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_serverbound::serverbound::{
     PlayerCommandAction, ServerboundPlayerCommand,
 };
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_save::{PlayerDat, read_player_dat};
 use mcrs_minecraft_server::{
     VanillaCreativeRangePlugin, VanillaEntityAttributesPlugin, VanillaSprintAttributePlugin,
@@ -379,10 +379,9 @@ fn a_modifier_of_a_player_holds_after_a_change_of_dimension() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform: Transform::from_translation(DVec3::new(100.5, 49.0, 0.5)),
+            cause: DimensionChangeCause::Travel,
         });
     let packets = server.ticks(anchor, 3);
 

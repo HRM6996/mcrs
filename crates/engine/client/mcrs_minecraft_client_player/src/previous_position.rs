@@ -2,7 +2,7 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 
 #[derive(Copy, Clone, Debug, PartialEq, Component, Deref)]
 pub struct PreviousPosition(pub(crate) DVec3);
@@ -15,7 +15,7 @@ impl PreviousPosition {
 }
 
 pub fn capture_previous_position(
-    player: Single<(&PhysicsTransform, &mut PreviousPosition), With<Player>>,
+    player: Single<(&PhysicsTransform, &mut PreviousPosition), With<LocalPlayer>>,
 ) {
     let (transform, mut previous) = player.into_inner();
     previous.set_if_neq(PreviousPosition(transform.translation));

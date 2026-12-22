@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::Path;
 
 use glam::DVec3;
 use mcrs_minecraft_client_ticks::Event;
@@ -26,8 +25,8 @@ use mcrs_voxel::BlockPos;
 
 #[test]
 fn own_player_follows_the_recorded_client_ticks() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/player");
-    let mut paths: Vec<_> = fs::read_dir(&directory)
+    let directory = std::path::Path::new("tests/fixtures/player");
+    let mut paths: Vec<_> = fs::read_dir(directory)
         .unwrap_or_else(|error| {
             panic!(
                 "no recorded client ticks in {}: {error}",

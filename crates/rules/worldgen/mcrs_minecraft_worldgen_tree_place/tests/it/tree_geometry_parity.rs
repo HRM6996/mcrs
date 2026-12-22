@@ -307,7 +307,6 @@ pub(crate) fn compiled(
             states: b.states()?,
             palette: b.palette()?,
             leaf_distance: b.leaf_distances()?,
-            survive: HashMap::default(),
         }),
     }))
 }

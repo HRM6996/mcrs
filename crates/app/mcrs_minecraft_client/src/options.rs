@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use mcrs_minecraft_client_camera::FovOptions;
+use mcrs_minecraft_client_chat::{Chat, ChatOptions};
 use mcrs_minecraft_client_options::{ClientOptions, VIEW_DISTANCE_DEFAULT};
 use mcrs_minecraft_client_session::RequestedViewDistance;
 use mcrs_minecraft_gui_options::MenuOptionsSystems;
@@ -96,6 +97,7 @@ fn project_options(
     improved_transparency: Option<ResMut<ImprovedTransparency>>,
     improved_fog: Option<ResMut<ImprovedFog>>,
     gui: Option<ResMut<GuiConfig>>,
+    chat: Option<ResMut<Chat>>,
 ) {
     view_distance.set_if_neq(requested_view_distance(&options));
     if let Some(mut fov) = fov {
@@ -133,6 +135,14 @@ fn project_options(
             advanced_tooltips: options.advanced_tooltips,
             ..*gui
         });
+    }
+    if let Some(chat) = chat {
+        chat.map_unchanged(|chat| &mut chat.options)
+            .set_if_neq(ChatOptions {
+                auto_suggest: options.auto_suggest_commands,
+                save_unsent: options.save_unsent_chats,
+                text_background_opacity: options.text_background_opacity,
+            });
     }
 }
 
@@ -174,6 +184,7 @@ mod tests {
             .init_resource::<ImprovedTransparency>()
             .init_resource::<ImprovedFog>()
             .init_resource::<GuiConfig>()
+            .init_resource::<Chat>()
             .init_resource::<WinitSettings>()
             .init_resource::<Time<Real>>()
             .add_message::<WindowResized>()
@@ -287,7 +298,7 @@ mod tests {
             PresentMode::AutoNoVsync
         );
 
-        let cases: [(fn(&mut ClientOptions), fn(&World) -> bool); 11] = [
+        let cases: [(fn(&mut ClientOptions), fn(&World) -> bool); 12] = [
             (
                 |options| options.fov = 90,
                 |world| world.resource::<FovOptions>().fov == 90,
@@ -299,6 +310,10 @@ mod tests {
             (
                 |options| options.gui_scale = 3,
                 |world| world.resource::<GuiConfig>().scale == 3,
+            ),
+            (
+                |options| options.save_unsent_chats = true,
+                |world| world.resource::<Chat>().options.save_unsent,
             ),
             (
                 |options| options.smooth_light = false,

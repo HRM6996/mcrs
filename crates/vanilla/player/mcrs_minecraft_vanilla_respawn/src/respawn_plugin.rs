@@ -5,31 +5,21 @@ use mcrs_minecraft_engine_block::BlockSimulationSet;
 use mcrs_minecraft_engine_channel::HeldJoins;
 use mcrs_minecraft_engine_damage::{DamageSet, RespawnRequest};
 use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
-use mcrs_minecraft_engine_shared::{PersistScope, PersistedAppExt};
 use mcrs_minecraft_engine_tick::TickSet;
 
-use crate::pending_spawn_search::{
-    PENDING_SPAWN_SEARCH_KEYS, PendingSpawnSearch, apply_pending_spawn_search,
-    capture_pending_spawn_search, finish_spawn_searches,
-};
+use crate::pending_spawn_search::{PendingSpawnSearch, finish_spawn_searches};
 use crate::place_held_joins::{holds_joins, place_held_joins};
 use crate::request_respawns::request_respawns;
 use crate::respawn_command::{RespawnCommand, on_client_command};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RespawnPlugin;
+#[derive(Clone)]
+pub(crate) struct RespawnPlugin;
 
 impl Plugin for RespawnPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HeldJoins>()
             .add_message::<RespawnCommand>()
             .add_message::<RespawnRequest>()
-            .register_persisted_codec(
-                PENDING_SPAWN_SEARCH_KEYS,
-                PersistScope::TravelOnly,
-                capture_pending_spawn_search,
-                apply_pending_spawn_search,
-            )
             .add_observer(on_client_command)
             .add_systems(
                 Update,

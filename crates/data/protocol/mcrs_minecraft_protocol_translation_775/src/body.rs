@@ -1,21 +1,42 @@
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::ToString;
 use alloc::vec::Vec;
+use mcrs_minecraft_protocol::PROTOCOL_26_1;
+use mcrs_minecraft_protocol_translation_core::Schema;
+use mcrs_minecraft_text::field_name::COMPONENTS;
 
 use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
 
-use mcrs_minecraft_protocol_translation_core::{
-    ComponentDefaults, Hovers, KeySubstitute, apply_block_rules, child_mut, direct_sound,
+use mcrs_minecraft_protocol_translation_rules::any_uuid;
+use mcrs_minecraft_protocol_translation_rules::{
+    Counting, HoverItem, Hovers, KeyWalk, ListSounds, ObjectContent, SoundIdKey, SoundRule,
+    apply_block_rules, child_mut, retain_counted,
 };
+use mcrs_minecraft_protocol_translation_rules::{source_only_in, substitute_key};
 
-use crate::data::registry_ids::v775 as older;
-use crate::data::registry_ids::v776 as newer;
-use crate::data::registry_ids::v776::entity_sub_predicate_type;
-use crate::data::{BLOCK_RULES, HOVER_DEFAULTS, KEY_SUBSTITUTES, SOURCE_ONLY_SOUNDS};
+use crate::data::{BLOCK_RULES, KEY_SUBSTITUTES};
+use mcrs_minecraft_predicate_key::entity_sub_predicate_type_keys::EntitySubPredicateType;
+use mcrs_minecraft_protocol_layout::{KeyTable, LayoutPair};
+use mcrs_minecraft_protocol_translation_rules::components_down as rules_components_down;
+use mcrs_minecraft_protocol_translation_rules::source_only_component;
+
+static WALK: KeyWalk<()> = KeyWalk::flat(
+    |(), key| substitute_key(&KEY_SUBSTITUTES, key),
+    SoundRule::of(
+        Schema::of(PROTOCOL_26_1),
+        0,
+        ListSounds::AnyDirectsAll,
+        SoundIdKey::Skip,
+    ),
+);
 
 pub(crate) static HOVERS: Hovers = Hovers {
+    layouts: LayoutPair::above(PROTOCOL_26_1),
     keys: &KEY_SUBSTITUTES,
-    components: hover_components,
+    item: hover_item,
+    uuid: any_uuid,
+    atlases: &[],
+    objects: ObjectContent::Keep,
 };
 
 const DIMENSION_TYPE: &str = "minecraft:dimension_type";
@@ -29,10 +50,7 @@ const DIFFICULTY: &str = "minecraft:difficulty";
 const ALL_OF: &str = "minecraft:all_of";
 const DEFINITIONS: &str = "definitions";
 
-const SOUND_ID: &str = "sound_id";
-const COMPONENTS: &str = "components";
 const PREDICATES: &str = "predicates";
-const REMOVED: char = '!';
 const ATTRIBUTE_MODIFIERS: &str = "minecraft:attribute_modifiers";
 const BLOCK_ENTITY_DATA: &str = "minecraft:block_entity_data";
 const ID: &str = "id";
@@ -93,149 +111,83 @@ pub(crate) fn compound_keys(compound: &mut NbtCompound) -> u64 {
     for (name, child) in &mut compound.child_tags {
         match child {
             NbtTag::Compound(components) if name == COMPONENTS => {
-                dropped = dropped
-                    .saturating_add(components_down(components, |key| !key.starts_with(REMOVED)));
+                dropped = dropped.saturating_add(components_down(Counting::Present, components));
             }
             NbtTag::Compound(predicates) if name == PREDICATES => {
                 dropped = dropped.saturating_add(predicates_down(predicates));
             }
             _ => {}
         }
-        let nested = match child {
-            NbtTag::String(_) if name == SOUND_ID => 0,
-            NbtTag::String(key) if source_only_sound(key) => {
-                *child = direct_sound(core::mem::take(key));
-                0
-            }
-            NbtTag::String(key) => {
-                substitute(key);
-                0
-            }
-            _ => keys(child),
-        };
-        dropped = dropped.saturating_add(nested);
+        dropped = dropped.saturating_add(WALK.child(name, child, &mut compound_keys));
     }
     dropped
 }
 
 pub(crate) fn keys(tag: &mut NbtTag) -> u64 {
-    match tag {
-        NbtTag::Compound(compound) => compound_keys(compound),
-        NbtTag::List(list) => {
-            let direct = list
-                .iter()
-                .any(|child| matches!(child, NbtTag::String(key) if source_only_sound(key)));
-            let mut dropped = 0u64;
-            for child in list {
-                match child {
-                    NbtTag::String(key) if direct => {
-                        substitute(key);
-                        *child = direct_sound(core::mem::take(key));
-                    }
-                    NbtTag::String(key) => substitute(key),
-                    _ => dropped = dropped.saturating_add(keys(child)),
-                }
-            }
-            dropped
-        }
-        NbtTag::String(key) => {
-            substitute(key);
-            0
-        }
-        _ => 0,
-    }
+    WALK.tag(tag, (), &mut compound_keys)
+}
+
+fn hover_item(_: &Hovers, item: &mut NbtCompound) -> HoverItem {
+    HoverItem::components(item, hover_components)
 }
 
 fn hover_components(item: &str, components: &mut NbtCompound) -> u64 {
-    components_down(components, |key| {
-        ComponentDefaults::counted(&HOVER_DEFAULTS, item, key)
-    })
-    .saturating_add(compound_keys(components))
+    components_down(Counting::Defaults(item), components).saturating_add(compound_keys(components))
 }
 
-fn components_down(components: &mut NbtCompound, counted: impl Fn(&str) -> bool) -> u64 {
-    let mut dropped = 0u64;
-    components.child_tags.retain(|(key, value)| {
-        let kept = match key.strip_prefix(REMOVED) {
-            Some(removed) => !source_only(
-                &newer::data_component_type::KEYS,
-                &older::data_component_type::KEYS,
-                removed,
-            ),
-            None => {
-                !source_only(
-                    &newer::data_component_type::KEYS,
-                    &older::data_component_type::KEYS,
-                    key,
-                ) && !(key == BLOCK_ENTITY_DATA && source_only_block_entity(value))
-            }
-        };
-        if !kept && counted(key) {
-            dropped = dropped.saturating_add(1);
-        }
-        kept
+fn components_down(counting: Counting<'_>, components: &mut NbtCompound) -> u64 {
+    let mut dropped = rules_components_down(HOVERS.layouts, counting, components, |key, value| {
+        !(key == BLOCK_ENTITY_DATA && source_only_block_entity(value))
     });
     for (key, value) in &mut components.child_tags {
         if let NbtTag::List(modifiers) = value
             && key == ATTRIBUTE_MODIFIERS
         {
-            let listed = modifiers.len();
-            modifiers.retain(|modifier| !source_only_attribute(modifier));
-            let removed = listed.saturating_sub(modifiers.len());
-            dropped = dropped.saturating_add(u64::try_from(removed).unwrap_or(u64::MAX));
+            dropped = dropped.saturating_add(retain_counted(modifiers, |modifier| {
+                !source_only_attribute(modifier)
+            }));
         }
     }
     dropped
 }
 
 fn predicates_down(predicates: &mut NbtCompound) -> u64 {
-    let listed = predicates.child_tags.len();
-    predicates.child_tags.retain(|(key, _)| {
-        !source_only(
-            &newer::data_component_type::KEYS,
-            &older::data_component_type::KEYS,
-            key,
-        )
-    });
-    u64::try_from(listed.saturating_sub(predicates.child_tags.len())).unwrap_or(u64::MAX)
+    retain_counted(&mut predicates.child_tags, |(key, _)| {
+        !source_only_component(HOVERS.layouts, key)
+    })
 }
 
 fn source_only_block_entity(data: &NbtTag) -> bool {
     matches!(data, NbtTag::Compound(data) if data.get_string(ID).is_some_and(|id| {
-        source_only(&newer::block_entity_type::KEYS, &older::block_entity_type::KEYS, id)
+        source_only_in(
+            HOVERS.layouts,
+            KeyTable::BlockEntityType,
+            id,
+        )
     }))
 }
 
 fn source_only_attribute(modifier: &NbtTag) -> bool {
     matches!(modifier, NbtTag::Compound(modifier) if modifier.get_string(TYPE).is_some_and(|kind| {
-        source_only(&newer::attribute::KEYS, &older::attribute::KEYS, kind)
+        source_only_in(
+            HOVERS.layouts,
+            KeyTable::Attribute,
+            kind,
+        )
     }))
 }
 
-fn source_only(newer: &[&str], older: &[&str], key: &str) -> bool {
-    let named = |keys: &[&str]| {
-        keys.iter().any(|known| {
-            known.strip_prefix(NAMESPACE).unwrap_or(known)
-                == key.strip_prefix(NAMESPACE).unwrap_or(key)
-        })
-    };
-    named(newer) && !named(older)
-}
-
-fn source_only_sound(key: &str) -> bool {
-    SOURCE_ONLY_SOUNDS.binary_search(&key).is_ok()
-}
-
-fn substitute(key: &mut String) {
-    if let Some(row) = KeySubstitute::rows(&KEY_SUBSTITUTES, key).first() {
-        *key = row.substitute.to_string();
-    }
-}
-
 fn part_index(key: &str) -> Option<usize> {
-    entity_sub_predicate_type::KEYS
-        .iter()
-        .position(|part| *part == key)
+    if !key.starts_with(NAMESPACE) {
+        return None;
+    }
+    let part = EntitySubPredicateType::read(key)?;
+    HOVERS
+        .layouts?
+        .newer
+        .entity_sub_predicate_types?
+        .id_u16(part)
+        .map(usize::from)
 }
 
 fn is_entity_predicate(compound: &NbtCompound) -> bool {

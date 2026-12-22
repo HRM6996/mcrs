@@ -5,7 +5,6 @@ use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::WritePacket;
-use mcrs_minecraft_protocol::table::Row;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
@@ -14,25 +13,19 @@ use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 use mcrs_minecraft_client_column::Columns;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LoadProgress, PlayerLoad};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::{LocalPlayer, LocalPlayerSpawned};
 
 const TICK_ENDS_BEFORE_TIMEOUT: u8 = 60;
 
-pub(crate) fn start_load<P: Row>(
-    event: On<Received<P>>,
-    mut player: Query<&mut PlayerLoad, With<Player>>,
-) {
-    if event.packet().is_none() {
-        return;
-    }
-    if let Ok(mut load) = player.single_mut() {
+pub(crate) fn start_load(event: On<LocalPlayerSpawned>, mut player: Query<&mut PlayerLoad>) {
+    if let Ok(mut load) = player.get_mut(event.entity) {
         load.set_if_neq(PlayerLoad::Loading(LoadProgress::default()));
     }
 }
 
 pub(crate) fn on_game_event(
     event: On<Received<ClientboundGameEvent>>,
-    mut player: Query<&mut PlayerLoad, With<Player>>,
+    mut player: Query<&mut PlayerLoad, With<LocalPlayer>>,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -48,14 +41,14 @@ pub(crate) fn on_game_event(
     }
 }
 
-pub(crate) fn player_loading(player: Query<&PlayerLoad, With<Player>>) -> bool {
+pub(crate) fn player_loading(player: Query<&PlayerLoad, With<LocalPlayer>>) -> bool {
     player
         .single()
         .is_ok_and(|load| matches!(load, PlayerLoad::Loading(_)))
 }
 
 pub(crate) fn end_player_load(
-    player: Single<(&PhysicsTransform, &mut PlayerLoad), With<Player>>,
+    player: Single<(&PhysicsTransform, &mut PlayerLoad), With<LocalPlayer>>,
     columns: Option<Res<ColumnStore>>,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {

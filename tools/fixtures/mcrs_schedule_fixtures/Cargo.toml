@@ -1,0 +1,16 @@
+[package]
+name = "mcrs_schedule_fixtures"
+description = "The check that the systems of a Bevy schedule have no unordered conflicting pair, for the tests of the server and the client"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_ecs.workspace = true

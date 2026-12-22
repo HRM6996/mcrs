@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_engine_entity"
-description = "The components that the server and the client both hold for an entity: transform, rotation, velocity, the player marker and the dimension change request"
+description = "The components that the server and the client both hold for an entity: transform, rotation, velocity, the player marker, the riding relation and the dimension change request"
 version.workspace = true
 edition.workspace = true
 

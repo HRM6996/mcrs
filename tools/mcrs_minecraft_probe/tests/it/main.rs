@@ -7,12 +7,11 @@ use mcrs_minecraft_protocol_field::SwingAnimationKind;
 use mcrs_minecraft_text::Text;
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
 
 #[test]
 fn every_scenario_loads_with_unique_step_ids() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
-    for entry in fs::read_dir(&directory).unwrap() {
+    let directory = std::path::Path::new("scenarios");
+    for entry in fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
         let scenario: Scenario = serde_json::from_str(&fs::read_to_string(&path).unwrap())
             .unwrap_or_else(|error| panic!("{path:?} is not a scenario: {error}"));
@@ -29,8 +28,8 @@ fn every_scenario_loads_with_unique_step_ids() {
 
 #[test]
 fn every_trace_loads_with_the_default_json_depth_limit() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces");
-    for entry in fs::read_dir(&directory).unwrap() {
+    let directory = std::path::Path::new("traces");
+    for entry in fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
         let text = fs::read_to_string(&path).unwrap();
         let loaded = if path.to_string_lossy().ends_with(".mcrs.json") {

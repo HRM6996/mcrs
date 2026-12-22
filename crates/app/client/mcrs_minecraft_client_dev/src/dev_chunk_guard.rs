@@ -4,7 +4,7 @@ use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_voxel::{BlockPos, ColumnPos};
 
 use crate::dev_knobs::Guard;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 
 pub struct ChunkGuardPlugin {
     pub level: Guard,
@@ -31,7 +31,7 @@ pub struct ChunkGuard {
 fn check(
     mut guard: ResMut<ChunkGuard>,
     store: Option<Res<ColumnStore>>,
-    camera: Single<&PhysicsTransform, With<Player>>,
+    camera: Single<&PhysicsTransform, With<LocalPlayer>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(store) = store else {

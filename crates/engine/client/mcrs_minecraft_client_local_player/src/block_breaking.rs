@@ -22,14 +22,14 @@ use mcrs_minecraft_protocol_field::player::PlayerAction;
 use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundAttack, ServerboundPlayerAction, ServerboundPunch, ServerboundSpectatorAction,
 };
-use mcrs_minecraft_volume::{BlockVolume, Unavailable};
+use mcrs_minecraft_volume::BlockVolume;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::attack_counter_plugin::{self, AttackCounterPlugin};
 use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::{BlockPredictions, ColumnStore};
 use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerTick, PermissionLevel};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::block_target::{BlockHit, Reach, Target};
@@ -237,10 +237,7 @@ struct ClientWorld<'a, 'w, 's> {
 
 impl BreakWorld for ClientWorld<'_, '_, '_> {
     fn is_air(&self, pos: BlockPos) -> bool {
-        match self.store.block(pos) {
-            Ok(state) => state == AIR,
-            Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => true,
-        }
+        self.store.block_or_air(pos) == AIR
     }
 
     fn predict_break(&mut self, pos: BlockPos) -> i32 {
@@ -343,7 +340,7 @@ fn attack(
             Option<&Selected>,
             Option<&SyncedData>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     stacks: Option<Stacks>,
     tick: Option<Res<GuiTick>>,

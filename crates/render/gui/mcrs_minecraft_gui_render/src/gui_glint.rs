@@ -3,7 +3,6 @@ use bevy::render::RenderApp;
 use bevy::render::extract_resource::ExtractResource;
 use bevy::time::Real;
 
-use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::gui_clock;
 
 #[derive(Resource, Clone, Copy, Default, PartialEq, ExtractResource)]
@@ -12,15 +11,8 @@ pub(crate) struct GuiGlint {
     pub(crate) offset: [f32; 2],
 }
 
-pub(crate) fn write_gui_glint(
-    time: Res<Time<Real>>,
-    config: Res<GuiConfig>,
-    mut glint: ResMut<GuiGlint>,
-) {
-    let millis = config.frozen_ticks.map_or(
-        i64::try_from(gui_clock(&time)).unwrap_or(i64::MAX),
-        |ticks| ticks.saturating_mul(50),
-    );
+pub(crate) fn write_gui_glint(time: Res<Time<Real>>, mut glint: ResMut<GuiGlint>) {
+    let millis = i64::try_from(gui_clock(&time)).unwrap_or(i64::MAX);
     glint.set_if_neq(GuiGlint {
         offset: glint_offset(millis),
     });

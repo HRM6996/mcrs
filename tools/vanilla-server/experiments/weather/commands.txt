@@ -1,0 +1,31 @@
+# Console lines for ../translation-776/run.sh 26.4 with OBSERVER=72 and BOT_SECONDS=58. The
+# observer "Obs" waits in the Nether. The bot "Bot" stays in the Overworld. The packets are in
+# session.cap and observer.cap.
+weather clear
+execute in minecraft:the_nether run forceload add -16 -16 16 16
+execute in minecraft:the_nether run fill -4 63 -4 4 70 4 minecraft:air
+execute in minecraft:the_nether run tp Obs 0 64 0
+WAIT 6
+JOIN
+WAIT 2
+# 1. The rain starts with no thunder. The rain strength rises from 0 to 1 in 100 ticks.
+weather rain
+WAIT 7
+# 2. The thunder starts in full rain. The thunder strength rises from 0 to 1 in 100 ticks.
+weather thunder
+WAIT 7
+# 3. The weather clears. Both strengths fall from 1 to 0 in 100 ticks.
+weather clear
+WAIT 7
+# 4. The game is frozen. The rain starts, then a step of 30 ticks runs.
+tick freeze
+weather rain
+WAIT 4
+tick step 30
+WAIT 4
+tick unfreeze
+WAIT 2
+# 5. The thunder starts in rain that is not full. The server then stops and saves the world.
+weather thunder
+WAIT 1
+stop

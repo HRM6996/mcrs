@@ -1,0 +1,127 @@
+# Console commands of the experiments on sturdy faces, docs/spec/block-support.md (E11) and
+# docs/spec/worldgen-feature.md (FEA-E2). Put the pack of make_pack.py in the folder datapacks of
+# a new flat world. Send each line that does not start with "#" to the server console, one line
+# each 0.3 seconds. Wait 5 seconds after the forceload line. "Test passed" means that the block is there.
+gamerule random_tick_speed 0
+forceload add -8 -8 72 40
+# Group A: survival of a subject at y 101 over the base at y 100.
+setblock 0 99 0 minecraft:stone
+setblock 0 100 0 minecraft:stone
+setblock 0 101 0 minecraft:ice_crystal[facing=up]
+setblock 0 100 0 minecraft:oak_leaves[persistent=true]
+execute if block 0 101 0 minecraft:ice_crystal
+setblock 3 99 0 minecraft:stone
+setblock 3 100 0 minecraft:stone
+setblock 3 101 0 minecraft:ice_crystal[facing=up]
+setblock 3 100 0 minecraft:snow[layers=8]
+execute if block 3 101 0 minecraft:ice_crystal
+setblock 6 99 0 minecraft:stone
+setblock 6 100 0 minecraft:stone
+setblock 6 101 0 minecraft:ice_crystal[facing=up]
+setblock 6 100 0 minecraft:powder_snow
+execute if block 6 101 0 minecraft:ice_crystal
+setblock 9 99 0 minecraft:stone
+setblock 9 100 0 minecraft:stone
+setblock 9 101 0 minecraft:ice_crystal[facing=up]
+setblock 9 100 0 minecraft:soul_sand
+execute if block 9 101 0 minecraft:ice_crystal
+setblock 12 99 0 minecraft:stone
+setblock 12 100 0 minecraft:stone
+setblock 12 101 0 minecraft:ice_crystal[facing=up]
+setblock 12 100 0 minecraft:cobblestone
+execute if block 12 101 0 minecraft:ice_crystal
+setblock 15 99 0 minecraft:stone
+setblock 15 100 0 minecraft:stone
+setblock 15 101 0 minecraft:sea_pickle[waterlogged=false]
+setblock 15 100 0 minecraft:snow[layers=8]
+execute if block 15 101 0 minecraft:sea_pickle
+setblock 18 99 0 minecraft:stone
+setblock 18 100 0 minecraft:stone
+setblock 18 101 0 minecraft:sea_pickle[waterlogged=false]
+setblock 18 100 0 minecraft:snow[layers=7]
+execute if block 18 101 0 minecraft:sea_pickle
+setblock 21 99 0 minecraft:stone
+setblock 21 100 0 minecraft:stone
+setblock 21 101 0 minecraft:sea_pickle[waterlogged=false]
+setblock 21 100 0 minecraft:oak_leaves[persistent=true]
+execute if block 21 101 0 minecraft:sea_pickle
+setblock 24 99 0 minecraft:stone
+setblock 24 100 0 minecraft:stone
+setblock 24 101 0 minecraft:sea_pickle[waterlogged=false]
+setblock 24 100 0 minecraft:powder_snow
+execute if block 24 101 0 minecraft:sea_pickle
+# Group A, spore blossom: the base is above the subject.
+setblock 0 102 3 minecraft:stone
+setblock 0 101 3 minecraft:spore_blossom
+setblock 0 102 3 minecraft:oak_leaves[persistent=true]
+execute if block 0 101 3 minecraft:spore_blossom
+setblock 3 102 3 minecraft:stone
+setblock 3 101 3 minecraft:spore_blossom
+setblock 3 102 3 minecraft:soul_sand
+execute if block 3 101 3 minecraft:spore_blossom
+setblock 6 102 3 minecraft:stone
+setblock 6 101 3 minecraft:spore_blossom
+setblock 6 102 3 minecraft:cobblestone
+execute if block 6 101 3 minecraft:spore_blossom
+# Group B: the block predicate has_sturdy_face in a feature, over the base at y 100.
+setblock 0 99 6 minecraft:stone
+setblock 0 100 6 minecraft:oak_leaves[persistent=true]
+place feature t:sturdy_up 0 101 6
+execute if block 0 101 6 minecraft:gold_block
+setblock 3 99 6 minecraft:stone
+setblock 3 100 6 minecraft:powder_snow
+place feature t:sturdy_up 3 101 6
+execute if block 3 101 6 minecraft:gold_block
+setblock 6 99 6 minecraft:stone
+setblock 6 100 6 minecraft:snow[layers=8]
+place feature t:sturdy_up 6 101 6
+execute if block 6 101 6 minecraft:gold_block
+setblock 9 99 6 minecraft:stone
+setblock 9 100 6 minecraft:cobblestone
+place feature t:sturdy_up 9 101 6
+execute if block 9 101 6 minecraft:gold_block
+# Group C: a simple_block feature of sea_pickle, over the base at y 100.
+setblock 0 99 9 minecraft:stone
+setblock 0 100 9 minecraft:snow[layers=8]
+place feature t:pickle 0 101 9
+execute if block 0 101 9 minecraft:sea_pickle
+setblock 3 99 9 minecraft:stone
+setblock 3 100 9 minecraft:snow[layers=7]
+place feature t:pickle 3 101 9
+execute if block 3 101 9 minecraft:sea_pickle
+setblock 6 99 9 minecraft:stone
+setblock 6 100 9 minecraft:oak_leaves[persistent=true]
+place feature t:pickle 6 101 9
+execute if block 6 101 9 minecraft:sea_pickle
+# Group D: the west side of pale_moss_carpet next to the block at x - 1.
+setblock 0 100 12 minecraft:stone
+setblock 1 100 12 minecraft:stone
+setblock 0 101 12 minecraft:oak_leaves[persistent=true]
+setblock 1 101 12 minecraft:pale_moss_carpet[bottom=true]
+execute if block 1 101 12 minecraft:pale_moss_carpet[west=low]
+setblock 3 100 12 minecraft:stone
+setblock 4 100 12 minecraft:stone
+setblock 3 101 12 minecraft:powder_snow
+setblock 4 101 12 minecraft:pale_moss_carpet[bottom=true]
+execute if block 4 101 12 minecraft:pale_moss_carpet[west=low]
+setblock 6 100 12 minecraft:stone
+setblock 7 100 12 minecraft:stone
+setblock 6 101 12 minecraft:snow[layers=8]
+setblock 7 101 12 minecraft:pale_moss_carpet[bottom=true]
+execute if block 7 101 12 minecraft:pale_moss_carpet[west=low]
+setblock 9 100 12 minecraft:stone
+setblock 10 100 12 minecraft:stone
+setblock 9 101 12 minecraft:cobblestone
+setblock 10 101 12 minecraft:pale_moss_carpet[bottom=true]
+execute if block 10 101 12 minecraft:pale_moss_carpet[west=low]
+# Group E: seagrass holds water, and its water flows. Each case is 20 blocks from the others.
+setblock 0 99 30 minecraft:stone
+setblock 0 100 30 minecraft:stone
+setblock 0 101 30 minecraft:seagrass
+setblock 0 100 30 minecraft:oak_leaves[persistent=true]
+execute if block 0 101 30 minecraft:seagrass
+setblock 20 99 30 minecraft:stone
+setblock 20 100 30 minecraft:stone
+setblock 20 101 30 minecraft:seagrass
+setblock 20 100 30 minecraft:soul_sand
+execute if block 20 101 30 minecraft:seagrass

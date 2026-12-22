@@ -7,9 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, Vec2};
 use bevy_state::prelude::NextState;
 use mcrs_minecraft_assets::AppState;
-use mcrs_minecraft_engine_bridge::{
-    DimInputs, HostAnchorRef, bridge_inbound_to_channel, bridge_player_attach,
-};
+use mcrs_minecraft_engine_bridge::{DimInputs, HostAnchorRef, bridge_inbound_to_channel};
 use mcrs_minecraft_engine_cells::{DimCells, DimSubAppHandle, TickDimensions, TickDimensionsSet};
 use mcrs_minecraft_engine_channel::{RoutedInput, ToDim};
 use mcrs_minecraft_engine_dimension::{DimSpawnQueue, DimSpawnRequest};
@@ -22,7 +20,7 @@ use mcrs_minecraft_engine_session::{
 };
 use mcrs_minecraft_engine_shared::{GameProfile, InboundPlayerSpawn, PersistedSnapshot};
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceKeyBuf;
 
 use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
 
@@ -37,7 +35,7 @@ fn build_host_app() -> App {
     app.init_resource::<PlayerSessionCounter>();
     app.init_resource::<mcrs_minecraft_engine_session::SessionAnchors>();
     app.add_message::<InboundPlayerSpawn>();
-    app.add_systems(Update, (bridge_inbound_to_channel, bridge_player_attach));
+    app.add_systems(Update, bridge_inbound_to_channel);
     app.init_resource::<RoutedControl>();
     app.add_systems(
         TickDimensions,
@@ -232,7 +230,7 @@ fn a_joining_player_enters_its_saved_dimension_or_else_the_overworld() {
         ResourceKeyBuf::<Dimension>::from(mcrs_minecraft_dimension_key::dimension_keys::THE_NETHER);
     let overworld =
         ResourceKeyBuf::<Dimension>::from(mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD);
-    let gone = ResourceKeyBuf::from_location(ResourceLocationBuf::read("test:gone").unwrap());
+    let gone = "test:gone".parse().unwrap();
     for (saved, expected) in [
         (Some(nether.clone()), nether),
         (Some(gone), overworld.clone()),

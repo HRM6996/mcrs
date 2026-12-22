@@ -1,0 +1,743 @@
+{
+  "version": {
+    "name": "26.4",
+    "protocol": 778
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "observed": "joined"
+    },
+    {
+      "id": "prepare",
+      "observed": {
+        "console": {
+          "output": [
+            "The difficulty has been set to Peaceful",
+            "Target has no effects to remove"
+          ],
+          "chat": [
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.difficulty.success",
+                    "with": [
+                      {
+                        "translate": "options.difficulty.peaceful"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "give-hide",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "read-hide",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.data.entity.query",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                {
+                  "text": "",
+                  "extra": [
+                    "[",
+                    "",
+                    "{",
+                    "",
+                    {
+                      "text": "duration",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "180",
+                      "color": "gold"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_icon",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "amplifier",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "2",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "id",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    "\"",
+                    {
+                      "text": "minecraft:speed",
+                      "color": "green"
+                    },
+                    "\"",
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_particles",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    "}",
+                    "]"
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-instant-1000",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "read-instant",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.data.entity.query",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                {
+                  "text": "",
+                  "extra": [
+                    "[",
+                    "",
+                    "{",
+                    "",
+                    {
+                      "text": "duration",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "140",
+                      "color": "gold"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_icon",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "amplifier",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "2",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "id",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    "\"",
+                    {
+                      "text": "minecraft:speed",
+                      "color": "green"
+                    },
+                    "\"",
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_particles",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    "}",
+                    ",",
+                    " ",
+                    "",
+                    "{",
+                    "",
+                    {
+                      "text": "duration",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "980",
+                      "color": "gold"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_icon",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "1",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "id",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    "\"",
+                    {
+                      "text": "minecraft:instant_health",
+                      "color": "green"
+                    },
+                    "\"",
+                    "}",
+                    "]"
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.everything.success.single",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-default",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-default-instant",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-inf",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "read-default",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.data.entity.query",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                {
+                  "text": "",
+                  "extra": [
+                    "[",
+                    "",
+                    "{",
+                    "",
+                    {
+                      "text": "duration",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "540",
+                      "color": "gold"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_icon",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "1",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "id",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    "\"",
+                    {
+                      "text": "minecraft:luck",
+                      "color": "green"
+                    },
+                    "\"",
+                    "}",
+                    ",",
+                    " ",
+                    "",
+                    "{",
+                    "",
+                    {
+                      "text": "duration",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "-1",
+                      "color": "gold"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_icon",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "1",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "id",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    "\"",
+                    {
+                      "text": "minecraft:saturation",
+                      "color": "green"
+                    },
+                    "\"",
+                    "}",
+                    ",",
+                    " ",
+                    "",
+                    "{",
+                    "",
+                    {
+                      "text": "duration",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "-1",
+                      "color": "gold"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "show_icon",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "1",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "amplifier",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    {
+                      "text": "3",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "b",
+                      "color": "red"
+                    },
+                    ",",
+                    " ",
+                    "",
+                    {
+                      "text": "id",
+                      "color": "aqua"
+                    },
+                    ":",
+                    " ",
+                    "\"",
+                    {
+                      "text": "minecraft:haste",
+                      "color": "green"
+                    },
+                    "\"",
+                    "}",
+                    "]"
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    }
+  ]
+}

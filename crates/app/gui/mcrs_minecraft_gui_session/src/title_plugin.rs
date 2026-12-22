@@ -4,7 +4,7 @@ use crate::title_screen::{
 };
 use bevy::prelude::*;
 use bevy::time::Real;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_widget::GuiInput;
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_geometry::GuiExtent;
@@ -41,7 +41,7 @@ impl Plugin for TitlePlugin {
                     show_title_screen
                         .run_if(
                             resource_changed::<ScreenStack>
-                                .or_else(any_component_removed::<Player>),
+                                .or_else(any_component_removed::<LocalPlayer>),
                         )
                         .after(follow_title_screen),
                 ),
@@ -148,7 +148,7 @@ mod tests {
         let mut app = session_app();
         let player = app
             .world_mut()
-            .query_filtered::<Entity, With<Player>>()
+            .query_filtered::<Entity, With<LocalPlayer>>()
             .single(app.world())
             .unwrap();
         app.world_mut().despawn(player);
@@ -193,7 +193,7 @@ fn open_start_options(
 
 pub fn show_title_screen(
     stack: Res<ScreenStack>,
-    players: Query<(), With<Player>>,
+    players: Query<(), With<LocalPlayer>>,
     titles: Query<(), With<TitleScreen>>,
     mut shown_before: Local<bool>,
     commands: Commands,

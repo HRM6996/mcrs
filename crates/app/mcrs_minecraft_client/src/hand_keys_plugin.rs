@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_inventory_input::HandInput;
 use mcrs_minecraft_player_holders::HandAction;
@@ -21,7 +21,7 @@ impl Plugin for HandKeysPlugin {
 
 fn read_hand_keys(
     keys: Res<ButtonInput<KeyCode>>,
-    player: Single<Entity, With<Player>>,
+    player: Single<Entity, With<LocalPlayer>>,
     mut inputs: MessageWriter<HandInput>,
 ) {
     let drop = if keys.any_pressed(item_key_codes::CONTROL) {

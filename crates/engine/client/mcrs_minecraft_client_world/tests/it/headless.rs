@@ -18,7 +18,7 @@ fn the_client_world_links_no_window_or_renderer() {
             "--format",
             "{p}",
         ])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(std::path::Path::new("."))
         .output()
         .unwrap();
     assert!(

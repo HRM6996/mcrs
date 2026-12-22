@@ -6,11 +6,11 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::Mut;
 use mcrs_minecraft_engine_bus::{GameTime, OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_entity::Transform;
-use mcrs_minecraft_engine_session::Owner;
+use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_entity_key::RequestRun;
 
+use crate::level_info::{LevelState, level_info_packets};
 use crate::player_sprinting::PlayerSprinting;
-use crate::respawn_packet::level_load_start;
 use crate::teleport::{Arrival, LevelLoad, TeleportSync};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,6 +46,9 @@ impl PlayerRequest {
     }
 }
 
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LevelLoadStarts(PlayerSession);
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PlayerWrite {
     Place(Arrival),
@@ -66,8 +69,9 @@ pub(crate) fn apply_player_requests(
     mut messages: ResMut<Messages<PlayerRequest>>,
     mut run: Local<RequestRun<PlayerRequest>>,
     mut targets: Targets,
-    time: Res<GameTime>,
+    game_time: Res<GameTime>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
+    mut level_loads: MessageWriter<LevelLoadStarts>,
 ) {
     for (target, group) in run.groups(messages.drain(), |request| request.player) {
         let Ok((&Owner(session), placed, mut sprinting)) = targets.get_mut(target) else {
@@ -84,7 +88,7 @@ pub(crate) fn apply_player_requests(
             && let Some((mut transform, mut sync)) = placed
         {
             transform.set_if_neq(arrival.transform);
-            let teleport_id = sync.sent(arrival.transform, *time);
+            let teleport_id = sync.sent(arrival.transform, *game_time);
             packets.write(to(
                 session,
                 PacketPayload::PlayerPosition(arrival.position_packet(teleport_id)),
@@ -111,7 +115,19 @@ pub(crate) fn apply_player_requests(
             }
         }
         if level_load == LevelLoad::Starts {
-            packets.write(to(session, level_load_start()));
+            level_loads.write(LevelLoadStarts(session));
         }
+    }
+}
+
+pub(crate) fn send_level_packets(
+    mut starts: ResMut<Messages<LevelLoadStarts>>,
+    level: LevelState,
+    mut packets: MessageWriter<OutboundPlayerPacket>,
+) {
+    for LevelLoadStarts(session) in starts.drain() {
+        level_info_packets(session, level.level_info(), |packet| {
+            packets.write(packet);
+        });
     }
 }

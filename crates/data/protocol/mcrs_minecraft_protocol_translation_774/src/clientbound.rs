@@ -1,0 +1,178 @@
+use alloc::string::ToString;
+use alloc::vec;
+use mcrs_minecraft_environment::ClockTime;
+use mcrs_minecraft_text::field_name::EXTRA;
+
+use mcrs_minecraft_protocol::Decode;
+use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol::VarLong;
+use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
+
+use mcrs_minecraft_protocol_clientbound::packet_ids::v774::play_clientbound as target;
+use mcrs_minecraft_protocol_translation_core::{
+    Editor, Frame, MALFORMED, SpawnInfo, TranslateError, split_login,
+};
+use mcrs_minecraft_protocol_translation_rules::map_explosion;
+use mcrs_minecraft_protocol_translation_rules::map_particle;
+use mcrs_minecraft_protocol_translation_rules::{Ctx, Handled, OptionsLoss, Stacks, add_entity};
+
+use mcrs_minecraft_game_mode::GameMode;
+use mcrs_minecraft_protocol_clientbound::GameEventKind;
+
+use crate::stack;
+use crate::state::{ClockState, State};
+
+const TEXT: &str = "text";
+const TRANSLATE: &str = "translate";
+const LOW_DISK_SPACE: &str = "chunk.toast.lowDiskSpace";
+const LOW_DISK_SPACE_DESCRIPTION: &str = "chunk.toast.lowDiskSpace.description";
+const SEPARATOR: &str = " ";
+
+pub(crate) fn login(c: &mut Ctx<'_, State>, frame: Frame<'_>) -> Result<Handled, TranslateError> {
+    note_spectator(
+        c,
+        is_spectator(respawn_game_mode(split_login(frame.body)?.spawn_info)?),
+    );
+    Ok(Handled::Pass)
+}
+
+pub(crate) fn respawn(c: &mut Ctx<'_, State>, frame: Frame<'_>) -> Result<Handled, TranslateError> {
+    note_spectator(c, is_spectator(respawn_game_mode(frame.body)?));
+    Ok(Handled::Pass)
+}
+
+pub(crate) fn game_event(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let mut input = frame.body;
+    let event = i8::decode(&mut input).map_err(|_| MALFORMED)?;
+    let value = f32::decode(&mut input).map_err(|_| MALFORMED)?;
+    if event == GameEventKind::CHANGE_GAME_MODE_ID {
+        note_spectator(c, value == f32::from(GameMode::Spectator as u8));
+    }
+    Ok(Handled::Pass)
+}
+
+pub(crate) fn add_entity_packet(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    add_entity(
+        &c.hop.down,
+        &mut c.session.edits,
+        target::ADD_ENTITY,
+        |_| None,
+        frame.body,
+        &mut c.out,
+    )
+    .map(|_| Handled::Done)
+}
+
+fn note_spectator(c: &mut Ctx<'_, State>, spectator: bool) {
+    let facts = &mut c.session.reader_facts;
+    if facts.get().spectator != spectator {
+        facts.edit().spectator = spectator;
+    }
+}
+
+fn is_spectator(game_mode: u8) -> bool {
+    i32::from(game_mode) == GameMode::Spectator.id()
+}
+
+fn respawn_game_mode(body: &[u8]) -> Result<u8, TranslateError> {
+    let mut input = body;
+    SpawnInfo::read(&mut input)?;
+    i64::decode(&mut input).map_err(|_| MALFORMED)?;
+    u8::decode(&mut input).map_err(|_| MALFORMED)
+}
+
+pub(crate) fn set_time(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let session = &mut *c.session;
+    let mut input = frame.body;
+    let game_time = i64::decode(&mut input).map_err(|_| MALFORMED)?;
+    let clocks = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+    let session_clock = session.writer_facts.get().clock;
+    let clock = &mut c.state.world_clock;
+    for _ in 0..clocks {
+        let id = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+        let total = VarLong::decode(&mut input).map_err(|_| MALFORMED)?.0;
+        let partial = f32::decode(&mut input).map_err(|_| MALFORMED)?;
+        let rate = f32::decode(&mut input).map_err(|_| MALFORMED)?;
+        if id == session_clock {
+            clock.state = Some(ClockState {
+                game_time,
+                total,
+                partial,
+                rate,
+            });
+        }
+    }
+    if !input.is_empty() {
+        return Err(MALFORMED);
+    }
+    let (day_time, advances) = match clock.state {
+        Some(state) => (day_time(state, game_time), state.rate > 0.0),
+        None => (clock.day_time, false),
+    };
+    clock.day_time = day_time;
+    c.out
+        .edit(&mut session.edits, target::SET_TIME, &[], |e| {
+            let here = e.here();
+            e.insert(&here, &(game_time, day_time, advances))
+        })
+        .map(|()| Handled::Done)
+}
+
+fn day_time(state: ClockState, game_time: i64) -> i64 {
+    ClockTime {
+        total_ticks: state.total,
+        partial_tick: state.partial,
+        rate: state.rate,
+        paused: false,
+    }
+    .at(game_time.wrapping_sub(state.game_time))
+}
+
+pub(crate) fn low_disk_space(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let (session, out) = (&mut *c.session, &mut c.out);
+    if !frame.body.is_empty() {
+        return Err(MALFORMED);
+    }
+    let part = |key: &str, value: &str| {
+        let mut part = NbtCompound::new();
+        part.put_string(key, value.to_string());
+        NbtTag::Compound(part)
+    };
+    let mut content = NbtCompound::new();
+    content.put_string(TEXT, alloc::string::String::new());
+    content.put_list(
+        EXTRA,
+        vec![
+            part(TRANSLATE, LOW_DISK_SPACE),
+            part(TEXT, SEPARATOR),
+            part(TRANSLATE, LOW_DISK_SPACE_DESCRIPTION),
+        ],
+    );
+    out.edit(&mut session.edits, target::SYSTEM_CHAT, &[], |e| {
+        let here = e.here();
+        e.insert(&here, &(NbtTag::Compound(content), false))
+    })?;
+    session.count_emulation();
+    Ok(Handled::Done)
+}
+
+pub(crate) fn explosion(
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    map_explosion(stacks, e, |stacks, e| {
+        map_particle(stacks, e, stack::template_down, OptionsLoss::Counted)
+    })
+}

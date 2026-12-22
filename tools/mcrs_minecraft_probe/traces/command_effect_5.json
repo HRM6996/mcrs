@@ -1,0 +1,317 @@
+{
+  "version": {
+    "name": "26.4",
+    "protocol": 778
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "observed": "joined"
+    },
+    {
+      "id": "prepare",
+      "observed": {
+        "console": {
+          "output": [
+            "The difficulty has been set to Peaceful",
+            "Game rule natural_health_regeneration is now set to false",
+            "Target has no effects to remove"
+          ],
+          "chat": [
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.difficulty.success",
+                    "with": [
+                      {
+                        "translate": "options.difficulty.peaceful"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.gamerule.set",
+                    "with": [
+                      "natural_health_regeneration",
+                      "false"
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "wait",
+      "observed": {
+        "sent": {
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "hurt",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.damage.success",
+              "with": [
+                15.0,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "read-0",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.data.entity.query",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                {
+                  "text": "",
+                  "extra": [
+                    {
+                      "text": "5.0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "f",
+                      "color": "red"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-default-instant",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "read-1",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.data.entity.query",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                {
+                  "text": "",
+                  "extra": [
+                    {
+                      "text": "9.0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "f",
+                      "color": "red"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-two-instant",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "read-2",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.data.entity.query",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                {
+                  "text": "",
+                  "extra": [
+                    {
+                      "text": "17.0",
+                      "color": "gold"
+                    },
+                    {
+                      "text": "f",
+                      "color": "red"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    }
+  ]
+}

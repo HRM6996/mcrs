@@ -8,7 +8,7 @@ use mcrs_minecraft_chunk::{ChunkBlocks, VoxelId};
 use mcrs_minecraft_engine_columns::{GenerationAnswer, GenerationOutcome, GenerationPin};
 use mcrs_minecraft_engine_session::ChunkTrackingView;
 use mcrs_minecraft_registry_fixtures::corpus;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_minecraft_worldgen_generator::generate_area;
 use mcrs_minecraft_worldgen_generator_fixtures::column_plans::{plan_alone, starts_alone};
@@ -430,8 +430,7 @@ fn run_writes(dim: &Dimension, wanted: &[ColumnPos]) -> (usize, usize) {
             let starts = starts_alone(ctx, col, rung);
             for (target, delta) in run_region(
                 &inputs,
-                ctx.decoration.survive_rules(),
-                ctx.decoration.world_states(),
+                &ctx.decoration.support,
                 &snapshots,
                 &mut column,
                 &mut place_buffers,
@@ -1204,13 +1203,10 @@ fn a_fixed_source_stores_the_ids_the_loader_numbered_its_biomes_with() {
         &registries,
     )
     .expect("the loader holds desert");
-    let desert = Resolver::id::<Biome>(
-        &registries,
-        &ResourceKeyBuf::from_location(ResourceLocationBuf::read("minecraft:desert").unwrap()),
-    )
-    .expect("the loader holds desert")
-    .narrow::<u8>()
-    .expect("a biome id the palette can store");
+    let desert = Resolver::id::<Biome>(&registries, &"minecraft:desert".parse().unwrap())
+        .expect("the loader holds desert")
+        .narrow::<u8>()
+        .expect("a biome id the palette can store");
     let ctx = surface_fill_context(terrain, material, registries.clone(), source);
 
     let mut scratch = FillWorker::default();

@@ -8,7 +8,8 @@ This document states how the client keeps the state of an entity that the server
 covers the lifecycle of the entity, its position and rotation, the interpolation of movement,
 the body yaw, the walk accumulator, the hurt time and the death time. It states the velocity that
 the client keeps. It also states how the client moves an item, a falling block, a primed TNT and
-an experience orb between two updates of the server. It also states the values
+an experience orb between two updates of the server. It states the passengers of a vehicle that
+`minecraft:set_passengers` sends. It also states the values
 that the renderer (`client-entity-render.md`) and the Molang queries (`molang-queries.md`) read
 in each frame.
 
@@ -63,6 +64,13 @@ in each frame.
   chunk that contains its position is in the set and the entity is not a passenger. A client
   entity ticks when it is in the ticking area and the tick rate of the server does not freeze
   it. A frozen entity stays in the ticking area.
+- **Vehicle** and **passenger**: when a client entity rides another client entity, the other
+  entity is its vehicle, and the client entity is a passenger of that vehicle. A client entity has
+  zero or one vehicle.
+- **Passenger list**: the ordered list of the passengers of one vehicle. The index of a passenger
+  is its place in this list, from 0.
+- **Carry**: a vehicle carries an entity when the entity is its passenger, or a passenger of an
+  entity that the vehicle carries.
 - **Path**: the list of segments that an entity still has to travel in an interpolation. A
   segment has an end point (a position, a yaw and a pitch) and a weight in ticks.
 - **Packet names**: this document names a packet by its identifier in
@@ -109,9 +117,9 @@ Two capture artefacts exist for each scene of `tools/scenes/`. They are in
 | `on_ground` | the on-ground flag |
 | `path_before_update`, `path_after_update` | `true` when the path is not empty before and after the update |
 
-The rules of sections 15 and 16 cite the experiments of section 19 (`CENTS-E1` and the next
+The rules of sections 11, 15, 16 and 17 cite the experiments of section 21 (`CENTS-E1` and the next
 ones). These experiments use the same two artefacts. Their scenes are not in
-`tools/scenes/`: section 19 gives the steps of each scene. An entity row of a simulated entity
+`tools/scenes/`: section 21 gives the steps of each scene. An entity row of a simulated entity
 has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
 `path_before_update` and `path_after_update`. No row has the velocity.
 
@@ -135,7 +143,9 @@ has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
 | `CENTS-FRAME` | the values of one frame |
 | `CENTS-VEL` | the velocity of a client entity |
 | `CENTS-SIM` | the step and the position updates of a simulated entity |
+| `CENTS-RIDE` | vehicles, passengers and `minecraft:set_passengers` |
 | `CENTS-DEV` | intentional deviations |
+| `CENTS-QRK` | known vanilla quirks |
 
 ## 1. Time
 
@@ -148,9 +158,9 @@ has only the keys `age`, `position`, `previous_position`, `pitch`, `on_ground`,
   2. The client then ticks each client entity one time (CENTS-TICK-001).
   3. When the client draws a frame, `pt` is the part of the current tick interval that has
      passed.
-  4. When the tick rate of the server freezes the world (CENTS-TIME-003), the frame uses
-     `pt` = 1 for each entity that is not a player. Thus the frame shows the current values of
-     that entity. A step of the tick rate does not change this rule.
+  4. When the world does not run normally (CENTS-TIME-003), the frame uses `pt` = 1 for each
+     entity that does not tick (CENTS-TIME-003, item 3). Thus the frame shows the current values
+     of that entity. During a step, the world runs normally, and this item does not apply.
 - **Postconditions:** each value that a frame reads is a function of the previous value, the
   current value and `pt` (CENTS-FRAME-001).
 
@@ -177,17 +187,22 @@ The wing animation of a new bat starts from the same phase each time.
 - **Behavior:**
   1. `minecraft:ticking_state` is an `f32` tick rate, then a Boolean `frozen`.
   2. `minecraft:ticking_step` is a `VarInt` count of steps.
-  3. While the world is frozen, an entity that is not a player does not tick.
+  3. The world runs normally in a client tick when it is not frozen, or when a step remains
+     (`client-weather-time.md`, CWT-TIM-004). In a tick in which the world does not run
+     normally, an entity ticks only when it is a player, or when a player rides it directly or
+     through other passengers. The same decision gates the level time and the clocks.
   4. A count of steps lets the client run that number of ticks for all entities while the world
-     is frozen. A new count replaces the count that remains.
+     is frozen. A new count replaces the count that remains. Singleplayer pause does not use a
+     step.
   5. The tick speed `s` of CENTS-INTERP-002 is the tick rate divided by 20 when the tick rate
      is more than 20. Otherwise, `s` is 1.
 - **Postconditions:** in `pig_walk`, each step of 1 tick gives one row of
   `pig_walk.entity_ticks.json`.
 
 Provenance: `source_suggested_black_box_confirmed`, artefacts `pig_walk.packets.json` and
-`pig_walk.entity_ticks.json` (section 0.2). Kind: wire for items 1 and 2, semantic for the rest.
-Confidence: high.
+`pig_walk.entity_ticks.json` (section 0.2). `source_suggested` for the player and passenger
+exception of item 3 and for the pause in item 4. Kind: wire for items 1 and 2, semantic for the
+rest. Confidence: high.
 
 ---
 
@@ -358,7 +373,7 @@ movement between the two places.
   axis.
 
 Provenance: `source_suggested`; item 2 for absolute axes `source_suggested_black_box_confirmed`
-by CENTS-E2 (section 19), with an item and an orb. Kind: semantic. Confidence:
+by CENTS-E2 (section 21), with an item and an orb. Kind: semantic. Confidence:
 medium. Experiment: teleport a pig by 2 blocks. The pig moves over 3 ticks.
 
 ---
@@ -749,11 +764,11 @@ a name tag. Then make it invisible with an effect. The name stays.
 | 7 | `VarInt` | 0 | ticks frozen |
 | 8 | byte | 0 | living flags |
 | 9 | `f32` | 1.0 | health |
-| 15 | byte | 0 | mob flags: bit 0 no AI; bit 1 left handed; bit 2 aggressive. Only a mob has it |
-| 16 | Boolean | false | baby. Only an ageable mob has it |
+| 15 | byte | 0 | mob flags: bit 0 no AI; bit 1 left handed; bit 2 aggressive. Only a mob has it. The armor stand has its own flags at this index (CENTS-DATA-005) |
+| 16 | Boolean | false | baby. Only an ageable mob has it. CENTS-DATA-004 gives the baby flag of each type |
 | 17 | Boolean | false | age locked. Only an ageable mob has it |
 
-- **Postconditions:** the mob documents give the indices from 18 for each type.
+- **Postconditions:** the mob documents and CENTS-DATA-007 give the indices from 18 for each type.
 
 Provenance: `source_suggested`. Kind: wire. Confidence: medium. Experiment: capture the set
 entity data packet of a baby pig with a custom name. The indices 2, 3 and 16 have these types.
@@ -769,7 +784,7 @@ entity data packet of a baby pig with a custom name. The indices 2, 3 and 16 hav
   2. The entity is invisible when bit 5 of index 0 is set.
   3. The entity glows when bit 6 of index 0 is set.
   4. The entity is fully frozen when index 7 is 140 or more.
-  5. The entity is a baby when index 16 is true.
+  5. The entity is a baby when its baby flag (CENTS-DATA-004) is true.
   6. The scale is the value of the attribute `minecraft:scale` from the attributes packet. It
      is 1 before the first attributes packet. Let `b` be the base value of the packet. Let
      `b′` be `b` plus the amount of each modifier with the operation `add_value`. The value is
@@ -781,6 +796,145 @@ entity data packet of a baby pig with a custom name. The indices 2, 3 and 16 hav
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: set a pig on
 fire with a fire aspect sword. The client shows the fire while bit 0 is set.
+
+### CENTS-DATA-004: Baby flag of each type
+
+- **Inputs:** the type of a living entity; its entity data.
+- **Behavior:**
+  1. The table below gives the entry that holds the baby flag of each type. The entity is a baby
+     when its baby flag is set. The serializer ids are those of `entity-tracking.md`, TRK-DATA-001.
+  2. `frog`, `parrot`, `slime`, `magma_cube`, `camel_husk` and `zombie_nautilus` are ageable mobs,
+     but they are never babies. The client ignores their index 16 for the baby flag. A vanilla
+     server never sets it.
+  3. Each type that the table does not list has no baby flag. It is never a baby.
+
+| Types | Index | Type (serializer) | Default | Baby flag |
+|-------|-------|-------------------|---------|-----------|
+| each ageable mob, except the types of item 2 | 16 | Boolean (8) | false | the value |
+| `zombie`, `husk`, `drowned`, `frostbite`, `zombie_villager`, `zombified_piglin` | 16 | Boolean (8) | false | the value |
+| `zoglin` | 16 | Boolean (8) | false | the value |
+| `piglin` | 17 | Boolean (8) | false | the value |
+| `armor_stand` | 15 | byte (0) | 0 | bit `0x01` (CENTS-DATA-005) |
+
+- **Postconditions:**
+  - Index 16 of a `piglin` and of a `piglin_brute` is a Boolean, the immunity to zombification. It
+    does not make the entity a baby. A `piglin_brute` has no baby flag.
+  - A baby piglin has the entry 17 set to true. It has the baby box of CENTS-RIDE-010.
+
+Provenance: `source_suggested_black_box_confirmed` for the table (CENTS-E14 shows the entry of a
+baby of each listed type except the ageable mobs, and CENTS-E13 shows the seat of a baby piglin);
+`source_suggested` for item 2. Kind: wire. Confidence: high.
+
+### CENTS-DATA-005: Flags of an armor stand
+
+- **Inputs:** the entry 15 of an `armor_stand`: a byte (serializer 0) with the default 0.
+- **Behavior:**
+  1. Bit `0x01` is the small flag. Bit `0x10` is the marker flag.
+  2. The small flag is the baby flag of the armor stand (CENTS-DATA-004).
+  3. For the box, the marker flag has priority over the small flag. An armor stand with both flags
+     has the box of the marker flag (CENTS-RIDE-009, "Special boxes").
+  4. The other bits do not change the box.
+  5. An armor stand is not a mob. Its entry 15 is not the mob flags of CENTS-DATA-002.
+- **Postconditions:** a small armor stand has the box `0.25f × 0.9875f` and the passenger point
+  `(0, 0.9875f, 0)`. Its vehicle point is `(0, 0, 0)`.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: wire for items 1 and 5; semantic for
+items 2 to 4. Confidence: high. CENTS-E14 shows the value 1 for `Small:1b` and the value 16 for
+`Marker:1b`. CENTS-E13 shows the seats of a small, a marker, and a small marker armor stand.
+
+### CENTS-DATA-006: Size of an interaction
+
+- **Inputs:** the entity data of a `minecraft:interaction`; each `minecraft:set_entity_data` for
+  the entity since its add.
+- **Behavior:**
+  1. Indices 0 to 7 are the base entries of each entity (`entity-tracking.md`, TRK-DATA-002). The
+     interaction adds these entries:
+
+| Index | Type (serializer) | Default | Meaning |
+|-------|-------------------|---------|---------|
+| 8 | f32 (3) | 1.0 | width |
+| 9 | f32 (3) | 1.0 | height |
+| 10 | Boolean (8) | false | response |
+
+  2. The entity box of the interaction (section 0.1) has the width of entry 8 and the height of
+     entry 9 at each time. The size `0 × 0` of the type in `entity_types.json` does not apply to
+     the entity box. Thus an interaction with no entry 8 or 9 has the entity box `1 × 1`.
+  3. The client keeps a second size for each interaction: the point size. The points of the
+     interaction (CENTS-RIDE-009) and its eye height use the point size, not the entity box.
+  4. The client also keeps one flag for each interaction: the size flag. The add of the entity
+     (CENTS-LIFE-001) sets the flag to false. A `minecraft:set_entity_data` for the entity that
+     contains the entry 6, 8 or 9 sets the flag to true. An entry with a value equal to the
+     current value also sets the flag. Only a new add of the entity id sets the flag to false
+     again.
+  5. While the size flag is false, the point size is `0 × 0`. While the size flag is true, the
+     point size has the current width of entry 8 and the current height of entry 9. An entry that
+     did not arrive keeps its default 1.0 (CENTS-DATA-007).
+  6. The passenger point is `(0, h, 0)`, with `h` the height of the point size. The vehicle point
+     is `(0, 0, 0)`. The eye height is 0 while the size flag is false. While the size flag is true,
+     the eye height is the `binary32` product `0.85f · h`. An interaction is not a living entity,
+     so no scale applies.
+- **Postconditions:**
+  - An interaction with no entry 6, 8 or 9 since its add carries its passenger at its own
+    position. Its entity box is `1 × 1`.
+  - A vanilla server does not send an entry with the value 1.0 (CENTS-DATA-007, item 2). Thus an
+    interaction with the width 1.0 and the height 1.0 also carries its passenger at its own
+    position.
+  - An interaction with the entry `(9, 3.0)` alone has the point size `1 × 3`. It carries its
+    passenger 3 blocks above its position.
+  - An interaction with the entry `(8, 2.0)` alone has the point size `2 × 1`. It carries its
+    passenger 1 block above its position.
+  - A server that sends `(8, 1.0)` or `(9, 1.0)` for an interaction with no other size entry
+    makes the point size `1 × 1`. The interaction then carries its passenger 1 block above its
+    position.
+
+Provenance: `source_suggested_black_box_confirmed` for item 1 (CENTS-E14 shows the entries 8 and
+9) and for the passenger point with no entry and with an entry 9 alone (CENTS-E13 shows the seat on
+an interaction with no size, with the height 2.0, and with the width 1.0 and the height 1.0);
+`source_suggested` for item 2, for the eye height, for the entry 6, for an entry 8 alone and for an
+entry with the value 1.0. Kind: wire for item 1; semantic for item 2; quirk for items 3 to 6
+(CENTS-QRK-001). Confidence: high. Experiment for an entry 8 alone: summon an `interaction` with
+the width 2.0 and no height, with an armor stand as its passenger, as CENTS-E13 does. The
+passenger is 1.0 above the interaction on the server and on the vanilla client.
+
+### CENTS-DATA-007: Defaults of the entries that change a box
+
+- **Inputs:** a client entity that the client adds (CENTS-LIFE-001).
+- **Behavior:**
+  1. At the add, the client gives each entry of the table below its default. The default stays
+     until a `minecraft:set_entity_data` sets the entry.
+  2. A vanilla server does not send an entry that has the default value at the add (TRK-DATA-003).
+     Thus an entity can keep a default for its full life on the client.
+  3. The box and the points of CENTS-RIDE-009 to CENTS-RIDE-011 use the current values from the
+     add. Before the first entry, they use the defaults. The points and the eye height of an
+     interaction are the exception: they use the point size of CENTS-DATA-006, which is `0 × 0`
+     until the first entry 6, 8 or 9.
+
+| Types | Index | Type (serializer) | Default | Meaning |
+|-------|-------|-------------------|---------|---------|
+| `armor_stand` | 15 | byte (0) | 0 | flags (CENTS-DATA-005) |
+| `interaction` | 8 and 9 | f32 (3) | 1.0 | width and height of the entity box (CENTS-DATA-006) |
+| `phantom` | 16 | VarInt (1) | 0 | size |
+| `slime`, `magma_cube`, `sulfur_cube` | 18 | VarInt (1) | 1 | size |
+| `camel`, `camel_husk` | 20 | VarLong (2) | 0 | last pose tick |
+| `shulker` | 16 | direction (12) | 0 (`down`) | attach face |
+| `shulker` | 17 | byte (0) | 0 | raw peek |
+| `pufferfish` | 17 | VarInt (1) | 0 | puff state |
+| `salmon` | 17 | VarInt (1) | 1 (`medium`) | size type |
+| `sniffer` | 18 | sniffer state (35) | 0 (`idling`) | state |
+| `polar_bear` | 18 | Boolean (8) | false | standing |
+
+- **Postconditions:** with no entry, these results apply from the add:
+  - A pufferfish has the factor 0.5f. Its box is `0.35f × 0.35f`, and its passenger point is
+    `(0, 0.35f, 0)`.
+  - A phantom, a salmon, a cube mob and a shulker have the factor 1.
+  - A camel stands (CENTS-RIDE-011, item 7). A sniffer is not in the digging state. An armor
+    stand is not small and is not a marker.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: wire for the table; semantic for the
+postconditions. Confidence: high. CENTS-E14 shows that a vanilla server does not send these entries
+for an entity with the default values. It shows the entry of a phantom, a slime and a salmon with
+another value. CENTS-E13 shows
+the seat on a pufferfish with the puff state 0 and on a shulker with the default entries.
 
 ---
 
@@ -930,7 +1084,7 @@ known speed. Compare the ground speed with the distance per second.
   reads the velocity of each non-local entity after each packet and each tick.
 
 Provenance: `source_suggested`; item 5 `source_suggested_black_box_confirmed` for an item by
-CENTS-E3 (section 19). Kind: semantic. Confidence: high.
+CENTS-E3 (section 21). Kind: semantic. Confidence: high.
 
 ### CENTS-VEL-002: Decay of the velocity of a living entity
 
@@ -952,7 +1106,7 @@ CENTS-E3 (section 19). Kind: semantic. Confidence: high.
 | cutoff of one axis | `0.003` (strict: a value equal to the cutoff stays) |
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E5
-(section 19).
+(section 21).
 
 ### CENTS-VEL-003: Velocity of another player
 
@@ -967,7 +1121,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
   the velocity at once (CENTS-MOVE-004). The count that remains then continues to the target `u`.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: low. Experiment: CENTS-E7
-(section 19).
+(section 21).
 
 ---
 
@@ -991,7 +1145,7 @@ the predicted position after each tick.
   accumulator, no hurt time and no death time. CENTS-INTERP-001 to CENTS-INTERP-004 and
   CENTS-TICK-001 do not apply to it. The frame position is the position of CENTS-FRAME-001.
 
-Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 (section 19). Kind: semantic.
+Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 (section 21). Kind: semantic.
 Confidence: high.
 
 ### CENTS-SIM-002: Step of the type
@@ -1041,7 +1195,7 @@ Confidence: high.
 
 Provenance: `source_suggested`; the move through air of the four types, item 4 and the removal of
 the TNT `source_suggested_black_box_confirmed` by CENTS-E1, the removal below the world by
-CENTS-E4 (section 19). Kind: semantic. Confidence: medium.
+CENTS-E4 (section 21). Kind: semantic. Confidence: medium.
 
 ### CENTS-SIM-003: Position update of an item, a falling block and a primed TNT
 
@@ -1058,7 +1212,7 @@ CENTS-E4 (section 19). Kind: semantic. Confidence: medium.
   interpolates from the old previous position to the new position.
 
 Provenance: `source_suggested_black_box_confirmed` by CENTS-E1, CENTS-E2 and CENTS-E3 (section
-19). Kind: semantic. Confidence: high.
+21). Kind: semantic. Confidence: high.
 
 ### CENTS-SIM-004: Interpolation of an orb
 
@@ -1099,7 +1253,7 @@ Provenance: `source_suggested_black_box_confirmed` by CENTS-E1, CENTS-E2 and CEN
 | interpolation steps | 3 |
 | threshold of item 5.1 | `|Δ|²` > `1e-5` (CENTS-INTERP-004) |
 
-Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 and CENTS-E2 (section 19); the
+Provenance: `source_suggested_black_box_confirmed` by CENTS-E1 and CENTS-E2 (section 21); the
 types of item 5.2 and the point `A` of item 6 `source_suggested`. Kind: semantic. Confidence:
 high.
 
@@ -1116,11 +1270,573 @@ high.
   the server has a block. The next update of the server corrects the position.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E6
-(section 19).
+(section 21).
 
 ---
 
-## 17. Intentional deviations
+## 17. Passengers
+
+This section states how the client keeps the passenger lists that the server sends, and what
+the client does when a passenger list changes. It does not state the volume of a riding sound,
+the control of a vehicle or the camera of a passenger (`client-camera.md`).
+
+### CENTS-RIDE-001: Wire form of `minecraft:set_passengers`
+
+- **Inputs:** the packet `minecraft:set_passengers`.
+- **Behavior:**
+  1. The first field is the entity id of the vehicle, as a `VarInt`.
+  2. The second field is the list of passenger ids: a `VarInt` count, then each entity id as a
+     `VarInt`.
+  3. A count that is negative, or more than the number of bytes that remain after the count, is
+     a decode error.
+  4. The list states all passengers of the vehicle, in the order of the passenger list on the
+     server. An empty list states that the vehicle has no passenger.
+- **Postconditions:** one packet states the whole passenger list of one vehicle. It does not
+  state the passengers of a passenger.
+
+Provenance: `source_suggested`. Kind: wire. Confidence: high. Experiment: CENTS-E9 (section 21).
+
+### CENTS-RIDE-002: Apply a passenger list
+
+- **Inputs:** `minecraft:set_passengers` with the vehicle id `V` and the list `L`; the client
+  entities.
+- **Behavior:**
+  1. When `V` has no client entity, the client ignores the packet. No vehicle and no passenger
+     list changes.
+  2. Each passenger of the vehicle `V` leaves it. The passengers of such a passenger stay on it.
+     The passenger list of `V` is then empty.
+  3. The client then reads the ids of `L` in their order. It skips an id in each of these cases:
+     - the id has no client entity;
+     - the entity is already a passenger of `V`, because the id occurs two times in `L`;
+     - the entity is `V`, or the entity carries `V`;
+     - `V` has the type `minecraft:marker` or `minecraft:ominous_item_spawner`. These types carry
+       no passenger.
+  4. For each id that the client does not skip, the client does these steps:
+     1. When the entity has another vehicle, it leaves that vehicle. The order of the other
+        passengers of that vehicle does not change.
+     2. The entity becomes a passenger of `V`, at the end of the passenger list of `V`.
+     3. The pose of the entity (CENTS-DATA-002, index 6) becomes `standing`.
+     4. CENTS-RIDE-003 and CENTS-RIDE-004 apply when their conditions are true.
+  5. The client does not change the position or the velocity of an entity that leaves a vehicle
+     or that becomes a passenger.
+- **Postconditions:**
+  - The passenger list of `V` is `L` without the skipped ids, in the order of `L`.
+  - A passenger of `V` that is not in `L` has no vehicle after the packet.
+  - Each client entity has zero or one vehicle. No client entity carries itself.
+  - A user of the library reads the vehicle and the passenger list of each client entity after
+    each packet.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: CENTS-E9 (section 21).
+
+### CENTS-RIDE-003: Rotation of a new passenger of a horse type
+
+- **Inputs:** an entity that CENTS-RIDE-002, item 4, adds to a vehicle `V` of one of these types:
+  `minecraft:horse`, `minecraft:donkey`, `minecraft:mule`, `minecraft:llama`,
+  `minecraft:trader_llama`, `minecraft:skeleton_horse`, `minecraft:zombie_horse`,
+  `minecraft:camel` and `minecraft:camel_husk`; the previous head yaw `h` and the previous pitch
+  `p` of `V`.
+- **Behavior:**
+  1. When the entity was a passenger of `V` before the packet, its rotation does not change
+     (CENTS-DEV-003).
+  2. Otherwise, the yaw of the entity becomes `h % 360`. The pitch becomes
+     `clamp(p, −90, 90) % 360`. The operator `%` is the `f32` remainder, with the sign of the
+     dividend.
+  3. The previous yaw and the previous pitch of the entity become the new yaw and pitch.
+  4. The head yaw and the body yaw of the entity do not change.
+- **Postconditions:** when the entity is the local player, the camera faces the direction of `V`
+  in the next frame, with no turn over several frames.
+
+Provenance: `source_suggested`; `design` for item 1. Kind: semantic; deviation for item 1.
+Confidence: medium. Experiment: CENTS-E10 (section 21).
+
+### CENTS-RIDE-004: The local player becomes a passenger
+
+- **Inputs:** CENTS-RIDE-002, item 4, adds the local player to the vehicle `V`; the passenger
+  lists before the packet.
+- **Behavior:**
+  1. The ride is new when `V` did not carry the local player before the packet.
+  2. When the ride is new and `V` is a boat or a raft, the yaw, the previous yaw and the head yaw
+     of the local player become the yaw of `V`. The pitch does not change. The boats and the
+     rafts are the types of the entity type tag `minecraft:boat`, each `<wood>_chest_boat` type
+     and `minecraft:bamboo_chest_raft`.
+  3. When the ride is new, the overlay message (`client-chat.md`, CHAT-RECV-005) becomes the
+     text of the translation key `mount.onboard`. Its one argument is the name of the key that
+     `key.sneak` binds. For a vehicle of the type `minecraft:cushion`, the translation key is
+     `mount.sit`. When the narrator is on, it says the text at once.
+  4. The riding sound that plays stops. Then the client starts the riding sound of the type of
+     `V` from the table below, also when the ride is not new. A type that is not in the table
+     has no riding sound. A riding sound stops when the local player does not ride `V`, or when
+     the client removes `V`.
+  5. The client forgets the remembered vehicle id (CENTS-RIDE-005).
+
+| Type of `V` | Riding sound |
+|-------------|--------------|
+| `minecraft:minecart`, `minecraft:chest_minecart`, `minecraft:furnace_minecart`, `minecraft:hopper_minecart`, `minecraft:tnt_minecart`, `minecraft:spawner_minecart`, `minecraft:command_block_minecart` | two sounds: `minecraft:entity.minecart.inside`, which is silent while the local player is under water, and `minecraft:entity.minecart.inside.underwater`, which is silent while the local player is not under water |
+| `minecraft:happy_ghast` | `minecraft:entity.happy_ghast.riding` |
+| `minecraft:nautilus` | `minecraft:entity.nautilus.riding` |
+| `minecraft:zombie_nautilus` | `minecraft:entity.zombie_nautilus.riding` |
+
+- **Postconditions:** a passenger list that the server sends again with the local player does not
+  show the message again. The message and the alignment to a boat occur one time for each ride.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E10 (section
+21).
+
+### CENTS-RIDE-005: Removal of a vehicle or a passenger
+
+- **Inputs:** CENTS-LIFE-002 removes the client entity `E`; `minecraft:teleport_entity` with an id
+  that has no client entity.
+- **Behavior:**
+  1. When `E` is a passenger, it leaves its vehicle. The order of the other passengers of that
+     vehicle does not change.
+  2. Each passenger of `E` leaves `E`. It keeps its position. Its own passengers stay on it.
+  3. When `E` carries the local player before the removal, the client remembers the id of `E`.
+     "Carries" has the meaning of section 0.1: the local player is a passenger of `E` at any
+     depth. Thus the removal of a boat remembers the id of the boat also when the local player
+     rides a pig in the boat. This id is the remembered vehicle id. A new remembered vehicle id
+     replaces the old one.
+  4. The client forgets the remembered vehicle id when `minecraft:add_entity` adds an entity with
+     that id, and in CENTS-RIDE-004, item 5.
+  5. When `minecraft:teleport_entity` has the remembered vehicle id, the client applies the
+     teleport to the local player:
+     1. The client computes the absolute position, velocity, yaw and pitch as CENTS-MOVE-004,
+        item 1, states. The current values are those of the local player.
+     2. The client sets these values at once, as CENTS-MOVE-004, item 2, states for `D²` > 4096.
+        This occurs at each distance. The client starts no interpolation.
+     3. The on-ground flag of the local player does not change. The client sends no packet.
+  6. The client ignores `minecraft:teleport_entity` for each other id that has no client entity.
+- **Postconditions:** an entity that leaves a vehicle because of a removal ticks as an entity
+  that is not a passenger from the next tick (section 0.1, "Ticking area"). When the server moves
+  the removed vehicle of the local player with a teleport, the local player moves to that place.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E11
+(section 21).
+
+### CENTS-RIDE-006: Order with other entity packets
+
+- **Inputs:** the packets of section 2, section 3 and `minecraft:set_passengers`, in their arrival
+  order.
+- **Behavior:**
+  1. The client applies `minecraft:set_passengers` at its place in the arrival order
+     (CENTS-TIME-001). A packet before it sees the old passenger lists. A packet after it sees the
+     new passenger lists.
+  2. The client does not keep a skipped id for a later packet. A later `minecraft:add_entity` with
+     that id does not make the entity a passenger.
+  3. A vanilla server sends `minecraft:set_passengers` after `minecraft:add_entity` in two cases.
+     When the added entity carries a passenger, the packet states the passenger list of the added
+     entity. When the added entity is a passenger, the packet states the passenger list of its
+     vehicle.
+  4. When a passenger list changes on the server, the server sends one `minecraft:set_passengers`
+     with the whole new list in its next entity update.
+  5. A position packet for a passenger applies as sections 3 and 4 state. The next tick of the
+     passenger sets its position again (CENTS-RIDE-007, item 5).
+- **Postconditions:** with item 3, the client forms each relation when the second of the two
+  entities arrives, in each order of the two `minecraft:add_entity` packets.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
+21).
+
+### CENTS-RIDE-007: Tick of a passenger
+
+- **Inputs:** a client tick; a client entity that is not a passenger and that ticks (section 0.1,
+  "Ticking area"; CENTS-TIME-003, item 3); the entities that it carries.
+- **Behavior:**
+  1. A passenger does not tick by itself. It ticks in the tick of its vehicle, after the vehicle.
+  2. After an entity ticks, each passenger of its passenger list ticks, in the order of the list.
+     After each passenger, the passengers of that passenger tick in the same way.
+  3. A passenger that is not a player ticks only when the chunk that contains its position is
+     loaded. When a passenger does not tick, its own passengers do not tick in that tick.
+  4. The passenger does the tick of its kind: CENTS-TICK-001, CENTS-SIM-001, or the tick of the
+     local player (`entity-physics.md`). The velocity of the passenger becomes `(0, 0, 0)` after step 2 of
+     CENTS-TICK-001 or CENTS-SIM-001, and before the tick of the local player.
+  5. At the end of its tick, the position of the passenger becomes its seat position
+     (`teleport-confirmation.md`, section 0.1). CENTS-RIDE-008 gives the seat position. The
+     vehicle gives it from its own position after its tick in this client tick. The previous
+     position of the passenger does not change.
+  6. Items 4 and 5 apply also to the local player. The local player does its own tick, and then
+     its vehicle sets its seat position. Thus the local player is at its seat position at the end
+     of its own tick. This occurs also when the chunk of the local player is not loaded (item 3).
+- **Postconditions:** a frame shows the passenger between its previous position and its seat
+  position (CENTS-FRAME-001). An entity move of a passenger does not change its position after
+  the next tick of its vehicle. The position that the local player has after its tick is the seat
+  position, also when its own movement in the tick moved it.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: CENTS-E9 (section
+21).
+
+### CENTS-RIDE-008: Seat position
+
+- **Inputs:** a vehicle `V` with the position `p` and the yaw `y_V` after its tick; its passenger
+  `E` with the index `i` in the passenger list of `V`; the count `n` of the passengers of `V`.
+- **Behavior:**
+  1. The client selects the passenger point list of `V` (CENTS-RIDE-009, CENTS-RIDE-010). The
+     point is the entry with the index `clamp(i, 0, m − 1)`, with `m` the length of the list.
+     A vehicle with its own rule (CENTS-RIDE-011) gives its point from that rule.
+  2. The client turns the point by `y_V` (item 5).
+  3. The client selects the first vehicle point of `E` (CENTS-RIDE-009, CENTS-RIDE-010).
+     CENTS-RIDE-011 can replace it. Each vehicle point has `x = 0` and `z = 0`, so a turn does not
+     change it.
+  4. The seat position is `p + turned passenger point − vehicle point of E`. Each coordinate is an
+     `f64` sum.
+  5. The turn by a yaw `y` in degrees: let `a = f32(−y · f32(π / 180))`. Let `c = cosT(a)` and
+     `s = sinT(a)`, with the sine table of `numeric.md`, NUM-TRIG-003. A point `(x, h, z)` becomes
+     `(x · c + z · s, h, z · c − x · s)`, in `f64`.
+- **Postconditions:**
+  - In the frame of the vehicle, the local axis +Z points in the facing direction of `V`
+    (section 0.1, "Yaw"). The local axis +X points to the left side of `V`. The local axis +Y
+    points up.
+  - At yaw 0, the local axes are the world axes. At yaw 90, the local +Z is the world −X, and the
+    local +X is the world +Z.
+  - Example: a chicken at yaw 90 has the point `(0, 0.7, −0.1)`. Its passenger is 0.1 block to
+    +X of the chicken.
+  - Example: a minecart carries a mannequin in the standing pose. The seat is
+    `p + (0, 0.1875f, 0) − (0, 0.6, 0)`. The mannequin is 0.4125 block below the minecart.
+  - The seat position does not depend on the yaw of `E`.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: semantic. Confidence: high. Experiment
+CENTS-E12 (section 21) confirms the turn at yaw 30 and yaw 90, and the subtraction of the
+vehicle point of a zombie and of a mannequin.
+
+### CENTS-RIDE-009: Points of a type
+
+- **Inputs:** the type of an entity; its pose; its baby flag; its scale `s` (section 0.1, "Entity
+  box"); its entity data.
+- **Behavior:**
+  1. Each entity has a list of passenger points and a list of vehicle points. Each point is an
+     `f64` triple. The points belong to the box of the entity: a factor that scales the box also
+     scales the points (item 5).
+  2. The default passenger point list has one point `(0, h, 0)`, with `h` the height of the box
+     before each scale of item 5. The default vehicle point list has one point `(0, 0, 0)`.
+  3. An adult has the points of the type from the two tables below. A type that the first table
+     does not list has the default passenger point list. A type that the second table does not
+     list has the default vehicle point list.
+  4. A baby has the points of CENTS-RIDE-010. A baby is an entity with its baby flag set
+     (CENTS-DATA-004). The baby flag of an armor stand is its small flag (CENTS-DATA-005).
+  5. The box and the points of a living entity form in this order:
+     1. The base: the adult box of the type, or the baby box of CENTS-RIDE-010.
+     2. The factor of the state, from the third table below.
+     3. The factor `s`.
+  6. A scale multiplies the `x` and `z` of each point by the width factor, and `y` by the height
+     factor. Each product is an `f64` product with the widened `f32` factor. A factor of exactly 1
+     does not change the points. A fixed box does not scale: its points stay.
+  7. An entity in the pose `sleeping` has a fixed box with the width 0.2 and the height 0.2. Its
+     passenger point is `(0, 0.2f, 0)`. Its vehicle point is `(0, 0, 0)`.
+  8. An entity that is not a living entity has the box and the points of its type. The
+     `minecraft:interaction` has the box and the points of CENTS-DATA-006.
+  9. A `player` and a `mannequin` have the box of their pose from `entity-physics.md`,
+     PHY-BOX-004, as the base of item 5. The passenger point is `(0, h, 0)`, with `h` the height of
+     that box. The second table below gives the vehicle point. Before the factor `s`, the passenger
+     point is:
+     - `(0, 1.8f, 0)` in the pose `standing` and in each pose that PHY-BOX-004 gives as "other
+       poses";
+     - `(0, 1.5f, 0)` in the pose `crouching`;
+     - `(0, 0.6f, 0)` in the poses `swimming`, `fall_flying` and `spin_attack`;
+     - `(0, 0.2f, 0)` in the poses `sleeping` and `dying`. These two boxes are fixed, so `s` does
+       not change the point.
+- **Notation:** a number with the suffix `f` is the `binary32` value nearest to the decimal,
+  widened to `f64`. A number without the suffix is the `f64` value nearest to the decimal. A
+  triple with only `y` given is `(0, y, 0)`.
+
+Passenger points of an adult:
+
+| Types | Passenger points |
+|-------|------------------|
+| `cat` | `0.5125f` |
+| `chicken` | `(0, 0.7, −0.1)` |
+| `cow`, `mooshroom` | `1.36875f` |
+| `donkey` | `1.1125f` |
+| `drowned`, `frostbite`, `piglin`, `piglin_brute`, `zombie` | `2.0125f` |
+| `elder_guardian` | `2.350625f` |
+| `enderman` | `2.80625f` |
+| `endermite`, `silverfish` | `0.2375f` |
+| `ender_dragon` | `3.0f` |
+| `evoker`, `illusioner`, `pillager`, `vindicator`, `zombified_piglin` | `2.0f` |
+| `fox` | `(0, 0.6375, −0.25)` |
+| `frog` | `(0, 0.375, −0.25)` |
+| `ghast` | `4.0625f` |
+| `happy_ghast` | four points, by index: `(0, 4.0, 1.7)`, `(−1.7, 4.0, 0)`, `(0, 4.0, −1.7)`, `(1.7, 4.0, 0)` |
+| `goat` | `1.1125f` |
+| `guardian` | `0.975f` |
+| `hoglin`, `zoglin` | `1.49375f` |
+| `horse` | `1.44375f` |
+| `husk` | `2.075f` |
+| `llama`, `trader_llama` | `(0, 1.37, −0.3)` |
+| `minecart`, `chest_minecart`, `furnace_minecart`, `hopper_minecart`, `tnt_minecart`, `spawner_minecart`, `command_block_minecart` | `0.1875f` (CENTS-RIDE-011) |
+| `mule` | `1.2125f` |
+| `nautilus`, `zombie_nautilus` | `1.1375f` |
+| `ocelot` | `0.6375f` |
+| `parrot` | `0.4625f` |
+| `phantom` | `0.3375f` |
+| `pig` | `0.86875f` |
+| `ravager` | `(0, 2.2625, −0.0625)` |
+| `sheep` | `1.2375f` |
+| `skeleton_horse`, `zombie_horse` | `1.31875f` |
+| `sniffer` | `2.09375f` |
+| `spider` | `0.765f` |
+| `turtle` | `(0, 0.55625, −0.25)` |
+| `vex` | `0.7375f` |
+| `warden` | `3.15f` |
+| `witch` | `2.2625f` |
+| `wolf` | `(0, 0.81875, −0.0625)` |
+| `zombie_villager` | `2.125f` |
+
+For example, `strider` has the default `(0, 1.7f, 0)`, and `cushion` has `(0, 0.25f, 0)`. The
+boats, the rafts, the camels and the cube mobs have their own rule (CENTS-RIDE-011).
+
+Vehicle points of an adult:
+
+| Types | Vehicle point |
+|-------|---------------|
+| `allay`, `vex` | `(0, −0.04f, 0)` |
+| `ghast`, `happy_ghast` | `(0, −0.5f, 0)` |
+| `phantom` | `0.125f` |
+| `giant` | `3.75f` |
+| `wither_skeleton` | `0.875f` |
+| `bogged`, `skeleton`, `stray`, `parched`, `drowned`, `frostbite`, `husk`, `piglin`, `piglin_brute`, `zombie`, `zombie_villager`, `zombified_piglin` | `0.7f` |
+| `evoker`, `illusioner`, `pillager`, `vindicator` | `0.6f` |
+| `player`, `mannequin` | `0.6` in each pose except `fall_flying`, `swimming`, `spin_attack`, `sleeping` and `dying`; `(0, 0, 0)` in these five poses |
+
+Factors of the state (item 5, step 2). The entity data indices are those of
+`entity_types.json`:
+
+| Type | Condition | Factor |
+|------|-----------|--------|
+| `goat` | the pose `long_jumping` | 0.7f on width and height |
+| `phantom` | the size `n` (index 16) | `f32(1 + 0.15f · n)` on width and height |
+| `pufferfish` | the puff state (index 17) | 0.5f for 0, 0.7f for 1, 1 for each other value |
+| `salmon` | the size type (index 17) | 0.5f for 0 and each negative value; 1 for 1; 1.5f for 2 and each value more than 2 |
+| `slime`, `magma_cube`, `sulfur_cube` | the size `n` (index 18) | `n` on width and height |
+| `shulker` | the attach face (index 16) is down | `f32(1 + q)` on the height, with `q` the peek amount below |
+| `polar_bear` | the stand counter `t` below, when `t` is more than 0 | `1.0f + t / 6.0f` on the height, in `f32` |
+
+Special boxes of a living entity:
+
+- `sniffer` in the digging state (index 18 has the value 5): the box has the type width and the
+  height `f32(1.75f − 0.4f)`, with the default points. A baby then scales it by its age scale.
+  The factor `s` applies after that.
+- `warden` in the pose `digging` or `emerging`: a fixed box with the type width and the height 1.
+  The passenger point is `(0, 1, 0)`. The factor `s` does not apply.
+- `armor_stand` with the marker flag (index 15, bit `0x10`): a fixed box with the width 0 and the
+  height 0. Its passenger point is `(0, 0, 0)`. The marker flag has priority over the small flag
+  (CENTS-DATA-005).
+
+The peek amount `q` of a shulker is 0 when the client adds the entity. In each tick of the
+shulker, `q` moves toward `r · 0.01f` by at most 0.05f, with `r` the raw peek (index 17). The box
+of that tick uses the value of `q` after the move.
+
+The size type of a salmon is a `VarInt`, so an entry can carry each `i32` value. A vanilla server
+sends only 0, 1 and 2. The client clamps each other value to the range `[0, 2]`.
+
+The stand counter `t` of a polar bear is an `f32` value. It is 0 when the client adds the entity.
+In each tick of the polar bear, `t` increases by 1 while the standing flag (index 18) is true, to
+at most 6. In each other tick, `t` decreases by 1, to at least 0. The seat of a tick uses the
+value of `t` after the change of that tick (CENTS-RIDE-007, item 5).
+
+The client computes the factor of the polar bear with `binary32` operations in this order:
+
+1. The client divides `t` by 6.0f.
+2. The client adds 1.0f to the quotient.
+
+A product of `t` and the constant `f32(1 / 6)` gives a different factor for `t = 5`. A `binary64`
+computation gives a different factor for `t = 5` too. The table gives each factor:
+
+| `t` | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|-----|---|---|---|---|---|---|---|
+| Factor (bits of the `binary32` value) | no factor | `0x3F955555` | `0x3FAAAAAB` | `0x3FC00000` | `0x3FD55556` | `0x3FEAAAAA` | `0x40000000` |
+
+The stand changes only the height of the box, so the width of CENTS-RIDE-011, item 9, does not
+depend on `t`. A server does not keep `t`, so the server seat on a standing polar bear has the
+factor 1.
+
+- **Postconditions:** the points of an entity change when its pose, its baby flag, its scale or a
+  listed entity data value changes. The next seat position uses the new points.
+
+Provenance: `source_suggested_black_box_confirmed` for the adult points of `pig`, `chicken`,
+`happy_ghast`, `llama`, `strider`, `horse`, `cushion` and the minecarts, for the vehicle points of
+`zombie` and `mannequin`, and for the factor 2 of `minecraft:scale` (CENTS-E12). It is also
+`source_suggested_black_box_confirmed` for the vehicle point of an adult `piglin`, for the
+`mannequin` in the poses `crouching`, `swimming` and `sleeping`, for the small and the marker
+armor stand, and for the factors of `phantom`, `pufferfish` and `shulker` at their values in
+CENTS-E13. It is `source_suggested` for the other rows, and for the initial values and the order
+of `q` and `t`. Kind: semantic. Confidence: high for the tables; medium
+for the factors of the state.
+
+### CENTS-RIDE-010: Points of a baby
+
+- **Inputs:** a baby (CENTS-RIDE-009, item 4); the age scale `g` of its type.
+- **Behavior:**
+  1. A type of the first table below has a baby box. The baby box replaces the box and all points
+     of the type. A point that the row does not give has the default of CENTS-RIDE-009, item 2.
+  2. A type of the second table scales its adult box and all its adult points by the factor of
+     the row, as CENTS-RIDE-009, item 6, states.
+  3. Each other type scales its adult box and all its adult points by `g`.
+  4. The age scale `g` is 0.5f, except: `turtle` 0.3f, `dolphin` 0.65f, `camel` and
+     `camel_husk` 0.6f, `goat` 0.55f, `happy_ghast` 0.2375f, `armadillo` 0.6f.
+  5. In items 2 and 3, the width of the baby box is `f32(w · k)` and the height is `f32(h · k)`.
+     `w` and `h` are the width and the height of the type (`entity_types.json`). `k` is the
+     factor of the row or `g`. The factors of the state and the factor `s` of CENTS-RIDE-009,
+     item 5, apply after that.
+- **Notation:** in the column "Box", `a × b` gives the width `a` and the height `b`. The text
+  `type · k` is the box `f32(w · k) × f32(h · k)` of item 5, with `w` and `h` of the type of
+  the row.
+
+Baby boxes:
+
+| Types | Box | Passenger point of the baby | Vehicle point of the baby |
+|-------|-----|-----------------------------|---------------------------|
+| `pig` | `0.45f × 0.45f` | `0.5f` | default |
+| `nautilus` | `type · 0.5f` | `0.5f` | default |
+| `squid`, `glow_squid` | `0.5f × 0.5f` | `0.5f` | default |
+| `cow`, `mooshroom` | `0.45f × 0.7f` | `0.75f` | default |
+| `sheep` | `0.45f × 0.65f` | `0.5625f` | default |
+| `panda` | `type · 0.5f` | `0.5625f` | default |
+| `chicken` | `0.3f × 0.4f` | `0.375f` | default |
+| `fox` | `type · 0.6f` | `0.375f` | default |
+| `goat` | `0.45f × 0.65f` | `0.53125f` | default |
+| `wolf` | `0.3f × 0.425f` | `0.4375f` | default |
+| `ocelot`, `cat` | `0.3f × 0.35f` | `0.3125f` | default |
+| `dolphin` | `type · 0.65f` | `0.3125f` | default |
+| `polar_bear` | `0.7f × 0.7f` | `0.625f` | default |
+| `axolotl` | `0.375f × 0.21f` | `0.1875f` | default |
+| `hoglin`, `zoglin` | `0.75f × 0.85f` | `0.875f` | default |
+| `strider` | `0.45f × 0.85f` | `0.65625f` | default |
+| `rabbit` | `0.24f × 0.4f` | `0.4f` | default |
+| `villager` | `0.49f × 0.98f` | `0.98f` | default |
+| `zombie`, `frostbite`, `drowned`, `husk`, `zombified_piglin`, `piglin` | `0.49f × 0.98f` | `0.98f` | `0.1875f` |
+| `zombie_villager` | `0.49f × 0.98f` | `0.98f` | `0.125f` |
+| `turtle` | `type · 0.3f` | `(0, 0.4f, −0.25f) · 0.3f` | default |
+| `horse` | `type · 0.7f` | `(0, f32(1.6f − 0.125f), 0) · 0.7f` | default |
+| `zombie_horse`, `skeleton_horse` | `type · 0.7f` | `(0, f32(1.6f − 0.25f), 0) · 0.7f` | default |
+| `llama`, `trader_llama` | `type · 0.5f` | `(0, f32(1.87f − 0.25f), −0.3f) · 0.5f` | default |
+| `donkey` | `type · 0.5f` | `(0, 1.53125f, −0.3125f) · 0.5f` | default |
+| `mule` | `type · 0.5f` | `(0, f32(1.6f + 0.03125f), −0.3125f) · 0.5f` | default |
+
+In the point columns, `P · k` is the `f64` product of each coordinate of `P` and the widened
+factor `k`. A point that the table gives as a number is the point of the baby box. The factor of
+the box does not multiply it again.
+
+Scaled boxes:
+
+| Types | Factor |
+|-------|--------|
+| `happy_ghast` | 0.2375f |
+| `armadillo` | 0.6f |
+| `armor_stand` | 0.5f |
+
+Thus the vehicle point of a baby `happy_ghast` is `(0, −0.5f · 0.2375f, 0)`, about
+`(0, −0.11875, 0)`. A baby horse has the width `f32(1.3964844f · 0.7f)`, and a baby `bee` has
+the width `f32(0.55f · 0.5f)`. The rule of the camels is in CENTS-RIDE-011, item 7.
+
+- **Postconditions:** a baby with the scale `s` has the points of this rule, multiplied by `s`
+  (CENTS-RIDE-009, item 5).
+
+Provenance: `source_suggested_black_box_confirmed` for the points of the babies of `pig`, `horse`,
+`donkey`, `zombie` and `camel` (CENTS-E12); `source_suggested` for the other rows, for each box
+and for item 5. Kind: semantic. Confidence: high.
+
+### CENTS-RIDE-011: Vehicles with their own seat rule
+
+- **Inputs:** a vehicle `V` of a type below; its passenger `E` with the index `i`; the count `n`
+  of the passengers; the scale `s` and the age scale `g` of `V`. Let `sc = f32(s · g)` for a baby
+  and `sc = s` for an adult.
+- **Behavior:**
+  1. **Boats and rafts** (each type of the tag `minecraft:boat`, each `<wood>_chest_boat`,
+     `minecraft:bamboo_chest_raft`): the point is `(0, r, z)`. `r` is `f32(h / 3)` for a boat and
+     a chest boat, and `f32(h · 0.8888889f)` for a raft and a chest raft, with `h` the type
+     height. With the heights of `entity_types.json`, `r` is 0.1875 and 0.5.
+     - When `n` is 1 or less, `z` is 0 for a boat and a raft, and 0.15f for a chest boat and a
+       chest raft.
+     - When `n` is more than 1, `z` is 0.2f for `i = 0` and −0.6f for each other index. Then,
+       when `E` is an animal (list below), `z` becomes `f32(z + 0.2f)`.
+  2. **Minecarts** (the seven types of CENTS-RIDE-009): the point is `(0, 0.1875f, 0)`. When `E`
+     is a `villager` or a `wandering_trader`, the point is `(0, 0, 0)`.
+  3. **Camels** (`camel`, `camel_husk`): the point is `(0, f32(b), f32(z · sc))`. `z` is 0.5f.
+     When `n` is more than 1 and `i` is more than 0, `z` is −0.7f. When `n` is more than 1 and
+     `E` is an animal, `z` becomes `f32(z + 0.2f)`. Item 7 gives `b`.
+  4. **Horse types** (`horse`, `donkey`, `mule`, `skeleton_horse`, `zombie_horse`): the client
+     adds a stand term to the point after the turn. It does these steps:
+     1. It turns the point of CENTS-RIDE-009 or CENTS-RIDE-010 by the yaw of `V`
+        (CENTS-RIDE-008, item 5).
+     2. It makes the term `(0, 0.15 · u · sc, −0.7 · u · sc)`. Each coordinate is an `f64`
+        product from left to right, with `u` and `sc` widened to `f64`. `u` is the stand value
+        of item 8, before its update in this tick.
+     3. It turns the term by the yaw of `V` in the same way.
+     4. It adds the turned term to the turned point of step 1, in `f64`. The sum is the turned
+        passenger point of CENTS-RIDE-008, item 4. CENTS-RIDE-008, item 2, does not turn it again.
+     The llamas do not have this term.
+  5. **Strider**, on the client only: the client adds
+     `f32(f32(0.12f · cosT(f32(w · 1.5f)) · 2.0f · min(0.25f, v)) · sc)` to `y`. `w` is the
+     product `x · k` of the walk accumulator, and `v` is its speed (CENTS-WALK-001), both current
+     values. A server adds no term, so the server seat and the client seat differ while the
+     strider walks.
+  6. **Cube mobs** (`slime`, `magma_cube`, `sulfur_cube`): the point is
+     `(0, D − 0.015625 · n_s · sc, 0)` in `f64`. `D` is the height of the current box
+     (CENTS-RIDE-009, item 5), and `n_s` is the size (index 18).
+  7. **Body anchor `b` of a camel:**
+     1. Let `D` be the height of the current box. In the pose `sitting`, the box of an adult is
+        1.7 × `f32(2.375f − 1.43f)`, and the box of a baby is 0.95 × 0.425. In each other pose,
+        the box of an adult is the type box 1.7 × 2.375, and the box of a baby is 0.95 × 1.4.
+        Then `s` scales the box.
+     2. The camel sits when the last pose tick (index 20) is less than 0. Let
+        `t = T − |last pose tick|`, with `T` the game time of the client
+        (`client-weather-time.md`, section 0.1, "Game time"). Before the first `set_time` of a
+        play session, `T` is 0 (CWT-RST-001). A `respawn` does not reset `T` (CWT-RST-002). When
+        `t` is less than 0, the camel is in a transition with `q = 0` (item 6).
+     3. Let `H = f32(sc · 1.43f)`, `G = f32(H − f32(sc · 0.2f))` and `B = f32(H − G)`. All
+        operations of items 3 and 6 are `f32` operations, and `lerp` is the `f32` linear
+        interpolation of section 0.1.
+     4. Let `b = D − 0.09375` for a baby and `b = D − 0.375` for an adult, in `f64`. Each increase
+        below adds an `f32` value to `b` in `f64`.
+     5. Let `L = 40` when the camel sits, and `L = 52` when it stands. When `t < L`, the camel is
+        in a transition. Let `front` be true when `i = 0`.
+     6. In a transition: let `half` be 28 when it sits, 24 when it stands and `front` is true, and
+        32 in the other case. Let `flex` be 0.5f or 0.1f when it sits, and 0.6f or 0.35f when it
+        stands; the first value applies when `front` is true. Let `q = clamp(f32(t), 0, L)` and
+        `F = f32(H − f32(flex · G))`. Let `part` be `q / half` when `q < half`, and
+        `(q − half) / (L − half)` in the other case, in `f32`.
+        - When it sits: `b` increases by `lerp(part, H, F)` when `q < half`, and by
+          `lerp(part, F, B)` in the other case.
+        - When it stands: `b` increases by `lerp(part, B − H, B − F)` when `q < half`, and by
+          `lerp(part, B − F, 0)` in the other case.
+     7. When it sits and is not in a transition, `b` increases by `B`.
+  8. **Stand value `u` of a horse type:** `u` is 0 when the client adds the entity. In each tick
+     of the entity, in `f32`: when the standing bit (index 18, bit `0x20`) is set,
+     `u ← min(1, u + ((1 − u) · 0.4f + 0.05f))`. Otherwise
+     `u ← max(0, u + ((0.8f · u · u · u − u) · 0.6f − 0.05f))`, with the products from left to
+     right.
+  9. **A spider as a passenger:** when the width of the box of `V` is less than or equal to the
+     width of the box of the spider, the vehicle point of the spider is `(0, 0.3125 · s_E, 0)`.
+     For a `cave_spider`, it is `(0, 0.21875 · s_E, 0)`. `s_E` is the scale of the spider.
+     In the other case, CENTS-RIDE-009 applies. Each width is the `f32` width of the current box
+     (CENTS-RIDE-009, item 5), with each factor of the state and the factor `s`. The width of a
+     baby `V` comes from its baby box or its scaled box (CENTS-RIDE-010). The width of a camel
+     comes from item 7. The comparison is an `f32` comparison.
+- **Animals** for items 1 and 3: `armadillo`, `axolotl`, `bee`, `camel`, `camel_husk`, `cat`,
+  `chicken`, `cow`, `donkey`, `fox`, `frog`, `goat`, `happy_ghast`, `hoglin`, `horse`, `llama`,
+  `mooshroom`, `mule`, `nautilus`, `ocelot`, `panda`, `parrot`, `pig`, `polar_bear`, `rabbit`,
+  `sheep`, `skeleton_horse`, `sniffer`, `strider`, `trader_llama`, `turtle`, `wolf`,
+  `zombie_horse`, `zombie_nautilus`.
+- **Postconditions:**
+  - A boat with a pig at index 0 and an armor stand at index 1 has the points `(0, 0.1875, 0.4f)`
+    and `(0, 0.1875, −0.6f)`.
+  - A camel that stands with no transition has `b = 2.375 − 0.375 = 2.0` at the scale 1.
+  - A camel with the default last pose tick 0 (CENTS-DATA-007) has `t = T`. Before the first
+    `set_time`, `t` is 0, so the camel is at the start of the stand transition, and `b`
+    increases by `B − H`. A vanilla server sends `set_time` right after `login` (CWT-RST-001), so
+    this case occurs only when a server adds a camel before its first `set_time`.
+  - A horse that does not stand has `u = 0`, so the horse term is 0.
+  - The client can set the standing bit of a horse itself while the local player controls the
+    horse. The control of a vehicle is out of scope (section 17).
+
+Provenance: `source_suggested_black_box_confirmed` for the boat, the chest boat, the raft, the
+minecart with a `villager`, the camel that stands, sits, carries two passengers or is a baby, the
+slime and the spider (CENTS-E12); `source_suggested` for the transitions of a camel, the stand
+value of a horse and the term of the strider. Kind: semantic. Confidence: high for the confirmed
+rows; medium for the others.
+
+---
+
+## 18. Intentional deviations
 
 ### CENTS-DEV-001: Collision test of a moved path
 
@@ -1136,7 +1852,7 @@ Provenance: `design`. Reason: the client has no block collision shapes yet.
   `minecraft:remove_entities` and the removal below the world remove it.
 - **Reference**: the vanilla client removes an orb when the age of its own step reaches 6000.
   That age counts only the ticks of the client since the add. The server removes the orb at its
-  own age 6000 and sends `minecraft:remove_entities`. CENTS-E4 (section 19) shows the reference
+  own age 6000 and sends `minecraft:remove_entities`. CENTS-E4 (section 21) shows the reference
   behaviour.
 - **Visible to the client**: yes. When the client ticks an orb that the server keeps, for
   example an orb that the server does not tick, the vanilla client shows the orb disappear. The
@@ -1146,15 +1862,53 @@ Provenance: `design`. Reason: the client has no block collision shapes yet.
 
 Provenance: `design`. Reason: decision of the owner.
 
+### CENTS-DEV-003: No new rotation for a passenger that stays
+
+- **Rule**: CENTS-RIDE-003, item 1.
+- **Reference**: the vanilla client gives the rotation of the vehicle to each passenger that a
+  `minecraft:set_passengers` for a horse type names. This includes a passenger that already rode
+  the vehicle. When a second player mounts a camel, the first passenger thus gets the previous head
+  yaw and the previous pitch of the camel.
+- **Reason**: the rotation aligns a new rider with its mount. A passenger list that the server
+  sends again does not start a ride.
+- **Visible to the client**: yes. On the vanilla client, the view of the first passenger of a camel
+  can jump when a second player mounts. The client of mcrs keeps the view.
+- **Bug reference**: none.
+- **Test**: a differential test ignores the rotation of a passenger that rode the vehicle before the
+  packet.
+
+Provenance: `design`. Reason: the default kind for an accident of the reference.
+
 ---
 
-## 18. Unresolved
+## 19. Known vanilla quirks
 
-None.
+### CENTS-QRK-001: Point size of an interaction from the size flag
+
+- **Rule**: CENTS-DATA-006, items 3 to 6.
+- **Observer**: the server and the vanilla client. The vanilla server puts the passenger of an
+  interaction at the passenger point of its own point size. That point size also stays `0 × 0`
+  until the server changes the width, the height or the pose. A vanilla server does not send an
+  entry with the value 1.0. Thus an interaction of the size `1 × 1` carries its passenger at its
+  own position on the server and on the vanilla client (CENTS-E13). Without the quirk, the client
+  of mcrs shows the passenger 1 block higher than the server puts it. The camera of a local player
+  that rides the interaction is then also 1 block higher.
+- **Decision**: the owner decided that the client follows the reference, so that the seat on the
+  client agrees with the seat on the server.
+- **Bug reference**: none.
 
 ---
 
-## 19. Experiments
+## 20. Unresolved
+
+- The rotation that a vehicle gives to its passenger in each tick. A boat turns a passenger by
+  the change of its own yaw and limits the yaw of that passenger. A horse type and a chicken set
+  the body yaw of a living passenger (`mob-animals.md`, ANIM-TYPE-002). CENTS-RIDE-008 does not
+  need these rotations, because the seat position does not depend on the yaw of the passenger.
+
+---
+
+## 21. Experiments
 
 Each experiment uses a scene of `tools/scenes/` in the format of
 `pig_idle.json`: a flat world and the scene commands below. The command
@@ -1230,3 +1984,144 @@ Steps: summon a `zombie`, an `armor_stand`, a `shulker`, an `oak_boat`, a `minec
 type has it. Move each one by 2 blocks on X with `/tp`, and the second player with a walk. Record
 the rows. Expected result: each entity reaches the new position after the `N` ticks of
 CENTS-INTERP-005. The `shulker` reaches it in the first update.
+
+### CENTS-E9: Passenger lists
+
+Steps:
+
+1. `tp Capture 24.5 -50 24.5`.
+2. Summon an `oak_boat` at `4.5 -60 4.5` with the tag `v`. Summon two pigs with `NoAI:1b` near
+   it, with the tags `a` and `b`.
+3. `ride @e[tag=a,limit=1] mount @e[tag=v,limit=1]`, then the same command for `b`.
+4. `ride @e[tag=a,limit=1] dismount`, then `ride @e[tag=a,limit=1] mount @e[tag=b,limit=1]`.
+5. Move away until the client removes the three entities, then come back.
+6. `kill @e[tag=v]`.
+7. Record each `minecraft:set_passengers` with its bytes, and the vehicle and the passenger list
+   of each client entity after each packet and each tick.
+
+Expected result: the lists of CENTS-RIDE-002 after each packet. In step 5, the relations form
+again when the second entity of each pair arrives (CENTS-RIDE-006). In step 6, `b` has no vehicle
+and `a` still rides `b` (CENTS-RIDE-005). The position of each passenger after each tick is its
+seat position (CENTS-RIDE-007).
+
+### CENTS-E10: The local player mounts
+
+Steps:
+
+1. Summon a `horse` with `Tame:1b`, `Rotation:[90f,20f]` and `NoAI:1b`. Look at yaw 0 and pitch 0.
+2. `ride Capture mount @e[type=horse,limit=1]`. Record the yaw, the previous yaw, the pitch and the
+   head yaw of the local player after the packet, the overlay message and the sounds.
+3. Dismount. Repeat steps 1 and 2 with an `oak_boat`, an `oak_chest_boat`, a `minecart`, a
+   `happy_ghast` and a `cushion` in place of the horse.
+
+Expected result: the horse gives the yaw 90 and the pitch 20 with no turn (CENTS-RIDE-003). A boat
+gives its yaw, and the pitch stays 0 (CENTS-RIDE-004). Each mount shows `mount.onboard`, and the
+cushion shows `mount.sit`. The minecart and the happy ghast start their riding sounds.
+
+### CENTS-E11: Teleport of a removed vehicle
+
+Steps:
+
+1. Connect the vanilla client to a test server that sends these packets in this order:
+   `minecraft:add_entity` of an `oak_boat` with the id 1000; `minecraft:set_passengers` with the
+   vehicle 1000 and the id of the local player; `minecraft:remove_entities` with 1000;
+   `minecraft:teleport_entity` with the id 1000 and the absolute position `100 80 100`.
+2. Record the position and the previous position of the local player after the last packet.
+
+Expected result: the local player is at `100 80 100`, and the previous position is the same
+(CENTS-RIDE-005, item 5).
+
+### CENTS-E12: Seat positions on a server
+
+This experiment uses the vanilla server, not the vanilla client. Its input is
+`tools/vanilla-server/experiments/seat/commands.txt`. The README of that directory gives the
+command.
+
+Steps:
+
+1. Summon each vehicle of the input with `NoGravity:1b`, a fixed yaw and its passengers. The
+   input has these cases: a minecart with an armor stand, a villager and a mannequin; an
+   `oak_boat` at yaw 90 with a pig and an armor stand; an `oak_boat` at yaw 0 with two armor
+   stands; an `oak_chest_boat`; a `bamboo_raft`; an adult pig, a baby pig and a pig with the
+   scale 2; a chicken at yaw 90; a `happy_ghast` with two passengers; a zombie, a baby zombie and
+   a spider on a pig; a camel that stands, a camel that sits, a camel with an armor stand and a
+   pig, and a baby camel; a slime of the size 3; a strider; a llama at yaw 30; an adult horse, a
+   baby horse and a baby donkey; a cushion.
+2. Wait 3 seconds.
+3. Summon a marker at the position of each passenger, and print the position of the marker. The
+   saved position of a passenger holds the `x` and the `z` of its vehicle, so the marker is
+   necessary.
+
+Result: each position is the seat position of CENTS-RIDE-008 to CENTS-RIDE-011, with
+the term of the strider at 0 and the stand value of each horse at 0. Example: the passenger of
+the llama at yaw 30 is at `x + 0.1499917…` and `z − 0.2598124…`, with the sine table.
+
+The client applies the same rules. A capture of the vanilla client near each case shows the
+client side, and the term of the strider while it walks.
+
+### CENTS-E13: Seats that depend on entity data, on a server
+
+This experiment uses the vanilla server, as CENTS-E12 does. Its input is
+`tools/vanilla-server/experiments/seat-entity-data/commands.txt`. The README of that directory
+gives the command.
+
+Steps:
+
+1. Summon each vehicle of the input at `y = 101` with `NoGravity:1b`, the yaw 0 and one armor
+   stand as the passenger, except where a case names another passenger. The cases are:
+   1. an `interaction` with no size; with the height 2.0; with the width 1.0 and the height 1.0;
+   2. a pig with a baby `piglin`; a pig with an adult `piglin` with
+      `IsImmuneToZombification:1b`; a pig with a small armor stand;
+   3. a small, a marker, and a small marker `armor_stand`;
+   4. a `mannequin` in the poses `crouching`, `swimming` and `sleeping`;
+   5. a `pufferfish` with the puff state 0; a `shulker` with no data; a `phantom` of the size 4.
+2. Wait 3 seconds.
+3. Summon a marker at the position of each passenger, and print the position of the marker.
+
+Result: the height of the passenger above its vehicle is:
+
+| Case | Height |
+|------|--------|
+| `interaction` with no size; with the width 1.0 and the height 1.0 | 0 |
+| `interaction` with the height 2.0 | 2.0 |
+| pig with a baby `piglin` | `0.86875f − 0.1875f` |
+| pig with an adult `piglin` | `0.86875f − 0.7f` |
+| pig with a small armor stand | `0.86875f` |
+| small `armor_stand` | `0.9875f` |
+| marker `armor_stand`; small marker `armor_stand` | 0 |
+| `mannequin`: `crouching`, `swimming`, `sleeping` | 1.5, `0.6f`, `0.2f` |
+| `pufferfish` with the puff state 0 | `0.35f` |
+| `shulker` | 1.0 |
+| `phantom` of the size 4 | `0.3375f · 1.6f` |
+
+The interaction rows confirm the seat of CENTS-DATA-006 with no entry 8 or 9 and with an entry 9
+alone.
+
+### CENTS-E14: Entity data at the add
+
+The scene `tools/scenes-entity-data/entity_data_defaults.json` summons each entity with `NoAI:1b`
+and these data:
+
+1. a baby `zombie`, `husk`, `drowned`, `frostbite`, `zombie_villager`, `zombified_piglin`,
+   `zoglin` and `piglin`; an adult `piglin` with `IsImmuneToZombification:1b`;
+2. an `armor_stand` with `Small:1b`, with `Marker:1b`, and with no flag;
+3. an `interaction` with the width 2.0 and the height 3.0, with no size, and with the height 3.0;
+4. a `phantom` of the size 0 and 3; a `slime` of the sizes 1 and 3; a `magma_cube` and a
+   `sulfur_cube` of the size 1;
+5. a `shulker`, a `pufferfish` with the puff state 0, a `salmon` of the type `medium` and
+   `small`, a `sniffer`, a `camel` and a `polar_bear`, each with no other data.
+
+Steps:
+
+1. Run the scene with the command of section 21. Set `-PsceneDir` to the directory of the scene.
+2. Record the `minecraft:set_entity_data` that follows each `minecraft:add_entity`.
+
+Result:
+
+- Each baby of the zombie types and the `zoglin` has the entry `(16, true)`. The baby `piglin` has
+  `(17, true)` and no entry 16. The adult `piglin` has `(16, true)` and no entry 17.
+- The armor stands have `(15, 1)`, `(15, 16)` and no entry 15.
+- The interactions have `(8, 2.0)` and `(9, 3.0)`; no entry 8 or 9; and `(9, 3.0)` alone.
+- The phantom of the size 3 has `(16, 3)`. The slime of the size 3 has `(18, 3)`. The `small`
+  salmon has `(17, 0)`.
+- No other entity has an entry of the table of CENTS-DATA-007.

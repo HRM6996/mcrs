@@ -1,7 +1,9 @@
+use mcrs_minecraft_protocol::EndpointProfile;
 use mcrs_minecraft_protocol::bytes::BytesMut;
 use mcrs_minecraft_protocol::frame::Translated;
-use mcrs_minecraft_protocol_translation::{Hop, HopRules, down};
-use mcrs_minecraft_protocol_translation_core::ids::{v777, v778};
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777 as clientbound_v777;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778 as clientbound_v778;
+use mcrs_minecraft_protocol_translation::{Hop, HopRules, HopStates, down};
 use mcrs_minecraft_protocol_translation_core::{
     Frame, HopContext, Phase, Records, Schema, SessionState, Settings, TranslateError,
 };
@@ -11,14 +13,15 @@ use crate::pipeline::{PLAYER, Pipeline, ZOMBIE, packet, var_int};
 fn split(
     _: &HopContext,
     _: &mut SessionState,
+    _: &mut HopStates,
     phase: Phase,
     frame: Frame<'_>,
-    out: &mut Records<'_>,
+    mut out: Records<'_>,
 ) -> Result<Translated, TranslateError> {
     if phase != Phase::Game
         || ![
-            v778::play_clientbound::KEEP_ALIVE,
-            v778::play_clientbound::BLOCK_UPDATE,
+            clientbound_v778::play_clientbound::KEEP_ALIVE,
+            clientbound_v778::play_clientbound::BLOCK_UPDATE,
         ]
         .contains(&frame.id)
     {
@@ -33,26 +36,32 @@ fn never(_: Phase, _: i32) -> bool {
     false
 }
 
+fn no_profile() -> Option<&'static EndpointProfile> {
+    None
+}
+
 fn emulate(
     _: &HopContext,
-    state: &mut SessionState,
+    shared: &mut SessionState,
+    _: &mut HopStates,
     _: Phase,
     _: Frame<'_>,
-    _: &mut Records<'_>,
+    _: Records<'_>,
 ) -> Result<Translated, TranslateError> {
-    state.count_emulation();
+    shared.count_emulation();
     Ok(Translated::Unchanged)
 }
 
 fn older_keep_alive(phase: Phase, id: i32) -> bool {
-    phase == Phase::Game && id == v777::play_clientbound::KEEP_ALIVE
+    phase == Phase::Game && id == clientbound_v777::play_clientbound::KEEP_ALIVE
 }
 
 const SPLIT: HopRules = HopRules {
+    profile: no_profile,
     down: split,
-    session_down: split,
     up: split,
     session_scope: never,
+    level_end: None,
 };
 
 #[test]
@@ -61,27 +70,34 @@ fn a_session_scope_packet_leaves_stage_one_in_source_form() {
     let mut pipeline = Pipeline::play(Hop::V777.route(), session);
     let data = [var_int(PLAYER), vec![20, 1, 5, 0xFF]].concat();
 
-    pipeline.pump(&packet(v778::play_clientbound::SET_ENTITY_DATA, &data));
+    pipeline.pump(&packet(
+        clientbound_v778::play_clientbound::SET_ENTITY_DATA,
+        &data,
+    ));
 
     assert_eq!(
         pipeline.queued(),
-        vec![(-1 - v778::play_clientbound::SET_ENTITY_DATA, data.clone())]
+        vec![(
+            -1 - clientbound_v778::play_clientbound::SET_ENTITY_DATA,
+            data.clone()
+        )]
     );
     assert_eq!(
         pipeline.sent(),
-        vec![(v777::play_clientbound::SET_ENTITY_DATA, data)]
+        vec![(clientbound_v777::play_clientbound::SET_ENTITY_DATA, data)]
     );
 }
 
 #[test]
 fn a_packet_that_a_later_hop_holds_for_stage_two_runs_no_earlier_hop_in_stage_one() {
     let mut state = Hop::V776.session(Settings::default()).unwrap();
-    state.phase = Phase::Game;
+    state.shared.phase = Phase::Game;
     let first = HopRules {
+        profile: no_profile,
         down: emulate,
-        session_down: emulate,
         up: emulate,
         session_scope: never,
+        level_end: None,
     };
     let second = HopRules {
         session_scope: older_keep_alive,
@@ -93,11 +109,11 @@ fn a_packet_that_a_later_hop_holds_for_stage_two_runs_no_earlier_hop_in_stage_on
     let translated = down(
         &[first, second],
         &mut state,
-        &packet(v778::play_clientbound::KEEP_ALIVE, &body),
+        &packet(clientbound_v778::play_clientbound::KEEP_ALIVE, &body),
         &mut records,
     );
 
-    let mark = packet(-1 - v778::play_clientbound::KEEP_ALIVE, &body);
+    let mark = packet(-1 - clientbound_v778::play_clientbound::KEEP_ALIVE, &body);
     let expected = [
         u32::try_from(mark.len()).unwrap().to_be_bytes().to_vec(),
         mark,
@@ -105,7 +121,7 @@ fn a_packet_that_a_later_hop_holds_for_stage_two_runs_no_earlier_hop_in_stage_on
     .concat();
     assert_eq!(translated, Ok(Translated::Written));
     assert_eq!(records.to_vec(), expected);
-    assert_eq!(state.counters.emulated, 0);
+    assert_eq!(state.shared.counters.emulated, 0);
 }
 
 #[test]
@@ -114,7 +130,10 @@ fn a_packet_without_an_id_in_the_oldest_schema_is_a_counted_drop() {
     let mut pipeline = Pipeline::play(Hop::V776.route(), session);
     let dropped = pipeline.dropped();
 
-    pipeline.pump(&packet(v778::play_clientbound::POST_EFFECTS, &[0]));
+    pipeline.pump(&packet(
+        clientbound_v778::play_clientbound::POST_EFFECTS,
+        &[0],
+    ));
 
     assert_eq!(pipeline.sent(), vec![]);
     assert_eq!(pipeline.dropped(), dropped + 1);
@@ -132,17 +151,20 @@ fn each_hop_of_a_chain_reads_every_frame_that_the_hop_before_it_wrote() {
     let mut single = Pipeline::play(Hop::V777.route(), single);
     let mut chained = Pipeline::play(&route, chained);
     let cases = [
-        (packet(v778::play_clientbound::KEEP_ALIVE, &[0; 8]), 2),
+        (
+            packet(clientbound_v778::play_clientbound::KEEP_ALIVE, &[0; 8]),
+            2,
+        ),
         (
             packet(
-                v778::play_clientbound::BLOCK_UPDATE,
+                clientbound_v778::play_clientbound::BLOCK_UPDATE,
                 &[vec![0; 8], var_int(1)].concat(),
             ),
             2,
         ),
         (
             packet(
-                v778::play_clientbound::SET_ENTITY_DATA,
+                clientbound_v778::play_clientbound::SET_ENTITY_DATA,
                 &[var_int(ZOMBIE), vec![20, 1, 5, 0xFF]].concat(),
             ),
             1,

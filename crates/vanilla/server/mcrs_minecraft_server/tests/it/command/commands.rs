@@ -1,6 +1,7 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{In, ResMut, Resource, With};
+use bevy_ecs::prelude::{In, IntoScheduleConfigs, ResMut, Resource, With};
 use bevy_math::{BVec3, DVec3};
+use bevy_time::TimeUpdateStrategy;
 use mcrs_command::Limits;
 use mcrs_command_graph::{ArgumentHandle, BuildError, NodeId};
 use mcrs_command_reader::IntegerArgument;
@@ -15,7 +16,7 @@ use mcrs_minecraft_command_tree::CommandNodeKind;
 use mcrs_minecraft_core::LookAnchor;
 use mcrs_minecraft_engine_bus::{PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_entity::Transform;
-use mcrs_minecraft_engine_session::PlayerSession;
+use mcrs_minecraft_engine_session::{PlayerSession, SessionAnchors};
 use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_item::{ItemHoverMap, Text};
@@ -32,24 +33,34 @@ use mcrs_minecraft_server::VanillaChatPlugin;
 use mcrs_minecraft_vanilla_access::AccessCommandsPlugin;
 use mcrs_minecraft_vanilla_command::{Teleport, TeleportPlayer, VanillaCommandsPlugin};
 use mcrs_minecraft_vanilla_command_set::{VanillaCommands, VanillaContext};
-use mcrs_minecraft_vanilla_server_state::ServerStateCommandsPlugin;
+use mcrs_minecraft_vanilla_server_state::{ServerStateCommandsPlugin, ServerStatePlugin};
 use mcrs_minecraft_vanilla_worldgen_noise::LocateCommandPlugin;
 
 use mcrs_minecraft_block_entity::GeneratedBlockEntity;
-use mcrs_minecraft_engine_host::WorldClockHostPlugin;
+use mcrs_minecraft_engine_host::{ServerStateHostPlugin, WorldClockHostPlugin};
 use mcrs_minecraft_engine_registries::{WorldClockPlugin, install_item_table};
 use mcrs_minecraft_engine_section::BlockEntity;
 use mcrs_minecraft_environment::AdvanceTime;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::{Decode, Packet};
+use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
-    ClientboundCommands, ClientboundPlayerInfoRemove, ClientboundPlayerInfoUpdate,
+    ClientboundCommands, ClientboundGameEvent, ClientboundPlayerInfoRemove,
+    ClientboundPlayerInfoUpdate,
 };
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_text::{IntoText, TextContent, TranslateArg};
 
 use crate::host_app::{self, PlayServer};
 use crate::support::chats;
+use mcrs_minecraft_engine_bridge::{
+    OutboundFlush, OutboundQueue, PendingConnections, QueuedPacket, SessionConnection,
+    bridge_outbound, bridge_player_attach,
+};
+use mcrs_minecraft_engine_connection::BridgeTelemetry;
+use mcrs_minecraft_engine_edge::{Answers, deliver_answers};
+use mcrs_minecraft_engine_server::runner::between_ticks;
+use mcrs_minecraft_protocol::ConnectionState;
 
 #[derive(Clone, Copy)]
 struct Echo {
@@ -311,6 +322,7 @@ fn an_operator_sees_completes_and_runs_a_plugin_command_that_a_guest_cannot() {
             "damage",
             "data",
             "echo",
+            "effect",
             "environmentattribute",
             "execute",
             "fill",
@@ -657,13 +669,21 @@ fn execute_tests_a_predicate_by_its_definition_and_refuses_an_unknown_one() {
     );
 }
 
+fn raining() -> Weather {
+    let weather = Weather {
+        raining: true,
+        ..Weather::default()
+    };
+    Weather {
+        level: weather.initial_level(),
+        ..weather
+    }
+}
+
 #[test]
 fn execute_predicate_sees_the_rain_of_the_host() {
     let mut app = command_host(Limits::default());
-    app.insert_resource(Weather {
-        raining: true,
-        ..Weather::default()
-    });
+    app.insert_resource(raining());
     install_item_table(app.world_mut(), test_item_table()).unwrap();
     app.add_plugins(VanillaBlocksPlugin::default());
     let mut server = PlayServer::start_in(
@@ -688,6 +708,216 @@ fn execute_predicate_sees_the_rain_of_the_host() {
     for (line, expected) in cases {
         assert_eq!(chats(&command(&mut server, op, line)), [expected], "{line}");
     }
+}
+
+fn weather_events_after_clear_in_rain(dimensions: &[(&str, &str)]) -> Vec<Vec<Vec<GameEventKind>>> {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(raining());
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    let mut server = PlayServer::start_in(app, dimensions, &[(OPERATOR, 2)], 0);
+    let labels: Vec<Entity> = dimensions
+        .iter()
+        .map(|(key, _)| host_app::label_of(&server.app, key))
+        .collect();
+    let (op, _) = server.join(OPERATOR, "Op");
+    server.queue(
+        op,
+        &ServerboundChatCommand {
+            command: Bounded("weather clear"),
+        },
+    );
+    let mut ticks = vec![Vec::new(); labels.len()];
+    for _ in 0..120 {
+        let packets = host_app::tick(&mut server.app);
+        for (&label, ticks) in labels.iter().zip(&mut ticks) {
+            let events: Vec<GameEventKind> = packets
+                .iter()
+                .filter(
+                    |packet| matches!(packet.target, PacketTarget::AllInDim(dim) if dim == label),
+                )
+                .filter_map(|packet| match packet.data {
+                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => {
+                        Some(game_event)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !events.is_empty() {
+                ticks.push(events);
+            }
+        }
+    }
+    ticks
+}
+
+#[test]
+fn weather_clear_in_rain_lowers_the_rain_strength_of_the_dimension_with_one_stop() {
+    let [ticks] =
+        &weather_events_after_clear_in_rain(&[("minecraft:overworld", "minecraft:overworld")])[..]
+    else {
+        panic!("one dimension gives one list");
+    };
+
+    let stop = 0.190_000_68;
+    assert_eq!(ticks.len(), 101);
+    assert_eq!(
+        ticks[80],
+        [
+            GameEventKind::RainLevelChange(stop),
+            GameEventKind::EndRaining,
+            GameEventKind::RainLevelChange(stop),
+            GameEventKind::ThunderLevelChange(0.0),
+        ]
+    );
+    assert_eq!(ticks[100], [GameEventKind::RainLevelChange(0.0)]);
+    for (index, events) in ticks.iter().enumerate().filter(|&(index, _)| index != 80) {
+        assert!(
+            matches!(events[..], [GameEventKind::RainLevelChange(_)]),
+            "tick {index}: {events:?}"
+        );
+    }
+}
+
+#[test]
+fn a_weather_dimension_with_no_player_steps_its_strengths_with_the_overworld() {
+    let ticks = weather_events_after_clear_in_rain(&[
+        ("minecraft:overworld", "minecraft:overworld"),
+        ("test:sky", "minecraft:overworld"),
+        ("minecraft:the_nether", "minecraft:the_nether"),
+    ]);
+
+    assert_eq!(ticks[0].len(), 101);
+    assert_eq!(ticks, [ticks[0].clone(), ticks[0].clone(), Vec::new()]);
+}
+
+#[test]
+fn with_no_weather_dimension_the_weather_command_writes_a_state_that_does_not_advance() {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(raining());
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    let mut server = PlayServer::start_in(
+        app,
+        &[("minecraft:the_nether", "minecraft:the_nether")],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    let (op, _) = server.join(OPERATOR, "Op");
+    server.queue(
+        op,
+        &ServerboundChatCommand {
+            command: Bounded("weather clear 600"),
+        },
+    );
+    let mut events = Vec::new();
+    for _ in 0..30 {
+        events.extend(
+            host_app::tick(&mut server.app)
+                .into_iter()
+                .filter_map(|packet| match packet.data {
+                    PacketPayload::GameEvent(ClientboundGameEvent { game_event }) => {
+                        Some(game_event)
+                    }
+                    _ => None,
+                }),
+        );
+    }
+
+    assert_eq!(events, []);
+    assert_eq!(
+        server.app.world().resource::<Weather>(),
+        &Weather {
+            clear_ticks: 600,
+            level: raining().level,
+            ..Weather::default()
+        }
+    );
+}
+
+fn bridged_tick(server: &mut PlayServer) -> f32 {
+    server.app.update();
+    let rain = server.app.world().resource::<Weather>().level.rain;
+    between_ticks(&mut server.app);
+    deliver_answers(server.app.world_mut(), Answers::All);
+    server
+        .app
+        .world_mut()
+        .run_system_cached(bridge_outbound)
+        .unwrap();
+    rain
+}
+
+#[test]
+fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(Weather {
+        raining: true,
+        ..Weather::default()
+    });
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    app.init_resource::<BridgeTelemetry>();
+    app.init_resource::<PendingConnections>();
+    app.init_resource::<SessionAnchors>();
+    app.add_systems(OutboundFlush, bridge_outbound.before(bridge_player_attach));
+    let mut server = PlayServer::start_in(
+        app,
+        &[("minecraft:overworld", "minecraft:overworld")],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    server.app.world_mut().resource_mut::<Weather>().level.rain = 0.5;
+    bridged_tick(&mut server);
+
+    let dim = server.dim;
+    let anchor = server.admit(dim, OPERATOR, "Op");
+    let connection = server
+        .app
+        .world()
+        .get::<SessionConnection>(anchor)
+        .unwrap()
+        .entity();
+    server
+        .app
+        .world_mut()
+        .entity_mut(connection)
+        .insert((OutboundQueue::default(), ConnectionState::Game));
+    let rains: Vec<f32> = (0..10).map(|_| bridged_tick(&mut server)).collect();
+
+    let received: Vec<PacketPayload> = server
+        .app
+        .world_mut()
+        .get_mut::<OutboundQueue>(connection)
+        .unwrap()
+        .drain()
+        .filter_map(|packet| match packet {
+            QueuedPacket::Payload(payload) => Some(payload),
+            _ => None,
+        })
+        .collect();
+    let login = received
+        .iter()
+        .position(|payload| matches!(payload, PacketPayload::PlayerLogin(_)))
+        .expect("a login is sent");
+    let rain_events = |payloads: &[PacketPayload]| -> Vec<f32> {
+        payloads
+            .iter()
+            .filter_map(|payload| match payload {
+                PacketPayload::GameEvent(ClientboundGameEvent {
+                    game_event: GameEventKind::RainLevelChange(rain),
+                }) => Some(*rain),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(rain_events(&received[..login]), Vec::<f32>::new());
+    let after_login = rain_events(&received[login..]);
+    let first = rains
+        .iter()
+        .position(|&rain| Some(&rain) == after_login.first())
+        .expect("the level packets carry a rain strength of a tick");
+    assert_eq!(after_login, rains[first..]);
 }
 
 #[test]
@@ -1913,7 +2143,8 @@ fn the_commands_packet_does_not_depend_on_the_order_of_the_command_plugins() {
             "gamerule",
             "weather",
             "tick",
-            "environmentattribute"
+            "environmentattribute",
+            "effect"
         ]
     );
 }

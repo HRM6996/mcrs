@@ -1,37 +1,44 @@
 use std::collections::{HashMap, HashSet};
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use mcrs_minecraft_protocol::Decode;
+use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol::bytes::BytesMut;
 use mcrs_minecraft_protocol::configuration::ClientboundRegistryData;
 use mcrs_minecraft_protocol::frame::Translated;
 use mcrs_minecraft_protocol::nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::{ConnectionState, PacketSide};
 
-use crate::cursor::{read_var_int, take};
-use crate::data::ids::v778::{
-    configuration_clientbound, configuration_serverbound, login_clientbound, login_serverbound,
-    play_clientbound, play_serverbound,
-};
+use crate::editor::Edits;
+use crate::facts::{ReaderFacts, Tracked, WriterFacts};
 use crate::plan::Plan;
 use crate::remap::Remaps;
 use crate::schema::Schema;
+use crate::spawn_info::{SpawnInfo, split_login};
 use crate::translate_error::{MALFORMED, TranslateError};
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778::{
+    configuration_clientbound, login_clientbound, play_clientbound,
+};
+use mcrs_minecraft_protocol_serverbound::packet_ids::v778::{
+    configuration_serverbound, login_serverbound, play_serverbound,
+};
 
 const DEFAULT_ENTITY_CAP: usize = 4096;
 
 const DIMENSION_TYPE: &str = "minecraft:dimension_type";
 const MIN_Y: &str = "min_y";
 const HEIGHT: &str = "height";
-const LOGIN_HEAD_BYTES: usize = 5;
-const LOGIN_LIMITS: usize = 3;
-const LOGIN_FLAGS: usize = 3;
 
 const NATIVE_LOGIN_FINISHED: i32 = login_clientbound::LOGIN_FINISHED;
 const NATIVE_FINISH_CONFIGURATION: i32 = configuration_clientbound::FINISH_CONFIGURATION;
 const NATIVE_START_CONFIGURATION: i32 = play_clientbound::START_CONFIGURATION;
 const NATIVE_LOGIN: i32 = play_clientbound::LOGIN;
+const NATIVE_RESPAWN: i32 = play_clientbound::RESPAWN;
+const NATIVE_ADD_ENTITY: i32 = play_clientbound::ADD_ENTITY;
+const NATIVE_REMOVE_ENTITIES: i32 = play_clientbound::REMOVE_ENTITIES;
+const ADD_ENTITY_UUID_BYTES: usize = 16;
 const NATIVE_LOGIN_ACKNOWLEDGED: i32 = login_serverbound::LOGIN_ACKNOWLEDGED;
 const NATIVE_FINISH_CONFIGURATION_ACKNOWLEDGED: i32 =
     configuration_serverbound::FINISH_CONFIGURATION;
@@ -91,6 +98,7 @@ pub struct Plans {
     pub(crate) game_down: Plan,
     pub(crate) configuration_up: Plan,
     pub(crate) game_up: Plan,
+    pub(crate) game_native: Plan,
 }
 
 impl Plans {
@@ -103,6 +111,13 @@ impl Plans {
             game_down: down(ConnectionState::Game)?,
             configuration_up: up(ConnectionState::Configuration)?,
             game_up: up(ConnectionState::Game)?,
+            game_native: Plan::new(
+                newer,
+                Schema::native(),
+                ConnectionState::Game,
+                PacketSide::Clientbound,
+            )
+            .ok()?,
         })
     }
 
@@ -113,6 +128,16 @@ impl Plans {
             Phase::Configuration => Some(self.configuration_down),
             Phase::Game => Some(self.game_down),
         }
+    }
+
+    #[must_use]
+    pub fn play_down(&self) -> Plan {
+        self.game_down
+    }
+
+    #[must_use]
+    pub fn native_play(&self) -> Plan {
+        self.game_native
     }
 
     #[must_use]
@@ -145,6 +170,22 @@ impl HopContext {
             plans: Plans::new(newer, older)?,
         })
     }
+
+    #[must_use]
+    pub fn route(source: Schema, target: Schema) -> Option<Vec<Self>> {
+        let route: Vec<Schema> = Schema::all()
+            .rev()
+            .filter(|schema| target <= *schema && *schema <= source)
+            .collect();
+        let hops = route
+            .windows(2)
+            .map(|pair| match pair {
+                [newer, older] => Self::new(*newer, *older),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (!hops.is_empty()).then_some(hops)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +194,9 @@ pub struct Transitions {
     pub(crate) game: i32,
     pub(crate) reconfiguration: i32,
     pub(crate) login: Option<i32>,
+    pub(crate) respawn: Option<i32>,
+    pub(crate) add_entity: Option<i32>,
+    pub(crate) remove_entities: Option<i32>,
 }
 
 impl Transitions {
@@ -170,6 +214,9 @@ impl Transitions {
                 game: id(ConnectionState::Configuration, NATIVE_FINISH_CONFIGURATION)?,
                 reconfiguration: id(ConnectionState::Game, NATIVE_START_CONFIGURATION)?,
                 login: Some(id(ConnectionState::Game, NATIVE_LOGIN)?),
+                respawn: Some(id(ConnectionState::Game, NATIVE_RESPAWN)?),
+                add_entity: Some(id(ConnectionState::Game, NATIVE_ADD_ENTITY)?),
+                remove_entities: Some(id(ConnectionState::Game, NATIVE_REMOVE_ENTITIES)?),
             },
             PacketSide::Serverbound => Self {
                 configuration: id(ConnectionState::Login, NATIVE_LOGIN_ACKNOWLEDGED)?,
@@ -179,12 +226,14 @@ impl Transitions {
                 )?,
                 reconfiguration: id(ConnectionState::Game, NATIVE_CONFIGURATION_ACKNOWLEDGED)?,
                 login: None,
+                respawn: None,
+                add_entity: None,
+                remove_entities: None,
             },
         })
     }
 
-    #[must_use]
-    pub fn next(self, phase: Phase, id: i32) -> Phase {
+    fn next(self, phase: Phase, id: i32) -> Phase {
         match phase {
             Phase::Login if id == self.configuration => Phase::Configuration,
             Phase::Configuration if id == self.game => Phase::Game,
@@ -192,25 +241,19 @@ impl Transitions {
             phase => phase,
         }
     }
+}
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Passage {
+    Phase(Phase),
+    Level { player: Option<i32>, level: String },
+    LeavesGame,
+}
+
+impl Passage {
     #[must_use]
-    pub fn is_login(self, phase: Phase, id: i32) -> bool {
-        phase == Phase::Game && self.login == Some(id)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InboundState {
-    pub pending_teleport: Option<i32>,
-    pub ticks_since_use: u8,
-}
-
-impl Default for InboundState {
-    fn default() -> Self {
-        Self {
-            pending_teleport: None,
-            ticks_since_use: u8::MAX,
-        }
+    pub fn ends_level(&self) -> bool {
+        !matches!(self, Self::Phase(_))
     }
 }
 
@@ -224,30 +267,18 @@ pub struct Dimensions {
 }
 
 impl Dimensions {
-    pub fn enter(&mut self, dimension_type: i32) {
+    pub(crate) fn enter(&mut self, dimension_type: i32) {
         let id = usize::try_from(dimension_type).ok();
         self.level_min_y = id.and_then(|id| self.min_y.get(id).copied().flatten());
         self.level_height = id.and_then(|id| self.height.get(id).copied().flatten());
     }
 
     pub fn enter_login(&mut self, body: &[u8]) -> Result<(), TranslateError> {
-        let mut input = body;
-        take(&mut input, LOGIN_HEAD_BYTES)?;
-        for _ in 0..length(&mut input)? {
-            let name = length(&mut input)?;
-            take(&mut input, name)?;
-        }
-        for _ in 0..LOGIN_LIMITS {
-            read_var_int(&mut input)?;
-        }
-        take(&mut input, LOGIN_FLAGS)?;
-        self.enter(read_var_int(&mut input)?);
-        Ok(())
+        self.enter_respawn(split_login(body)?.spawn_info)
     }
 
-    pub fn enter_respawn(&mut self, body: &[u8]) -> Result<(), TranslateError> {
-        let mut input = body;
-        self.enter(read_var_int(&mut input)?);
+    pub fn enter_respawn(&mut self, mut body: &[u8]) -> Result<(), TranslateError> {
+        self.enter(SpawnInfo::read(&mut body)?.dimension_type);
         Ok(())
     }
 
@@ -273,17 +304,6 @@ impl Dimensions {
     }
 }
 
-fn length(input: &mut &[u8]) -> Result<usize, TranslateError> {
-    usize::try_from(read_var_int(input)?).map_err(|_| MALFORMED)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HolderId {
-    pub registry: &'static str,
-    pub key: &'static str,
-    pub id: u32,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistryHold {
     Held,
@@ -295,65 +315,137 @@ pub enum RegistryHold {
 pub struct SessionState {
     pub hashed_seed: Option<i64>,
     pub entity_cap: usize,
-    pub hops: Vec<HopContext>,
     pub source_down: Transitions,
     pub target_down: Transitions,
     pub target_up: Transitions,
     pub phase: Phase,
     pub dimensions: Dimensions,
     pub player: Option<i32>,
+    pub level: Option<String>,
     pub entities: HashMap<i32, u32>,
-    pub jukebox_windows: Vec<i32>,
-    pub held: Vec<u8>,
+    pub reader_facts: Tracked<ReaderFacts>,
     pub scratch: Vec<u8>,
-    pub decorated_pot_patterns: Vec<Option<u16>>,
-    pub holder_ids: Vec<HolderId>,
+    pub writer_facts: Tracked<WriterFacts>,
     pub synced_registries: HashMap<i32, HashSet<String>>,
-    pub chain: [Vec<u8>; 2],
+    pub edits: Edits,
     pub inbound_bodies: BytesMut,
     pub counters: Counters,
-    pub inbound: InboundState,
 }
 
 impl SessionState {
     #[must_use]
     pub fn new(settings: Settings, source: Schema, target: Schema) -> Option<Self> {
-        let route: Vec<Schema> = Schema::all()
-            .rev()
-            .filter(|schema| target <= *schema && *schema <= source)
-            .collect();
-        let hops = route
-            .windows(2)
-            .map(|pair| match pair {
-                [newer, older] => HopContext::new(*newer, *older),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()?;
-        if hops.is_empty() {
-            return None;
-        }
         Some(Self {
             hashed_seed: settings.hashed_seed,
             entity_cap: settings.entity_cap,
-            hops,
             source_down: Transitions::new(source, PacketSide::Clientbound)?,
             target_down: Transitions::new(target, PacketSide::Clientbound)?,
             target_up: Transitions::new(target, PacketSide::Serverbound)?,
             phase: Phase::Login,
             dimensions: Dimensions::default(),
             player: None,
+            level: None,
             entities: HashMap::new(),
-            jukebox_windows: Vec::new(),
-            held: Vec::new(),
+            reader_facts: Tracked::default(),
             scratch: Vec::new(),
-            decorated_pot_patterns: Vec::new(),
-            holder_ids: Vec::new(),
+            writer_facts: Tracked::default(),
             synced_registries: HashMap::new(),
-            chain: [Vec::new(), Vec::new()],
+            edits: Edits::default(),
             inbound_bodies: BytesMut::new(),
             counters: Counters::default(),
-            inbound: InboundState::default(),
         })
+    }
+
+    pub fn track_entities(
+        &mut self,
+        phase: Phase,
+        id: i32,
+        body: &[u8],
+    ) -> Result<(), TranslateError> {
+        if phase != Phase::Game {
+            return Ok(());
+        }
+        if self.source_down.add_entity == Some(id) {
+            self.track_entity(body)
+        } else if self.source_down.remove_entities == Some(id) {
+            self.untrack_entities(body)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn track_entity(&mut self, body: &[u8]) -> Result<(), TranslateError> {
+        let mut input = body;
+        let entity = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+        input = input.get(ADD_ENTITY_UUID_BYTES..).ok_or(MALFORMED)?;
+        let kind = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+        let kind = u32::try_from(kind).map_err(|_| MALFORMED)?;
+        if self.entities.contains_key(&entity) || self.entities.len() < self.entity_cap {
+            self.entities.insert(entity, kind);
+        } else {
+            self.counters.entity_cap_reached = self.counters.entity_cap_reached.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    fn untrack_entities(&mut self, body: &[u8]) -> Result<(), TranslateError> {
+        let mut input = body;
+        let count = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+        for _ in 0..count {
+            let entity = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+            self.entities.remove(&entity);
+        }
+        Ok(())
+    }
+
+    pub fn passage(
+        &self,
+        side: Transitions,
+        id: i32,
+        body: &[u8],
+    ) -> Result<Passage, TranslateError> {
+        let next = side.next(self.phase, id);
+        if self.phase != Phase::Game {
+            return Ok(Passage::Phase(next));
+        }
+        if next != Phase::Game {
+            return Ok(Passage::LeavesGame);
+        }
+        if side.login == Some(id) {
+            let player = i32::decode(&mut &*body).map_err(|_| MALFORMED)?;
+            let info = SpawnInfo::read(&mut split_login(body)?.spawn_info)?;
+            return Ok(Passage::Level {
+                player: Some(player),
+                level: info.level.to_owned(),
+            });
+        }
+        if side.respawn == Some(id) {
+            let info = SpawnInfo::read(&mut &*body)?;
+            if self.level.as_deref() != Some(info.level) {
+                return Ok(Passage::Level {
+                    player: self.player,
+                    level: info.level.to_owned(),
+                });
+            }
+        }
+        Ok(Passage::Phase(next))
+    }
+
+    pub fn pass(&mut self, passage: Passage) {
+        match passage {
+            Passage::Phase(next) => self.phase = next,
+            Passage::Level { player, level } => {
+                self.entities.clear();
+                self.player = player;
+                self.level = Some(level);
+            }
+            Passage::LeavesGame => {
+                self.entities.clear();
+                self.player = None;
+                self.level = None;
+                self.phase = Phase::Configuration;
+            }
+        }
     }
 
     pub fn note_synced_registry(&mut self, target: Schema, registry: &str) {

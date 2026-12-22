@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundGameEvent, ClientboundLogin};
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundGameEvent;
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::{JoinSettings, LocalPlayer};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RespawnScreen {
@@ -14,8 +14,8 @@ pub enum RespawnScreen {
 
 impl RespawnScreen {
     #[must_use]
-    pub fn from_login(login: &ClientboundLogin) -> Self {
-        if login.show_death_screen {
+    pub(crate) fn from_settings(settings: &JoinSettings) -> Self {
+        if settings.show_death_screen {
             Self::Shown
         } else {
             Self::Immediate
@@ -25,7 +25,7 @@ impl RespawnScreen {
 
 pub(crate) fn on_game_event(
     event: On<Received<ClientboundGameEvent>>,
-    mut screen: Query<&mut RespawnScreen, With<Player>>,
+    mut screen: Query<&mut RespawnScreen, With<LocalPlayer>>,
 ) {
     if let Some(packet) = event.packet()
         && let GameEventKind::ImmediateRespawn(immediate) = packet.game_event

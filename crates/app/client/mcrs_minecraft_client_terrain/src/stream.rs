@@ -18,11 +18,12 @@ use crate::loader::Loader;
 use crate::section_drawn::SectionDrawn;
 use crate::stream_focus::StreamFocus;
 use crate::tint::{self, BiomeTints};
-use mcrs_minecraft_client_session::{CurrentDimension, Player, SessionSet, session_boundary};
+use mcrs_minecraft_client_session::{CurrentDimension, LocalPlayer, SessionSet, session_boundary};
 use mcrs_minecraft_core::CardinalLight;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_column_lifecycle::ColumnTracing;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_gui_debug::ReloadChunks;
 use mcrs_minecraft_mesh_block::smooth_light::SmoothLight;
 use mcrs_minecraft_render_frame::TerrainShade;
 use mcrs_minecraft_render_terrain::{Budget, Uploads};
@@ -70,6 +71,7 @@ impl<S: States> Plugin for StreamPlugin<S> {
             .init_resource::<StreamFocus>()
             .init_resource::<ColumnTracing>()
             .add_message::<SectionDrawn>()
+            .add_message::<ReloadChunks>()
             .insert_resource(BlockCatalog::new())
             .insert_resource(ColumnTints::new(self.budget.sprites.tint_size))
             .insert_resource(self.uploads.clone())
@@ -91,6 +93,7 @@ impl<S: States> Plugin for StreamPlugin<S> {
                 (
                     follow_camera,
                     remesh_on_light_options,
+                    reload_chunks.run_if(on_message::<ReloadChunks>),
                     bake_catalog.run_if(in_state(self.ready.clone())),
                     tint_columns,
                     place_meshes,
@@ -305,7 +308,7 @@ fn project_camera_section_ready(
     loader: Res<Loader>,
     focus: Res<StreamFocus>,
     store: Res<ColumnStore>,
-    modes: Query<&PlayerGameMode, With<Player>>,
+    modes: Query<&PlayerGameMode, With<LocalPlayer>>,
     mut ready: ResMut<CameraSectionReady>,
 ) {
     let spectator = modes.iter().any(|mode| mode.0 == GameMode::Spectator);
@@ -352,6 +355,18 @@ fn remesh_on_light_options(
         return;
     }
     loader.mark_all_stale();
+}
+
+fn reload_chunks(
+    mut requests: MessageReader<ReloadChunks>,
+    mut loader: ResMut<Loader>,
+    mut tints: ResMut<ColumnTints>,
+    store: Res<ColumnStore>,
+) {
+    if requests.read().count() > 0 {
+        loader.mark_all_stale();
+        tints.owe_all(store.resident().map(|(pos, _)| pos));
+    }
 }
 
 #[cfg_attr(

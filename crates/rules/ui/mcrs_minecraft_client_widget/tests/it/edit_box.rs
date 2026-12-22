@@ -1,7 +1,7 @@
 use mcrs_minecraft_client_widget::GuiKey;
 use mcrs_minecraft_client_widget::{PointerButton, PointerPress, WidgetKind, Widgets};
 use mcrs_minecraft_edit_box::{
-    Anchor, Edit, EditBox, EditBoxFrame, EditBoxLook, EditBoxPart, EditBoxRun, LengthUnit, Step,
+    Anchor, Edit, EditBox, EditBoxFrame, EditBoxLook, EditBoxPart, LengthUnit, Step,
 };
 use mcrs_minecraft_gui_geometry::{GuiPoint, GuiRect};
 use mcrs_minecraft_widget_kernel::KeyModifiers;
@@ -35,7 +35,7 @@ fn edit_of(screen: &Widgets) -> EditBox {
 
 fn parts_of(edit: &EditBox, now_ms: u64) -> Vec<EditBoxPart<'_>> {
     let mut parts: Vec<EditBoxPart<'_>> = Vec::new();
-    edit.draw(EditBoxFrame::new(BOX, now_ms), &mono, &[], &mut |part| {
+    edit.draw(EditBoxFrame::new(BOX, now_ms), &mono, &mut |part| {
         parts.push(part);
     });
     parts
@@ -225,14 +225,15 @@ fn the_view_moves_by_width_to_keep_the_cursor_inside() {
         }
         let edit = edit_of(&screen);
         let mut parts: Vec<EditBoxPart<'_>> = Vec::new();
-        edit.draw(EditBoxFrame::new(BOX, 0), &font, &[], &mut |part| {
+        edit.draw(EditBoxFrame::new(BOX, 0), &font, &mut |part| {
             parts.push(part);
         });
         let drawn = parts.into_iter().find_map(|part| match part {
-            EditBoxPart::Text { text, .. } => Some(text),
+            EditBoxPart::Text { text, start, .. } => Some((text, start)),
             _ => None,
         });
-        assert_eq!(drawn, typed.get(visible), "{name}");
+        let expected = typed.get(visible.clone()).map(|text| (text, visible.start));
+        assert_eq!(drawn, expected, "{name}");
     }
 }
 
@@ -541,49 +542,6 @@ fn a_paste_replaces_the_selection_and_reports_a_new_value() {
 }
 
 #[test]
-fn colour_runs_split_the_visible_text_and_clip_to_it() {
-    let thirty = "a".repeat(30);
-    let cases = [
-        (
-            "two runs",
-            "hello world",
-            vec![EditBoxRun::new(0..5, 1), EditBoxRun::new(5..11, 2)],
-            vec![(14, "hello", 1), (44, " world", 2)],
-        ),
-        (
-            "a gap draws nothing",
-            "hello world",
-            vec![EditBoxRun::new(6..11, 2)],
-            vec![(50, "world", 2)],
-        ),
-        (
-            "runs clip to the end of the view",
-            thirty.as_str(),
-            vec![EditBoxRun::new(0..10, 1), EditBoxRun::new(10..30, 2)],
-            vec![(14, &thirty[..10], 1), (74, &thirty[..13], 2)],
-        ),
-    ];
-    for (name, text, runs, expected) in cases {
-        let mut edit = EditBox::default();
-        edit.set(text);
-        let mut parts: Vec<EditBoxPart<'_>> = Vec::new();
-        edit.draw(EditBoxFrame::new(BOX, 0), &mono, &runs, &mut |part| {
-            parts.push(part);
-        });
-        let drawn: Vec<_> = parts
-            .iter()
-            .filter_map(|part| match part {
-                EditBoxPart::Text {
-                    at, text, color, ..
-                } => Some((at.x, *text, *color)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(drawn, expected, "{name}");
-    }
-}
-
-#[test]
 fn a_suggestion_follows_the_text_only_while_the_cursor_is_an_underscore() {
     let cases = [
         ("after the text", "ab", 2, Some((26, "xy"))),
@@ -601,7 +559,6 @@ fn a_suggestion_follows_the_text_only_while_the_cursor_is_an_underscore() {
                 ..EditBoxFrame::new(BOX, 0)
             },
             &mono,
-            &[],
             &mut |part| parts.push(part),
         );
         let drawn = parts.iter().find_map(|part| match part {

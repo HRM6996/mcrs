@@ -124,6 +124,10 @@ final class SupportDeriver {
         return new SupportDeriver().run();
     }
 
+    static boolean fireStaysBelow(BlockState above) {
+        return new Probe().survives(Blocks.FIRE.defaultBlockState(), Direction.UP, above);
+    }
+
     static JsonObject supportShape(BlockState state, BlockGetter level, BlockPos pos, java.util.function.Function<VoxelShape, JsonArray> boxes) {
         VoxelShape support = state.getBlockSupportShape(level, pos);
         if (!Shapes.joinIsNotEmpty(support, state.getCollisionShape(level, pos, CollisionContext.empty()), BooleanOp.NOT_SAME)) {
@@ -190,6 +194,7 @@ final class SupportDeriver {
             }
         });
 
+        Map<BlockState, SurvivalRules.Found> survival = SurvivalRules.derive();
         Map<BlockState, JsonObject> filters = new IdentityHashMap<>();
         Map<String, Map<String, Set<String>>> carriers = new TreeMap<>();
         int partial = 0;
@@ -199,6 +204,15 @@ final class SupportDeriver {
             List<BlockState> blockStates = block.getStateDefinition().getPossibleStates();
             int matched = 0;
             for (BlockState state : blockStates) {
+                SurvivalRules.Found rule = survival.get(state);
+                if (rule != null) {
+                    filters.put(state, rule.filter());
+                    matched++;
+                    carriers.computeIfAbsent(id, unused -> new TreeMap<>())
+                        .computeIfAbsent(rule.label(), unused -> new TreeSet<>())
+                        .add(rule.supporting() + "|" + rule.tested());
+                    continue;
+                }
                 BitSet[] acc = accepted.get(state);
                 Match match = acc == null ? null : bySignature.get(signature(block, acc));
                 if (match == null) {

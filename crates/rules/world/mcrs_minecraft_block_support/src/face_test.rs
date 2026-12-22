@@ -1,14 +1,12 @@
 use mcrs_minecraft_block::placement_filter::FaceTest;
 use mcrs_minecraft_core::Direction;
-use mcrs_minecraft_voxel_shape::Aabb;
+use mcrs_minecraft_voxel_shape::{Aabb, FULL_FACE, FaceRect, covers, fill_face_area};
 
-const EPSILON: f32 = 1.0e-4;
-
-pub(crate) type Rect = [f32; 4];
+pub(crate) type Rect = FaceRect;
 
 pub fn passes(shape: &[Aabb], direction: Direction, test: FaceTest) -> bool {
     let regions: &[Rect] = match test {
-        FaceTest::Full => &[[0.0, 0.0, 16.0, 16.0]],
+        FaceTest::Full => &[FULL_FACE],
         FaceTest::Center => &[[7.0, 7.0, 9.0, 9.0]],
         FaceTest::Ring => &[
             [0.0, 0.0, 16.0, 2.0],
@@ -18,13 +16,14 @@ pub fn passes(shape: &[Aabb], direction: Direction, test: FaceTest) -> bool {
         ],
     };
     let mut area = Vec::new();
-    fill_area(shape, direction, &mut area);
+    fill_face_area(shape, direction, &mut area);
     regions.iter().all(|region| covers(&area, region))
 }
 
-fn fill_area(shape: &[Aabb], direction: Direction, area: &mut Vec<Rect>) {
-    area.clear();
-    area.extend(shape.iter().filter_map(|aabb| face_rect(aabb, direction)));
+pub(crate) fn has_area(shape: &[Aabb], direction: Direction) -> bool {
+    let mut area = Vec::new();
+    fill_face_area(shape, direction, &mut area);
+    mcrs_minecraft_voxel_shape::has_area(&area)
 }
 
 pub(crate) fn covered_mask(
@@ -33,7 +32,7 @@ pub(crate) fn covered_mask(
     regions: &[Rect],
     area: &mut Vec<Rect>,
 ) -> u32 {
-    fill_area(shape, direction, area);
+    fill_face_area(shape, direction, area);
     regions
         .iter()
         .enumerate()
@@ -44,50 +43,6 @@ pub(crate) fn covered_mask(
                 mask
             }
         })
-}
-
-fn face_rect(aabb: &Aabb, direction: Direction) -> Option<Rect> {
-    let axis = direction.axis() as usize;
-    let plane = if direction.is_positive() { 1.0 } else { 0.0 };
-    let touches = aabb.min[axis] <= plane + EPSILON && aabb.max[axis] >= plane - EPSILON;
-    let (u, v) = match axis {
-        0 => (1, 2),
-        1 => (0, 2),
-        _ => (0, 1),
-    };
-    touches.then(|| {
-        [aabb.min[u], aabb.min[v], aabb.max[u], aabb.max[v]].map(|coordinate| coordinate * 16.0)
-    })
-}
-
-fn covers(rects: &[Rect], region: &Rect) -> bool {
-    let cuts = |span: fn(&Rect) -> [f32; 2]| {
-        let [low, high] = span(region);
-        let mut cuts: Vec<f32> = rects
-            .iter()
-            .flat_map(span)
-            .chain([low, high])
-            .filter(|cut| (low..=high).contains(cut))
-            .collect();
-        cuts.sort_by(f32::total_cmp);
-        cuts.dedup_by(|a, b| (*a - *b).abs() < EPSILON);
-        cuts
-    };
-    let (us, vs) = (
-        cuts(|rect| [rect[0], rect[2]]),
-        cuts(|rect| [rect[1], rect[3]]),
-    );
-    us.windows(2).all(|u| {
-        vs.windows(2).all(|v| {
-            let (Some(&[u0, u1]), Some(&[v0, v1])) = (u.first_chunk(), v.first_chunk()) else {
-                return true;
-            };
-            let centre = [(u0 + u1) / 2.0, (v0 + v1) / 2.0];
-            rects.iter().any(|rect| {
-                (rect[0]..=rect[2]).contains(&centre[0]) && (rect[1]..=rect[3]).contains(&centre[1])
-            })
-        })
-    })
 }
 
 #[cfg(test)]

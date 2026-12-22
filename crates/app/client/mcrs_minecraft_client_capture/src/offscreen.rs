@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use bevy::app::ScheduleRunnerPlugin;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -11,11 +12,23 @@ use mcrs_minecraft_client_camera::PlayerCamera;
 
 pub const OFFSCREEN_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
-pub struct OffscreenPlugin;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OffscreenPlugin {
+    pub frame_period: Duration,
+}
+
+impl Default for OffscreenPlugin {
+    fn default() -> Self {
+        Self {
+            frame_period: OFFSCREEN_FRAME,
+        }
+    }
+}
 
 impl Plugin for OffscreenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, aim_at_offscreen_image);
+        app.add_plugins(ScheduleRunnerPlugin::run_loop(self.frame_period))
+            .add_systems(PostStartup, aim_at_offscreen_image);
     }
 }
 

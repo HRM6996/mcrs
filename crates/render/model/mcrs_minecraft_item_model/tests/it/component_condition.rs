@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use mcrs_minecraft_item_model::item_model_asset::ClientItem;
@@ -210,8 +209,9 @@ fn expected_true_for(condition: &ExperimentCondition) -> Vec<&str> {
 }
 
 fn experiment() -> Experiment {
-    let path =
-        Path::new(env!("MCRS_WORKSPACE_ROOT")).join("docs/spec/fixtures/item-model-component.json");
+    let path = std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("docs/spec/fixtures/item-model-component.json");
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 

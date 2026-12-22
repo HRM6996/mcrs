@@ -2,13 +2,14 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::{KeyboardFocusLost, KeyboardInput};
 use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 pub const DEBUG_MODIFIER: KeyCode = KeyCode::F3;
 
 #[derive(Resource, Default, Deref, DerefMut)]
 pub struct DebugOverlay(pub bool);
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub struct DebugModifier {
     down: bool,
     used: bool,
@@ -17,6 +18,44 @@ pub struct DebugModifier {
 impl DebugModifier {
     pub fn take_used(&mut self) -> bool {
         std::mem::take(&mut self.used)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ChordKey {
+    key: KeyCode,
+    suppressed: bool,
+}
+
+#[derive(Resource, Default)]
+pub struct DebugChordKeys(Vec<ChordKey>);
+
+impl DebugChordKeys {
+    pub fn register(&mut self, key: KeyCode) {
+        if !self.0.iter().any(|chord| chord.key == key) {
+            self.0.push(ChordKey {
+                key,
+                suppressed: false,
+            });
+        }
+    }
+
+    pub fn is_suppressed(&self, key: KeyCode) -> bool {
+        self.0
+            .iter()
+            .any(|chord| chord.key == key && chord.suppressed)
+    }
+
+    fn set_suppressed(&mut self, key: KeyCode, suppressed: bool) {
+        for chord in self.0.iter_mut().filter(|chord| chord.key == key) {
+            chord.suppressed = suppressed;
+        }
+    }
+
+    fn clear_suppressed(&mut self) {
+        for chord in &mut self.0 {
+            chord.suppressed = false;
+        }
     }
 }
 
@@ -35,6 +74,7 @@ pub struct DebugChordPlugin;
 impl Plugin for DebugChordPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DebugModifier>()
+            .init_resource::<DebugChordKeys>()
             .add_message::<DebugChordPressed>()
             .configure_sets(PreUpdate, DebugChordSystems::Track.after(InputSystems))
             .configure_sets(
@@ -63,20 +103,30 @@ fn keyboard_changed(
 fn track_debug_chords(
     mut keys: MessageReader<KeyboardInput>,
     mut lost: MessageReader<KeyboardFocusLost>,
-    modifier: ResMut<DebugModifier>,
+    cursor: Option<Single<&CursorOptions, With<PrimaryWindow>>>,
+    mut chord_keys: ResMut<DebugChordKeys>,
+    mut modifier: ResMut<DebugModifier>,
     mut chords: MessageWriter<DebugChordPressed>,
 ) {
-    let mut down = modifier.down && lost.read().count() == 0;
+    let grabbed = cursor.is_some_and(|cursor| cursor.grab_mode != CursorGrabMode::None);
+    let mut next = *modifier;
     for event in keys.read().filter(|event| !event.repeat) {
         if event.key_code == DEBUG_MODIFIER {
-            down = event.state.is_pressed();
-        } else if down && event.state.is_pressed() {
+            next.down = event.state.is_pressed();
+        } else if !event.state.is_pressed() {
+            chord_keys.set_suppressed(event.key_code, false);
+        } else if next.down {
             chords.write(DebugChordPressed(event.key_code));
+            if grabbed {
+                chord_keys.set_suppressed(event.key_code, true);
+            }
         }
     }
-    modifier
-        .map_unchanged(|modifier| &mut modifier.down)
-        .set_if_neq(down);
+    if lost.read().count() > 0 {
+        next.down = false;
+        chord_keys.clear_suppressed();
+    }
+    modifier.set_if_neq(next);
 }
 
 #[derive(SystemParam)]

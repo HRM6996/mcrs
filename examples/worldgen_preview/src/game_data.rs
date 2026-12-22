@@ -7,6 +7,7 @@ use anyhow::Context;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_block::definition::{self, Blocks, CORPUS_DIRECTORY};
 use mcrs_minecraft_block_key::block_keys::Block;
+use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_datapack::{
     DirectoryPacks, Level, PackContent, PackFiles, PackSource, PackStack, REPOSITORY_PACKS,
     RootPacks,
@@ -98,6 +99,10 @@ impl GameData {
             .registry::<DimensionTypeFile>()
             .and_then(|types| types.get(entry.dimension_type))
             .context("the dimension names a dimension type the registry does not hold")?;
+        let (support, issues) = BlockSupport::bake(&blocks, &registries);
+        for issue in &issues {
+            eprintln!("a block support rule does not bake: {issue}");
+        }
         let inputs = TerrainInputs {
             tables: &terrain_tables,
             registries: &registries,
@@ -116,6 +121,7 @@ impl GameData {
             &entry.generator,
             dimension_type.min_y,
             dimension_type.height >> 4,
+            &support,
         )?;
         let biome_names = registries
             .registry::<BiomeFile>()

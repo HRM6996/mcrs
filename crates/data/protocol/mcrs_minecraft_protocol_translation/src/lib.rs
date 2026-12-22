@@ -3,13 +3,18 @@ extern crate alloc;
 mod chain;
 mod hop;
 mod selector;
+mod session;
 mod transform;
 
 pub use chain::HopRules;
+pub use chain::LevelEnd;
 pub use chain::Stage;
 pub use chain::down;
 pub use chain::session_down;
 pub use chain::up;
 pub use hop::Hop;
 pub use selector::Selector;
+pub use session::HopStates;
+pub use session::Session;
+pub use transform::Role;
 pub use transform::Transform;

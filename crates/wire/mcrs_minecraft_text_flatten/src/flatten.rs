@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use mcrs_minecraft_lang::{Piece, template_pieces};
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
-use mcrs_minecraft_text::NamedColor;
+use mcrs_minecraft_text::FormatCode;
 use mcrs_minecraft_text::{Color, Style, Text, TextContent, TextTypes, TranslateArg};
 
 use crate::projection::Projection;
@@ -183,7 +183,7 @@ impl<H: TextHost, F> Walk<'_, H, F> {
                 (self.emit)(run, style);
             }
             let mut chars = after.chars();
-            if let Some(code) = chars.next() {
+            if let Some(code) = chars.next().and_then(FormatCode::from_char) {
                 style = format_code(code, style, base);
             }
             rest = chars.as_str();
@@ -206,27 +206,25 @@ fn plain_string<I: TextTypes>(text: &Text<I>) -> Option<&str> {
 }
 
 fn format_code<'a, I: TextTypes>(
-    code: char,
+    code: FormatCode,
     mut style: ResolvedStyle<'a, I>,
     base: ResolvedStyle<'a, I>,
 ) -> ResolvedStyle<'a, I> {
-    if let Some(color) = NamedColor::from_hex_digit(code) {
-        style.color = Some(Color::Named(color));
-        style.obfuscated = false;
-        style.bold = false;
-        style.strikethrough = false;
-        style.underlined = false;
-        style.italic = false;
-        return style;
-    }
-    match code.to_ascii_lowercase() {
-        'k' => style.obfuscated = true,
-        'l' => style.bold = true,
-        'm' => style.strikethrough = true,
-        'n' => style.underlined = true,
-        'o' => style.italic = true,
-        'r' => style = base,
-        _ => {}
+    match code {
+        FormatCode::Color(color) => {
+            style.color = Some(Color::Named(color));
+            style.obfuscated = false;
+            style.bold = false;
+            style.strikethrough = false;
+            style.underlined = false;
+            style.italic = false;
+        }
+        FormatCode::Obfuscated => style.obfuscated = true,
+        FormatCode::Bold => style.bold = true,
+        FormatCode::Strikethrough => style.strikethrough = true,
+        FormatCode::Underlined => style.underlined = true,
+        FormatCode::Italic => style.italic = true,
+        FormatCode::Reset => style = base,
     }
     style
 }

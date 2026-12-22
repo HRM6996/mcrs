@@ -5,7 +5,7 @@ use bevy::transform::TransformSystems;
 use mcrs_minecraft_engine_entity_visual::CameraEntity;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_view::{EntityClock, EntitySlotSystems, EntityViews};
-use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
+use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData, TickRun};
 use mcrs_minecraft_entity_visual_frame::{EntityLight, NameTag, name_text};
 use mcrs_minecraft_font::text_spans;
 use mcrs_minecraft_render::name_tag::{NameTagVertex, NameTags, SOLID_UV};
@@ -233,6 +233,7 @@ fn sync_name_tags(
     entities: Query<(
         &ClientEntity,
         &Motion,
+        &TickRun,
         &SyncedData,
         Option<&NameTag>,
         Option<&EntityLight>,
@@ -258,14 +259,14 @@ fn sync_name_tags(
     } = &mut *scratch;
     through.clear();
     world.clear();
-    for (entity, motion, data, host, light, views, camera_entity) in &entities {
+    for (entity, motion, run, data, host, light, views, camera_entity) in &entities {
         let player = entity.kind == EntityType::Player;
         let profile = skins
             .as_deref()
             .filter(|_| player)
             .and_then(|skins| skins.name(entity.uuid.as_u128()));
         let text = name_text(host, data.custom_name.as_ref(), profile);
-        let position = motion.frame_position(partial_tick);
+        let position = motion.frame_position(run.partial_tick(partial_tick));
         let inputs = TagInputs {
             distance_squared: eye.distance_squared(position),
             crouching: data.is_sneaking(),

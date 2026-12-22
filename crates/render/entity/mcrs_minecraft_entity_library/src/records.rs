@@ -55,6 +55,7 @@ pub struct StateRecord {
 pub const MAX_LAYERS: usize = 4;
 pub const STATE_BABY: u32 = 1;
 pub const STATE_DYING: u32 = 16;
+pub const STATE_STOPPED: u32 = 32;
 pub const STATE_HIDDEN_SHIFT: u32 = 16;
 pub const HIDEABLE_ENTRIES: usize = 16;
 

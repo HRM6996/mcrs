@@ -1,6 +1,6 @@
 use bevy::math::{IRect, IVec2, Rect};
 use bevy::prelude::*;
-use mcrs_minecraft_font::{GlyphImage, Weight};
+use mcrs_minecraft_font::{GlyphImage, GlyphStyle};
 
 pub const WHITE: u32 = 0xFFFF_FFFF;
 
@@ -34,7 +34,7 @@ pub enum GuiQuad {
         glyph: char,
         image: GlyphImage,
         color: u32,
-        weight: Weight,
+        style: GlyphStyle,
     },
     Icon {
         origin: IVec2,

@@ -72,7 +72,11 @@ fn new_world(name: &str, game_mode: NewWorldMode) -> NewWorld {
 
 fn server() -> LocalServerPlugin {
     LocalServerPlugin {
-        asset_path: concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets").to_owned(),
+        asset_path: std::fs::canonicalize("../../../..")
+            .unwrap()
+            .join("assets")
+            .display()
+            .to_string(),
         data_pack: mcrs_minecraft_client_jar::vanilla_dir()
             .expect("the vanilla data pack is installed")
             .to_owned(),

@@ -8,7 +8,7 @@ use mcrs_minecraft_protocol::{Encode, Packet};
 pub fn receive<P: Packet + Encode>(
     app: &mut App,
     connection: Entity,
-    packet: P,
+    packet: &P,
 ) -> anyhow::Result<()> {
     let mut data = Vec::new();
     packet.encode(&mut data)?;

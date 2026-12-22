@@ -26,7 +26,6 @@ mod predicate;
 mod reach;
 mod site;
 mod states;
-mod survive;
 mod tree_buffers;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -38,7 +37,6 @@ pub use predicate::{Predicate, Rule, mask_of, single_state};
 pub use reach::Reach;
 pub use site::Site;
 pub use states::{BlockLayout, PropertyLayout, StateCount, WorldStates, with_digit};
-pub use survive::{SurviveFamily, SurviveRule, SurviveRules, family_of};
 pub use tree_buffers::{
     Branch, DecoratorBuffers, FoliageAttachment, MAX_LEAF_DISTANCE, SetOrder, TreeBuffers,
     TrunkFootprint,

@@ -1,5 +1,4 @@
 use alloc::borrow::ToOwned;
-use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
@@ -116,45 +115,6 @@ pub enum NoMemory {}
 pub struct Brain {
     #[serde(default)]
     pub memories: BTreeMap<String, NoMemory>,
-}
-
-fn yes() -> bool {
-    true
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EffectData {
-    #[serde(default)]
-    pub amplifier: u8,
-    #[serde(default)]
-    pub duration: i32,
-    #[serde(default)]
-    pub ambient: bool,
-    #[serde(default = "yes")]
-    pub show_particles: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_icon: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hidden_effect: Option<Box<EffectData>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Effect {
-    pub id: String,
-    #[serde(default)]
-    pub amplifier: u8,
-    #[serde(default)]
-    pub duration: i32,
-    #[serde(default)]
-    pub ambient: bool,
-    #[serde(default = "yes")]
-    pub show_particles: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_icon: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hidden_effect: Option<Box<EffectData>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -375,8 +335,6 @@ pub struct PlayerFileState {
     #[serde(rename = "Team", skip_serializing)]
     pub team: Option<String>,
 
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub active_effects: Vec<Effect>,
     #[serde(rename = "FallFlying")]
     pub fall_flying: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -473,7 +431,6 @@ impl Default for PlayerFileState {
             data: NbtCompound::new(),
             passengers: Vec::new(),
             team: None,
-            active_effects: Vec::new(),
             fall_flying: false,
             sleeping_pos: None,
             brain: Brain::default(),

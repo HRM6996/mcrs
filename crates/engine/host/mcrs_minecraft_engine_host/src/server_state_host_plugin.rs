@@ -1,11 +1,12 @@
 use bevy_app::{App, First, Plugin, Update};
 use bevy_ecs::message::MessageUpdateSystems;
 use bevy_ecs::prelude::*;
-use mcrs_minecraft_engine_dimension::GameRules;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
+use mcrs_minecraft_engine_dimension::{GameRules, RunningDimensions};
 use mcrs_minecraft_engine_tick::{TickPace, TickState};
 
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketTarget, to_target};
-use mcrs_minecraft_engine_shared::{ServerEdit, Weather};
+use mcrs_minecraft_engine_shared::{ServerEdit, Weather, weather_packets};
 
 use crate::host_notice_systems::HostNoticeSystems;
 
@@ -36,6 +37,12 @@ impl Plugin for ServerStateHostPlugin {
             announce_tick_state
                 .run_if(resource_exists::<TickPace>)
                 .in_set(HostNoticeSystems::TickState),
+        );
+        app.add_systems(
+            Update,
+            announce_weather
+                .run_if(resource_changed::<Weather>)
+                .after(HostNoticeSystems::TickState),
         );
     }
 }
@@ -68,6 +75,27 @@ fn announce_tick_state(
             PacketTarget::AllPlayers,
             mcrs_minecraft_engine_shared::ticking_step(steps),
         ));
+    }
+}
+
+fn announce_weather(
+    weather: Res<Weather>,
+    dimensions: Option<Res<RunningDimensions>>,
+    mut sent: Local<Option<WeatherLevel>>,
+    mut packets: MessageWriter<OutboundPlayerPacket>,
+) {
+    let current = weather.level;
+    let Some(previous) = sent.replace(current) else {
+        return;
+    };
+    let weather_dimensions = dimensions
+        .iter()
+        .flat_map(|dimensions| dimensions.iter())
+        .filter(|dimension| dimension.has_weather);
+    for dimension in weather_dimensions {
+        for packet in weather_packets(Some(previous), current) {
+            packets.write(to_target(PacketTarget::AllInDim(dimension.label), packet));
+        }
     }
 }
 

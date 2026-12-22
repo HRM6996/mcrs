@@ -1,15 +1,19 @@
+use crate::components::newer_id;
+use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;
 use mcrs_minecraft_protocol::frame::Translated;
-use mcrs_minecraft_protocol_translation_776::{down, session_down};
-use mcrs_minecraft_protocol_translation_core::ids::v777;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777 as clientbound_v777;
+use mcrs_minecraft_protocol_translation_776::State;
 use mcrs_minecraft_protocol_translation_core::{
     Frame, HopContext, Phase, Records, SessionState, Settings,
 };
 use mcrs_test_alloc::allocations;
 
 use crate::chunk::{chunk_body, masks, no_arrays, pack, schema, single_biomes, var_int};
+use crate::driver::{hop_down, id};
 
-#[test]
-fn a_warm_chunk_translates_without_allocating() {
+type Row = (i32, Vec<u8>, Translated);
+
+fn chunk() -> Row {
     let cells: Vec<u16> = (0..4096u16).map(|cell| cell % 300 + 1).collect();
     let indices: Vec<u16> = (0..4096u16).map(|cell| cell % 16).collect();
     let palette: Vec<u8> = (1..=16).flat_map(var_int_of).collect();
@@ -29,37 +33,18 @@ fn a_warm_chunk_translates_without_allocating() {
     let light = [masks([&[0xFF, 0x01], &[0x06, 0x3C], &[], &[]]), no_arrays()].concat();
     let body = chunk_body(&sections, &[], 0, &light);
 
-    let hop = HopContext::new(schema(777), schema(776)).unwrap();
-    let mut state = SessionState::new(Settings::default(), schema(777), schema(776)).unwrap();
-    let mut buf = Vec::new();
-    let mut run = |buf: &mut Vec<u8>| {
-        buf.clear();
-        down(
-            &hop,
-            &mut state,
-            Phase::Game,
-            Frame {
-                id: v777::play_clientbound::LEVEL_CHUNK_WITH_LIGHT,
-                body: &body,
-            },
-            &mut Records { buf },
-        )
-        .unwrap();
-    };
-    run(&mut buf);
-    run(&mut buf);
-
-    let before = allocations();
-    run(&mut buf);
-    assert_eq!(allocations() - before, 0);
+    (
+        clientbound_v777::play_clientbound::LEVEL_CHUNK_WITH_LIGHT,
+        body,
+        Translated::Written,
+    )
 }
 
 fn var_int_of(value: i32) -> Vec<u8> {
     var_int(value)
 }
 
-#[test]
-fn a_warm_entity_data_packet_translates_without_allocating() {
+fn entity_data() -> Row {
     let body = [
         var_int(4),
         vec![0, 0, 0x20],
@@ -70,80 +55,14 @@ fn a_warm_entity_data_packet_translates_without_allocating() {
         vec![0xFF],
     ]
     .concat();
-    let hop = HopContext::new(schema(777), schema(776)).unwrap();
-    let mut state = SessionState::new(Settings::default(), schema(777), schema(776)).unwrap();
-    let mut buf = Vec::new();
-    let mut run = |buf: &mut Vec<u8>| {
-        buf.clear();
-        down(
-            &hop,
-            &mut state,
-            Phase::Game,
-            Frame {
-                id: v777::play_clientbound::SET_ENTITY_DATA,
-                body: &body,
-            },
-            &mut Records { buf },
-        )
-        .unwrap();
-    };
-    run(&mut buf);
-    run(&mut buf);
-
-    let before = allocations();
-    run(&mut buf);
-    assert_eq!(allocations() - before, 0);
+    (
+        clientbound_v777::play_clientbound::SET_ENTITY_DATA,
+        body,
+        Translated::Written,
+    )
 }
 
-#[test]
-fn a_warm_container_slot_translates_without_allocating() {
-    use mcrs_minecraft_protocol_translation_776::registry_ids::v777::data_component_type as component;
-
-    let cushion = crate::driver::id(777, "minecraft:item", "minecraft:white_cushion");
-    let body = [
-        var_int(2),
-        var_int(7),
-        vec![0, 36],
-        var_int(1),
-        var_int(cushion),
-        var_int(2),
-        var_int(1),
-        var_int(i32::from(component::MAX_STACK_SIZE)),
-        var_int(8),
-        var_int(i32::from(component::REPAIR_COST)),
-        var_int(3),
-        var_int(i32::from(component::EQUIPPABLE)),
-    ]
-    .concat();
-    let hop = HopContext::new(schema(777), schema(776)).unwrap();
-    let mut state = SessionState::new(Settings::default(), schema(777), schema(776)).unwrap();
-    let mut buf = Vec::new();
-    let mut run = |buf: &mut Vec<u8>| {
-        buf.clear();
-        let translated = session_down(
-            &hop,
-            &mut state,
-            Phase::Game,
-            Frame {
-                id: v777::play_clientbound::CONTAINER_SET_SLOT,
-                body: &body,
-            },
-            &mut Records { buf },
-        )
-        .unwrap();
-        assert_eq!(translated, Translated::Written);
-    };
-    run(&mut buf);
-    run(&mut buf);
-    assert!(!buf.is_empty());
-
-    let before = allocations();
-    run(&mut buf);
-    assert_eq!(allocations() - before, 0);
-}
-
-#[test]
-fn a_warm_chat_that_names_hover_event_in_its_content_passes_without_allocating() {
+fn chat() -> Row {
     let content = b"hover_event";
     let text = [
         &[10, 8, 0, 4][..],
@@ -154,48 +73,50 @@ fn a_warm_chat_that_names_hover_event_in_its_content_passes_without_allocating()
     ]
     .concat();
     let body = [text, vec![0]].concat();
-    let hop = HopContext::new(schema(777), schema(776)).unwrap();
-    let mut state = SessionState::new(Settings::default(), schema(777), schema(776)).unwrap();
-    let mut buf = Vec::new();
-    let mut run = |buf: &mut Vec<u8>| {
-        buf.clear();
-        let translated = down(
-            &hop,
-            &mut state,
-            Phase::Game,
-            Frame {
-                id: v777::play_clientbound::SYSTEM_CHAT,
-                body: &body,
-            },
-            &mut Records { buf },
-        )
-        .unwrap();
-        assert_eq!(translated, Translated::Unchanged);
-    };
-    run(&mut buf);
-    run(&mut buf);
-    assert!(buf.is_empty());
-
-    let before = allocations();
-    run(&mut buf);
-    assert_eq!(allocations() - before, 0);
+    (
+        clientbound_v777::play_clientbound::SYSTEM_CHAT,
+        body,
+        Translated::Unchanged,
+    )
 }
 
-#[test]
-fn a_warm_trade_list_with_a_required_component_translates_without_allocating() {
-    let id = |registry: &str, key: &str| crate::driver::id(777, registry, key);
+fn slot() -> Row {
+    let cushion = id(777, "minecraft:item", "minecraft:white_cushion");
+    let body = [
+        var_int(2),
+        var_int(7),
+        vec![0, 36],
+        var_int(1),
+        var_int(cushion),
+        var_int(2),
+        var_int(1),
+        var_int(i32::from(newer_id(DataComponentType::MaxStackSize))),
+        var_int(8),
+        var_int(i32::from(newer_id(DataComponentType::RepairCost))),
+        var_int(3),
+        var_int(i32::from(newer_id(DataComponentType::Equippable))),
+    ]
+    .concat();
+    (
+        clientbound_v777::play_clientbound::CONTAINER_SET_SLOT,
+        body,
+        Translated::Written,
+    )
+}
+
+fn trade() -> Row {
     let cost = [
-        var_int(id("minecraft:item", "minecraft:emerald")),
+        var_int(id(777, "minecraft:item", "minecraft:emerald")),
         var_int(3),
         var_int(1),
-        var_int(id("minecraft:data_component_type", "minecraft:custom_name")),
+        var_int(i32::from(newer_id(DataComponentType::CustomName))),
         vec![8, 0, 4],
         b"Coin".to_vec(),
     ]
     .concat();
     let result = [
         var_int(1),
-        var_int(id("minecraft:item", "minecraft:diamond")),
+        var_int(id(777, "minecraft:item", "minecraft:diamond")),
         var_int(0),
         var_int(0),
     ]
@@ -210,28 +131,45 @@ fn a_warm_trade_list_with_a_required_component_translates_without_allocating() {
         vec![1, 0, 0, 1, 0],
     ]
     .concat();
-    let hop = HopContext::new(schema(777), schema(776)).unwrap();
-    let mut state = SessionState::new(Settings::default(), schema(777), schema(776)).unwrap();
-    let mut buf = Vec::new();
-    let mut run = |buf: &mut Vec<u8>| {
-        buf.clear();
-        let translated = down(
-            &hop,
-            &mut state,
-            Phase::Game,
-            Frame {
-                id: v777::play_clientbound::MERCHANT_OFFERS,
-                body: &body,
-            },
-            &mut Records { buf },
-        )
-        .unwrap();
-        assert_eq!(translated, Translated::Written);
-    };
-    run(&mut buf);
-    run(&mut buf);
+    (
+        clientbound_v777::play_clientbound::MERCHANT_OFFERS,
+        body,
+        Translated::Written,
+    )
+}
 
-    let before = allocations();
-    run(&mut buf);
-    assert_eq!(allocations() - before, 0);
+#[test]
+fn a_warm_packet_translates_without_allocating() {
+    let table = [
+        ("chunk", chunk()),
+        ("entity data", entity_data()),
+        ("chat that names hover_event in its content", chat()),
+        ("container slot", slot()),
+        ("trade list with a required component", trade()),
+    ];
+    for (name, (id, body, expected)) in table {
+        let hop = HopContext::new(schema(777), schema(776)).unwrap();
+        let mut state = SessionState::new(Settings::default(), schema(777), schema(776)).unwrap();
+        let mut buf = Vec::new();
+        let mut run = |buf: &mut Vec<u8>| {
+            buf.clear();
+            let translated = hop_down(
+                &hop,
+                &mut state,
+                &mut State::default(),
+                Phase::Game,
+                Frame { id, body: &body },
+                Records { buf },
+            )
+            .unwrap();
+            assert_eq!(translated, expected, "{name}");
+        };
+        run(&mut buf);
+        run(&mut buf);
+        assert_eq!(buf.is_empty(), expected == Translated::Unchanged, "{name}");
+
+        let before = allocations();
+        run(&mut buf);
+        assert_eq!(allocations() - before, 0, "{name}");
+    }
 }

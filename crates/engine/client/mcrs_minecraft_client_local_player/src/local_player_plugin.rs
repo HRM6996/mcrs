@@ -11,7 +11,6 @@ use mcrs_minecraft_motion_state::OrientationState;
 use mcrs_minecraft_player_motion_state::{PlayerState, Relative, Teleport, apply_teleport};
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::{VarInt, WritePacket};
-use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, ClientboundRespawn};
 use mcrs_minecraft_protocol_serverbound::MoveFlags;
 use mcrs_minecraft_protocol_serverbound::serverbound::{
     PlayerInputFlags, ServerboundAcceptTeleportation, ServerboundClientTickEnd,
@@ -29,7 +28,7 @@ use mcrs_minecraft_client_player::{
     capture_previous_position, write_motion_inputs,
 };
 use mcrs_minecraft_client_session::{
-    ClientPhysicsTables, PendingTeleports, Player, PlayerViewPlugin, ServerTeleport,
+    ClientPhysicsTables, LocalPlayer, PendingTeleports, PlayerViewPlugin, ServerTeleport,
 };
 use mcrs_minecraft_client_world::hotbar_sync::SendSelectedSlot;
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
@@ -47,11 +46,10 @@ impl Plugin for LocalPlayerPlugin {
         app.configure_sets(FixedUpdate, AttributeEdits.after(LocalPlayerTick));
         app.init_resource::<MovementInput>()
             .init_resource::<ScriptedInput>()
-            .add_observer(attribute_packets::on_login)
-            .add_observer(attribute_packets::on_respawn)
+            .add_observer(attribute_packets::renew_attributes)
+            .add_observer(attribute_packets::reset_sprint)
             .add_observer(attribute_packets::on_update_attributes)
-            .add_observer(player_loading::start_load::<ClientboundLogin>)
-            .add_observer(player_loading::start_load::<ClientboundRespawn>)
+            .add_observer(player_loading::start_load)
             .add_observer(player_loading::on_game_event)
             .add_systems(
                 FixedUpdate,
@@ -123,7 +121,7 @@ fn accept_teleports(
             &mut LocalMotion,
             &mut PreviousPosition,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     connection: Option<Single<(&mut ClientConnection, &mut PendingTeleports)>>,
     look: Option<Res<LookOverride>>,
@@ -170,7 +168,7 @@ fn send_movement(
             &mut LastSentInput,
             &mut PlayerLoad,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
@@ -224,7 +222,7 @@ fn input_flags(input: MovementInput) -> PlayerInputFlags {
 }
 
 fn give_sprint_modifier(
-    players: Populated<(Entity, &Sprint), (With<Player>, With<Attributes>, Changed<Sprint>)>,
+    players: Populated<(Entity, &Sprint), (With<LocalPlayer>, With<Attributes>, Changed<Sprint>)>,
     mut edits: MessageWriter<AttributeEdit>,
 ) {
     for (player, sprint) in &players {
@@ -284,7 +282,7 @@ mod tests {
         app.add_systems(Update, give_sprint_modifier.before(AttributeEdits));
         let bases = mcrs_minecraft_entity::attribute_bases(EntityType::Player)
             .expect("a player has attributes");
-        let player = app.world_mut().spawn((Player, Sprint::default())).id();
+        let player = app.world_mut().spawn((LocalPlayer, Sprint::default())).id();
         spawn_attributes(
             app.world_mut().commands().entity(player),
             AttributeInstances::new(bases),

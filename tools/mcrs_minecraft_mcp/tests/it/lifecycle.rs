@@ -65,3 +65,62 @@ fn two_servers_start_answer_and_stop() {
         );
     }
 }
+
+#[test]
+fn client_state_and_wait_report_an_exited_client() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::new("exited_client");
+    let workdir = sandbox.state.join("workdir");
+    let bin = workdir.join("target/release");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fake_mcrs = std::path::PathBuf::from(fake_workdir()).join("target/release/mcrs");
+    std::fs::copy(fake_mcrs, bin.join("mcrs")).unwrap();
+    let client_bin = bin.join("mcrs_minecraft_client");
+    std::fs::write(
+        &client_bin,
+        "#!/bin/sh\necho 'Quitting the application due to Validation RenderError' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&client_bin).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&client_bin, perms).unwrap();
+
+    let server: Value = serde_json::from_str(&sandbox.ok(
+        "server_start",
+        &json!({ "workdir": workdir.display().to_string() }),
+    ))
+    .unwrap();
+    let server_id = server["id"].as_str().unwrap();
+    sandbox.ok(
+        "wait",
+        &json!({ "id": server_id, "until": "server_ready", "timeout_s": 10 }),
+    );
+    let client: Value = serde_json::from_str(&sandbox.ok(
+        "client_start",
+        &json!({ "workdir": workdir.display().to_string(), "server": server_id }),
+    ))
+    .unwrap();
+    let client_id = client["id"].as_str().unwrap();
+    let client_pid = client["pid"].as_u64().unwrap();
+    assert!(gone_within(client_pid, Duration::from_secs(5)));
+
+    for (tool, args) in [
+        ("client_state", json!({ "id": client_id, "query": "ready" })),
+        (
+            "wait",
+            json!({ "id": client_id, "until": "world_ready", "timeout_s": 10 }),
+        ),
+    ] {
+        let output = sandbox.run(None, tool, &args);
+        assert!(!output.status.success(), "{tool} succeeded");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("exited"), "{tool}: {stderr}");
+        assert!(
+            stderr.contains("Validation RenderError"),
+            "{tool}: {stderr}"
+        );
+    }
+
+    sandbox.ok("stop", &json!({ "id": server_id }));
+}

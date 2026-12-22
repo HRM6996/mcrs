@@ -50,3 +50,32 @@ pub fn remap<F: Float>(value: F, from_start: F, from_end: F, to_start: F, to_end
         to_end,
     )
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ticked<F: Float> {
+    pub previous: F,
+    pub current: F,
+}
+
+impl<F: Float> Ticked<F> {
+    #[inline]
+    #[must_use]
+    pub fn new(value: F) -> Self {
+        Self {
+            previous: value,
+            current: value,
+        }
+    }
+
+    #[inline]
+    pub fn advance(&mut self, next: F) {
+        self.previous = self.current;
+        self.current = next;
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn at(self, partial_tick: F) -> F {
+        lerp(partial_tick, self.previous, self.current)
+    }
+}

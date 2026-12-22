@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 bevy_ecs = { workspace = true, optional = true }
+mcrs_minecraft_mob_effect_key.workspace = true
 
 [features]
 default = []

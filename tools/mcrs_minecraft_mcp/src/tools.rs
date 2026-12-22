@@ -210,7 +210,8 @@ pub fn call(supervisor: &mut Supervisor, name: &str, args: &Value) -> Result<Out
         }
         "client_state" => {
             let query = text("query").unwrap_or("player");
-            let mut session = Session::open(&handle()?)?;
+            let handle = handle()?;
+            let mut session = Session::open(&handle)?;
             session
                 .ask(query, Duration::from_secs(10))
                 .map(Output::Text)

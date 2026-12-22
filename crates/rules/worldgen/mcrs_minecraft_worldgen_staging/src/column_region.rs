@@ -1,7 +1,9 @@
+use std::convert::Infallible;
 use std::ops::Range;
 
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_entity::GeneratedBlockEntity;
+use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_chunk::VoxelId;
 use mcrs_minecraft_core::HeightmapName;
 use mcrs_minecraft_heightmap::{ColumnHeightmapSet, HeightmapPredicates};
@@ -13,8 +15,7 @@ use mcrs_minecraft_volume::{
 };
 use mcrs_minecraft_worldgen_density_router::NoiseRouter;
 use mcrs_minecraft_worldgen_feature::placer::{
-    FeatureBuffers, GenerationKinds, SurviveRules, WorldGenVolume, WorldStates,
-    scan_height_at_least, set_held,
+    FeatureBuffers, GenerationKinds, WorldGenVolume, scan_height_at_least, set_held,
 };
 use mcrs_minecraft_worldgen_seed_map::{BiomeBuffers, ColumnBiomes};
 use mcrs_minecraft_worldgen_template_place::GeneratedEntity;
@@ -61,8 +62,7 @@ pub struct ColumnRegion<'a> {
     snapshots: &'a RegionSnapshots,
     blocks: &'a mut ColumnBlocks,
     inputs: &'a RegionInputs<'a>,
-    survive: &'a SurviveRules,
-    states: &'a WorldStates,
+    support: &'a BlockSupport,
     state_count: usize,
     maps: ColumnHeightmapSet,
     writes: &'a mut RegionWrites,
@@ -74,8 +74,7 @@ impl<'a> ColumnRegion<'a> {
         snapshots: &'a RegionSnapshots,
         blocks: &'a mut ColumnBlocks,
         inputs: &'a RegionInputs<'a>,
-        survive: &'a SurviveRules,
-        states: &'a WorldStates,
+        support: &'a BlockSupport,
         writes: &'a mut RegionWrites,
         biome: &'a mut BiomeBuffers,
     ) -> Self {
@@ -91,8 +90,7 @@ impl<'a> ColumnRegion<'a> {
             snapshots,
             blocks,
             inputs,
-            survive,
-            states,
+            support,
             state_count: inputs.blocks.state_count(),
             maps: snapshots[4].maps.clone(),
             writes,
@@ -473,18 +471,22 @@ impl WorldGenVolume for ColumnRegion<'_> {
         self.inputs.height
     }
 
-    fn survives(&self, state: VoxelId, p: BlockPos, get: impl FnMut(BlockPos) -> VoxelId) -> bool {
-        self.states
-            .block_of(state)
-            .and_then(|block| self.survive.get(&block))
-            .is_none_or(|rule| rule.test(state, p, get))
+    fn survives(
+        &self,
+        state: VoxelId,
+        p: BlockPos,
+        mut get: impl FnMut(BlockPos) -> VoxelId,
+    ) -> bool {
+        let Ok(stays) = self
+            .support
+            .can_stay::<Infallible>(self.state(state), p, |at| Ok(self.state(get(at))));
+        stays
     }
 }
 
 pub fn run_region(
     inputs: &RegionInputs<'_>,
-    survive: &SurviveRules,
-    states: &WorldStates,
+    support: &BlockSupport,
     snapshots: &RegionSnapshots,
     column: &mut ColumnBlocks,
     buffers: &mut PlaceBuffers,
@@ -499,7 +501,7 @@ pub fn run_region(
     } = buffers;
     column.reset(centre.layout);
     column.unpack(&centre.sections);
-    let mut region = ColumnRegion::new(snapshots, column, inputs, survive, states, writes, biome);
+    let mut region = ColumnRegion::new(snapshots, column, inputs, support, writes, biome);
     decorate(&mut region, feature);
     region.finish()
 }

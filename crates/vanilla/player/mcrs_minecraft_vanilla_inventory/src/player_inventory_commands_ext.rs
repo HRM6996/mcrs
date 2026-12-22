@@ -34,6 +34,7 @@ use mcrs_minecraft_player_holders::restore_holders;
 use mcrs_minecraft_pose::Pose;
 
 use crate::apply_creative_set::apply_creative_set;
+use crate::apply_creative_set::apply_set_slot;
 use crate::apply_creative_set::fits;
 use crate::apply_creative_set::is_creative;
 use crate::apply_pick_item::apply_pick_item;
@@ -46,6 +47,8 @@ pub trait PlayerInventoryCommandsExt {
     fn select_slot(&mut self, slot: u8) -> &mut Self;
 
     fn creative_set(&mut self, slot: SlotRef, stack: Option<ItemStack>) -> &mut Self;
+
+    fn set_slot(&mut self, slot: SlotRef, stack: Option<ItemStack>) -> &mut Self;
 
     fn creative_drop(&mut self, stack: ItemStack) -> &mut Self;
 
@@ -69,6 +72,10 @@ impl PlayerInventoryCommandsExt for EntityCommands<'_> {
         queue_system(self, apply_creative_set, move |player| {
             (player, slot, stack)
         })
+    }
+
+    fn set_slot(&mut self, slot: SlotRef, stack: Option<ItemStack>) -> &mut Self {
+        queue_system(self, apply_set_slot, move |player| (player, slot, stack))
     }
 
     fn creative_drop(&mut self, stack: ItemStack) -> &mut Self {

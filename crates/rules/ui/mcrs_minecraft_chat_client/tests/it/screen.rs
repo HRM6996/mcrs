@@ -365,7 +365,6 @@ fn the_caret_blinks_from_the_time_that_the_chat_opened() {
         screen.draw_input(
             EditBoxFrame::new(rect, now_ms),
             &|text| text.chars().count() as i32 * 6,
-            &[],
             &mut |part| parts.push(part),
         );
         parts.iter().any(|part| {

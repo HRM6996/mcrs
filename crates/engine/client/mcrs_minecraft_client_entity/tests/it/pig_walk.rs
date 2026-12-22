@@ -82,7 +82,7 @@ fn the_recorded_walk_matches_the_accumulator_for_the_distance_covered() {
             let target = walk::target_speed(distance / pig.age as f32, PIG_WALK_TARGET_FACTOR);
             walk.advance(target, 1.0);
         }
-        let ours = walk_invariant(walk.position, walk.speed);
+        let ours = walk_invariant(walk.position, walk.speed.current);
         let recorded = walk_invariant(pig.walk_position, pig.walk_speed);
         assert!(
             (ours - recorded).abs() < WALK_TOLERANCE,
@@ -123,7 +123,8 @@ fn a_replay_of_the_scene_ticks_and_turns_the_pig_as_the_record() {
         }
         client.receive(ClientboundTickingStep { steps: VarInt(1) });
         client.tick();
-        let partial_tick = client.ticking().partial_tick(0.0);
+        client.tick();
+        let partial_tick = client.tick_run(PIG).partial_tick(0.0);
         frames.push(client.inputs(PIG, |inputs| inputs.frame(partial_tick)));
     }
 

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mcrs_minecraft_datapack::{
     AvailablePack, Features, PackFiles, PackSelection, SelectedStack, StackMode, pack_stack,
@@ -22,7 +22,7 @@ pub fn rl(text: &str) -> ResourceLocationBuf {
 pub const META: &str = r#"{"pack":{"description":"x","min_format":122,"max_format":122}}"#;
 
 pub fn assets() -> PathBuf {
-    Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets")
+    std::fs::canonicalize("../../../..").unwrap().join("assets")
 }
 
 macro_rules! registries {

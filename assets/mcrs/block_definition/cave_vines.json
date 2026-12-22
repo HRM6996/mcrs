@@ -61,6 +61,10 @@
       "minecraft:instrument_sound": {
         "down": "harp"
       },
+      "minecraft:flammable": {
+        "catch_chance_modifier": 15,
+        "destroy_chance_modifier": 60
+      },
       "minecraft:destructible_by_mining": true,
       "minecraft:loot": "minecraft:blocks/cave_vines",
       "mcrs:use_shape_for_light_occlusion": false,

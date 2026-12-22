@@ -778,7 +778,7 @@ fn glyph_node(font: &LoadingFont, quad: GuiQuad) -> Option<(Node, ImageNode)> {
         pen,
         image,
         color,
-        weight,
+        style,
         ..
     } = quad
     else {
@@ -788,7 +788,7 @@ fn glyph_node(font: &LoadingFont, quad: GuiQuad) -> Option<(Node, ImageNode)> {
         return None;
     };
     let (_, page) = font.pages.iter().find(|(page, _)| *page == source)?;
-    let rect = image.strike(pen, weight);
+    let rect = image.strike(pen, style.weight);
     let [a, r, g, b] = color.to_be_bytes();
     Some((
         Node {

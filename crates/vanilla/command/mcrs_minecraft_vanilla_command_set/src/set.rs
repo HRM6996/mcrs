@@ -2,7 +2,7 @@ use crate::body_view::BodyView;
 use crate::loot_check::LootChecker;
 use bevy_ecs::{
     entity::Entity,
-    prelude::{Has, Query, Res},
+    prelude::{Has, Query, Res, With},
     system::SystemParam,
 };
 use bevy_math::DVec3;
@@ -12,10 +12,11 @@ use mcrs_minecraft_command_argument::TimeLookup;
 use mcrs_minecraft_command_argument_vanilla::{ArgumentError, BlockLookup, VanillaArgument};
 use mcrs_minecraft_command_context::{CommandContext, CommandSet, CommandTargets};
 use mcrs_minecraft_command_registry::RegistryLookup;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_access::BanList;
 use mcrs_minecraft_engine_channel::SourceMob;
 use mcrs_minecraft_engine_damage::{Dying, Health};
-use mcrs_minecraft_engine_dimension::DimensionTypeId;
+use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeId, HasWeather};
 use mcrs_minecraft_engine_entity_motion::{Body, Orientation};
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_mob::{Mob, MobIndex};
@@ -78,6 +79,7 @@ pub struct VanillaWorld<'w, 's> {
     index: Option<Res<'w, MobIndex>>,
     grounded: Query<'w, 's, &'static ClientOnGround>,
     weather: Option<Res<'w, Weather>>,
+    weather_dimensions: Query<'w, 's, (), (With<Dimension>, With<HasWeather>)>,
     clocks: Option<Res<'w, WorldClocks>>,
 }
 
@@ -167,8 +169,11 @@ impl VanillaWorld<'_, '_> {
             .and_then(body_view)
     }
 
-    pub(crate) fn weather(&self) -> Option<&Weather> {
-        self.weather.as_deref()
+    pub(crate) fn weather(&self) -> Option<WeatherLevel> {
+        self.weather
+            .as_deref()
+            .filter(|_| !self.weather_dimensions.is_empty())
+            .map(|weather| weather.level)
     }
 
     pub(crate) fn clocks(&self) -> Option<&WorldClocks> {

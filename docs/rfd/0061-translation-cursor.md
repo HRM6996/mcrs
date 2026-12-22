@@ -3,6 +3,7 @@
 - Authors: andreypfau
 - State: published
 - Labels: protocol, translation, refactor
+- Superseded in part by: RFD 65 (the rule that a hop crate depends only on a newer hop crate)
 
 This RFD gives one type, `Cursor`, in `mcrs_minecraft_protocol_translation_core`. A hop rule of
 RFD 59 reads, copies, rewrites and drops the fields of a packet body through it. Read it before you
@@ -10,8 +11,10 @@ write or change a rule of a hop crate.
 
 The maintainer decided on 2026-12-17 to adopt the cursor before the hop crates below 776 got code,
 with no lint exception. The interface below is the agent's proposal, with the changes of Amendment
-1, as built. RFD 62 replaces the positional part of this interface. Until RFD 62 is built, this RFD
-describes the code.
+1, as built. RFD 62 replaces the positional part of this interface, and that part is built. The
+code has no `Cursor` now. The field editor `Editor` of RFD 62 does the work of the cursor. This RFD
+keeps the problem, the allocation rule, the error model and the record format. Read RFD 62 for the
+code.
 
 ## Problem
 
@@ -86,14 +89,16 @@ No access panics: each slice access uses `get` or `split_at_checked`, and a bad 
 
 ## What is built
 
-- `mcrs_minecraft_protocol_translation_core` holds the cursor and its tests in `tests/it/cursor.rs`.
-- The state stays published. RFD 62 changes the positional part, and the page of the subsystem on
-  the site does not describe the cursor yet.
-- The rules of the hop crates 777, 776 and 775 use the cursor and `Records::rewrite`. The change
-  deleted the eager helpers, the two `rewrite` helpers and the splice type of the core.
-- In each hop crate, a type `Splice` over the cursor implements the sink of the item stack walker
-  (`WireSink` of `mcrs_minecraft_item_shape`). The hop crate 776 also has `StackSplice`. These
-  adapters still have their own methods that replace and skip spans. RFD 62 removes that layer.
+This section describes the build of this RFD before RFD 62. The code of RFD 62 replaces it.
+
+- `mcrs_minecraft_protocol_translation_core` held the cursor and its tests in `tests/it/cursor.rs`.
+  The field editor and its tests in `tests/it/editor.rs` replace them.
+- The rules of the hop crates 777, 776 and 775 used the cursor and `Records::rewrite`. The change
+  deleted the eager helpers, the two `rewrite` helpers and the splice type of the core. Each rule
+  now uses `Records::edit`.
+- In each hop crate, a type `Splice` implements the sink of the item stack walker (`WireSink` of
+  `mcrs_minecraft_item_shape`). The hop crate 776 also has `StackSplice`. These adapters now record
+  edits on the field editor.
 
 ## Options not chosen
 
@@ -139,3 +144,10 @@ The agent changed the interface before the build. The maintainer merged the resu
 - RFD 51: Crate boundaries by capability.
 - RFD 59: Versions and protocol compatibility.
 - RFD 62: Field edits for the translation rules.
+
+## Status
+
+2026-12-20: RFD 65 supersedes the rule of section "Options not chosen" that a hop crate depends
+only on a newer hop crate. No hop crate depends on another hop crate. The walks that two or more
+hops share live in `mcrs_minecraft_protocol_translation_stack` and
+`mcrs_minecraft_protocol_translation_rules`. Hop 777 then uses the same walks as the other hops.

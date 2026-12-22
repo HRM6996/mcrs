@@ -443,7 +443,7 @@ gives a `movement_speed` of 0, because `1 - 0.15 × 7` is below 0.
 ## 8. Packets that a client sees
 
 **EFX-NET-001** (`source_suggested`, wire, confidence: high). The packet `update_mob_effect` (play
-clientbound 135) has these fields in this order:
+clientbound 136) has these fields in this order:
 
 | Field | Type | Value |
 |-------|------|-------|
@@ -472,7 +472,7 @@ The packet holds the fields of the effect after the change. A merge that returns
 sends no packet. A change of a hidden effect that stays hidden sends no packet.
 
 **EFX-NET-004** (`source_suggested`, wire, confidence: high). The packet `remove_mob_effect` (play
-clientbound 79) has two fields. The field entity is a VarInt, the network id of the entity. The
+clientbound 80) has two fields. The field entity is a VarInt, the network id of the entity. The
 field effect is a VarInt, the network id of the effect kind. The server sends one to the affected player for each effect that
 EFX-REM-001 or EFX-REM-002 removes. EFX-REM-003 sends none.
 
@@ -552,7 +552,7 @@ in a loaded dimension. A player that leaves with the duration `d` rejoins with `
 | Subject | Reason |
 |---------|--------|
 | the effects of a beacon, a conduit, a potion item, an arrow, a suspicious stew, a golden apple and a totem of undying | items and blocks that give effects are other domains |
-| the commands `effect give` and `effect clear`, except the instant duration in EFX-ACT-004 | another document |
+| the commands `effect give` and `effect clear` | `command-effect.md` states them. Its rule CMD-EFF-004 states the duration of an instant effect that EFX-ACT-004 cites |
 | the effects `nausea`, `blindness`, `darkness`, `night_vision`, `glowing`, `levitation`, `slow_falling`, `jump_boost` motion, `haste` mining speed, `conduit_power`, `dolphins_grace`, `bad_omen`, `trial_omen`, `raid_omen`, `hero_of_the_village`, `wind_charged`, `weaving`, `oozing`, `infested`, `freezing` | these effects act in the client or in a later domain; this document only keeps the effect and its modifier. `entity-physics.md`, PHY-ATT-004, states the effects that the motion reads |
 | the natural regeneration, the food level and the exhaustion rules | `hunger.md` states them |
 | the advancement trigger that fires when the effects of a player change | advancements are another domain |

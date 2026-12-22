@@ -4,7 +4,6 @@ use mcrs_minecraft_random::Random;
 use mcrs_minecraft_worldgen_feature::placer::{Predicate, Site, StateMask, WorldGenVolume};
 use mcrs_voxel::BlockPos;
 
-use mcrs_minecraft_worldgen_feature::placer::SurviveRule;
 use mcrs_minecraft_worldgen_tree_place::provider::StateProvider;
 
 const BY_2D: [IVec3; 4] = [
@@ -30,7 +29,6 @@ pub struct CompiledRootSystem {
     pub hanging_root_placement_attempts: i32,
     pub allowed_vertical_water_for_tree: i32,
     pub allowed_tree_position: Predicate,
-    pub hanging_survive: Option<SurviveRule>,
 }
 
 pub fn place_root_system<W>(
@@ -149,11 +147,7 @@ fn place_hanging_roots<W: WorldGenVolume>(
             continue;
         }
         let state = config.hanging_root_state_provider.state(site, at);
-        let survives = config
-            .hanging_survive
-            .as_ref()
-            .is_none_or(|rule| rule.test(state, at, |q| site.get(q)));
-        if survives && site.holds(&site.states.solid, at + IVec3::Y) {
+        if site.would_survive(state, at) && site.holds(&site.states.solid, at + IVec3::Y) {
             site.set(at, state);
         }
     }
@@ -196,7 +190,6 @@ mod tests {
                 offset: IVec3::ZERO,
                 states: mask_of([AIR]),
             },
-            hanging_survive: None,
         };
 
         let mut volume = BoxRegion::arena();

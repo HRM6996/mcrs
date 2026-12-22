@@ -33,9 +33,10 @@ use mcrs_minecraft_text::Text;
 
 use crate::admission_request::request_admission;
 use crate::has_joined_stage::{HasJoinedAnswer, HasJoinedInput, HasJoinedJob, HasJoinedStage};
-use crate::login_clock::ServerTicks;
+use crate::login_clock::elapsed;
 use crate::login_settings::LoginSettings;
 use crate::singleplayer_profile::{SingleplayerProfile, hello_profile};
+use mcrs_minecraft_engine_tick::BirthClock;
 
 #[derive(Debug)]
 enum KeyFailure {
@@ -152,7 +153,7 @@ pub(crate) fn refuse_login(
 pub(crate) struct OnlineStart<'w> {
     settings: Res<'w, LoginSettings>,
     keys: Option<ResMut<'w, OnlineKeys>>,
-    ticks: Res<'w, ServerTicks>,
+    clock: Res<'w, BirthClock>,
 }
 
 impl OnlineStart<'_> {
@@ -178,7 +179,7 @@ impl OnlineStart<'_> {
                 let exchange = X25519Exchange::begin(
                     &mut keys.rotating,
                     &mut rng,
-                    self.ticks.elapsed(),
+                    elapsed(*self.clock),
                     self.settings.key_rotation_period,
                     protocol,
                     name,

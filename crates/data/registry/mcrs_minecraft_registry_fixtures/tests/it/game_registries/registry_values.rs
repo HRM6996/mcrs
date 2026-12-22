@@ -16,7 +16,7 @@ const UNTYPED_COPIES: [&str; 6] = [
 ];
 
 fn crate_path(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
+    std::path::Path::new(".").join(relative)
 }
 
 fn read(relative: &str) -> String {

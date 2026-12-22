@@ -1,21 +1,29 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use mcrs_minecraft_protocol::bytes::BytesMut;
+use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_protocol::bytes::{Bytes, BytesMut};
 use mcrs_minecraft_protocol::frame::{
     CloseClass, FrameTransform, PacketFrame, TransformFault, Translated,
 };
-use mcrs_minecraft_protocol::{ConnectionState, Decode, VarInt};
-use mcrs_minecraft_protocol_translation_core::{Counters, SessionState, TranslateError};
+use mcrs_minecraft_protocol_translation_core::{Counters, FACT_RECORD, TranslateError, split_id};
 
 use crate::chain;
 use crate::hop::Hop;
+use crate::session::Session;
 
 #[derive(Clone, Debug, Default)]
 pub enum Transform {
     #[default]
     Native,
-    Translated(Hop, Box<SessionState>),
+    Translated(Hop, Box<Session>, Option<Role>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Queue,
+    Writer,
+    Reader,
 }
 
 impl Transform {
@@ -23,16 +31,19 @@ impl Transform {
     pub fn counters(&self) -> Option<Counters> {
         match self {
             Self::Native => None,
-            Self::Translated(_, session) => Some(session.counters),
+            Self::Translated(_, session, _) => Some(session.shared.counters),
         }
     }
 }
 
 impl Drop for Transform {
     fn drop(&mut self) {
-        let Self::Translated(hop, session) = self else {
+        let Self::Translated(hop, session, Some(role)) = self else {
             return;
         };
+        if session.shared.counters == Counters::default() {
+            return;
+        }
         let Counters {
             translated,
             dropped,
@@ -41,27 +52,24 @@ impl Drop for Transform {
             emulated,
             entity_cap_reached,
             resynced,
-        } = session.counters;
-        if translated | dropped | degraded | pruned | emulated | entity_cap_reached | resynced != 0
-        {
-            tracing::info!(
-                hop = ?hop,
-                translated,
-                dropped,
-                degraded,
-                pruned,
-                emulated,
-                entity_cap_reached,
-                resynced,
-                "translated session ended"
-            );
-        }
+        } = session.shared.counters;
+        tracing::info!(
+            hop = ?hop,
+            copy = ?role,
+            translated,
+            dropped,
+            degraded,
+            pruned,
+            emulated,
+            entity_cap_reached,
+            resynced,
+            "translated session ended"
+        );
     }
 }
 
 fn fault_of(packet: &[u8], error: TranslateError) -> TransformFault {
-    let mut body = packet;
-    let id = VarInt::decode(&mut body).map_or(-1, |id| id.0);
+    let id = split_id(packet).map_or(-1, |frame| frame.id);
     TransformFault {
         id,
         kind: error.into(),
@@ -77,7 +85,8 @@ impl FrameTransform for Transform {
     ) -> Result<Translated, TransformFault> {
         match self {
             Self::Native => Ok(Translated::Unchanged),
-            Self::Translated(hop, session) => {
+            Self::Translated(hop, session, role) => {
+                *role = Some(Role::Reader);
                 chain::up(hop.route(), session, frame, out).map_err(|error| TransformFault {
                     id: frame.id,
                     kind: error.into(),
@@ -94,8 +103,11 @@ impl FrameTransform for Transform {
     ) -> Result<Translated, TransformFault> {
         match self {
             Self::Native => Ok(Translated::Unchanged),
-            Self::Translated(hop, session) => chain::down(hop.route(), session, packet, records)
-                .map_err(|error| fault_of(packet, error)),
+            Self::Translated(hop, session, role) => {
+                *role = Some(Role::Queue);
+                chain::down(hop.route(), session, packet, records)
+                    .map_err(|error| fault_of(packet, error))
+            }
         }
     }
 
@@ -107,8 +119,9 @@ impl FrameTransform for Transform {
     ) -> Result<Translated, TransformFault> {
         match self {
             Self::Native => Ok(Translated::Unchanged),
-            Self::Translated(hop, session) => {
-                { chain::session_down(hop.route(), session, packet, records) }
+            Self::Translated(hop, session, role) => {
+                *role = Some(Role::Writer);
+                chain::session_down(hop.route(), session, packet, records)
                     .map_err(|error| fault_of(packet, error))
             }
         }
@@ -117,6 +130,35 @@ impl FrameTransform for Transform {
     #[inline]
     fn frames_unchanged(&self) -> bool {
         matches!(self, Self::Native)
+    }
+
+    fn take_inbound_fact(&mut self) -> Option<Bytes> {
+        match self {
+            Self::Native => None,
+            Self::Translated(_, session, _) => match session.shared.reader_facts.take()? {
+                Ok(fact) => Some(fact),
+                Err(error) => {
+                    tracing::warn!("the facts for the reader copy do not encode: {error:?}");
+                    None
+                }
+            },
+        }
+    }
+
+    fn apply_inbound_fact(&mut self, fact: &[u8]) -> Result<(), TransformFault> {
+        match self {
+            Self::Native => Ok(()),
+            Self::Translated(_, session, _) => {
+                session
+                    .shared
+                    .reader_facts
+                    .read(fact)
+                    .map_err(|error| TransformFault {
+                        id: FACT_RECORD,
+                        kind: error.into(),
+                    })
+            }
+        }
     }
 
     #[inline]
@@ -128,7 +170,9 @@ impl FrameTransform for Transform {
     ) -> &'a [u8] {
         match self {
             Self::Native => native,
-            Self::Translated(_, session) => chain::disconnect(session, state, native),
+            Self::Translated(_, session, _) => {
+                chain::disconnect(&mut session.shared, &session.hops, state, native)
+            }
         }
     }
 }

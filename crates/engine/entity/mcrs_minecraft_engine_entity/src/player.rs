@@ -16,4 +16,12 @@ pub struct ChangeDimensionRequest {
     pub player: Entity,
     pub to: ResourceKeyBuf<Dimension>,
     pub transform: Transform,
+    pub cause: DimensionChangeCause,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DimensionChangeCause {
+    #[default]
+    Travel,
+    Respawn,
 }

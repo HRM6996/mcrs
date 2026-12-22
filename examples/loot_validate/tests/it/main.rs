@@ -33,7 +33,7 @@ fn run(root: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mcrs_minecraft_loot_validate"))
         .arg(root)
         .arg(vanilla_dir().expect("the vanilla data pack is installed"))
-        .arg(Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets"))
+        .arg(std::fs::canonicalize("../..").unwrap().join("assets"))
         .output()
         .expect("the validator runs")
 }

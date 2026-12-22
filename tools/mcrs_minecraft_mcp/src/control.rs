@@ -19,23 +19,36 @@ const SECONDS_PER_TICK: f64 = 0.05;
 
 const SLOWEST_FRAME_SECONDS: f64 = 1.0 / 10.0;
 
-pub struct Session {
+pub struct Session<'a> {
+    handle: &'a Handle,
     stream: BufReader<UnixStream>,
 }
 
-impl Session {
-    pub fn open(handle: &Handle) -> Result<Self, McpError> {
+pub fn exited(handle: &Handle) -> McpError {
+    let tail = log_file::tail(&log_file::lines(&handle.log(), 0), None, 20);
+    McpError::LogExited {
+        id: handle.id.clone(),
+        tail,
+    }
+}
+
+impl<'a> Session<'a> {
+    pub fn open(handle: &'a Handle) -> Result<Self, McpError> {
         let path = handle
             .control
             .as_ref()
             .ok_or_else(|| McpError::NoControlSocket {
                 id: handle.id.clone(),
             })?;
+        if !handle.alive() {
+            return Err(exited(handle));
+        }
         let start = Instant::now();
         loop {
             match UnixStream::connect(path) {
                 Ok(stream) => {
                     return Ok(Self {
+                        handle,
                         stream: BufReader::new(stream),
                     });
                 }
@@ -47,7 +60,10 @@ impl Session {
                             line: line.clone(),
                         });
                     }
-                    if !handle.alive() || start.elapsed() >= Duration::from_secs(60) {
+                    if !handle.alive() {
+                        return Err(exited(handle));
+                    }
+                    if start.elapsed() >= Duration::from_secs(60) {
                         return Err(McpError::Connect {
                             path: path.clone(),
                             source: error,
@@ -60,6 +76,14 @@ impl Session {
     }
 
     pub fn ask(&mut self, line: &str, timeout: Duration) -> Result<String, McpError> {
+        let result = self.ask_inner(line, timeout);
+        if result.is_err() && !self.handle.alive() {
+            return Err(exited(self.handle));
+        }
+        result
+    }
+
+    fn ask_inner(&mut self, line: &str, timeout: Duration) -> Result<String, McpError> {
         let stream = self.stream.get_mut();
         stream
             .set_read_timeout(Some(timeout))
@@ -101,6 +125,9 @@ pub fn wait_until(
     let mut session = Session::open(handle)?;
     let start = Instant::now();
     loop {
+        if !handle.alive() {
+            return Err(exited(handle));
+        }
         let reply = session.ask(request, Duration::from_secs(10))?;
         let parsed: Reply = serde_json::from_str(&reply).map_err(McpError::ReplyJson)?;
         if reached(&parsed) {

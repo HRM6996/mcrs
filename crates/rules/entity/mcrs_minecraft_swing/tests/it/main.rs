@@ -1,54 +1,52 @@
 #![cfg(test)]
 
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_swing::SwingModifiers;
 use mcrs_minecraft_swing::SwingTracker;
 
 #[test]
 fn haste_conduit_and_mining_fatigue_scale_duration() {
-    let cases: [(&str, &[(&str, u8)], i32, i32); 15] = [
+    let cases: [(&str, &[(MobEffect, u8)], i32, i32); 15] = [
         ("no effects", &[], 6, 6),
         ("negative base clamps to zero", &[], -4, 0),
-        ("haste 0", &[("minecraft:haste", 0)], 6, 5),
-        ("unqualified haste 2", &[("haste", 2)], 10, 7),
-        ("haste clamps to zero", &[("haste", 2)], 2, 0),
-        ("conduit power 3", &[("minecraft:conduit_power", 3)], 10, 6),
+        ("haste 0", &[(MobEffect::Haste, 0)], 6, 5),
+        ("haste 2", &[(MobEffect::Haste, 2)], 10, 7),
+        ("haste clamps to zero", &[(MobEffect::Haste, 2)], 2, 0),
+        ("conduit power 3", &[(MobEffect::ConduitPower, 3)], 10, 6),
         (
             "haste overrides fatigue",
-            &[("minecraft:mining_fatigue", 4), ("minecraft:haste", 0)],
+            &[(MobEffect::MiningFatigue, 4), (MobEffect::Haste, 0)],
             6,
             5,
         ),
         (
             "conduit overrides fatigue",
-            &[
-                ("minecraft:mining_fatigue", 4),
-                ("minecraft:conduit_power", 0),
-            ],
+            &[(MobEffect::MiningFatigue, 4), (MobEffect::ConduitPower, 0)],
             6,
             5,
         ),
         (
             "conduit beats weaker haste",
-            &[("minecraft:haste", 1), ("minecraft:conduit_power", 2)],
+            &[(MobEffect::Haste, 1), (MobEffect::ConduitPower, 2)],
             10,
             7,
         ),
         (
             "haste beats weaker conduit",
-            &[("minecraft:haste", 10), ("minecraft:conduit_power", 2)],
+            &[(MobEffect::Haste, 10), (MobEffect::ConduitPower, 2)],
             24,
             13,
         ),
         (
             "duplicate haste keeps max amplifier",
-            &[("minecraft:haste", 5), ("minecraft:haste", 2)],
+            &[(MobEffect::Haste, 5), (MobEffect::Haste, 2)],
             10,
             4,
         ),
-        ("foreign namespace ignored", &[("other:haste", 5)], 6, 6),
-        ("fatigue 1", &[("minecraft:mining_fatigue", 1)], 6, 10),
-        ("fatigue 3", &[("minecraft:mining_fatigue", 3)], 6, 14),
-        ("fatigue 4", &[("minecraft:mining_fatigue", 4)], 6, 16),
+        ("other kind ignored", &[(MobEffect::Speed, 5)], 6, 6),
+        ("fatigue 1", &[(MobEffect::MiningFatigue, 1)], 6, 10),
+        ("fatigue 3", &[(MobEffect::MiningFatigue, 3)], 6, 14),
+        ("fatigue 4", &[(MobEffect::MiningFatigue, 4)], 6, 16),
     ];
 
     for (label, effects, base_duration, expected) in cases {
@@ -64,10 +62,10 @@ fn haste_conduit_and_mining_fatigue_scale_duration() {
 #[test]
 fn tracker_enforces_same_tick_and_half_duration_cooldown() {
     let none = SwingModifiers::default();
-    let haste2 = SwingModifiers::from_effects([("minecraft:haste", 2)]);
-    let haste20 = SwingModifiers::from_effects([("minecraft:haste", 20)]);
-    let fatigue1 = SwingModifiers::from_effects([("minecraft:mining_fatigue", 1)]);
-    let fatigue4 = SwingModifiers::from_effects([("minecraft:mining_fatigue", 4)]);
+    let haste2 = SwingModifiers::from_effects([(MobEffect::Haste, 2)]);
+    let haste20 = SwingModifiers::from_effects([(MobEffect::Haste, 20)]);
+    let fatigue1 = SwingModifiers::from_effects([(MobEffect::MiningFatigue, 1)]);
+    let fatigue4 = SwingModifiers::from_effects([(MobEffect::MiningFatigue, 4)]);
 
     let cases: [(&str, i32, SwingModifiers, i32, u64); 9] = [
         ("D=0", 0, none, 0, 1),

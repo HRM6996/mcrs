@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use glam::IVec3;
 use serde::Deserialize;
 use serde::de::{self, Deserializer};
 
@@ -50,6 +51,8 @@ pub enum SupportPredicate {
         offset: Offset,
         #[serde(deserialize_with = "one_or_many")]
         fluids: Vec<TagEntry>,
+        #[serde(default)]
+        state: StateMatch,
     },
     #[serde(rename = "minecraft:has_sturdy_face", alias = "has_sturdy_face")]
     HasSturdyFace {
@@ -81,24 +84,21 @@ pub enum SupportPredicate {
     True,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Offset(pub Option<Direction>);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(transparent)]
+pub struct Offset(pub [i32; 3]);
 
-impl<'de> Deserialize<'de> for Offset {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let axes = <[i32; 3]>::deserialize(d)?;
-        if axes == [0, 0, 0] {
-            return Ok(Offset(None));
-        }
+impl Offset {
+    #[must_use]
+    pub const fn vector(self) -> IVec3 {
+        IVec3::new(self.0[0], self.0[1], self.0[2])
+    }
+
+    #[must_use]
+    pub fn direction(self) -> Option<Direction> {
         Direction::ALL
             .into_iter()
-            .find(|direction| direction.normal().to_array() == axes)
-            .map(|direction| Offset(Some(direction)))
-            .ok_or_else(|| {
-                de::Error::custom(format!(
-                    "offset {axes:?} is not P or one of its six neighbours"
-                ))
-            })
+            .find(|direction| direction.normal().to_array() == self.0)
     }
 }
 
@@ -282,8 +282,7 @@ mod tests {
             r#"{"conditions": [{"block_filter": [{"tags": "q.any_tag('dirt')"}]}]}"#,
             r#"{"predicate": {"type": "minecraft:would_survive", "state": {"Name": "minecraft:stone"}}}"#,
             r#"{"predicate": {"type": "minecraft:height_range", "min_inclusive": {"absolute": 0}, "max_inclusive": {"absolute": 1}}}"#,
-            r#"{"predicate": {"type": "minecraft:solid", "offset": [0, -2, 0]}}"#,
-            r#"{"predicate": {"type": "minecraft:solid", "offset": [1, -1, 0]}}"#,
+            r#"{"predicate": {"type": "minecraft:solid", "offset": [0, -2]}}"#,
             r#"{"predicate": {"type": "minecraft:true"}, "tested_directions": []}"#,
             r#"{"predicate": {"type": "minecraft:true"}, "tested_directions": ["up", "up"]}"#,
             r#"{"predicate": {"type": "minecraft:true"}, "tested_directions": "some"}"#,
@@ -311,7 +310,7 @@ mod tests {
         assert_eq!(
             face.rule,
             PlacementRule::Predicate(SupportPredicate::HasSturdyFace {
-                offset: Offset(Some(Direction::Down)),
+                offset: Offset([0, -1, 0]),
                 direction: Direction::Up,
                 face_test: FaceTest::Full,
                 shape: FaceShape::Support,

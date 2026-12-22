@@ -1,0 +1,273 @@
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_item_component_key::component_type::ComponentType;
+use mcrs_minecraft_protocol::Decode;
+use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol::VarLong;
+use mcrs_minecraft_protocol::nbt::WireNbt;
+use mcrs_minecraft_protocol_clientbound::head;
+use mcrs_minecraft_protocol_field::entity::METADATA_END;
+use mcrs_minecraft_protocol_field::{EntityDataTable, EntityDataValue, IdValue};
+
+use mcrs_minecraft_protocol_translation_core::{
+    Editor, Edits, HopContext, MALFORMED, Part, Records, Remap, Remaps, SessionState,
+    TranslateError,
+};
+
+use crate::stack::{StackWalk, Stacks};
+use crate::text::Hovers;
+
+pub struct AddedEntity {
+    pub entity: i32,
+    pub kind: u32,
+}
+
+pub fn add_entity(
+    down: &Remaps,
+    edits: &mut Edits,
+    target: i32,
+    substitute: impl FnOnce(u32) -> Option<i32>,
+    body: &[u8],
+    out: &mut Records<'_>,
+) -> Result<AddedEntity, TranslateError> {
+    let falling_block = down.entity_type.from().falling_block();
+    let mut added = AddedEntity { entity: 0, kind: 0 };
+    out.edit(edits, target, body, |e| {
+        added.entity = e.read::<VarInt>()?.value().0;
+        e.bytes(16)?;
+        let source = e.read::<VarInt>()?;
+        let kind = u32::try_from(source.value().0).map_err(|_| MALFORMED)?;
+        added.kind = kind;
+        let mapped = match substitute(kind) {
+            Some(mapped) => mapped,
+            None => down.entity_type.wire(kind)?,
+        };
+        e.replace_var_int(&source, mapped)?;
+        e.bytes(head::POSITION_BYTES)?;
+        let low = *e.read::<u8>()?.value();
+        if low != 0 {
+            e.bytes(5)?;
+            if low & 4 != 0 {
+                e.read::<VarInt>()?;
+            }
+        }
+        e.bytes(3)?;
+        if Some(kind) == falling_block {
+            e.map_var_int(&down.block_state)?;
+        }
+        Ok(())
+    })?;
+    Ok(added)
+}
+
+pub fn entity_type(
+    session: &SessionState,
+    entity: i32,
+) -> Result<Option<EntityType>, TranslateError> {
+    if session.player == Some(entity) {
+        return Ok(Some(EntityType::Player));
+    }
+    let Some(kind) = session.entities.get(&entity) else {
+        return Ok(None);
+    };
+    let native = u16::try_from(*kind).map_err(|_| TranslateError::Internal)?;
+    EntityType::from_protocol_id(native)
+        .map(Some)
+        .ok_or(TranslateError::Internal)
+}
+
+pub struct EntityRef {
+    pub entity: i32,
+    pub kind: Option<EntityType>,
+}
+
+pub fn entity_ref(session: &SessionState, body: &[u8]) -> Result<EntityRef, TranslateError> {
+    let mut input = body;
+    let entity = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+    Ok(EntityRef {
+        entity,
+        kind: entity_type(session, entity)?,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DataEntry {
+    Kept,
+    Removed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DataEnd {
+    Written,
+    Dropped,
+}
+
+#[derive(Clone, Copy)]
+pub struct DataPacket<'b> {
+    pub target: i32,
+    pub body: &'b [u8],
+    pub untyped_from: Option<u8>,
+}
+
+pub fn map_entity_data(
+    hop: &HopContext,
+    session: &mut SessionState,
+    out: &mut Records<'_>,
+    packet: DataPacket<'_>,
+    entry: impl for<'a> FnMut(
+        &mut Stacks<'_>,
+        &mut Editor<'a, '_>,
+        &Part<'a, u8>,
+    ) -> Result<DataEntry, TranslateError>,
+) -> Result<DataEnd, TranslateError> {
+    map_entity_data_with(hop, session, out, packet, entry, |_, _| {})
+}
+
+pub fn map_entity_data_with(
+    hop: &HopContext,
+    session: &mut SessionState,
+    out: &mut Records<'_>,
+    packet: DataPacket<'_>,
+    mut entry: impl for<'a> FnMut(
+        &mut Stacks<'_>,
+        &mut Editor<'a, '_>,
+        &Part<'a, u8>,
+    ) -> Result<DataEntry, TranslateError>,
+    mut kept_entry: impl FnMut(u8, &[u8]),
+) -> Result<DataEnd, TranslateError> {
+    let mut degraded = 0u64;
+    let mut stacks = Stacks::new(
+        &hop.down,
+        &session.writer_facts.get().holder_ids,
+        &mut degraded,
+    );
+    let start = out.buf.len();
+    let mut untyped_high = false;
+    let mut seen = 0usize;
+    let mut kept = 0usize;
+    out.edit(&mut session.edits, packet.target, packet.body, |e| {
+        e.read::<VarInt>()?;
+        loop {
+            let span = e.span(|e| {
+                let index_field = e.read::<u8>()?;
+                let index = *index_field.value();
+                if index == METADATA_END {
+                    return Ok(None);
+                }
+                if packet.untyped_from.is_some_and(|from| index >= from) {
+                    untyped_high = true;
+                    return Ok(None);
+                }
+                seen = seen.saturating_add(1);
+                let outcome = entry(&mut stacks, e, &index_field)?;
+                Ok(Some((index, outcome)))
+            })?;
+            let Some((index, outcome)) = *span.value() else {
+                return Ok(());
+            };
+            match outcome {
+                DataEntry::Removed => e.remove(&span)?,
+                DataEntry::Kept => {
+                    kept = kept.saturating_add(1);
+                    kept_entry(index, span.bytes());
+                }
+            }
+        }
+    })?;
+    if untyped_high || (seen > 0 && kept == 0) {
+        out.buf.truncate(start);
+        session.count_drop();
+        Ok(DataEnd::Dropped)
+    } else {
+        session.count_degraded(degraded);
+        Ok(DataEnd::Written)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Walks {
+    pub stack: StackWalk,
+    pub particle: StackWalk,
+}
+
+pub fn map_entity_value(
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+    serializer: i32,
+    hovers: &Hovers,
+    walks: Walks,
+) -> Result<u64, TranslateError> {
+    let down = stacks.remaps();
+    entity_value(
+        e,
+        &down.from.entity_data,
+        serializer,
+        hovers,
+        |e, value| match value {
+            IdValue::Stack => (walks.stack)(stacks, e),
+            IdValue::Profile => {
+                let mut rest = e.rest();
+                let profile = down.from.profile().ok_or(MALFORMED)?;
+                down.from
+                    .stacks
+                    .check(ComponentType(profile), &mut rest, 0)
+                    .map_err(|_| MALFORMED)?;
+                e.read_to(rest).map(drop)
+            }
+            IdValue::BlockState => e.map_var_int(&down.block_state).map(drop),
+            IdValue::OptionalBlockState => map_optional_block_state(e, &down.block_state),
+            IdValue::Particle => (walks.particle)(stacks, e),
+        },
+    )
+}
+
+fn map_optional_block_state(e: &mut Editor<'_, '_>, states: &Remap) -> Result<(), TranslateError> {
+    let source = e.read::<VarInt>()?;
+    let state = u32::try_from(source.value().0).map_err(|_| MALFORMED)?;
+    let mapped = if state == 0 { 0 } else { states.wire(state)? };
+    e.replace_var_int(&source, mapped)
+}
+
+fn entity_value<'a>(
+    e: &mut Editor<'a, '_>,
+    table: &EntityDataTable,
+    serializer: i32,
+    hovers: &Hovers,
+    mut ids: impl FnMut(&mut Editor<'a, '_>, IdValue) -> Result<(), TranslateError>,
+) -> Result<u64, TranslateError> {
+    match table.value(serializer).ok_or(MALFORMED)? {
+        EntityDataValue::Bool => e.bytes(1).map(drop),
+        EntityDataValue::Fixed(len) => e.bytes(len).map(drop),
+        EntityDataValue::OptionalFixed(len) => {
+            if *e.read::<u8>()?.value() != 0 {
+                e.bytes(len)?;
+            }
+            Ok(())
+        }
+        EntityDataValue::VarInt => e.read::<VarInt>().map(drop),
+        EntityDataValue::VarInts(count) => {
+            (0..count).try_for_each(|_| e.read::<VarInt>().map(drop))
+        }
+        EntityDataValue::VarLong => e.read::<VarLong>().map(drop),
+        EntityDataValue::String => e.read::<&[u8]>().map(drop),
+        EntityDataValue::Text => {
+            let text = e.read::<WireNbt>()?;
+            return hovers.text(e, &text);
+        }
+        EntityDataValue::OptionalText => return hovers.optional_text(e),
+        EntityDataValue::Compound => e.read::<WireNbt>().map(drop),
+        EntityDataValue::InlinePaintingVariant => Err(TranslateError::Unsupported),
+        EntityDataValue::Particles => {
+            let count = e.read::<VarInt>()?.value().0;
+            (0..count).try_for_each(|_| ids(e, IdValue::Particle))
+        }
+        EntityDataValue::OptionalGlobalPos => {
+            if *e.read::<u8>()?.value() != 0 {
+                e.read::<&[u8]>()?;
+                e.bytes(8)?;
+            }
+            Ok(())
+        }
+        EntityDataValue::Id(id) => ids(e, id),
+    }
+    .map(|()| 0)
+}

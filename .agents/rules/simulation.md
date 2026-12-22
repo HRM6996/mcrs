@@ -32,6 +32,12 @@ paths:
 (section 2) and of determinism (section 18). Simulation schedules are tested with ambiguity
 detection set to error.
 
+## Mirrored state
+
+- **A server state that a client mirrors has one projection into packets.** The join, the
+  respawn, the dimension change and each later change use that projection. A projection that
+  runs only at the join is a defect: the client keeps a stale value after the next change.
+
 ## Ticks and budgets
 
 - **Generation and light results apply at the start of a tick, never between ticks.** Applying

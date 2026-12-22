@@ -2,21 +2,14 @@ use crate::support::write_block;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_math::DVec3;
-use mcrs_minecraft_engine_bridge::{OutboundQueue, dispatch_encode};
-use mcrs_minecraft_engine_bus::{PacketPayload, to};
-use mcrs_minecraft_engine_connection::BridgeTelemetry;
-use mcrs_minecraft_engine_connection::ServerSideConnection;
+use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_dimension::Dimension;
 use mcrs_minecraft_engine_section::SectionIndex;
-use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_network::OutboundReceiver;
-use mcrs_minecraft_protocol::table::Decoded;
 use mcrs_minecraft_protocol::table::game_clientbound::ClientboundGamePacket as BasePacket;
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Decode, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::{PositionPath, VecDelta};
-use mcrs_minecraft_protocol_clientbound::table::game_clientbound::{self, ClientboundGamePacket};
+use mcrs_minecraft_protocol_clientbound::table::game_clientbound::ClientboundGamePacket;
 use mcrs_minecraft_random_tick::BlockUpdateFlags;
 use mcrs_minecraft_server::{VanillaEntityPhysicsPlugin, VanillaFallingBlockPlugin};
 use mcrs_minecraft_vanilla_falling_block::FallRequest;
@@ -24,7 +17,7 @@ use mcrs_voxel::{BlockPos, BlockStateId, LocalPos, SectionPos};
 
 use crate::command::commands::load_stone_column;
 use crate::host_app::{self, PlayServer};
-use crate::mock_connection;
+use crate::packet_viewer::PacketViewer;
 
 const VIEWER: Uuid = Uuid::from_u128(1);
 
@@ -68,59 +61,30 @@ impl Seen {
 }
 
 struct Viewer {
-    world: World,
-    connection: Entity,
-    frames: OutboundReceiver,
+    packets: PacketViewer,
     seen: Vec<Seen>,
 }
 
 impl Viewer {
     fn new() -> Self {
-        let mut world = World::new();
-        world.init_resource::<BridgeTelemetry>();
-        world.init_resource::<mcrs_minecraft_engine_bridge::PendingConnections>();
-        let (raw, frames) = mock_connection::make_mock_raw_connection();
-        let connection = world
-            .spawn((
-                ServerSideConnection { raw: Box::new(raw) },
-                OutboundQueue::default(),
-            ))
-            .id();
         Self {
-            world,
-            connection,
-            frames,
+            packets: PacketViewer::new(),
             seen: Vec::new(),
         }
     }
 
     fn receive(&mut self, payloads: Vec<PacketPayload>) {
-        let mut queue = self
-            .world
-            .get_mut::<OutboundQueue>(self.connection)
-            .unwrap();
-        for data in payloads {
-            if matches!(data, PacketPayload::Replication(_)) {
-                queue.push(to(PlayerSession(0), data));
-            }
-        }
-        self.world.run_system_cached(dispatch_encode).unwrap();
-        while let Ok(frames) = self.frames.try_recv() {
-            let mut rest: &[u8] = &frames;
-            while !rest.is_empty() {
-                let length = VarInt::decode(&mut rest).unwrap().0 as usize;
-                let (mut frame, tail) = rest.split_at(length);
-                rest = tail;
-                let id = VarInt::decode(&mut frame).unwrap().0;
-                if let Decoded::Packet(packet) = game_clientbound::decode(id, &mut frame).unwrap() {
-                    self.apply(packet);
-                }
-            }
-        }
+        let replicated = payloads
+            .into_iter()
+            .filter(|data| matches!(data, PacketPayload::Replication(_)));
+        self.packets
+            .receive(replicated, |packet| self.seen.extend(Seen::of(packet)));
     }
+}
 
-    fn apply(&mut self, packet: ClientboundGamePacket<'_>) {
-        let seen = match packet {
+impl Seen {
+    fn of(packet: ClientboundGamePacket<'_>) -> Option<Self> {
+        Some(match packet {
             ClientboundGamePacket::Base(BasePacket::ClientboundBundleDelimiter(_)) => {
                 Seen::Delimiter
             }
@@ -152,9 +116,8 @@ impl Viewer {
             ClientboundGamePacket::ClientboundRemoveEntities(remove) => Seen::Remove {
                 ids: remove.entity_ids.iter().map(|id| id.0).collect(),
             },
-            _ => return,
-        };
-        self.seen.push(seen);
+            _ => return None,
+        })
     }
 }
 

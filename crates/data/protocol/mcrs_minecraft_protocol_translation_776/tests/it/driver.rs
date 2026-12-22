@@ -1,18 +1,47 @@
+use mcrs_minecraft_item_shape::{SHAPES_777, ShapeTable};
+use mcrs_minecraft_item_stack_wire::{add_lengths, strip_lengths};
 use std::collections::BTreeMap;
 
 use mcrs_minecraft_protocol::bytes::BytesMut;
 use mcrs_minecraft_protocol::frame::Translated;
 use mcrs_minecraft_protocol::{Decode, Encode, VarInt};
-use mcrs_minecraft_protocol_translation::{Hop, down, session_down};
-use mcrs_minecraft_protocol_translation_core::ids::{v777, v778};
-use mcrs_minecraft_protocol_translation_core::{SessionState, Settings, TranslateError};
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777 as clientbound_v777;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778 as clientbound_v778;
+use mcrs_minecraft_protocol_translation::{Hop, Session, down, session_down};
+use mcrs_minecraft_protocol_translation_776::{HOP, State};
+use mcrs_minecraft_protocol_translation_core::{
+    Frame, HopContext, Phase, Records, SessionState, Settings, TranslateError,
+};
+use mcrs_minecraft_protocol_translation_rules::{self as rules, Ctx};
 
 pub type Packet = (i32, Vec<u8>);
+
+pub fn hop_down(
+    hop: &HopContext,
+    session: &mut SessionState,
+    state: &mut State,
+    phase: Phase,
+    frame: Frame<'_>,
+    out: Records<'_>,
+) -> Result<Translated, TranslateError> {
+    rules::down(&HOP, &mut Ctx::new(hop, session, state, out), phase, frame)
+}
+
+pub fn hop_up(
+    hop: &HopContext,
+    session: &mut SessionState,
+    state: &mut State,
+    phase: Phase,
+    frame: Frame<'_>,
+    out: Records<'_>,
+) -> Result<Translated, TranslateError> {
+    rules::up(&HOP, &mut Ctx::new(hop, session, state, out), phase, frame)
+}
 
 pub fn id(protocol: i32, registry: &str, key: &str) -> i32 {
     let path = format!(
         "{}/assets/mcrs/protocol_translation/{protocol}/registries.json",
-        env!("MCRS_WORKSPACE_ROOT")
+        std::fs::canonicalize("../../../..").unwrap().display()
     );
     let registries: BTreeMap<String, Vec<String>> =
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
@@ -34,8 +63,8 @@ pub fn bare(id: i32) -> Vec<u8> {
 }
 
 pub struct Driver {
-    queue: SessionState,
-    writer: SessionState,
+    queue: Session,
+    writer: Session,
 }
 
 impl Driver {
@@ -46,7 +75,7 @@ impl Driver {
             writer: session(),
         };
         driver
-            .send(&bare(v777::login_clientbound::LOGIN_FINISHED))
+            .send(&bare(clientbound_v777::login_clientbound::LOGIN_FINISHED))
             .unwrap();
         driver
     }
@@ -54,13 +83,15 @@ impl Driver {
     pub fn play() -> Self {
         let mut driver = Self::configuration();
         driver
-            .send(&bare(v778::configuration_clientbound::FINISH_CONFIGURATION))
+            .send(&bare(
+                clientbound_v778::configuration_clientbound::FINISH_CONFIGURATION,
+            ))
             .unwrap();
         driver
     }
 
     pub fn pruned(&self) -> u64 {
-        self.queue.counters.pruned + self.writer.counters.pruned
+        self.queue.shared.counters.pruned + self.writer.shared.counters.pruned
     }
 
     pub fn send(&mut self, packet: &[u8]) -> Result<Vec<Packet>, TranslateError> {
@@ -101,4 +132,20 @@ fn split_records(records: &[u8]) -> Vec<Vec<u8>> {
         rest = tail;
     }
     packets
+}
+
+pub fn lengthed(table: &ShapeTable<'_>, body: &[u8]) -> Vec<u8> {
+    let (slot, stack) = body.split_at(2);
+    let mut out = slot.to_vec();
+    match add_lengths(table, stack, &mut out) {
+        Ok(()) => out,
+        Err(_) => body.to_vec(),
+    }
+}
+
+pub fn unlengthed(body: &[u8]) -> Vec<u8> {
+    let (slot, stack) = body.split_at(2);
+    let mut out = slot.to_vec();
+    strip_lengths(&SHAPES_777, stack, &mut out).unwrap();
+    out
 }

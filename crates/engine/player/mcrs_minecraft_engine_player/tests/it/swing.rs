@@ -6,7 +6,7 @@ use mcrs_engine_tile_delta::EntityEvent;
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_player::PlayerTrackerPlugin;
 use mcrs_minecraft_engine_player_flow::{OrderedPlayer, PlayerFlowPlugin, PlayerOrder, SwingOrder};
-use mcrs_minecraft_engine_player_state::{Effect, PlayerFileState};
+use mcrs_minecraft_engine_player_state::PlayerFileState;
 use mcrs_minecraft_engine_player_swing::{PlayerSwingPlugin, SwingPlayer};
 use mcrs_minecraft_engine_session::{DimPlayerIndex, PlayerSession};
 use mcrs_minecraft_engine_shared::{
@@ -15,6 +15,8 @@ use mcrs_minecraft_engine_shared::{
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_entity_key::{EntityId, TileKey};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_protocol_field::Hand;
 use mcrs_minecraft_protocol_field::SwingAnimationKind;
 use mcrs_minecraft_replication::{PlayerData, ReplicationData, SwingRecipients};
@@ -97,19 +99,18 @@ fn apply_player_swings_dedups_same_tick_and_scales_cooldown_with_unscaled_wire()
         "SWG-STA-004: at most one swing per player per tick"
     );
 
-    app.world_mut()
-        .get_mut::<PlayerFileState>(player)
-        .expect("player state")
-        .active_effects
-        .push(Effect {
-            id: "minecraft:mining_fatigue".to_owned(),
-            amplifier: 1,
-            duration: 40,
-            ambient: false,
-            show_particles: true,
-            show_icon: Some(true),
-            hidden_effect: None,
-        });
+    let mut effects = ActiveEffects::default();
+    let _ = effects.add(
+        Effect::new(
+            MobEffect::MiningFatigue,
+            1,
+            EffectDuration::Ticks(40),
+            EffectFlags::default(),
+        ),
+        |_| true,
+        &mut Vec::new(),
+    );
+    app.world_mut().entity_mut(player).insert(effects);
     app.world_mut().insert_resource(BirthClock(15));
     app.world_mut()
         .write_message(SwingPlayer::default_main(player));
