@@ -185,16 +185,75 @@ The reasons:
 - An outcome keyed by an id of `WriteIds` lets another writer, such as a command, read its results
   with no new message.
 
+### The engine checks a use before a plugin sees it
+
+`BlockBreakPlugin` of `mcrs_minecraft_engine_block` handles the packet of a use on a block when it
+arrives, in these steps:
+
+1. The check. It gives the request one `UseItemOnState`: `Open` or `Refused(reason)`.
+2. For an `Open` request, the event `UseItemOnCheck`. An observer can claim the request.
+3. The event `UseItemOnRequest` with the final state: `Open`, `Refused` or `Claimed`. The uses of an item
+   are observers of this event. The message `UseItemOnRequest` is only the record from which the engine
+   makes the acknowledgement.
+
+The reasons of a refusal are these:
+
+- `Invalid`: the sequence is negative, the block is out of reach, or the cursor is out of range. The
+  player gets no block state.
+- `Height`: the clicked position is outside the height limits (PLC-HGT-001).
+- `Teleport`: a teleport is open (PLC-TEL-001).
+
+The engine sends no answer for a refusal, because the message and the refresh are vanilla behaviour.
+The placement sends them.
+
+The reasons:
+
+- The steps 2 to 6 of PLC-ORD-001 come before the use of the clicked block. A plugin that runs
+  before them acts on a click from any distance.
+- One check at the entry replaces one check in each plugin.
+- The spectator mode is not a refusal. A spectator can open a block with a screen (PLC-INT-005).
+- Bevy gives no order to the observers of one event. Two events put each claim before each use of an
+  item. `RequestCheck` and `RequestResult` of the inventory have the same shape.
+- A set of systems in the tick is not an option. A packet takes effect in its observer, so that a later
+  packet of the tick sees its result.
+
+### A plugin claims a use in its check
+
+An observer of `UseItemOnCheck` reads the request and calls `claim`. For a claimed request, the placement
+takes no item, sends no `BlockPlaceRequest` and sends no height message. The refresh and the
+acknowledgement do not change, so the client drops its prediction.
+
+The debug stick is a use of an item (`debug-stick.md`, DBG-USE-003). It is an observer of
+`UseItemOnRequest`, as the placement is, and it claims nothing. A claim of a plugin thus always stops the
+stick. The two observers need no order, because one stack is not a block item and a debug stick.
+
+The reasons:
+
+- The claim is a property of one request, so the request holds it, and no system clears it.
+  `MenuOpenCheck` holds its refusal in the same way.
+- `claim` returns `true` only to the first caller. Two plugins that read one request cannot both act on it.
+- The state and the request of the check are private. A plugin cannot change a checked request.
+
+A claim of the main hand covers the off hand of the same click. The client does not know that a plugin
+handled the click, so it can send an off-hand request (PLC-HND-003). Without the rule, a block in the
+off hand is placed. The engine claims an off-hand request when the last main-hand request of the player
+was claimed, and it sends no `UseItemOnCheck` for it. One component on the player holds this fact.
+
+- The rule uses the last main-hand request, not a difference of the sequences. The difference is 1 or 2
+  (PLC-HND-006).
+
 ### The cascade of each write completes before the next write
 
 The kernel applies one message with its shape updates and its neighbour updates. Then it applies the
 next message. This is the semantics of one set outside a chain in the game (`block-simulation.md`,
 SIM-NBR-003). The result of a write then does not depend on the writes after it in the same tick.
 
-### The overlay of pending writes serves the breaks
+### The overlay of pending writes serves the breaks and the debug stick
 
-`PendingWrites` in `mcrs_minecraft_engine_block` holds the direct writes of the break systems in the
-tick. `BlockWrites` is its one public handle. A placement records nothing in it. These are the
+`PendingWrites` in `mcrs_minecraft_engine_block` holds the direct writes of the break systems and
+of the debug stick in the tick. `BlockWrites` writes and reads it, and `PendingBlocks` reads it. A
+placement records nothing in it. Its test of `minecraft:can_place_on` reads the clicked block through it. The
+stored block entity counts for that test while the overlay holds the same kind of block as the world. These are the
 properties of the overlay:
 
 - It holds only the direct writes, never a cascade.
@@ -207,6 +266,10 @@ The overlay stays because a break still reads the world at the handling: the sta
 the other part of a door or a bed, the dig rate and the old state of the level event. The drops and
 `BlockBroken` come from these reads. A break becomes a kernel message only with a break hook and with
 drops and events that come from its outcome.
+
+The debug stick reads the clicked state at the handling for the same reason: its message to the player
+names the new value (`debug-stick.md`, DBG-MSG-001). Two clicks of one tick must give two steps, so
+the second click reads the write of the first one.
 
 ### The engine owns the bake
 
