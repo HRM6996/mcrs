@@ -14,14 +14,25 @@ use crate::sprite_atlas::{MISSING_SPRITE, SpriteAtlas};
 use crate::sprite_error::SpriteError;
 use crate::sprite_image::{Rectangle, argb};
 
-const ITEM_ATLAS: &str = "minecraft:items";
-const BLOCK_ATLAS: &str = "minecraft:blocks";
+const MODEL_ATLASES: [(&str, &str, SpriteAtlas); 2] = [
+    (
+        "minecraft:items",
+        "minecraft/atlases/items.json",
+        SpriteAtlas::Item,
+    ),
+    (
+        "minecraft:blocks",
+        "minecraft/atlases/blocks.json",
+        SpriteAtlas::Block,
+    ),
+];
 
 #[derive(Default)]
 pub(crate) struct Atlases(Vec<Atlas>);
 
 struct Atlas {
-    id: String,
+    id: &'static str,
+    sprites: SpriteAtlas,
     sources: Vec<SpriteSource>,
 }
 
@@ -111,16 +122,16 @@ impl Atlases {
         let files = pack.files();
         let reserved = ResourceLocation::read(MISSING_SPRITE).ok();
         let mut atlases = Vec::new();
-        for (id, stack) in files.stacks("atlases", "json") {
+        for (id, path, sprites) in MODEL_ATLASES {
             let mut sources = Vec::new();
-            for file in stack {
+            for file in files.stack(path) {
                 let pack_id = files.pack_id(file);
                 let ObjectOnly(definition) =
                     match serde_json::from_slice::<ObjectOnly<Definition>>(&file.bytes) {
                         Ok(definition) => definition,
                         Err(error) => {
                             notices.push(AtlasNotice::IgnoredFile {
-                                atlas: id.clone(),
+                                atlas: id.to_owned(),
                                 pack: pack_id.to_owned(),
                                 reason: error.to_string(),
                             });
@@ -128,27 +139,26 @@ impl Atlases {
                         }
                     };
                 let origin = Definer {
-                    atlas: &id,
+                    atlas: id,
                     pack: pack_id,
                 };
                 for ObjectOnly(source) in definition.sources {
                     let source = SpriteSource::load(source, pack, &origin, notices);
                     if reserved.is_some_and(|name| source.origin(pack, name).is_some()) {
                         notices.push(AtlasNotice::ReservedName {
-                            atlas: id.clone(),
+                            atlas: id.to_owned(),
                             pack: pack_id.to_owned(),
                         });
                     }
                     sources.push(source);
                 }
             }
-            atlases.push(Atlas { id, sources });
+            atlases.push(Atlas {
+                id,
+                sprites,
+                sources,
+            });
         }
-        atlases.sort_by_key(|atlas| match atlas.id.as_str() {
-            ITEM_ATLAS => 0,
-            BLOCK_ATLAS => 1,
-            _ => 2,
-        });
         Self(atlases)
     }
 
@@ -193,7 +203,7 @@ impl Atlas {
                     Err(error) if !*reported => {
                         *reported = true;
                         notices.push(AtlasNotice::FilterNotEvaluated {
-                            atlas: self.id.clone(),
+                            atlas: self.id.to_owned(),
                             pack: pack.clone(),
                             error,
                         });
@@ -205,10 +215,7 @@ impl Atlas {
                     Listing::Removed
                 } else {
                     Listing::Listed {
-                        atlas: match self.id.as_str() {
-                            ITEM_ATLAS => SpriteAtlas::Item,
-                            _ => SpriteAtlas::Block,
-                        },
+                        atlas: self.sprites,
                         origin,
                     }
                 };
@@ -751,7 +758,10 @@ mod tests {
                             panic!("{definitions:?}: {notice}")
                         }
                     };
-                    assert_eq!((atlas.as_str(), pack.as_str()), (BLOCK_ATLAS, "pack1"));
+                    assert_eq!(
+                        (atlas.as_str(), pack.as_str()),
+                        ("minecraft:blocks", "pack1")
+                    );
                     kind
                 })
                 .collect();
@@ -777,11 +787,11 @@ mod tests {
         ] {
             let mut notices = Vec::new();
             let atlases = Atlases::load(&stacked(&definitions), &mut notices);
-            assert_eq!(atlases.0[0].sources.len(), 2);
+            assert_eq!(atlases.0[1].sources.len(), 2);
             assert_eq!(
                 notices,
                 [AtlasNotice::BrokenPalette {
-                    atlas: BLOCK_ATLAS.to_owned(),
+                    atlas: "minecraft:blocks".to_owned(),
                     pack: pack.to_owned(),
                     error: SpriteError::Pack(PackError::Missing {
                         path: "minecraft/textures/palettes/no.png".to_owned(),

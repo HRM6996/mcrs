@@ -69,7 +69,8 @@ pub struct ArrayDelta {
 
 pub struct SpriteRegistry {
     arrays: Vec<SpriteArray>,
-    index: HashMap<String, u16>,
+    model_sprites: HashMap<String, Result<u16, SpriteError>>,
+    block_entity_sprites: HashMap<String, Result<u16, SpriteError>>,
     table: Vec<Sprite>,
     animations: Vec<Animation>,
     atlases: Atlases,
@@ -85,7 +86,8 @@ impl Default for SpriteRegistry {
                 layers: vec![opacity_of(&missing.data)],
                 pixels: missing.data,
             }],
-            index: HashMap::new(),
+            model_sprites: HashMap::new(),
+            block_entity_sprites: HashMap::new(),
             table: vec![Sprite {
                 array: 0,
                 layer: 0,
@@ -290,20 +292,49 @@ impl SpriteRegistry {
     }
 
     pub fn intern(&mut self, pack: &ResourceSet, id: &str) -> Result<u16, SpriteError> {
-        if let Some(&sprite) = self.index.get(id) {
-            return Ok(sprite);
+        if let Some(known) = self.model_sprites.get(id) {
+            return known.clone();
         }
-        let location = ResourceLocation::read(id)?;
-        if location == MISSING_SPRITE {
-            return Ok(MISSING_SPRITE_INDEX);
+        let sprite = ResourceLocation::read(id)
+            .map_err(SpriteError::from)
+            .and_then(|location| {
+                if location == MISSING_SPRITE {
+                    return Ok(MISSING_SPRITE_INDEX);
+                }
+                let source = self.source(pack, location)?;
+                self.add(id, source)
+            });
+        self.model_sprites.insert(id.to_owned(), sprite.clone());
+        sprite
+    }
+
+    pub fn intern_block_entity(
+        &mut self,
+        pack: &ResourceSet,
+        id: &str,
+    ) -> Result<u16, SpriteError> {
+        if let Some(known) = self.block_entity_sprites.get(id) {
+            return known.clone();
         }
+        let sprite = ResourceLocation::read(id)
+            .map_err(SpriteError::from)
+            .and_then(|location| {
+                let path = pack_path(location, "textures", "png");
+                let source = Source::read(pack, &path, SpriteAtlas::Block)?;
+                self.add(id, source.padded_square())
+            });
+        self.block_entity_sprites
+            .insert(id.to_owned(), sprite.clone());
+        sprite
+    }
+
+    fn add(&mut self, id: &str, source: Source) -> Result<u16, SpriteError> {
         if self.table.len() >= MAX_SPRITES {
             return Err(SpriteError::TooManySprites {
                 id: id.to_owned(),
                 limit: MAX_SPRITES,
             });
         }
-        let source = entity_square(id, self.source(pack, location)?);
         let image = (source.width, source.height);
         let (frame, sequence) = match &source.animation {
             Some(animation) => {
@@ -370,7 +401,6 @@ impl SpriteRegistry {
             animation,
             atlas: source.atlas,
         });
-        self.index.insert(id.to_string(), sprite);
         if !sequence.absent.is_empty() {
             self.notices.push(AtlasNotice::AbsentFrames {
                 sprite: id.to_owned(),
@@ -379,20 +409,15 @@ impl SpriteRegistry {
         }
         Ok(sprite)
     }
+}
 
-    pub fn intern_or_missing(
-        &mut self,
-        pack: &ResourceSet,
-        id: &str,
-        lacking: &mut Vec<SpriteError>,
-    ) -> u16 {
-        self.intern(pack, id).unwrap_or_else(|error| {
-            if !lacking.contains(&error) {
-                lacking.push(error);
-            }
-            MISSING_SPRITE_INDEX
-        })
-    }
+pub fn sprite_or_missing(sprite: Result<u16, SpriteError>, lacking: &mut Vec<SpriteError>) -> u16 {
+    sprite.unwrap_or_else(|error| {
+        if !lacking.contains(&error) {
+            lacking.push(error);
+        }
+        MISSING_SPRITE_INDEX
+    })
 }
 
 fn sprite_side((width, height): (u32, u32), frames: usize) -> Option<u32> {
@@ -407,45 +432,6 @@ fn fits_budget(side: u32, frames: usize) -> bool {
         .checked_mul(u64::from(side))
         .and_then(|texels| texels.checked_mul(frames as u64))
         .is_some_and(|texels| texels <= MAX_SPRITE_TEXELS)
-}
-
-fn entity_square(id: &str, source: Source) -> Source {
-    let entity = id
-        .split_once(':')
-        .map_or(id, |(_, path)| path)
-        .starts_with("entity/");
-    if !entity || source.animation.is_some() || source.width == source.height {
-        return source;
-    }
-    let Some(width) = NonZero::new(source.width as usize) else {
-        return source;
-    };
-    let side = NonZero::new(source.height as usize).map_or(width, |height| width.max(height));
-    let Ok(extent) = u32::try_from(side.get()) else {
-        return source;
-    };
-    Source {
-        data: pad_square(&source.data, width, side),
-        width: extent,
-        height: extent,
-        animation: None,
-        atlas: source.atlas,
-    }
-}
-
-fn pad_square(data: &[u8], width: NonZero<usize>, side: NonZero<usize>) -> Vec<u8> {
-    let mut out = vec![[0u8; 4]; side.get() * side.get()];
-    let rows = data
-        .as_chunks::<4>()
-        .0
-        .chunks(width.get())
-        .filter(|texels| texels.len() == width.get());
-    for (target, row) in out.chunks_mut(side.get()).zip(rows) {
-        for (texel, source) in target.iter_mut().zip(row) {
-            *texel = *source;
-        }
-    }
-    out.into_iter().flatten().collect()
 }
 
 fn opacity_of(pixels: &[u8]) -> Opacity {
@@ -1058,7 +1044,8 @@ mod tests {
             }
             let mut registry = SpriteRegistry::default();
             let mut lacking = Vec::new();
-            let sprite = registry.intern_or_missing(&pack, "minecraft:block/a", &mut lacking);
+            let sprite =
+                sprite_or_missing(registry.intern(&pack, "minecraft:block/a"), &mut lacking);
             let Some(((width, height), origins)) = expected else {
                 assert_eq!(
                     (sprite, lacking.len()),

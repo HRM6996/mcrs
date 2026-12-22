@@ -1,4 +1,4 @@
-use mcrs_minecraft_resource_pack::{MISSING_SIZE, missing_pixels};
+use mcrs_minecraft_resource_pack::{MISSING_SIZE, RgbaImage, missing_pixels};
 
 use crate::anim;
 use crate::resource_set::ResourceSet;
@@ -47,6 +47,24 @@ impl Source {
             height: MISSING_SIZE,
             animation: None,
             atlas,
+        }
+    }
+
+    pub(crate) fn padded_square(self) -> Self {
+        if self.animation.is_some() || self.width == self.height {
+            return self;
+        }
+        let side = self.width.max(self.height);
+        let image = RgbaImage {
+            rgba: self.data,
+            width: self.width,
+            height: self.height,
+        };
+        Self {
+            data: image.canvas(side, side).rgba,
+            width: side,
+            height: side,
+            ..self
         }
     }
 

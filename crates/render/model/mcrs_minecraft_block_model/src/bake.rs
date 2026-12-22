@@ -13,7 +13,7 @@ use mcrs_minecraft_model_file::model_resolver::ModelResolver;
 use mcrs_minecraft_model_file::property_table::PropertyTable;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource_pack::pack_path;
-use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
+use mcrs_minecraft_resource_set::atlas::{SpriteRegistry, sprite_or_missing};
 use mcrs_minecraft_resource_set::bake_error::BakeError;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::sprite_error::SpriteError;
@@ -132,7 +132,11 @@ impl<'a> BlockModels<'a> {
     }
 
     pub(crate) fn intern_sprite(&mut self, sprites: &mut SpriteRegistry, id: &str) -> u16 {
-        sprites.intern_or_missing(self.set, id, &mut self.lacking)
+        sprite_or_missing(sprites.intern(self.set, id), &mut self.lacking)
+    }
+
+    pub(crate) fn intern_block_entity(&mut self, sprites: &mut SpriteRegistry, id: &str) -> u16 {
+        sprite_or_missing(sprites.intern_block_entity(self.set, id), &mut self.lacking)
     }
 
     pub(crate) fn take_lacking(&mut self) -> Vec<SpriteError> {

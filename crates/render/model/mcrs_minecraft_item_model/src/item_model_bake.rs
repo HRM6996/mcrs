@@ -23,7 +23,7 @@ use mcrs_minecraft_model_file::model_file::{
     DisplayContext, DisplayTransform, FaceEntry, GuiLight,
 };
 use mcrs_minecraft_model_file::model_resolver::{MergedModel, ModelResolver};
-use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE_INDEX, SpriteRegistry};
+use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE_INDEX, SpriteRegistry, sprite_or_missing};
 use mcrs_minecraft_resource_set::colormap::{Colormap, ColormapKind};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::sprite_atlas::MISSING_SPRITE;
@@ -482,7 +482,7 @@ fn bake_model(
             let Some(texture) = model.textures.get(&format!("layer{layer}")) else {
                 break;
             };
-            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking);
+            let sprite = sprite_or_missing(sprites.intern(pack, &texture.sprite), lacking);
             let side = sprites
                 .side(sprite)
                 .ok_or_else(|| ModelBakeError::NoTextureArray(texture.sprite.clone()))?;
@@ -498,7 +498,7 @@ fn bake_model(
     } else {
         for face in face_bake::bake_elements(&model.elements, VariantTransform::default())? {
             let texture = model.sprite(&face.texture);
-            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking);
+            let sprite = sprite_or_missing(sprites.intern(pack, &texture.sprite), lacking);
             quads.push(ItemQuad {
                 positions: face.positions,
                 uvs: face.uvs,

@@ -311,7 +311,7 @@ fn shape_quads(
             cull: None,
             facing: shape.facing,
             face: face_group(&shape.positions),
-            sprite: models.intern_sprite(sprites, shape.texture),
+            sprite: models.intern_block_entity(sprites, shape.texture),
             pass: surface_pass(shape.surface),
             shade: FaceShade::Factor(shape.shade),
             tint: shape.dye.map_or(Tint::None, Tint::dye),
