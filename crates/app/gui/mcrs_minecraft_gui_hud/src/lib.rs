@@ -1,3 +1,4 @@
+mod air_hud;
 mod attack_indicator;
 mod attack_range;
 mod chat;
@@ -12,6 +13,7 @@ mod hotbar;
 mod hud_visibility;
 mod spectator_blocks;
 
+pub use air_hud::AirHudPlugin;
 pub use chat::ChatDrawPlugin;
 pub use chat_input::ChatScreenPlugin;
 pub use crosshair::CrosshairPlugin;

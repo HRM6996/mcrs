@@ -24,10 +24,10 @@ use mcrs_minecraft_gui_slots::redraws_on;
 use crate::hud_visibility::{HudVisibility, hud_hidden};
 use mcrs_minecraft_gui_screen::HidesHud;
 
-const ICON: IVec2 = IVec2::splat(9);
-const HALF_HOTBAR_WIDTH: i32 = 91;
+pub(crate) const ICON: IVec2 = IVec2::splat(9);
+pub(crate) const HALF_HOTBAR_WIDTH: i32 = 91;
 const ROW_ZERO_ABOVE_BOTTOM: i32 = 39;
-const ICON_STEP: i32 = 8;
+pub(crate) const ICON_STEP: i32 = 8;
 const ICONS_PER_ROW: i32 = 10;
 const HEALTH_PER_ROW: f32 = 20.0;
 const ROW_HEIGHT_BASE: i32 = 12;
@@ -575,7 +575,7 @@ fn hearts_animating(
         })
 }
 
-fn hash_icon(tick: u64, index: i32) -> u32 {
+pub(crate) fn hash_icon(tick: u64, index: i32) -> u32 {
     let mut mixed =
         (tick as u32).wrapping_mul(0x9E37_79B9) ^ index.cast_unsigned().wrapping_mul(0x85EB_CA6B);
     mixed ^= mixed >> 16;
