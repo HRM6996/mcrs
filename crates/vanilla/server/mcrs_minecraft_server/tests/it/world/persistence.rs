@@ -1,9 +1,9 @@
 use mcrs_engine_store::ChunkVersion;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
@@ -16,34 +16,43 @@ use mcrs_engine_store::{BatchRecord, DiskStore};
 use mcrs_minecraft_anvil::StructureStart;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_entity::{ContainerData, GeneratedBlockEntity};
+use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionBundle};
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
 use mcrs_minecraft_engine_login::ShutdownRequest;
+use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
+use mcrs_minecraft_engine_player_flow::UnreadablePlayerDat;
 use mcrs_minecraft_engine_registries::install_item_table;
 use mcrs_minecraft_engine_section::{BlockEntity, BlockEntityPos, SectionIndex, SectionStage};
-use mcrs_minecraft_engine_session::PlayerSession;
+use mcrs_minecraft_engine_session::{PlayerSession, PlayerSessionCounter};
 use mcrs_minecraft_engine_shared::{
     CaptureCause, GameProfile, InboundPlayerDespawn, PersistScope, PersistedAppExt, PersistedError,
     PersistedRegistry, PersistedSnapshot,
 };
 use mcrs_minecraft_engine_slots::Slots;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
+use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_region_disk::{RegionDisk, region_dir};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
-use mcrs_minecraft_save::{PlayerDat, WorldGenSettings, write_world_gen_settings};
+use mcrs_minecraft_save::{
+    PlayerDat, WorldGenSettings, write_player_dat, write_world_gen_settings,
+};
 use mcrs_minecraft_structure_piece::piece::{GridTag, MonumentBuildingTag, SavedPiece};
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
-use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
+use mcrs_minecraft_vanilla_inventory_persistence::{
+    InventoryDeparturePlugin, InventoryPersistencePlugin,
+};
 use mcrs_minecraft_world_preset::dimension::Dimensions;
 use mcrs_minecraft_worldgen_structure::hardcoded::ocean_monument;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
+use serde::{Deserialize, Serialize};
 
 use crate::host_app::{self, PlayServer, label_of, world as dimension_world};
-use crate::support::{preset, slot_stack};
+use crate::support::{dimension_list_with_extra, preset, slot_stack};
 use crate::world::world_server::{
     OVERWORLD, WorldServer, block_state, dimension_of, place, spawn_viewer, tick_until,
     wait_for_generation,
@@ -323,7 +332,8 @@ fn a_player_file_that_cannot_be_written_fails_the_shutdown() {
 #[test]
 fn an_inventory_crosses_a_dimension_change() {
     let mut app = host_app::make_host_app();
-    app.add_dimension_plugin(InventoryPersistencePlugin);
+    app.add_plugins(InventoryPersistencePlugin)
+        .add_dimension_plugin(InventoryDeparturePlugin);
     app.add_dimension_plugin(ChatPlugin);
     install_item_table(app.world_mut(), test_item_table()).unwrap();
     let mut server = PlayServer::start_in(
@@ -383,7 +393,6 @@ fn captured_in(world: &World) -> Vec<CaptureCause> {
     in_world.map(|(_, cause)| *cause).collect()
 }
 
-#[derive(Clone)]
 struct CauseRecorderPlugin;
 
 impl Plugin for CauseRecorderPlugin {
@@ -409,7 +418,7 @@ fn record_cause(
 #[test]
 fn a_dimension_change_and_a_leave_capture_the_player_with_their_cause() {
     let mut app = host_app::make_host_app();
-    app.add_dimension_plugin(CauseRecorderPlugin);
+    app.add_plugins(CauseRecorderPlugin);
     let mut server = PlayServer::start_in(
         app,
         &[
@@ -459,7 +468,7 @@ fn a_dimension_change_and_a_leave_capture_the_player_with_their_cause() {
 #[test]
 fn a_leave_without_a_world_save_still_captures_the_player() {
     let mut app = host_app::make_host_app();
-    app.add_dimension_plugin(CauseRecorderPlugin);
+    app.add_plugins(CauseRecorderPlugin);
     let mut server = PlayServer::start_in(
         app,
         &[("minecraft:overworld", "minecraft:overworld")],
@@ -485,189 +494,28 @@ fn a_leave_without_a_world_save_still_captures_the_player() {
     );
 }
 
-fn capture_i32<T: Component + Copy + Into<i32>>(
-    world: &World,
-    entity: Entity,
-    _: CaptureCause,
-) -> Result<Option<NbtTag>, PersistedError> {
-    Ok(world.get::<T>(entity).map(|c| NbtTag::Int((*c).into())))
-}
+#[derive(Component, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Score(i32);
 
-fn apply_i32<T: Component + From<i32>>(
-    world: &mut World,
-    entity: Entity,
-    tag: &NbtTag,
-) -> Result<(), PersistedError> {
-    let NbtTag::Int(value) = *tag else {
-        return Err(PersistedError::Decode {
-            key: std::any::type_name::<T>(),
-            source: mcrs_minecraft_nbt::Error::SerdeError("expected int".to_owned()),
-        });
-    };
-    world
-        .get_entity_mut(entity)
-        .map_err(|_| PersistedError::NoEntity(entity))?
-        .insert(T::from(value));
-    Ok(())
-}
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-struct DimOnlyComp(i32);
-
-impl From<i32> for DimOnlyComp {
-    fn from(value: i32) -> Self {
-        Self(value)
-    }
-}
-
-impl From<DimOnlyComp> for i32 {
-    fn from(value: DimOnlyComp) -> Self {
-        value.0
-    }
-}
-
-#[derive(Clone)]
-struct DimOnlyPlugin;
-
-impl Plugin for DimOnlyPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_persisted_codec(
-            &["test:dim_only"],
-            PersistScope::Persisted,
-            capture_i32::<DimOnlyComp>,
-            apply_i32::<DimOnlyComp>,
-        );
-    }
-}
+const SCORE_KEYS: &[&str] = &["test:score"];
 
 #[test]
-fn a_codec_registered_only_in_a_dimension_is_read_by_the_host_on_join() {
-    let mut app = host_app::make_host_app();
-    app.add_dimension_plugin(DimOnlyPlugin);
-    assert_eq!(
-        app.world()
-            .resource::<PersistedRegistry>()
-            .file_key("test:dim_only"),
-        None
-    );
-    let mut server = PlayServer::start_in(
-        app,
-        &[("minecraft:overworld", "minecraft:overworld")],
-        &[],
-        0,
-    );
-
+fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dimensions() {
+    let save_dir = scratch_world("host-codec");
+    let profile = GameProfile {
+        id: Uuid::new_v4(),
+        username: "Scorer".into(),
+        properties: Vec::new(),
+    };
     let mut dat = PlayerDat::default();
-    dat.root.put_int("test:dim_only", 42);
-    let registry = server.app.world().resource::<PersistedRegistry>();
-    let snapshot = PersistedSnapshot::from_dat(&dat, registry, Path::new("player.dat")).unwrap();
-    assert_eq!(snapshot.get("test:dim_only"), Some(&NbtTag::Int(42)));
+    dat.root.put_int(SCORE_KEYS[0], 42);
+    write_player_dat(&save_dir, profile.id, &dat).unwrap();
 
-    let arrival = host_app::Arrival {
-        uuid: Uuid::new_v4(),
-        name: "DimReader",
-        position: DVec3::new(8.5, 64.0, 8.5),
-        view_distance: 2,
-    };
-    let anchor = host_app::admit_with_file(&mut server.app, server.dim, &arrival, &snapshot);
-    server.ticks(anchor, 3);
-    let player = server.player(anchor);
-    assert_eq!(
-        server.world().get::<DimOnlyComp>(player),
-        Some(&DimOnlyComp(42))
-    );
-}
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-struct HostOnlyComp(i32);
-
-impl From<i32> for HostOnlyComp {
-    fn from(value: i32) -> Self {
-        Self(value)
-    }
-}
-
-impl From<HostOnlyComp> for i32 {
-    fn from(value: HostOnlyComp) -> Self {
-        value.0
-    }
-}
-
-#[test]
-fn a_codec_registered_only_on_the_host_applies_and_captures_in_the_dimension() {
     let mut app = host_app::make_host_app();
-    app.register_persisted_codec(
-        &["test:host_only"],
-        PersistScope::Persisted,
-        capture_i32::<HostOnlyComp>,
-        apply_i32::<HostOnlyComp>,
-    );
-    let mut server = PlayServer::start_in(
-        app,
-        &[("minecraft:overworld", "minecraft:overworld")],
-        &[],
-        0,
-    );
-
-    let mut dat = PlayerDat::default();
-    dat.root.put_int("test:host_only", 99);
-    let registry = server.app.world().resource::<PersistedRegistry>();
-    let snapshot = PersistedSnapshot::from_dat(&dat, registry, Path::new("player.dat")).unwrap();
-
-    let arrival = host_app::Arrival {
-        uuid: Uuid::new_v4(),
-        name: "HostWriter",
-        position: DVec3::new(8.5, 64.0, 8.5),
-        view_distance: 2,
-    };
-    let anchor = host_app::admit_with_file(&mut server.app, server.dim, &arrival, &snapshot);
-    server.ticks(anchor, 3);
-    let player = server.player(anchor);
-    let world: &World = server.world();
-    assert_eq!(world.get::<HostOnlyComp>(player), Some(&HostOnlyComp(99)));
-    let saved = world
-        .resource::<PersistedRegistry>()
-        .capture_file(world, player, CaptureCause::Autosave)
-        .unwrap();
-    assert_eq!(saved.get("test:host_only"), Some(&NbtTag::Int(99)));
-}
-
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-struct ScopedComp(i32);
-
-impl From<i32> for ScopedComp {
-    fn from(value: i32) -> Self {
-        Self(value)
-    }
-}
-
-impl From<ScopedComp> for i32 {
-    fn from(value: ScopedComp) -> Self {
-        value.0
-    }
-}
-
-#[derive(Clone)]
-struct ScopedCodecPlugin;
-
-impl Plugin for ScopedCodecPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_persisted_codec(
-            &["test:scoped"],
-            PersistScope::Persisted,
-            capture_i32::<ScopedComp>,
-            apply_i32::<ScopedComp>,
-        );
-    }
-}
-
-#[test]
-fn a_codec_registered_for_one_dimension_reaches_the_host_without_bleeding_into_others() {
-    let mut app = host_app::make_host_app();
-    app.add_dimension_plugin_to(
-        mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD,
-        ScopedCodecPlugin,
-    );
+    app.register_persisted::<Score>(SCORE_KEYS, PersistScope::Persisted)
+        .insert_resource(WorldSave(save_dir.clone()))
+        .insert_resource(dimension_list_with_extra())
+        .add_systems(Update, initial_player_spawn());
     let mut server = PlayServer::start_in(
         app,
         &[
@@ -679,29 +527,63 @@ fn a_codec_registered_for_one_dimension_reaches_the_host_without_bleeding_into_o
     );
     let overworld = server.dim;
     let end = label_of(&server.app, "minecraft:the_end");
+    let host = server.app.world_mut();
+    let session = host.resource_mut::<PlayerSessionCounter>().next();
+    let anchor = host.spawn((profile, SessionBundle::new(session))).id();
+    host.spawn((HostAnchorRef(anchor), ConnectionState::Game));
+    server.ticks_all(4);
 
-    assert_eq!(
-        server
-            .app
-            .world()
-            .resource::<PersistedRegistry>()
-            .file_key("test:scoped"),
-        Some("test:scoped")
-    );
-    assert_eq!(
-        server
-            .world_in(overworld)
-            .resource::<PersistedRegistry>()
-            .file_key("test:scoped"),
-        Some("test:scoped")
-    );
-    assert_eq!(
-        server
-            .world_in(end)
-            .resource::<PersistedRegistry>()
-            .file_key("test:scoped"),
-        None
-    );
+    let player = server.player(anchor);
+    let world = server.world_in(overworld);
+    assert_eq!(world.get::<Score>(player), Some(&Score(42)));
+
+    let transform = *world.get::<Transform>(player).unwrap();
+    world
+        .resource_mut::<Messages<ChangeDimensionRequest>>()
+        .write(ChangeDimensionRequest {
+            player,
+            to: ResourceKeyBuf::from_location(
+                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
+            ),
+            transform,
+        });
+    server.ticks_all(3);
+
+    let arrived = server
+        .player_in(end, anchor)
+        .expect("the player is in the End");
+    let world: &World = server.world_in(end);
+    assert_eq!(world.get::<Score>(arrived), Some(&Score(42)));
+    assert!(world.get::<UnreadablePlayerDat>(arrived).is_none());
+    let saved = world
+        .resource::<PersistedRegistry>()
+        .capture_file(world, arrived, CaptureCause::Autosave)
+        .unwrap();
+    assert_eq!(saved.get(SCORE_KEYS[0]), Some(&NbtTag::Int(42)));
+    drop(server);
+    let _ = std::fs::remove_dir_all(save_dir);
+}
+
+#[derive(Clone)]
+struct DimensionCodecPlugin;
+
+impl Plugin for DimensionCodecPlugin {
+    fn build(&self, app: &mut App) {
+        app.register_persisted::<Score>(SCORE_KEYS, PersistScope::TravelOnly)
+            .register_persisted::<Score>(&["test:dimension_only"], PersistScope::Persisted);
+    }
+}
+
+#[test]
+fn a_dimension_plugin_does_not_change_the_codecs_of_the_host() {
+    let mut app = host_app::make_host_app();
+    app.register_persisted::<Score>(SCORE_KEYS, PersistScope::Persisted)
+        .add_dimension_plugin(DimensionCodecPlugin);
+    let mut server = PlayServer::start(app, &[], 0);
+
+    let registry = server.world().resource::<PersistedRegistry>();
+    assert_eq!(registry.file_key(SCORE_KEYS[0]), Some(SCORE_KEYS[0]));
+    assert_eq!(registry.file_key("test:dimension_only"), None);
 }
 
 const SEED: i64 = 4;

@@ -30,9 +30,6 @@ pub enum InboundPlayerDespawnSet {
 impl Plugin for PlayerFlowPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DefaultGameMode>();
-        if !app.is_plugin_added::<persistence::PlayerPersistencePlugin>() {
-            app.add_plugins(persistence::PlayerPersistencePlugin);
-        }
         app.init_resource::<persistence::PlayerSaveQueue>();
         app.init_resource::<DimPlayerIndex>();
         app.add_message::<ChangeDimensionRequest>();

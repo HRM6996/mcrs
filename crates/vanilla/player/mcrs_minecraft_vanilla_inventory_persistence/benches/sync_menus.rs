@@ -27,7 +27,9 @@ use mcrs_minecraft_item_table::bake;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_fixtures::test_registries;
 use mcrs_minecraft_vanilla_inventory::VanillaInventoryPlugin;
-use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
+use mcrs_minecraft_vanilla_inventory_persistence::{
+    InventoryDeparturePlugin, InventoryPersistencePlugin,
+};
 
 const WARM_UP: usize = 20;
 const MEASURED: usize = 200;
@@ -61,6 +63,7 @@ fn app(table: ItemTable, players: u64) -> App {
             InventoryDecodePlugin,
             InventorySyncPlugin,
             InventoryPersistencePlugin,
+            InventoryDeparturePlugin,
         ));
     let world = app.world_mut();
     for session in 0..players {

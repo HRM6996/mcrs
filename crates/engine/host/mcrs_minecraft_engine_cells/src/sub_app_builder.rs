@@ -298,15 +298,6 @@ fn land_cell_sub_app(
         }
     }
     sub_app.finish();
-    if let Some(registry) = sub_app
-        .world()
-        .get_resource::<mcrs_minecraft_engine_shared::PersistedRegistry>()
-    {
-        app.world_mut()
-            .get_resource_or_init::<mcrs_minecraft_engine_shared::PersistedRegistry>()
-            .import_missing(registry)
-            .unwrap_or_else(|err| error!("persisted codec not copied to host: {err}"));
-    }
     sub_app.cleanup();
     let placement = app.world().get_resource::<WorldPlacement>().copied();
     if placement == Some(WorldPlacement(Placement::Inline)) {
@@ -473,13 +464,11 @@ fn copy_host_resources(host: &World, sub_app: &mut SubApp) {
     if let Some(seed) = host.get_resource::<mcrs_minecraft_random::WorldSeed>() {
         sub_app.insert_resource(*seed);
     }
-    if let Some(registry) = host.get_resource::<mcrs_minecraft_engine_shared::PersistedRegistry>() {
-        sub_app
-            .world_mut()
-            .get_resource_or_init::<mcrs_minecraft_engine_shared::PersistedRegistry>()
-            .import_registered(registry)
-            .unwrap_or_else(|err| error!("persisted codec not copied to dimension: {err}"));
-    }
+    sub_app.insert_resource(
+        host.get_resource::<mcrs_minecraft_engine_shared::PersistedRegistry>()
+            .cloned()
+            .unwrap_or_default(),
+    );
 }
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

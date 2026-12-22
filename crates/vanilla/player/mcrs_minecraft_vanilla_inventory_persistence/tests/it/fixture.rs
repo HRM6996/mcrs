@@ -48,7 +48,9 @@ use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_snbt::parse_compound;
 use mcrs_minecraft_vanilla_inventory::VanillaInventoryPlugin;
-use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
+use mcrs_minecraft_vanilla_inventory_persistence::{
+    InventoryDeparturePlugin, InventoryPersistencePlugin,
+};
 
 pub const STONE: Kind = Kind(1);
 pub const DIRT: Kind = Kind(2);
@@ -73,7 +75,7 @@ pub(crate) static TABLE: LazyLock<ItemTable> = LazyLock::new(|| {
 
 pub fn app() -> App {
     let mut app = gameplay_app();
-    app.add_plugins(InventoryPersistencePlugin);
+    app.add_plugins((InventoryPersistencePlugin, InventoryDeparturePlugin));
     app
 }
 

@@ -162,6 +162,7 @@ Each boundary has one mechanism. Do not add another.
 
 - Main app to a dimension sub-app, and back: a field of `DimInput` and a field of
   `DimOutput` (`SubAppWorld<DimInput, DimOutput>`). Nothing else crosses.
+- The host owns the persisted codecs. A dimension gets a read-only copy when it is built.
 - Main world to render world: a small `Copy` setting uses Bevy `ExtractResource`.
   A buffer moves in an extract system that takes `ResMut<MainWorld>`, as
   `extract_entities` does in `mcrs_minecraft_entity_render`.
