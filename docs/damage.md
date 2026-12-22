@@ -104,6 +104,9 @@ pub fn hurt(
 - `HitResult` is `Blocked` for a hit that the gate rejects, or `Struck` with the `HitReport`.
   The caller keeps the hit record: it calls `strike` for a struck hit and `accept` for a hit that
   the cooldown does not reject.
+- `Defences` builds the `HitGate`. For a player, it adds the tags `is_fall`, `is_fire`, `is_drowning`
+  and `is_freezing` to the immunity when the game rule of the tag is false (DMG-PLR-001). A hit
+  source does not read these game rules.
 - `defence` runs only for a hit that the gate and the timers accept. `Defences::defence` gives it
   in the engine.
 - `Hit { amount: f32, source: DamageSource }`.
