@@ -11,7 +11,7 @@ mod rig;
 pub use channel::{Channel, Keyframe, LerpMode, Segment, VectorValue};
 pub use clip::{Clip, ClipBone, LoopMode, TimeUpdate};
 pub use clip_library::ClipLibrary;
-pub use entity_animation::{ChannelKind, EntityAnimation, QuerySource};
+pub use entity_animation::{ChannelKind, ChannelSampling, EntityAnimation, QuerySource};
 pub use entity_query::EntityQuery;
 pub use instance::{Instance, Phase};
 pub use pose::{Pose, PoseBone};

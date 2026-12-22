@@ -11,11 +11,27 @@ use mcrs_molang_vm::ScalarVm;
 const MOBS: usize = 1_000;
 const BONES: usize = 12;
 
-struct Clock(f32);
+#[derive(Clone, Copy, PartialEq)]
+enum WeightInputs {
+    Held,
+    Changing,
+}
 
-impl QuerySource for Clock {
+struct Frame {
+    clock: f32,
+    weight_inputs: WeightInputs,
+}
+
+impl QuerySource for Frame {
     fn query(&self, query: EntityQuery) -> Option<Value> {
-        (query == EntityQuery::LifeTime).then_some(Value::Number(self.0 / 20.0))
+        let changing = self.weight_inputs == WeightInputs::Changing;
+        match query {
+            EntityQuery::LifeTime => Some(Value::Number(self.clock / 20.0)),
+            EntityQuery::SwimAmount if changing => {
+                Some(Value::Number((self.clock / 1000.0).fract()))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -54,7 +70,13 @@ fn state_pack() -> EntityPack {
     pack
 }
 
-fn bench_rig(c: &mut Criterion, name: &str, pack: &EntityPack, identifier: &str) {
+fn bench_rig(
+    c: &mut Criterion,
+    name: &str,
+    pack: &EntityPack,
+    identifier: &str,
+    weight_inputs: WeightInputs,
+) {
     let library = EntityLibrary::build(&pack.sources(), &[], 2048);
     let rig = pack.entity(identifier).and_then(|(definition, entity)| {
         let tables = library.definitions.get(definition)?;
@@ -77,7 +99,15 @@ fn bench_rig(c: &mut Criterion, name: &str, pack: &EntityPack, identifier: &str)
         b.iter(|| {
             clock += 0.25;
             for animation in &mut mobs {
-                animation.update(&entity.rig, &mut vm, clock, &Clock(clock));
+                animation.update(
+                    &entity.rig,
+                    &mut vm,
+                    clock,
+                    &Frame {
+                        clock,
+                        weight_inputs,
+                    },
+                );
             }
             black_box(&mobs);
         });
@@ -86,7 +116,15 @@ fn bench_rig(c: &mut Criterion, name: &str, pack: &EntityPack, identifier: &str)
         b.iter(|| {
             clock += 0.25;
             for animation in &mut mobs {
-                animation.update(&entity.rig, &mut vm, clock, &Clock(clock));
+                animation.update(
+                    &entity.rig,
+                    &mut vm,
+                    clock,
+                    &Frame {
+                        clock,
+                        weight_inputs,
+                    },
+                );
                 input_record(
                     InputFrame {
                         layout: &program.inputs,
@@ -107,8 +145,23 @@ fn bench_rig(c: &mut Criterion, name: &str, pack: &EntityPack, identifier: &str)
 }
 
 fn benches(c: &mut Criterion) {
-    bench_rig(c, "state_scale", &state_pack(), "test:mob");
-    bench_rig(c, "player", &EntityPack::repository(), "minecraft:player");
+    bench_rig(
+        c,
+        "state_scale",
+        &state_pack(),
+        "test:mob",
+        WeightInputs::Held,
+    );
+    let shipped = EntityPack::repository();
+    let player = "minecraft:player";
+    bench_rig(c, "player", &shipped, player, WeightInputs::Held);
+    bench_rig(
+        c,
+        "player_changing_weights",
+        &shipped,
+        player,
+        WeightInputs::Changing,
+    );
 }
 
 criterion_group!(input_record_benches, benches);

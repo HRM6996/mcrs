@@ -190,6 +190,21 @@ fn a_start_delay_holds_the_time_and_a_weight_of_zero_restarts_the_clip() {
 }
 
 #[test]
+fn a_weight_follows_a_variable_that_a_channel_writes() {
+    let mut fixture = Fixture::new(
+        r#"{"animate": ["a", {"b": "v.n < 2"}]}"#,
+        r#"{
+            "animation.test.a": {"loop": true, "bones": {"bone": {"position": ["v.n = v.n + 1; return 0;", 0, 0]}}},
+            "animation.test.b": {"loop": true, "bones": {"bone": {"position": [0, 4, 0]}}}
+        }"#,
+    );
+    let shown = Vec3::new(0.0, 4.0, 0.0);
+    close(fixture.frame(0.0, false)[1], shown);
+    close(fixture.frame(0.0, false)[1], shown);
+    close(fixture.frame(0.0, false)[1], Vec3::ZERO);
+}
+
+#[test]
 fn a_blend_weight_of_zero_hides_the_clip_but_keeps_its_time_running() {
     let mut fixture = Fixture::new(
         r#"{"animate": ["a"]}"#,

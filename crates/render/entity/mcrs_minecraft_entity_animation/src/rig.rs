@@ -59,6 +59,7 @@ pub struct Rig {
     pub(crate) initialize: Option<Expression>,
     pub(crate) pre_animation: Option<Script>,
     pub(crate) scale: Script,
+    pub(crate) weights: Evaluation,
     pub(crate) layout: VariableLayout,
     pub(crate) queries: QueryBindings,
 }
@@ -125,6 +126,7 @@ impl Rig {
         let pre_animation =
             pre_animation.map(|expression| Script::new(&compiler, vec![expression]));
         let scale = Script::new(&compiler, scale);
+        let weights = Evaluation::of(&compiler, animate.iter().map(|entry| &entry.weight));
         let queries = bindings(&registry);
         Self {
             identifier: identifier.into(),
@@ -134,6 +136,7 @@ impl Rig {
             initialize,
             pre_animation,
             scale,
+            weights,
             layout,
             queries,
         }
@@ -251,26 +254,34 @@ fn bindings(registry: &QueryRegistry) -> QueryBindings {
     bindings
 }
 
-impl Script {
-    fn new(compiler: &FieldCompiler<'_>, expressions: Vec<Expression>) -> Self {
+impl Evaluation {
+    fn of<'a>(
+        compiler: &FieldCompiler<'_>,
+        expressions: impl IntoIterator<Item = &'a Expression>,
+    ) -> Self {
         let mut accesses = Accesses::default();
-        for expression in &expressions {
+        for expression in expressions {
             accesses.merge(expression.accesses());
         }
-        let evaluation = if accesses.draws_random
+        if accesses.draws_random
             || accesses.reads_own_write()
             || compiler.has_other_writer(&accesses)
         {
-            Evaluation::EveryFrame
+            Self::EveryFrame
         } else {
-            Evaluation::OnChange {
+            Self::OnChange {
                 queries: accesses.queries_read,
                 variables: accesses.variables_read,
             }
-        };
+        }
+    }
+}
+
+impl Script {
+    fn new(compiler: &FieldCompiler<'_>, expressions: Vec<Expression>) -> Self {
         Self {
+            evaluation: Evaluation::of(compiler, &expressions),
             expressions,
-            evaluation,
         }
     }
 }

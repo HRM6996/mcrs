@@ -1,8 +1,10 @@
 use glam::Vec3;
-use mcrs_minecraft_entity_animation::{AnimateTarget, ChannelKind, EntityAnimation, Pose, Rig};
+use mcrs_minecraft_entity_animation::{
+    AnimateTarget, ChannelKind, ChannelSampling, EntityAnimation, Pose, Rig,
+};
 use mcrs_molang_vm::ScalarVm;
 
-use crate::pose_program::{ClipTime, InputLayout, SAMPLE_LIMIT};
+use crate::pose_program::{ClipTime, EntryInputs, InputLayout, SAMPLE_LIMIT};
 use crate::records::StateRecord;
 
 #[derive(Clone, Copy, Debug)]
@@ -85,7 +87,16 @@ pub fn input_record(
                 .find_map(|rest| rest.rotations.get(bone).copied()?)
                 .unwrap_or(Vec3::ZERO)
         };
-        animation.sample_channels(rig, vm, rest, pose, |entry, bone, kind, sample| {
+        let sampling = ChannelSampling {
+            rest,
+            samples: |entry, bone, kind| {
+                layout
+                    .entries
+                    .get(entry)
+                    .is_some_and(|inputs: &EntryInputs| inputs.samples(bone, kind))
+            },
+        };
+        animation.sample_channels(rig, vm, sampling, pose, |entry, bone, kind, sample| {
             let axes = layout.state_axes(entry, bone, kind);
             for (slot, raw) in axes.into_iter().zip(sample.to_array()) {
                 if let Some(value) = slot.and_then(|at| record.get_mut(at)) {

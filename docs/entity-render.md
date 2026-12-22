@@ -235,14 +235,19 @@ state record and the clock.
 The CPU batch VM evaluates the `State` channels, the scripts, the animation controllers and the
 render controllers in each frame, for each mob with an input record. The CPU does not know which
 mobs are visible, because the cull runs on the GPU. It skips an evaluation when no input of
-that evaluation changed, as `docs/spec/client-entity-definition.md`, CENT-SCR-006, allows. It
-writes a value of the input record in each frame in which the value changes. The values are
-those of the frame, so the GPU does not interpolate them.
+that evaluation changed, as `docs/spec/client-entity-definition.md`, CENT-SCR-006, allows. The
+weights of the `animate` list are one evaluation: the CPU computes them again only when an input
+of one of them changed. It writes a value of the input record in each frame in which the value
+changes. The values are those of the frame, so the GPU does not interpolate them.
 
 An evaluation that depends on the number of frames (a variable that the script reads and writes,
 a controller during a transition or a cross-fade) runs in each frame, also for a mob that is not
 visible. For another mob that is not visible, the CPU can skip the evaluation. It brings the mob
 up to date before the next draw of the mob, or before a CPU reader needs the values.
+
+The CPU does not cull the mobs with an input record. A clip instance keeps the time of its start,
+which depends on the weight of each frame. A cull also saves nothing when all mobs are visible.
+The benchmark `input_record` of `mcrs_minecraft_entity_library` measures the cost of 1000 mobs.
 
 A controller writes the start times of its clips when its state changes. A cross-fade needs only
 the start time and the duration, so the GPU computes the weight.

@@ -2,8 +2,8 @@ use std::fmt::Write;
 
 use glam::Vec3;
 use mcrs_minecraft_entity_animation::{
-    AnimateTarget, Channel, ChannelKind, Clip, EntityQuery, Keyframe, LerpMode, LoopMode, Rig,
-    TimeUpdate, VectorValue,
+    AnimateEntry, AnimateTarget, Channel, ChannelKind, Clip, EntityQuery, Keyframe, LerpMode,
+    LoopMode, Rig, TimeUpdate, VectorValue,
 };
 use mcrs_minecraft_entity_model::BakedGeometry;
 use mcrs_molang::{Expression, QuerySlot, VariableSlot};
@@ -15,6 +15,16 @@ pub(crate) const SAMPLE_LIMIT: f32 = 1.0e6;
 pub struct EntryInputs {
     pub weight: Option<usize>,
     pub time: ClipTime,
+    pub(crate) sampled: Vec<[bool; 3]>,
+}
+
+impl EntryInputs {
+    pub(crate) fn samples(&self, bone: usize, kind: ChannelKind) -> bool {
+        self.sampled
+            .get(bone)
+            .and_then(|kinds| kinds.get(kind as usize))
+            .is_some_and(|sampled| *sampled)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,10 +204,10 @@ enum ExprClass {
 
 fn channel_written_variables(rig: &Rig) -> Vec<VariableSlot> {
     let mut written = Vec::new();
-    let clips = rig.animate.iter().filter_map(|entry| match entry.target {
-        AnimateTarget::Clip(clip) => rig.clips.get(clip),
-        _ => None,
-    });
+    let clips = rig
+        .animate
+        .iter()
+        .filter_map(|entry| entry_clip(rig, entry));
     for clip in clips {
         for keyframe in clip_keyframes(clip) {
             for expression in keyframe.pre.axes().into_iter().chain(keyframe.post.axes()) {
@@ -425,6 +435,7 @@ fn assign_layout(
         let mut inputs = EntryInputs {
             weight: None,
             time: ClipTime::Unread,
+            sampled: Vec::new(),
         };
         if let (Some(plan), AnimateTarget::Clip(clip_id)) = (plan, entry.target)
             && let Some(clip) = rig.clips.get(clip_id)
@@ -480,6 +491,9 @@ fn assign_layout(
             axes,
         });
     }
+    for channel in &layout.channels {
+        mark_sampled(rig, channel, &mut layout.entries);
+    }
     if !layout.channels.is_empty() {
         layout.rest = models
             .iter()
@@ -491,6 +505,53 @@ fn assign_layout(
     }
     layout.values = values as u32;
     layout
+}
+
+fn entry_clip<'a>(rig: &'a Rig, entry: &AnimateEntry) -> Option<&'a Clip> {
+    match entry.target {
+        AnimateTarget::Clip(clip) => rig.clips.get(clip),
+        _ => None,
+    }
+}
+
+fn mark_sampled(rig: &Rig, state: &StateChannel, entries: &mut [EntryInputs]) {
+    let clips = || rig.animate.iter().map(|entry| entry_clip(rig, entry));
+    let Some(clip_bone) = clips()
+        .nth(state.entry)
+        .flatten()
+        .and_then(|clip| clip.bones.get(state.bone))
+    else {
+        return;
+    };
+    let reads_this = ChannelKind::of(clip_bone)
+        .into_iter()
+        .filter(|(kind, _)| *kind == state.kind)
+        .filter_map(|(_, channel)| channel)
+        .any(reads_this);
+    for (index, (clip, inputs)) in clips().zip(entries).enumerate().take(state.entry + 1) {
+        let Some(clip) = clip else {
+            continue;
+        };
+        inputs.sampled.resize(clip.bones.len(), [false; 3]);
+        for (bone, (other, kinds)) in clip.bones.iter().zip(&mut inputs.sampled).enumerate() {
+            let is_state = (index, bone) == (state.entry, state.bone);
+            let precedes = (index, bone) < (state.entry, state.bone);
+            if (is_state || (reads_this && precedes && other.bone == clip_bone.bone))
+                && let Some(sampled) = kinds.get_mut(state.kind as usize)
+            {
+                *sampled = true;
+            }
+        }
+    }
+}
+
+fn reads_this(channel: &Channel) -> bool {
+    channel
+        .keyframes
+        .iter()
+        .flat_map(|key| [&key.pre, &key.post])
+        .flat_map(VectorValue::axes)
+        .any(|expression| expression.accesses().reads_this)
 }
 
 fn rest_rotations(rig: &Rig, geometry: &BakedGeometry) -> Vec<Option<Vec3>> {
@@ -527,11 +588,7 @@ fn input_layout(
     let mut plans = Vec::with_capacity(rig.animate.len());
     let mut needs_input = false;
     for (entry_index, entry) in rig.animate.iter().enumerate() {
-        let clip = match entry.target {
-            AnimateTarget::Clip(clip) => rig.clips.get(clip),
-            _ => None,
-        };
-        let Some(clip) = clip else {
+        let Some(clip) = entry_clip(rig, entry) else {
             needs_input = true;
             plans.push(None);
             continue;

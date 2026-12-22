@@ -377,6 +377,9 @@ The rules for the input record:
 - The CPU batch VM computes the `State` results in each frame for each entity with an input record,
   also for an entity outside the view. It uses the skip of `docs/spec/client-entity-definition.md`, CENT-SCR-006. It writes a slot in each frame
   in which the value changes. The GPU does not interpolate a slot.
+- The CPU samples only the `State` channels, and the channels that `this` of a `State` channel
+  needs. Those are the channels of the same bone and the same kind that the client applies before
+  it. The loader selects them one time for each definition.
 - A definition has an input record when one of these conditions is true:
   - it has a `State` channel;
   - it has a `Pure` channel that reads a `tick` or `tick_pt` query or a script variable;

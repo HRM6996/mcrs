@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use glam::Vec3;
 use mcrs_minecraft_entity_animation::{
-    EntityAnimation, EntityQuery, Pose, PoseBinding, QuerySource,
+    ChannelSampling, EntityAnimation, EntityQuery, Pose, PoseBinding, QuerySource,
 };
 use mcrs_minecraft_entity_gpu::FrameUniform;
 use mcrs_minecraft_entity_library::{
@@ -27,7 +27,7 @@ struct MolangInputCase {
     walk_speed: f32,
 }
 
-const MOLANG_INPUT_CASES: [MolangInputCase; 22] = [
+const MOLANG_INPUT_CASES: [MolangInputCase; 24] = [
     MolangInputCase {
         name: "pure_variables",
         entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:vars","geometry":{"default":"geometry.vars"},"textures":{"default":"t"},"animations":{"a":"animation.vars.a"},"scripts":{"initialize":["v.bias = 12.5;"],"pre_animation":["v.swing = q.modified_move_speed * 20.0;"],"animate":["a"]},"render_controllers":["controller.render.t"]}}}"#,
@@ -226,6 +226,24 @@ const MOLANG_INPUT_CASES: [MolangInputCase; 22] = [
         ticks: &[0.0, 20.0],
         walk_speed: 0.0,
     },
+    MolangInputCase {
+        name: "this_of_a_cpu_channel_adds_the_gpu_channels_before_it",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:this_of_a_cpu_channel_adds_the_gpu_channels_before_it","geometry":{"default":"geometry.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.default"},"textures":{"default":"t"},"animations":{"a":"animation.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.a","b":"animation.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.b","c":"animation.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.c"},"scripts":{"animate":["a","b","c"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.default","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,4,0],"rotation":[10,20,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"arm","pivot":[0,2,0],"cubes":[{"origin":[-1,2,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.a":{"loop":true,"bones":{"root":{"rotation":["q.life_time * 10","q.modified_move_speed * 30",0],"position":["q.life_time * 3",0,0]},"arm":{"rotation":["q.life_time * 40",0,0]}}},"animation.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.b":{"loop":true,"bones":{"arm":{"position":[0,"q.life_time",0]},"root":{"rotation":["(v.unset ?? 5) + this","(v.unset ?? 2) - this * 0.5",0]}}},"animation.this_of_a_cpu_channel_adds_the_gpu_channels_before_it.c":{"loop":true,"bones":{"root":{"rotation":["q.life_time * 5",0,0],"position":["(v.unset ?? 1) + this * 0.5",0,0]}}}}}"#,
+        drawn_geometries: &[0],
+        ticks: &[0.0, 10.0, 20.0],
+        walk_speed: 0.5,
+    },
+    MolangInputCase {
+        name: "this_of_a_cpu_channel_after_an_override",
+        entity: r#"{"minecraft:client_entity":{"description":{"identifier":"test:this_of_a_cpu_channel_after_an_override","geometry":{"default":"geometry.this_of_a_cpu_channel_after_an_override.default"},"textures":{"default":"t"},"animations":{"a":"animation.this_of_a_cpu_channel_after_an_override.a","b":"animation.this_of_a_cpu_channel_after_an_override.b","c":"animation.this_of_a_cpu_channel_after_an_override.c"},"scripts":{"animate":["a","b","c"]},"render_controllers":["controller.render.t"]}}}"#,
+        geometry: r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.this_of_a_cpu_channel_after_an_override.default","texture_width":16,"texture_height":16},"bones":[{"name":"root","pivot":[0,4,0],"rotation":[10,20,0],"cubes":[{"origin":[-1,0,-1],"size":[2,2,2],"uv":[0,0]}]},{"name":"arm","pivot":[0,2,0],"cubes":[{"origin":[-1,2,-1],"size":[2,2,2],"uv":[0,0]}]}]}]}"#,
+        animations: r#"{"format_version":"1.8.0","animations":{"animation.this_of_a_cpu_channel_after_an_override.a":{"loop":true,"bones":{"root":{"rotation":["q.life_time * 10",25,0],"position":["q.life_time * 3",4,0],"scale":1.5}}},"animation.this_of_a_cpu_channel_after_an_override.b":{"loop":true,"override_previous_animation":true,"bones":{"root":{"position":[0,"q.life_time * 2",0]}}},"animation.this_of_a_cpu_channel_after_an_override.c":{"loop":true,"bones":{"root":{"rotation":["(v.unset ?? 5) + this * 0.5","(v.unset ?? 5) + this",0],"position":["(v.unset ?? 1) + this","(v.unset ?? 1) + this",0],"scale":"(v.unset ?? 1) + this * 0.1"}}}}}"#,
+        drawn_geometries: &[0],
+        ticks: &[0.0, 10.0, 20.0],
+        walk_speed: 0.5,
+    },
 ];
 
 const MOLANG_INPUT_CONTROLLER: &str = r#"{"render_controllers":{"controller.render.t":{"geometry":"Geometry.default","textures":["Texture.default"]}}}"#;
@@ -313,7 +331,11 @@ fn assert_molang_input_case(gpu: &support::Gpu, case: &MolangInputCase) {
         };
         let queries = MolangQueries(CaseQueries { inputs: &inputs });
         reference.update(&entity.rig, &mut vm, age_tick, &queries);
-        reference.sample_channels(&entity.rig, &mut vm, rest, &mut pose, |_, _, _, _| {});
+        let sampling = ChannelSampling {
+            rest,
+            samples: |_, _, _| true,
+        };
+        reference.sample_channels(&entity.rig, &mut vm, sampling, &mut pose, |_, _, _, _| {});
         let layers = case
             .drawn_geometries
             .iter()
