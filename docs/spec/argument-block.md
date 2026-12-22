@@ -320,9 +320,8 @@ Part 2: the errors of the SNBT read that reach this argument through ARG-BLK-007
 
 The SNBT read gives `argument.nbt.expected.compound` only for a value that is not a compound.
 The data compound starts with `{`, so the read never gives it here (`snbt.md`, SNBT-ARG-002).
-No input raises `snbt.parser.expected_integer_type` or `snbt.parser.expected_float_type`. The
-client language file has no text for `snbt.parser.underscore_not_allowed`, so the client shows
-the key. `arguments.nbtpath.too_deep` is the depth limit of `snbt.md`, SNBT-LIM-001. The
+No input raises `snbt.parser.expected_integer_type` or `snbt.parser.expected_float_type`.
+`arguments.nbtpath.too_deep` is the depth limit of `snbt.md`, SNBT-LIM-001. The
 positions of the SNBT errors, and the choice between two errors at one position, are in
 `snbt.md`, SNBT-ERR-001 to SNBT-ERR-004. The keys `argument.nbt.expected.key`,
 `argument.nbt.expected.value`, `argument.nbt.list.mixed` and `argument.nbt.array.*` are in the

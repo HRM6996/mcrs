@@ -62,6 +62,7 @@ extension of it. The character order that matters is:
 | `REG-NET` | what is sent to the client |
 | `REG-RELOAD` | behaviour on `/reload` |
 | `REG-SAVE` | what reaches disk |
+| `REG-DEV` | intentional deviations |
 
 ### 0.6 Scope
 
@@ -420,10 +421,11 @@ case; see OQ-07).
 | `pack` present but its format fields break a format rule | pack available, with only its `description` read and its compatibility unknown; a warning is logged |
 | `description` itself invalid | pack not available; warning naming the pack |
 
+  - **A format field with the value `null`:** `min_format`, `max_format`, `pack_format`, `supported_formats` and `formats` with the value `null` are absent fields. The format rules then apply as for an absent field. A `null` inside an array is a value of a wrong type. A required field (`description`, `directory`), or the section `pack` or `overlays`, with the value `null` is malformed. The pack is then not available.
   - **Compatibility:** formats compare by major, then minor. A pack whose `max_format` is below the current format is too old; one whose `min_format` is above it is too new; otherwise it is compatible. A dedicated server does not act on this: an incompatible pack is listed, appended and loaded like a compatible one (REG-PACK-002).
   - **`features` section** (optional): `{"enabled": [<feature id>...]}`, the features the pack requests (REG-PACK-002). A feature id the game does not know makes the pack unavailable, with a warning naming the pack. A malformed section has the same outcome.
   - **`filter` section** (optional): REG-PACK-004.
-  - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` is over `[-_a-zA-Z0-9.]`. An entry can also have `formats`, with the type of `supported_formats`. Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
+  - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` has one or more characters of `[-_a-zA-Z0-9.]`. The empty name and the name `..` are not valid (REG-DEV-001). An entry can also have `formats`, with the type of `supported_formats`. Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
   - **Format rules of the `overlays` section:** format rules 1, 2, 3 and 6 of the `pack` section apply to each entry, with `formats` in place of `supported_formats`. An entry has no `pack_format`, and that field is ignored. These rules apply to the list:
     1. When the range of one entry is legacy, each entry must have `formats`. This includes an entry whose own range is not legacy.
     2. When no entry has a legacy range, no entry can have `formats`.
@@ -443,6 +445,7 @@ case; see OQ-07).
 - **Postconditions:** a pack that is not available cannot be in the stack. If `level.dat` lists it in `Enabled`, it is dropped as a missing pack (REG-PACK-002).
 - **Edge cases:**
   - The built-in `vanilla` pack has no `pack.mcmeta` of its own; it behaves as one that declares the default features and no filter or overlays. Its format range is the current major, from minor 0 to every minor.
+  - The overlay name `.` is valid. It reads the base tree of the pack again, so it changes no file.
   - The shipped feature packs declare the current data major, `data_major`, as `min_format` and as `max_format`. Each pack declares one feature (`data/minecraft/datapacks/*/pack.mcmeta`).
 - **Invariants:** whether a pack is available depends only on its own `pack.mcmeta`, never on other packs or on the world.
 - **Conformance tests:** `D` is `data_major` of `assets/minecraft/version.json`.
@@ -451,12 +454,13 @@ case; see OQ-07).
   - A world pack with `{"pack":{"description":"x","min_format":D,"max_format":D},"features":{"enabled":["t:none"]}}` is not available.
   - A world pack with `{"pack":{"description":"x","min_format":14,"max_format":D,"supported_formats":[14,81],"pack_format":15}}` is compatible. With `"pack_format":14`, its compatibility is unknown.
   - A compatible world pack whose `overlays` lists `{"directory":"q","formats":[15,81]}` and `{"directory":"o","min_format":D,"max_format":D}` is not available. With `"formats":D` in the second entry, the pack is available and `o` is applied.
-  - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file.
+  - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file. With the `directory` `""` or `".."`, the pack is not available.
 
 Provenance: `source_suggested`, except the shipped feature pack fields
 (`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`), and the format rules, the
 compatibility and the outcomes of the sections `pack` and `overlays`
-(`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`). Kind: semantic.
+(`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`), and the name `..`
+(`design`, REG-DEV-001). Kind: semantic, and deviation for the name `..`.
 Confidence: high for the confirmed parts, medium for the others. Experiment: the conformance
 tests above on a vanilla dedicated server, checking the server log and, for the overlay case, the `message_id` of `t:x` in a
 registry data packet captured with an empty negotiated set.
@@ -1411,3 +1415,16 @@ vanilla biome id, and restart. Existing chunks keep their biomes (check with
 - **OQ-08: Reference cycles between entries** (REG-REF-002).
   - **Question:** is an entry that references itself, directly or through other entries of the same registry (for example density functions), rejected at load, or only when it is used?
   - **Experiment:** a pack with `worldgen/density_function/t/a.json` = `"t:t/b"` and `t/b.json` = `"t:t/a"`, and a second pack with the self-reference `t/a.json` = `"t:t/a"`. Start the server, then create a world whose noise settings reference `t:t/a`.
+
+---
+
+## 12. Intentional deviations
+
+### REG-DEV-001: The overlay name `..`
+
+- **Rule:** REG-PACK-005, the `overlays` section, for both pack types.
+- **Reference:** the name is valid. For a directory pack, the overlay reads the directory that holds the pack, so it reads files outside the pack. For a `.zip` pack, the overlay has no file. RPL-EXP-08 of `resource-pack-layers.md`, step 21, shows this.
+- **Reason:** a pack must not read a file outside its own root.
+- **Visible to the client:** yes, for a pack with such an overlay. With mcrs, the pack is not available.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a pack with this overlay name.

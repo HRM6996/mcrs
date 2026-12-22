@@ -73,7 +73,6 @@ Out of scope:
 
 - The choice and the order of the active packs.
 - The placeholders of a template, and a change of a template at the load.
-- The fields of each source type, except the filter (RPL-ATLAS-002).
 
 ---
 
@@ -294,11 +293,13 @@ old key in its `en_us` language file). Kind: semantic. Confidence: high.
      glyph gives the glyph.
   3. A `reference` stands for the combined font of its id (FONT-PROV-001), not for the file of one
      pack. Thus a file for `include/default` in a higher pack also changes `minecraft:default`.
-  4. A definition with a content error gives no provider. The definitions of the other packs stay
-     (FONT-DEF-001, item 4).
+  4. A definition with a content error gives no provider, also when its other providers are valid.
+     A provider of an unknown type is a content error. A valid `ttf` provider is not
+     (FONT-PROV-009). The definitions of the other packs stay (FONT-DEF-001, item 4).
   5. A definition of a pack above the base pack gives no provider when the client cannot read the
-     data of one of its providers, for example an absent texture. The definitions of the other
-     packs stay (RPL-DEV-002). For the base pack, FONT-DEF-001, item 5, applies.
+     data of one of its providers, for example an absent texture or an absent font file of a `ttf`
+     provider. The definitions of the other packs stay (RPL-DEV-002). For the base pack,
+     FONT-DEF-001, item 5, applies.
 - **Example:** the numbers are the advances of `space` providers. The file of the base pack gives
   `A` = 10, `B` = 10 and `C` = 10. The file of a higher pack has two providers: `A` = 20, then `A`
   = 21 and `B` = 21. The font has `A` = 20, `B` = 21 and `C` = 10.
@@ -359,13 +360,95 @@ of the regular expression. Kind: semantic. Confidence: high.
   1. Each of these is a content error of the file:
      - text that is not strict JSON;
      - a root that has no list `sources`;
-     - an unknown source type;
-     - a field of a source that is not valid.
+     - a source without `type`, or with a type that RPL-ATLAS-004 does not list;
+     - a source without a required field, or with a field value that RPL-ATLAS-002 or RPL-ATLAS-004
+       does not permit.
   2. A file with a content error gives no source. This includes the valid sources of the file.
   3. The sources of the other packs stay. The client reports the error with the id of the atlas
      and the name of the pack.
+  4. An empty list `sources` is valid. A field that these rules do not name has no effect. An
+     optional field with the value `null` is an absent field.
 
 Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05). Kind: semantic. Confidence: high.
+
+### RPL-ATLAS-004: The source types and their fields
+
+- **Inputs:** one source of a list `sources`. The field `type` is an identifier. Without a
+  namespace, it has the namespace `minecraft`. There are five types:
+
+| Type | What it adds |
+|------|--------------|
+| `minecraft:single` | one texture |
+| `minecraft:directory` | each texture of a directory |
+| `minecraft:filter` | nothing; it removes sprites (RPL-ATLAS-002) |
+| `minecraft:unstitch` | rectangles of one texture |
+| `minecraft:paletted_permutations` | textures with other colours |
+
+- **Fields:** "texture" is an identifier `<namespace>:<path>` that names the file
+  `assets/<namespace>/textures/<path>.png`. "number" is a 64-bit floating point number.
+
+| Type | Field | Value | Default |
+|------|-------|-------|---------|
+| `single` | `resource` | texture | required |
+| `single` | `sprite` | identifier | the value of `resource` |
+| `directory` | `source` | string | required |
+| `directory` | `prefix` | string, can be empty | required |
+| `filter` | `pattern` | object (RPL-ATLAS-002) | required |
+| `unstitch` | `resource` | texture | required |
+| `unstitch` | `divisor_x`, `divisor_y` | number | 1.0 |
+| `unstitch` | `regions` | list of one or more regions | required |
+| region | `sprite` | identifier | required |
+| region | `x`, `y`, `width`, `height` | number | required |
+| `paletted_permutations` | `textures` | list of textures, can be empty | required |
+| `paletted_permutations` | `palette_key` | palette | required |
+| `paletted_permutations` | `permutations` | object: a name to a palette, can be empty | required |
+| `paletted_permutations` | `separator` | string | `_` |
+
+  "palette" is an identifier `<namespace>:<path>` that names the file
+  `assets/<namespace>/textures/palettes/<path>.png`.
+- **Behavior of `single`:** the source adds the sprite name `sprite` with the texture `resource`.
+- **Behavior of `directory`:** the source adds each file
+  `assets/<namespace>/textures/<source>/<rest>.png` of each namespace. `<rest>` can hold a `/`.
+  The sprite name is `<namespace>:<prefix><rest>`. The source adds no `/` after `prefix`.
+- **Behavior of `unstitch`:** each region adds the sprite name `sprite`.
+  1. `x` and `width` are multiplied by the width of the image and divided by `divisor_x`. `y` and
+     `height` are multiplied by the height of the image and divided by `divisor_y`. Each result is
+     rounded down to an integer.
+  2. The four results are the rectangle of the image, in pixels, from the top left corner. Thus the
+     default divisors give fractions of the image. The image width as `divisor_x` gives pixels.
+  3. A rectangle that has no pixel, or that is not fully in the image, makes no image. The sprite
+     name then shows the missing texture.
+- **Behavior of `paletted_permutations`:** each pair of a texture and a member of `permutations`
+  adds one sprite. The sprite name is the identifier of the texture, then `separator`, then the
+  name of the member.
+  1. The palette `palette_key` and the palette of the member must have the same number of pixels.
+     The pixels go row by row, from the top left corner.
+  2. The pixel `n` of the key maps to the pixel `n` of the palette of the member. A pixel of the
+     key with alpha 0 maps nothing. When two pixels of the key have the same colour, the last one
+     applies.
+  3. A pixel of the texture takes the mapped colour when its red, green and blue are those of a
+     pixel of the key. Its alpha has no effect on the choice.
+  4. The alpha of the result is the alpha of the texture pixel multiplied by the alpha of the
+     palette pixel, divided by 255 and rounded down to an integer.
+  5. A pixel with alpha 0, and a pixel whose colour the key does not hold, do not change.
+  6. When a palette is absent, is not an image, or has another number of pixels than the key, the
+     sprite names of that member show the missing texture. The other members stay valid. When the
+     palette `palette_key` is absent or is not an image, this applies to each member.
+- **Edge cases:**
+  - A texture that no pack holds adds no sprite, and the client writes a warning (RPL-ATLAS-001).
+    An absent texture or palette is not a content error of the file.
+  - A sprite name that shows the missing texture still replaces the sprite of an earlier source.
+  - A sprite of `unstitch` and of `paletted_permutations` does not use the texture metadata.
+  - Each of these is a content error of the file (RPL-DEV-004):
+    - a `source` that is empty or that ends with `/`;
+    - a `prefix`, a `separator` or a name in `permutations` with a character that the path of an
+      identifier cannot have.
+- **Example:** `{"type": "directory", "source": "block", "prefix": "block/"}` adds the file
+  `textures/block/a/b.png` of the namespace `foo` as the sprite `foo:block/a/b`.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05); `source_suggested` for the
+metadata; `design` for the content errors of the last edge case. Kind: semantic, and deviation for
+those content errors. Confidence: high.
 
 ---
 
@@ -456,11 +539,22 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-08). Kind: semantic.
 ### RPL-OTH-001: Blockstate files
 
 - **Behavior:** each file of the file stack gives parts to the states that it matches
-  (`block-model-resolution.md`). A state uses the parts of the highest file that matches it. A
-  state that a higher file does not match keeps the parts of a lower file. A file with a content
-  error of the whole file (BMR-BS-001) gives no part, and the lower files stay.
+  (`block-model-resolution.md`).
+  1. A state uses only the highest file that matches it. A state that a higher file does not match
+     uses a lower file.
+  2. A file without `multipart` matches the states that a key of its `variants` matches.
+  3. A file with `multipart` matches each state of the block. This includes a state for which no
+     element of `multipart` applies. That state draws nothing (BMR-BS-006), and the parts of the
+     lower files do not apply.
+  4. A file with a content error of the whole file (BMR-BS-001) matches no state, and the other
+     files stay. An unknown property or an unknown value in a condition of `multipart` is such an
+     error (BMR-BS-004, RPL-DEV-003).
+- **Example:** the lower file gives a part to each state of a fence. The higher file has only
+  `{"multipart": [{"when": {"north": "true"}, "apply": {"model": "m"}}]}`. A state with
+  `north=true` draws `m`. A state with `north=false` draws nothing.
 
-Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-07). Kind: semantic. Confidence: high.
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-07); `design` for the unknown property
+and the unknown value of item 4. Kind: semantic, and deviation for that part. Confidence: high.
 
 ### RPL-OTH-002: Sound events
 
@@ -562,6 +656,22 @@ the lowest pack, and it counts as a pack that the game ships. Pack `H` is above 
    texture file that is not an image. The sprite name has no sprite.
 8. Give `H` only the texture that a source of `L` names. The sprite has the texture of `H`. Repeat
    with a file that is not an image. The sprite name has no sprite.
+9. Give `H` one source of each type of RPL-ATLAS-004, first with only the required fields and then
+   with all fields. Add a field that no rule names. Each source adds its sprites.
+10. Remove each required field in turn, and give each field a value of another JSON type. The atlas
+    has only the sprites of `L`. Repeat with an empty list `regions` and with a source without
+    `type`.
+11. Give `H` a source `unstitch` for an image of 4 × 2 pixels, with `divisor_x` 4 and `divisor_y`
+    2. The region `x` 1.9, `y` 1, `width` 1, `height` 1 gives the second pixel of the second row.
+    Repeat with the default divisors and `width` 2. The sprite name of the region has no sprite of
+    its own.
+12. Give `H` a source `paletted_permutations` for a texture with a pixel of alpha 128 and a colour
+    of the key, whose palette pixel has alpha 128. The alpha of the result is 64. Repeat with a
+    texture colour that the key does not hold. The pixel does not change.
+13. Give one palette of step 12 another number of pixels. Repeat with a palette that does not exist.
+    Only the sprite of that palette is absent.
+14. Give `H` a `directory` with the `source` `d/`, and then with the `prefix` `A`. Repeat with the
+    `separator` `A` (RPL-DEV-004).
 
 ### RPL-EXP-06: Font definitions
 
@@ -575,6 +685,15 @@ the lowest pack, and it counts as a pack that the game ships. Pack `H` is above 
 4. Give `H` a `reference` to a font that does not exist. The font does not load, so the providers
    of `L` give no glyph (FONT-DEF-001, item 5). Repeat with a `bitmap` provider with a texture
    that does not exist. The result is the same.
+5. Replace the provider of an unknown type in step 3 with a `ttf` provider that has only `file`. The
+   file gives both providers. Repeat with each optional field of FONT-PROV-009.
+6. Give the `ttf` provider of step 5 no `file`, a `shift` of one number, a `shift` with the number
+   513, a `size` that is a string, and a `skip` that is a number, in turn. The file gives no provider.
+7. Load a `ttf` provider of a TrueType font at the default values. Repeat with `size` 8 and
+   `oversample` 4, and then with `shift` `[1, 2]`. The advance of each glyph is a multiple of 0.25.
+   The shift moves the box right by 1 and down by 2, and it does not change the advance.
+8. Load a `ttf` provider for a file that does not exist, for a text file, and for an OpenType font
+   with CFF outlines. The load fails each time.
 
 ### RPL-EXP-07: Texture metadata, blockstates and sounds
 
@@ -586,11 +705,19 @@ the lowest pack, and it counts as a pack that the game ships. Pack `H` is above 
    not load.
 4. Give `L` parts for each `axis` of `oak_log`, and `H` a part for only `axis=x`. The state
    `axis=x` has the part of `H`, and the other states have the parts of `L`.
-5. Give `H` the blockstate file `[]`. Each state has the part of `L`.
+5. Give `H` the blockstate file `[]`. Each state has the part of `L`. Repeat with an empty
+   `multipart`.
 6. Give `L` and `H` the sound event `e` with one sound and one subtitle each. The event has the
    sound of `L`, then the sound of `H`, and the subtitle of `L`.
 7. Add `"replace": true` to the event of `H`. The event has only the sound and the subtitle of
    `H`.
+8. Give `L` a part for each state of `oak_fence`. Give `H` a `multipart` with one element for
+   `north=true`. The states with `north=true` have the part of `H`, and the other states have no
+   part. Repeat with a condition that no state matches. No state has a part.
+9. Give `H` in step 8 only the variant `north=true`. The other states have the part of `L`. Add a
+   `multipart` with one element for `west=true`. The states with `north=false` and `west=false` have
+   no part.
+10. Give the `multipart` of `H` an unknown property, and then an unknown value (RPL-DEV-003).
 
 ### RPL-EXP-08: Format fields
 
@@ -634,7 +761,16 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
     available, because `formats` is present and no range is legacy.
 18. Give the pack of step 7 a second overlay with `min_format` 66 and `max_format` 65. The pack is
     not available. Repeat with an overlay that has only `min_format`. The result is the same.
-19. Repeat steps 1 to 18 for a data pack. Use 81 for 64, `data_major` for `R` and `data/` for
+19. Give a compatible pack `"pack_format": null` and `"supported_formats": null`. The pack is
+    compatible. Give the overlay of step 7 `"formats": null`. The text is that of the overlay. Give
+    `max_format` of the pack `null`. The compatibility is unknown. Give `max_format` of the overlay
+    `null`. The pack is not available.
+20. Give the overlay of step 7 the `directory` `""`, and then `null`. The pack is not available.
+    Repeat with the `directory` `.`. The text is that of `assets/`.
+21. Give the overlay of step 7 the `directory` `..`. Put the text file also in the directory that
+    holds the pack. Read the text for a directory pack and for a `.zip` pack (REG-DEV-001 of
+    `registry.md`).
+22. Repeat steps 1 to 21 for a data pack. Use 81 for 64, `data_major` for `R` and `data/` for
     `assets/`. Move the numbers from 60 to 66 by the same difference. Each result is the same, except
     for 70 in step 1. That data pack is too old.
 
@@ -668,6 +804,31 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 - **Visible to the client:** yes. With mcrs, the player keeps the glyphs of the other packs.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare a font with such a definition.
+
+### RPL-DEV-003: An unknown property in the `multipart` of one pack
+
+- **Rule:** RPL-OTH-001, item 4.
+- **Reference:** an unknown property or an unknown value in a condition of `multipart` removes the
+  blockstate files of all packs for the block. Each state of the block draws the missing model. The
+  position of the pack in the stack has no effect. RPL-EXP-07, step 10, shows this.
+- **Reason:** a defect in one pack must not remove the states of another pack. Each other content
+  error of a blockstate file affects only its own file.
+- **Visible to the client:** yes. With mcrs, the player sees the block of the other packs.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a block with such a file in a stack of two or more
+  files.
+
+### RPL-DEV-004: A source that makes a sprite name that is not valid
+
+- **Rule:** RPL-ATLAS-004, the content errors of the last edge case.
+- **Reference:** the file is valid. The load of the whole atlas fails when the client applies the
+  source, so no pack gives a sprite. A `prefix`, a `separator` or a name in `permutations` has this
+  effect only when a texture exists for the source. RPL-EXP-05, step 14, shows this.
+- **Reason:** a defect in one pack must not remove the sprites of another pack. A check at the read
+  of the file gives one result, with and without a texture.
+- **Visible to the client:** yes. With mcrs, the player sees the sprites of the other packs.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare an atlas with such a source.
 
 ---
 

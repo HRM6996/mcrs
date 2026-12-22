@@ -79,7 +79,6 @@ the choice of a glyph, the advance and the box of a glyph, and the width of a te
 Out of scope:
 
 - The pixels of the glyphs. They are data of the texture files and of the Unifont archives.
-- The `ttf` provider. The vanilla fonts do not use it (FONT-PROV-009).
 - The obfuscated style, which draws a random glyph of the same width.
 - The right-to-left shaping of text.
 - The wrap of a text component. `client-chat.md`, section 7, lists it.
@@ -98,12 +97,17 @@ Out of scope:
   2. The client reads the file of every pack that has it. The files of one font are the stack of
      that font.
   3. A file is a JSON object with the field `providers`, a list of providers.
-  4. When a file is not valid JSON, or one provider in it has a field that is not valid, the
-     client ignores that whole file and writes a warning. The files of the other packs for the
-     same font still count.
+  4. The client ignores a whole file and writes a warning when one of these is true. The files of
+     the other packs for the same font still count.
+     - The file is not valid JSON.
+     - One provider in it has no `type`, or has a `type` that is not `bitmap`, `space`, `unihex`,
+       `reference` or `ttf`. The text of `type` is exact and has no namespace. Thus
+       `minecraft:space` is an unknown type.
+     - One provider in it has a field that is not valid, or has no value for a required field.
   5. When a provider is valid but the client cannot read its data (a missing texture, an archive
-     that is not readable, a line of Unifont data that is not valid), the font does not load.
-     The client writes a warning.
+     that is not readable, a line of Unifont data that is not valid, a font file that is absent),
+     the font does not load. The client writes a warning. For a file of a pack above the base pack,
+     RPL-FONT-001, item 5, of `resource-pack-layers.md` applies.
   6. The glyph sources of the stack are in the search order of FONT-ORD-001.
 - **Postconditions:** a font that does not load acts as a font with no definition. A font that
   references it does not load either (FONT-PROV-001, step 4). The client cannot start when
@@ -111,7 +115,9 @@ Out of scope:
 - **Edge cases:** a style that names a font with no definition draws every code point as the
   missing glyph.
 
-Provenance: `source_suggested`. Kind: client agreement. Confidence: medium.
+Provenance: `source_suggested_black_box_confirmed` for item 4 (RPL-EXP-06 of
+`resource-pack-layers.md`); `source_suggested` for the other items. Kind: client agreement.
+Confidence: high for item 4, medium for the other items.
 
 ### FONT-DEF-002: Where the vanilla files come from
 
@@ -333,10 +339,45 @@ the width 15 and the advance 8.
 
 ### FONT-PROV-009: The ttf provider
 
-- **Behavior:** the format has a provider `ttf` that reads a TrueType font. The vanilla fonts
-  of this version do not use it. This document does not state it.
+- **Inputs:** a provider with the `type` `ttf` and these fields:
 
-Provenance: `unresolved`. Kind: unspecified. Confidence: n/a.
+| Field | Value | Default |
+|-------|-------|---------|
+| `file` | identifier `<namespace>:<path>` | required |
+| `size` | number | 11 |
+| `oversample` | number | 1 |
+| `shift` | list of exactly two numbers `x` and `y`, each from −512 to 512 | `[0, 0]` |
+| `skip` | string, or list of strings | no code point |
+
+- **Behavior:**
+  1. The font file is `assets/<namespace>/font/<path>`. `<path>` includes the extension, for
+     example `a.ttf`.
+  2. The client cannot read the data (FONT-DEF-001, item 5) when one of these is true:
+     - the file is absent;
+     - the file is not a font with TrueType outlines;
+     - the font has no Unicode character map.
+  3. The provider has a glyph for each code point of the Unicode character map of the font, except
+     the code points in `skip`. A list of strings is the same as one string with all of them.
+  4. The client draws a glyph at `size · oversample` pixels for each em, rounded to an integer. It
+     applies the hints of the font.
+  5. The advance is the advance of the font at that size, in pixels with the hints applied, divided
+     by `oversample`. `shift` does not change it.
+  6. A glyph with no pixel, for example a space, has an advance and no image.
+  7. Another glyph has an image of `w` × `h` pixels. `bx` is the distance in pixels from the pen
+     position to its left edge. `by` is the distance in pixels from the baseline up to its top edge.
+     FONT-GLY-004 states the box.
+  8. The image is white. Its alpha is the coverage of each pixel. The colour of the text applies as
+     for a `bitmap` glyph.
+  9. The bold offset and the shadow offset are 1.
+- **Postconditions:** a file with a valid `ttf` provider has no content error. The vanilla fonts of
+  this version do not use the provider.
+- **Edge cases:** the glyphs are unspecified when `size` or `oversample` is not more than 0.
+  Such a value is not a content error.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-06 of `resource-pack-layers.md`) for the
+fields and items 1, 3, 5, 6 and 9, and for an absent file and a font without TrueType outlines;
+`source_suggested` for the other parts. Kind: client agreement; unspecified for the coverage of each
+pixel. Confidence: high for the fields, medium for the other parts.
 
 ---
 
@@ -444,6 +485,20 @@ numbers, medium for the crop of the leading blank columns. Evidence: the dump `g
 U+AC00 has the box 0, 7.5, 0, 8 and the image width 15. The crop of the columns is
 `source_suggested`.
 
+### FONT-GLY-004: The box of a ttf glyph
+
+- **Inputs:** a glyph of a `ttf` provider with `w`, `h`, `bx` and `by`, and the fields `oversample`
+  and `shift` (FONT-PROV-009).
+- **Behavior:**
+  1. `left` = `bx / oversample + x`, with `x` the first number of `shift`.
+  2. `right` = `left + w / oversample`.
+  3. `top` = `7 − by / oversample + y`, with `y` the second number of `shift`. Thus the baseline is
+     7 below the top of the line, and a positive `y` moves the glyph down.
+  4. `bottom` = `top + h / oversample`.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-06 of `resource-pack-layers.md`). Kind:
+layout. Confidence: high.
+
 ---
 
 ## 5. Bold, shadow and italic
@@ -451,7 +506,7 @@ U+AC00 has the box 0, 7.5, 0, 8 and the image width 15. The crop of the columns 
 ### FONT-DRAW-001: Offsets of bold and shadow
 
 - **Inputs:** a glyph with an image, the pen position (`gx`, `gy`), the bold offset `b` and the
-  shadow offset `d` of the glyph (FONT-PROV-003, 005, 007).
+  shadow offset `d` of the glyph (FONT-PROV-003, 005, 007, 009).
 - **Behavior:**
   1. The advance of a bold glyph is its advance plus `b`.
   2. A bold glyph draws its image two times: at (`gx`, `gy`) and at (`gx + b`, `gy`). Each
@@ -464,12 +519,13 @@ U+AC00 has the box 0, 7.5, 0, 8 and the image width 15. The crop of the columns 
 
 | Source | Bold offset | Shadow offset | Bold advance |
 |--------|-------------|---------------|--------------|
-| `bitmap`, `space`, missing glyph | 1 | 1 | advance + 1 |
+| `bitmap`, `space`, `ttf`, missing glyph | 1 | 1 | advance + 1 |
 | `unihex` | 0.5 | 0.5 | advance + 0.5 |
 
 Provenance: `source_suggested_black_box_confirmed`. Kind: layout. Confidence: high for the
 table and step 1, medium for steps 2 and 3. Evidence: the dump `glyphs`: `bold_offset`,
-`shadow_offset` and `advance_bold`. Steps 2 and 3 are `source_suggested`.
+`shadow_offset` and `advance_bold`; for `ttf`, RPL-EXP-06 of `resource-pack-layers.md`. Steps 2
+and 3 are `source_suggested`.
 
 ### FONT-DRAW-002: Italic
 
@@ -585,7 +641,8 @@ None.
 - FONT-ORD-002, step 3: the client has a second way to read a font that skips a glyph with an
   advance outside 0 to 32. This document does not say which texts use it. The vanilla fonts
   are not affected.
-- FONT-PROV-009: the `ttf` provider.
+- FONT-PROV-009: the coverage of each pixel of a `ttf` glyph, and the glyphs when `size` or
+  `oversample` is not more than 0.
 - The colour of the shadow: its value for each channel, and how the client rounds it.
 - The rules for the lines of underline and strikethrough.
 - The obfuscated style. It replaces a glyph with a random glyph of the same width, and uses a
