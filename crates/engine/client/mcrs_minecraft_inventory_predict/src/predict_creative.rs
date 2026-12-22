@@ -61,7 +61,6 @@ use crate::outbox::Outgoing;
 const ENTRIES: u16 = 46;
 const HOTBAR_KEYS: u8 = 9;
 const OFFHAND_BUTTON: u8 = 40;
-const OFFHAND_ENTRY: u16 = 45;
 const LEFT_BUTTON: u8 = 0;
 const DROP_SLOT: i16 = -1;
 const SLOT_LOCK_NAMESPACE: &str = "minecraft";
@@ -261,12 +260,6 @@ fn plan_creative(
     let click = creative.click;
     let shown = creative.area.shown_entries();
     let plan = match (creative.area, click.clicked) {
-        (CreativeArea::Hotbar, clicked)
-            if !matches!(clicked, Clicked::Entry(entry) if slots::HOTBAR.contains(&entry))
-                && !(click.kind == ClickKind::Drag && clicked == Clicked::Outside) =>
-        {
-            return CreativePlan::Refused;
-        }
         (CreativeArea::Grid(shown), _) => {
             plan_grid(shown.as_ref(), cursor, click, &table, cursor_slot, scratch);
             CreativePlan::Writes
@@ -397,8 +390,8 @@ fn plan_grid(
     match click.kind {
         ClickKind::Swap => {
             let entry = match click.button {
-                OFFHAND_BUTTON => Some(OFFHAND_ENTRY),
-                key if key < HOTBAR_KEYS => Some(slots::HOTBAR.start + u16::from(key)),
+                OFFHAND_BUTTON => Some(slots::OFFHAND),
+                key if key < HOTBAR_KEYS => Some(slots::held(key)),
                 _ => None,
             };
             let slot = entry

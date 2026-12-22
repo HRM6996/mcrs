@@ -4,6 +4,7 @@ use bevy_ecs::system::RunSystemOnce;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
+use mcrs_minecraft_engine_inventory_click::MenuClickError;
 use mcrs_minecraft_engine_inventory_click::MenuClickPlugin;
 use mcrs_minecraft_engine_inventory_click::MenuClicker;
 use mcrs_minecraft_engine_inventory_click::MenuClicks;
@@ -19,6 +20,7 @@ use mcrs_minecraft_engine_item_request::RequestId;
 use mcrs_minecraft_engine_item_request::RequestSourceAppExt;
 use mcrs_minecraft_engine_slots::SlotRef;
 use mcrs_minecraft_engine_slots::Slots;
+use mcrs_minecraft_inventory_click::ClickError;
 use mcrs_minecraft_inventory_click::ClickPlayer;
 use mcrs_minecraft_inventory_menu::MenuLayout;
 use mcrs_minecraft_inventory_player::Holder;
@@ -141,31 +143,49 @@ fn split_ops(request: &Request) -> Vec<(SlotRef, SlotRef, u8)> {
 }
 
 #[test]
-fn pick_up_all_and_drag_use_only_the_shown_entries() {
+fn a_click_uses_only_the_shown_entries() {
     let Fixture {
         mut app,
         viewer,
         clicker,
     } = open_inventory(6, &[(9, 63), (0, 5)]);
 
-    let (pick_up_ops, drag_ops) = app
+    let hidden = Err(MenuClickError::Click(ClickError::NoSuchEntry));
+    let (pick_up_ops, drag_ops, quick_move_ops) = app
         .world_mut()
         .run_system_once(move |mut clicks: MenuClicks| {
-            let mut plan = |click| clicks.plan(viewer, click, clicker, Some(36..45)).unwrap();
-            let pick_up = plan(Click {
-                kind: ClickKind::PickUpAll,
+            let mut plan = |click, shown| {
+                clicks
+                    .plan(viewer, click, clicker, shown)
+                    .map(|request| split_ops(&request))
+            };
+            let hotbar = Some(36..45);
+            let on = |kind, entry| Click {
+                kind,
                 button: 0,
-                clicked: Clicked::Entry(37),
-            });
-            let drag_requests = [
-                drag(0, Clicked::Outside),
-                drag(1, Clicked::Entry(10)),
-                drag(1, Clicked::Entry(37)),
-                drag(1, Clicked::Entry(38)),
-                drag(2, Clicked::Outside),
-            ]
-            .map(&mut plan);
-            (split_ops(&pick_up), split_ops(&drag_requests[4]))
+                clicked: Clicked::Entry(entry),
+            };
+            for kind in [ClickKind::PickUp, ClickKind::QuickMove] {
+                assert_eq!(plan(on(kind, 9), hotbar.clone()), hidden, "{kind:?}");
+            }
+            let quick_move = plan(on(ClickKind::QuickMove, 36), hotbar.clone());
+            let pick_up = plan(on(ClickKind::PickUpAll, 37), hotbar.clone());
+
+            for click in [drag(0, Clicked::Outside), drag(1, Clicked::Entry(10))] {
+                assert_eq!(plan(click, None), Ok(Vec::new()));
+            }
+            assert_eq!(plan(drag(2, Clicked::Outside), hotbar.clone()), hidden);
+
+            assert_eq!(
+                plan(drag(0, Clicked::Outside), hotbar.clone()),
+                Ok(Vec::new())
+            );
+            assert_eq!(plan(drag(1, Clicked::Entry(10)), hotbar.clone()), hidden);
+            for entry in [37, 38] {
+                let joined = plan(drag(1, Clicked::Entry(entry)), hotbar.clone());
+                assert_eq!(joined, Ok(Vec::new()));
+            }
+            (pick_up, plan(drag(2, Clicked::Outside), hotbar), quick_move)
         })
         .unwrap();
 
@@ -174,6 +194,10 @@ fn pick_up_all_and_drag_use_only_the_shown_entries() {
         index,
     };
     let cursor = clicker.cursor;
-    assert_eq!(pick_up_ops, [(slot(0), cursor, 5)]);
-    assert_eq!(drag_ops, [(cursor, slot(1), 3), (cursor, slot(2), 3)]);
+    assert_eq!(quick_move_ops, Ok(Vec::new()));
+    assert_eq!(pick_up_ops, Ok(vec![(slot(0), cursor, 5)]));
+    assert_eq!(
+        drag_ops,
+        Ok(vec![(cursor, slot(1), 3), (cursor, slot(2), 3)])
+    );
 }

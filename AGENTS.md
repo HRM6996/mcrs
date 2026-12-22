@@ -128,7 +128,9 @@ a biome or a clock is picked up without a code change. A shape is a `Serialize`
 / `Deserialize` implementation, validated at load.
 
 A limit on what a screen shows is one input. The gesture and the planner both
-read it. Do not add a second planning method for one screen.
+read it. Do not add a second planning method for one screen. An entry that the
+screen hides does not exist for a click: the menu view hides it in one place. Do
+not add a check for each click kind.
 
 ## ECS
 

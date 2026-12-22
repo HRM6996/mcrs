@@ -334,22 +334,10 @@ const ROWS: &[Row] = &[
         cursor: None,
     },
     Row {
-        name: "pick up all on the hotbar row gathers only from the hotbar row",
-        game_mode: GameMode::Creative,
-        actions: &[
-            grid(Item::Stone, ClickKind::PickUp, 0),
-            on(Area::Inventory, ClickKind::PickUp, 9),
-            grid(Item::Stone, ClickKind::PickUp, 0),
-            on(Area::Hotbar, ClickKind::PickUpAll, 36),
-        ],
-        sent: &[sent(9, Item::Stone, 1), sent_empty(38)],
-        entries: &[at(9, Item::Stone, 1), empty(38)],
-        cursor: held(Item::Stone, 64),
-    },
-    Row {
         name: "a drag on the hotbar row gives items only to the hotbar row",
         game_mode: GameMode::Creative,
         actions: &[
+            grid(Item::Stone, ClickKind::QuickMove, 0),
             hotbar_drag(0, Clicked::Outside),
             hotbar_drag(1, Clicked::Entry(10)),
             hotbar_drag(1, Clicked::Entry(36)),

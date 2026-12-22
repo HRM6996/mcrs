@@ -65,14 +65,12 @@ impl MenuTargetView<'_> {
         index: u16,
         alike: impl FnOnce(Entity) -> bool,
     ) -> bool {
-        let menu = self.menu();
-        menu.shows(index)
-            && mcrs_minecraft_inventory_click::shift_double_click_moves(
-                &menu,
-                &self.slots,
-                target,
-                index,
-                |stack| alike(stack.entity),
-            )
+        mcrs_minecraft_inventory_click::shift_double_click_moves(
+            &self.menu(),
+            &self.slots,
+            target,
+            index,
+            |stack| alike(stack.entity),
+        )
     }
 }
