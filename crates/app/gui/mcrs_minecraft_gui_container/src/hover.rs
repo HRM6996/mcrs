@@ -1,5 +1,5 @@
 use mcrs_minecraft_container_click::{Clicked, StackPresence};
-use mcrs_minecraft_container_gesture::GestureHit;
+use mcrs_minecraft_container_gesture::{GestureHit, TargetEntry};
 use mcrs_minecraft_inventory_input::CreativeArea;
 
 use mcrs_minecraft_item_stack::ItemStack;
@@ -49,7 +49,7 @@ impl ScreenTarget {
 pub struct ScreenHover<H> {
     pub part: H,
     pub target: Option<ScreenTarget>,
-    pub entry: Option<u16>,
+    pub entry: Option<TargetEntry>,
     pub takes_left_press: bool,
     pub permits_drag: bool,
 }
@@ -74,7 +74,7 @@ impl<H: Copy> Hover<H> {
             Self::Menu(clicked) => GestureHit {
                 clicked: Some(clicked),
                 entry: match clicked {
-                    Clicked::Entry(index) => Some(index),
+                    Clicked::Entry(index) => Some(TargetEntry::Menu(index)),
                     Clicked::Outside | Clicked::Nowhere => None,
                 },
                 target: None,

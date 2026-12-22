@@ -6568,11 +6568,6 @@
     },
     {
       "rule": "unwired-code",
-      "key": "mcrs_minecraft_item::inventory::slots::held",
-      "fingerprint": "7452a1a4277f1978"
-    },
-    {
-      "rule": "unwired-code",
       "key": "mcrs_minecraft_item::inventory::slots::inventory_index",
       "fingerprint": "f98f0816cfb278d6"
     },

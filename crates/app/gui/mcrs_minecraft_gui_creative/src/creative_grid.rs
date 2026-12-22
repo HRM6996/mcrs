@@ -1,4 +1,5 @@
 use mcrs_minecraft_container_click::Clicked;
+use mcrs_minecraft_container_gesture::TargetEntry;
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTabKind};
 use mcrs_minecraft_gui_container::hover::{Hover, ScreenArea, ScreenHover, ScreenTarget};
 use mcrs_minecraft_gui_geometry::GuiPoint;
@@ -86,7 +87,11 @@ pub(crate) fn creative_hover(hit: CreativeHit) -> Hover<CreativeHit> {
     Hover::Screen(ScreenHover {
         part: hit,
         target,
-        entry: hit.menu_index(),
+        entry: match hit {
+            CreativeHit::GridSlot(slot) => Some(TargetEntry::Grid(slot)),
+            CreativeHit::DestroySlot => Some(TargetEntry::Destroy),
+            _ => hit.menu_index().map(TargetEntry::Menu),
+        },
         takes_left_press: matches!(hit, CreativeHit::Tab(_) | CreativeHit::ScrollBar),
         permits_drag: !matches!(hit, CreativeHit::GridSlot(_) | CreativeHit::DestroySlot),
     })

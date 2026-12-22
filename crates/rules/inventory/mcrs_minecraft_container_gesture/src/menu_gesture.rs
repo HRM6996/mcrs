@@ -7,6 +7,7 @@ use crate::modifiers::Modifiers;
 use crate::open_drag::OpenDrag;
 use crate::pointer_motion::PointerMotion;
 use crate::press_kind::PressKind;
+use crate::target_entry::TargetEntry;
 use crate::viewer::Viewer;
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -73,7 +74,7 @@ impl<S: Clone> MenuGesture<S> {
         let Some(click) = Click::from_input(clicked, input) else {
             return false;
         };
-        if hit.entry.is_some() {
+        if hit.menu_index().is_some() {
             self.remember_quick_move(click, &mut viewer.menu);
         }
         sent.push(GestureClick::Hit(click));
@@ -106,7 +107,7 @@ impl<S: Clone> MenuGesture<S> {
         }
         if motion == PointerMotion::Moved
             && open.opened_by() == PressKind::Single
-            && let Some(index) = hit.entry
+            && let Some(index) = hit.menu_index()
             && !open.contains(index)
             && let Some(split) = menu.drag_split(open.kind(), open.len())
             && (open.kind() == DragKind::Full || u32::from(split.count) > open.len())
@@ -258,7 +259,7 @@ impl<S: Clone> MenuGesture<S> {
     where
         M: MenuView<Stack = S>,
     {
-        let Some(target) = hit.entry else {
+        let Some(target) = hit.menu_index() else {
             return false;
         };
         if !menu.permits_pick_up_all(target) {
@@ -326,7 +327,7 @@ impl<S: Clone> MenuGesture<S> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LastPress {
     button: GestureButton,
-    target: Option<u16>,
+    target: Option<TargetEntry>,
     at: Duration,
 }
 

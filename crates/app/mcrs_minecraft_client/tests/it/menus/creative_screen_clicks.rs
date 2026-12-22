@@ -548,6 +548,29 @@ const ROWS: &[Row] = &[
         )
     },
     Row {
+        given: &[stacks::at(38, Item::Dirt, 3)],
+        frames: &[
+            &[over(Pointer::Grid(DIRT_SLOT)), Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+            &[over(Pointer::Grid(STONE_SLOT)), Event::Press(LEFT)],
+            &[over(Pointer::Hotbar(1)), Event::Release(LEFT)],
+        ],
+        sent: &[
+            sent(
+                Area::Grid(stacks::held(Item::Dirt, 1)),
+                ClickKind::PickUp,
+                0,
+                Clicked::Entry(DIRT_SLOT),
+            ),
+            sent(Area::Hotbar, ClickKind::PickUp, 0, Clicked::Entry(37)),
+        ],
+        entries: &[stacks::at(37, Item::Dirt, 1), stacks::at(38, Item::Dirt, 3)],
+        ..row(
+            "two fast presses on different grid slots are not a double click",
+            NATURAL_BLOCKS_TAB,
+        )
+    },
+    Row {
         given: &[
             stacks::at(10, Item::Stone, 10),
             stacks::at(38, Item::Stone, 5),
