@@ -126,7 +126,7 @@ impl Rig {
         let pre_animation =
             pre_animation.map(|expression| Script::new(&compiler, vec![expression]));
         let scale = Script::new(&compiler, scale);
-        let weights = Evaluation::of(&compiler, animate.iter().map(|entry| &entry.weight));
+        let weights = weights_evaluation(&compiler, &animate, &clips);
         let queries = bindings(&registry);
         Self {
             identifier: identifier.into(),
@@ -252,6 +252,27 @@ fn bindings(registry: &QueryRegistry) -> QueryBindings {
         }
     }
     bindings
+}
+
+fn weights_evaluation(
+    compiler: &FieldCompiler<'_>,
+    animate: &[AnimateEntry],
+    clips: &[Clip],
+) -> Evaluation {
+    let evaluation = Evaluation::of(compiler, animate.iter().map(|entry| &entry.weight));
+    let Evaluation::OnChange { variables, .. } = &evaluation else {
+        return evaluation;
+    };
+    let changes_between_weights = clips
+        .iter()
+        .flat_map(Clip::play_expressions)
+        .flat_map(|expression| &expression.accesses().variables_written)
+        .any(|slot| variables.contains(slot));
+    if changes_between_weights {
+        Evaluation::EveryFrame
+    } else {
+        evaluation
+    }
 }
 
 impl Evaluation {

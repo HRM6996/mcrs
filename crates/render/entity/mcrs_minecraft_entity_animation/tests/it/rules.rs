@@ -205,6 +205,37 @@ fn a_weight_follows_a_variable_that_a_channel_writes() {
 }
 
 #[test]
+fn a_weight_follows_a_variable_that_an_earlier_clip_writes_in_the_same_frame() {
+    for (field, expected) in [
+        (
+            r#""blend_weight": "v.x = q.life_time > 0.4; return 1;""#,
+            [0.0, 1.0],
+        ),
+        (
+            r#""anim_time_update": "v.x = q.life_time > 0.4; return 0;""#,
+            [0.0, 1.0],
+        ),
+        (
+            r#""animation_length": 0.5, "loop_delay": "v.x = 1; return 0;""#,
+            [0.0, 1.0],
+        ),
+        (r#""start_delay": "v.x = 1; return 0;""#, [1.0, 0.0]),
+    ] {
+        let mut fixture = Fixture::new(
+            r#"{"pre_animation": ["v.x = 0;"], "animate": ["a", {"b": "v.x"}]}"#,
+            &format!(
+                r#"{{
+                    "animation.test.a": {{"loop": true, {field}, "bones": {{}}}},
+                    "animation.test.b": {{"loop": true, "bones": {{"bone": {{"position": [1, 0, 0]}}}}}}
+                }}"#
+            ),
+        );
+        let shown = [0.0, 20.0].map(|clock| fixture.frame(clock, false)[1].x);
+        assert_eq!(shown, expected, "{field}");
+    }
+}
+
+#[test]
 fn a_blend_weight_of_zero_hides_the_clip_but_keeps_its_time_running() {
     let mut fixture = Fixture::new(
         r#"{"animate": ["a"]}"#,
