@@ -38,6 +38,7 @@ use mcrs_minecraft_protocol::configuration::{
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateTags;
 use mcrs_minecraft_registries::{CurrentRegistries, Diagnostics, Registries, RegistriesBuilder};
 use mcrs_minecraft_registry_receive::{Received, receive};
+use mcrs_minecraft_resource::{ResourceLocationBuf, rl};
 
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
 use crate::joined_game::CurrentDimension;
@@ -231,6 +232,30 @@ fn install(
     commands.insert_resource(CurrentRegistries::new(registries));
 }
 
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct EnabledFeatures(Box<[ResourceLocationBuf]>);
+
+impl Default for EnabledFeatures {
+    fn default() -> Self {
+        Self(Box::from([rl!("minecraft:vanilla").to_buf()]))
+    }
+}
+
+impl From<Vec<ResourceLocationBuf>> for EnabledFeatures {
+    fn from(mut features: Vec<ResourceLocationBuf>) -> Self {
+        features.sort_unstable();
+        features.dedup();
+        Self(features.into_boxed_slice())
+    }
+}
+
+impl EnabledFeatures {
+    #[must_use]
+    pub fn as_slice(&self) -> &[ResourceLocationBuf] {
+        &self.0
+    }
+}
+
 fn load_server_registries(
     event: On<RegistriesReceived>,
     corpus: Option<Res<LocalCorpus>>,
@@ -264,6 +289,11 @@ fn load_server_registries(
                 (&cache, current.as_deref()),
                 commands.reborrow(),
             );
+            let features = match &event.configuration.enabled_features {
+                Some(flags) => EnabledFeatures::from(flags.clone()),
+                None => EnabledFeatures::default(),
+            };
+            commands.insert_resource(features);
             commands.entity(event.entity).insert(configuration);
             finish_configuration(commands.reborrow(), event.entity);
         }
@@ -342,6 +372,7 @@ fn clear_derived_tables(
     commands.remove_resource::<CurrentRegistries>();
     commands.remove_resource::<Items>();
     commands.remove_resource::<ItemTable>();
+    commands.remove_resource::<EnabledFeatures>();
     commands.remove_resource::<ClockTimeMarkers>();
     commands.remove_resource::<ClientPhysicsTables>();
     if !clocks.is_empty() {

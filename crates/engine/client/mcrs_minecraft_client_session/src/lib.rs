@@ -26,7 +26,8 @@ pub use player_view::{
 };
 pub use receive_error::ReceiveError;
 pub use registries::{
-    ClientRegistriesPlugin, LastConfiguration, LocalCorpus, SessionSet, load_registries,
+    ClientRegistriesPlugin, EnabledFeatures, LastConfiguration, LocalCorpus, SessionSet,
+    load_registries,
 };
 pub use session::{
     InSession, LevelChunksLoadStarted, SessionEntities, entered_configuration, session_boundary,

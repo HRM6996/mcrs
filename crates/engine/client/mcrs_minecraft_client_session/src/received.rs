@@ -123,6 +123,7 @@ mod tests {
                 probe_tags("minecraft:old", &[0]),
                 probe_tags("minecraft:t", &[2, 0]),
             ],
+            enabled_features: None,
             vanilla_known: false,
         };
 

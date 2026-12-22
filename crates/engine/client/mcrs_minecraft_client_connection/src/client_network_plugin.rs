@@ -82,6 +82,9 @@ pub(crate) fn add_packet_observers(app: &mut App) {
         on_configuration_packet::<configuration::ClientboundSelectKnownPacks<'static>>,
     );
     app.add_observer(on_configuration_packet::<configuration::ClientboundRegistryData<'static>>);
+    app.add_observer(
+        on_configuration_packet::<configuration::ClientboundUpdateEnabledFeatures<'static>>,
+    );
     app.add_observer(on_configuration_packet::<configuration::ClientboundUpdateTags<'static>>);
     app.add_observer(on_configuration_packet::<configuration::ClientboundKeepAlive>);
     app.add_observer(on_configuration_disconnect);
@@ -118,7 +121,7 @@ mod tests {
     use mcrs_minecraft_protocol::configuration::ServerboundFinishConfiguration;
     use mcrs_minecraft_protocol::configuration::{
         ClientboundFinishConfiguration, ClientboundRegistryData, ClientboundSelectKnownPacks,
-        ClientboundUpdateTags, RegistryTags, TagGroup,
+        ClientboundUpdateEnabledFeatures, ClientboundUpdateTags, RegistryTags, TagGroup,
     };
     use mcrs_minecraft_protocol::decode::PacketDecoder;
     use mcrs_minecraft_protocol::game::ClientboundStartConfiguration;
@@ -421,6 +424,7 @@ mod tests {
             [Configuration {
                 registry_data: vec![body(&first), body(&second)],
                 tags: vec![body(&old_tags), body(&new_tags)],
+                enabled_features: None,
                 vanilla_known: false,
             }]
         );
@@ -538,5 +542,46 @@ mod tests {
             [body(&again)]
         );
         assert_eq!(client.state(), ConnectionState::Game);
+    }
+
+    #[test]
+    fn update_enabled_features_last_wins_resets_on_reconfigure_and_drops_malformed() {
+        let runtime = runtime();
+        let mut client = Harness::configuring(&runtime);
+        let first = ClientboundUpdateEnabledFeatures {
+            features: vec![
+                mcrs_minecraft_resource::rl!("minecraft:vanilla"),
+                mcrs_minecraft_resource::rl!("minecraft:bundle"),
+            ],
+        };
+        let second = ClientboundUpdateEnabledFeatures {
+            features: vec![mcrs_minecraft_resource::rl!("minecraft:trade_rebalance")],
+        };
+        client.deliver(&runtime, &first);
+        client.deliver(&runtime, &second);
+        client.deliver(&runtime, &ClientboundFinishConfiguration);
+        client.app.update();
+        assert_eq!(
+            client.handed().configurations[0].enabled_features,
+            Some(vec![
+                mcrs_minecraft_resource::rl!("minecraft:trade_rebalance").to_buf()
+            ])
+        );
+
+        client.deliver(&runtime, &ClientboundStartConfiguration);
+        client.app.update();
+        client.deliver(&runtime, &ClientboundFinishConfiguration);
+        client.app.update();
+        assert_eq!(client.handed().configurations[1].enabled_features, None);
+
+        let mut bad = Harness::configuring(&runtime);
+        deliver_frame(
+            &runtime,
+            &bad.inbound,
+            ClientboundUpdateEnabledFeatures::ID,
+            Bytes::from_static(&[0xff]),
+        );
+        bad.app.update();
+        assert!(bad.dropped());
     }
 }

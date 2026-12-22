@@ -15,7 +15,7 @@ use bevy::time::Real;
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::PermissionLevel;
-use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_client_session::{EnabledFeatures, LocalPlayer};
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_geometry::CreativeGeometry;
 use mcrs_minecraft_creative_geometry::CreativeTabKind;
@@ -74,7 +74,9 @@ impl Plugin for CreativeScreenPlugin {
             .add_systems(
                 Update,
                 (
-                    rebuild_creative_content.run_if(creative_inputs_changed),
+                    rebuild_creative_content.run_if(
+                        resource_removed::<EnabledFeatures>.or_else(creative_inputs_changed),
+                    ),
                     follow_creative_content
                         .run_if(resource_changed::<CreativeTabContent>)
                         .run_if(any_with_component::<CreativeScreen>),
@@ -131,6 +133,7 @@ struct CreativeSession<'w, 's> {
     items: Option<Res<'w, ItemTable>>,
     enchantments: Res<'w, EnchantmentTooltips>,
     language: Option<Res<'w, ClientLanguage>>,
+    enabled_features: Option<Res<'w, EnabledFeatures>>,
     options: Option<Res<'w, ClientOptions>>,
     player: Query<
         'w,
@@ -169,6 +172,10 @@ impl CreativeSession<'_, '_> {
                 .language
                 .as_ref()
                 .is_some_and(DetectChanges::is_changed)
+            || self
+                .enabled_features
+                .as_ref()
+                .is_some_and(DetectChanges::is_changed)
             || self.operator() != shown_operator
     }
 
@@ -176,12 +183,20 @@ impl CreativeSession<'_, '_> {
         let (Some(registries), Some(items)) = (&self.registries, &self.items) else {
             return None;
         };
+        let default_features;
+        let enabled_features = if let Some(features) = self.enabled_features.as_deref() {
+            features.as_slice()
+        } else {
+            default_features = EnabledFeatures::default();
+            default_features.as_slice()
+        };
         Some(CreativeTabContent::build(CreativeInputs {
             report,
             registries,
             items,
             enchantments: &self.enchantments,
             language: self.language.as_deref(),
+            enabled_features,
             operator: self.operator(),
         }))
     }
@@ -196,9 +211,14 @@ fn rebuild_creative_content(
     session: CreativeSession,
     report: Res<LoadedCreativeReport>,
     mut content: ResMut<CreativeTabContent>,
+    mut populated: Local<bool>,
 ) {
     if let Some(built) = session.build(report.0.as_ref()) {
         *content = built;
+        *populated = true;
+    } else if *populated {
+        *content = CreativeTabContent::default();
+        *populated = false;
     }
 }
 

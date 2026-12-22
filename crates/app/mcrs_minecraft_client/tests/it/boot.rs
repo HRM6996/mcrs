@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bytes::Bytes;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_connection::RegistriesReceived;
-use mcrs_minecraft_client_session::{ClientRegistriesPlugin, asset_source};
+use mcrs_minecraft_client_session::{ClientRegistriesPlugin, EnabledFeatures, asset_source};
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::DimensionAttributes;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
@@ -108,6 +108,7 @@ fn configuration_of(received: &Received) -> Configuration {
     Configuration {
         registry_data,
         tags: vec![body(&tags)],
+        enabled_features: None,
         vanilla_known: true,
     }
 }
@@ -161,6 +162,7 @@ fn registry_data_that_does_not_decode_drops_the_connection() {
         configuration: Configuration {
             registry_data: vec![Bytes::from_static(&[0xff])],
             tags: Vec::new(),
+            enabled_features: None,
             vanilla_known: true,
         },
     });
@@ -211,4 +213,67 @@ fn a_client_ends_configuration_with_the_registries_the_server_holds() {
             "every dimension type has the environment its sky is built from: {name}"
         );
     }
+}
+
+#[test]
+fn enabled_features_install_default_and_clear_on_session_boundary() {
+    let mut app = boot(|_| {});
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    let mut default_config = configuration_of(&sent_by(test_registries(), ClientPacks::Known));
+    default_config.enabled_features = None;
+    app.world_mut().trigger(RegistriesReceived {
+        entity: connection,
+        configuration: default_config,
+    });
+    app.world_mut().flush();
+    assert_eq!(
+        app.world().resource::<EnabledFeatures>().as_slice(),
+        [mcrs_minecraft_resource::rl!("minecraft:vanilla").to_buf()]
+    );
+
+    let mut custom = configuration_of(&sent_by(test_registries(), ClientPacks::Known));
+    custom.enabled_features = Some(vec![
+        mcrs_minecraft_resource::rl!("minecraft:vanilla").to_buf(),
+        mcrs_minecraft_resource::rl!("minecraft:trade_rebalance").to_buf(),
+        mcrs_minecraft_resource::rl!("minecraft:vanilla").to_buf(),
+    ]);
+    app.world_mut()
+        .entity_mut(connection)
+        .insert(ConnectionState::Configuration);
+    app.world_mut().trigger(RegistriesReceived {
+        entity: connection,
+        configuration: custom,
+    });
+    app.world_mut().flush();
+    assert_eq!(
+        app.world().resource::<EnabledFeatures>().as_slice(),
+        [
+            mcrs_minecraft_resource::rl!("minecraft:trade_rebalance").to_buf(),
+            mcrs_minecraft_resource::rl!("minecraft:vanilla").to_buf(),
+        ]
+    );
+
+    let mut empty = configuration_of(&sent_by(test_registries(), ClientPacks::Known));
+    empty.enabled_features = Some(Vec::new());
+    app.world_mut()
+        .entity_mut(connection)
+        .insert(ConnectionState::Configuration);
+    app.world_mut().trigger(RegistriesReceived {
+        entity: connection,
+        configuration: empty,
+    });
+    app.world_mut().flush();
+    assert!(
+        app.world()
+            .resource::<EnabledFeatures>()
+            .as_slice()
+            .is_empty(),
+        "explicit empty enabled_features stays empty"
+    );
+
+    app.world_mut()
+        .entity_mut(connection)
+        .insert(ConnectionState::Configuration);
+    app.update();
+    assert!(app.world().get_resource::<EnabledFeatures>().is_none());
 }

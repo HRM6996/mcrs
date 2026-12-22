@@ -7,7 +7,7 @@ use mcrs_minecraft_gui_fixtures::gui_test_assets::TABLE;
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiPointer;
 
-use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_client_session::{EnabledFeatures, LocalPlayer};
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_content::SearchQuery;
 use mcrs_minecraft_creative_geometry::CreativeTab;
@@ -78,6 +78,7 @@ fn vanilla(operator: OperatorCondition) -> CreativeTabContent {
         items: &TABLE,
         enchantments: &ENCHANTMENTS,
         language: Some(corpus_language()),
+        enabled_features: &[rl!("minecraft:vanilla").to_buf()],
         operator,
     })
 }
@@ -123,6 +124,7 @@ fn sized(building_blocks: usize) -> CreativeTabContent {
         items: &TABLE,
         enchantments: &ENCHANTMENTS,
         language: Some(corpus_language()),
+        enabled_features: &[rl!("minecraft:vanilla").to_buf()],
         operator: OperatorCondition::NotMet,
     })
 }
@@ -575,4 +577,170 @@ fn the_creative_screen_state_scrolls_selects_and_searches_its_content() {
     the_search_text_filters_the_search_list_by_name_id_and_tag();
     the_search_finds_a_player_head_by_the_name_of_its_player();
     an_empty_tab_is_hidden();
+}
+
+#[test]
+fn enabled_features_gate_items_and_rebuild_on_change() {
+    let tabs: Vec<String> = CreativeTab::all()
+        .filter(|tab| tab.kind() == CreativeTabKind::Items)
+        .map(|tab| {
+            let list = if tab.id() == "minecraft:building_blocks" {
+                r#"{ "id": "minecraft:stone" }"#
+            } else if tab.id() == "minecraft:ingredients" {
+                r#"{ "id": "minecraft:emerald" }"#
+            } else {
+                ""
+            };
+            format!(
+                r#""{}": {{ "needs_operator": false, "tab_list": [{list}], "search_list": [] }}"#,
+                tab.id()
+            )
+        })
+        .collect();
+    let report_json = format!(
+        r#"{{
+            "item_features": {{ "minecraft:emerald": ["minecraft:trade_rebalance"] }},
+            "tabs": {{ {} }}
+        }}"#,
+        tabs.join(", ")
+    );
+    let report = CreativeReport::read(report_json.as_bytes()).expect("the report parses");
+    let ingredients = CreativeTab::all()
+        .find(|tab| tab.id() == "minecraft:ingredients")
+        .expect("ingredients tab exists");
+    let mut app = App::new();
+    app.add_plugins(CreativeScreenPlugin)
+        .insert_resource(LoadedCreativeReport(Some(report)))
+        .insert_resource(CurrentRegistries::new(test_registries().clone()))
+        .insert_resource::<ItemTable>(*TABLE)
+        .insert_resource(corpus_language().clone())
+        .insert_resource(GuiConfig {
+            scale: 1,
+            ..GuiConfig::default()
+        })
+        .init_resource::<GuiSize>()
+        .init_resource::<GuiPointer>()
+        .init_resource::<Time<Real>>()
+        .init_resource::<ClientOptions>();
+    let player = app
+        .world_mut()
+        .spawn((LocalPlayer, Abilities::new(GameMode::Creative)))
+        .id();
+    let menu = app.world_mut().spawn(MenuOf(player)).id();
+    app.world_mut().entity_mut(menu).insert(CreativeScreen);
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<CreativeTabContent>()
+            .visible_tabs()
+            .contains(ingredients),
+        "default vanilla features hide gated tab"
+    );
+
+    app.insert_resource(EnabledFeatures::from(vec![
+        rl!("minecraft:vanilla").to_buf(),
+        rl!("minecraft:trade_rebalance").to_buf(),
+    ]));
+    app.update();
+    assert!(
+        app.world()
+            .resource::<CreativeTabContent>()
+            .visible_tabs()
+            .contains(ingredients),
+        "enabling feature flag reveals gated tab"
+    );
+    select(&mut app, ingredients);
+    assert_eq!(
+        app.world().resource::<CreativeScreenState>().selected(),
+        ingredients
+    );
+
+    app.world_mut().remove_resource::<EnabledFeatures>();
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<CreativeTabContent>()
+            .visible_tabs()
+            .contains(ingredients),
+        "removing EnabledFeatures falls back to vanilla and hides gated tab"
+    );
+    assert_eq!(
+        app.world().resource::<CreativeScreenState>().selected(),
+        BUILDING_BLOCKS,
+        "emptied selected tab falls back to building blocks"
+    );
+}
+
+#[test]
+fn empty_enabled_features_selects_building_blocks_with_empty_content() {
+    let empty_content = CreativeTabContent::build(CreativeInputs {
+        report: Some(
+            REPORT
+                .0
+                .as_ref()
+                .expect("the stored creative report parses"),
+        ),
+        registries: test_registries(),
+        items: &TABLE,
+        enchantments: &ENCHANTMENTS,
+        language: Some(corpus_language()),
+        enabled_features: &[],
+        operator: OperatorCondition::NotMet,
+    });
+    assert!(!empty_content.visible_tabs().contains(BUILDING_BLOCKS));
+    assert!(empty_content.visible_tabs().contains(SEARCH));
+
+    let mut fresh = CreativeScreenState::default();
+    fresh.open(&empty_content);
+    assert_eq!(fresh.selected(), BUILDING_BLOCKS);
+    assert!(fresh.content(&empty_content).is_empty());
+
+    let mut active = opened(&VANILLA);
+    assert_eq!(active.selected(), BUILDING_BLOCKS);
+    active.content_changed(&empty_content);
+    assert_eq!(active.selected(), BUILDING_BLOCKS);
+    assert!(active.content(&empty_content).is_empty());
+}
+
+#[test]
+fn removing_session_tables_clears_cached_creative_content() {
+    let report = REPORT.0.clone().expect("the stored creative report parses");
+    let mut app = App::new();
+    app.add_plugins(CreativeScreenPlugin)
+        .insert_resource(LoadedCreativeReport(Some(report)))
+        .insert_resource(CurrentRegistries::new(test_registries().clone()))
+        .insert_resource::<ItemTable>(*TABLE)
+        .insert_resource(corpus_language().clone())
+        .insert_resource(EnabledFeatures::from(vec![
+            rl!("minecraft:vanilla").to_buf(),
+            rl!("minecraft:trade_rebalance").to_buf(),
+        ]))
+        .insert_resource(GuiConfig {
+            scale: 1,
+            ..GuiConfig::default()
+        })
+        .init_resource::<GuiSize>()
+        .init_resource::<GuiPointer>()
+        .init_resource::<Time<Real>>()
+        .init_resource::<ClientOptions>();
+    let player = app
+        .world_mut()
+        .spawn((LocalPlayer, Abilities::new(GameMode::Creative)))
+        .id();
+    let menu = app.world_mut().spawn(MenuOf(player)).id();
+    app.world_mut().entity_mut(menu).insert(CreativeScreen);
+    app.update();
+    assert!(
+        app.world()
+            .resource::<CreativeTabContent>()
+            .visible_tabs()
+            .contains(BUILDING_BLOCKS)
+    );
+    app.world_mut().remove_resource::<CurrentRegistries>();
+    app.world_mut().remove_resource::<ItemTable>();
+    app.world_mut().remove_resource::<EnabledFeatures>();
+    app.update();
+    let content = app.world().resource::<CreativeTabContent>();
+    assert!(!content.visible_tabs().contains(BUILDING_BLOCKS));
+    assert!(content.tab_list(BUILDING_BLOCKS).is_empty());
 }
