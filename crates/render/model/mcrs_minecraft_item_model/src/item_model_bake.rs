@@ -475,7 +475,7 @@ fn bake_model(
             let Some(texture) = model.textures.get(&format!("layer{layer}")) else {
                 break;
             };
-            let sprite = intern_or_missing(pack, sprites, &texture.sprite, lacking)?;
+            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking)?;
             let side = sprites
                 .side(sprite)
                 .ok_or_else(|| ModelBakeError::NoTextureArray(texture.sprite.clone()))?;
@@ -491,7 +491,7 @@ fn bake_model(
     } else {
         for face in face_bake::bake_elements(&model.elements, VariantTransform::default())? {
             let texture = model.sprite(&face.texture);
-            let sprite = intern_or_missing(pack, sprites, &texture.sprite, lacking)?;
+            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking)?;
             quads.push(ItemQuad {
                 positions: face.positions,
                 uvs: face.uvs,
@@ -509,18 +509,6 @@ fn bake_model(
             .display(DisplayContext::Gui)
             .unwrap_or(DisplayTransform::IDENTITY),
         gui_light: model.gui_light,
-    })
-}
-
-fn intern_or_missing(
-    pack: &ResourceSet,
-    sprites: &mut SpriteRegistry,
-    texture: &str,
-    lacking: &mut Vec<SpriteError>,
-) -> Result<u16, SpriteError> {
-    sprites.intern(pack, texture).or_else(|error| {
-        lacking.push(error);
-        sprites.intern(pack, MISSING_SPRITE)
     })
 }
 

@@ -21,6 +21,7 @@ use mcrs_minecraft_resource_set::atlas::{Opacity, SpriteRegistry};
 use mcrs_minecraft_resource_set::bake_error::BakeError;
 use mcrs_minecraft_resource_set::block_entity_model::Surface;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 use mcrs_minecraft_voxel_shape::Aabb;
 
 fn cube_corners(dir: Direction) -> [Vec3; 4] {
@@ -33,6 +34,7 @@ fn fluid_of(
     state: &BlockStateKey,
     data: &BlockStateData,
     sprites: &mut SpriteRegistry,
+    lacking: &mut Vec<SpriteError>,
 ) -> Result<Option<Fluid>, BakeError> {
     let prop = |key: &str| {
         state
@@ -64,13 +66,13 @@ fn fluid_of(
     let overlay = if lava {
         None
     } else {
-        Some(sprites.intern(pack, "minecraft:block/water_overlay")?)
+        Some(sprites.intern_or_missing(pack, "minecraft:block/water_overlay", lacking)?)
     };
     Ok(Some(Fluid {
         lava,
         amount,
-        still: sprites.intern(pack, still)?,
-        flow: sprites.intern(pack, flow)?,
+        still: sprites.intern_or_missing(pack, still, lacking)?,
+        flow: sprites.intern_or_missing(pack, flow, lacking)?,
         overlay,
     }))
 }
@@ -90,7 +92,7 @@ pub(crate) fn build_one(
     let set = models.set();
 
     let emission = data.light_emission;
-    let fluid = fluid_of(set, block, state, data, sprites)?;
+    let fluid = fluid_of(set, block, state, data, sprites, &mut models.lacking)?;
 
     let light = LightState {
         occlusion_shade: data.occlusion_shade(),
@@ -128,7 +130,7 @@ pub(crate) fn build_one(
         _ => first,
     };
     let baked = models.bake(&fixed)?;
-    let own = geometry(set, state, &baked, sprites)?;
+    let own = geometry(set, state, &baked, sprites, &mut models.lacking)?;
 
     let variants = if varies {
         let shapes = match parts.source {
@@ -136,7 +138,7 @@ pub(crate) fn build_one(
                 let mut shapes = Vec::new();
                 for variant in parts.parts.iter().flatten().skip(1) {
                     let baked = models.bake(&[variant])?;
-                    let other = geometry(set, state, &baked, sprites)?;
+                    let other = geometry(set, state, &baked, sprites, &mut models.lacking)?;
                     shapes.push(Shape {
                         cube: other.cube,
                         drop: other.drop,
@@ -160,6 +162,7 @@ pub(crate) fn build_one(
                             state,
                             &baked,
                             sprites,
+                            &mut models.lacking,
                             0..baked.quads.len(),
                         )?);
                     }
@@ -174,7 +177,7 @@ pub(crate) fn build_one(
     };
 
     let mut quads = own.quads;
-    let shapes = shape_quads(set, state, sprites)?;
+    let shapes = shape_quads(set, state, sprites, &mut models.lacking)?;
     let shapes_only = baked.quads.is_empty() && variants.is_none() && !shapes.is_empty();
     quads.extend(shapes);
 
@@ -207,10 +210,11 @@ fn geometry(
     state: &BlockStateKey,
     baked: &BakedBlock,
     sprites: &mut SpriteRegistry,
+    lacking: &mut Vec<SpriteError>,
 ) -> Result<Geometry, BakeError> {
     let mut layers: Vec<u16> = Vec::with_capacity(baked.sprites.len());
     for sprite in &baked.sprites {
-        layers.push(sprites.intern(set, sprite)?);
+        layers.push(sprites.intern_or_missing(set, sprite, lacking)?);
     }
     let sturdy = sturdy_faces(&baked.quads, &layers, sprites);
 
@@ -257,7 +261,7 @@ fn geometry(
     Ok(Geometry {
         cube,
         drop,
-        quads: model_quads(set, state, baked, sprites, extras)?,
+        quads: model_quads(set, state, baked, sprites, lacking, extras)?,
         occludes,
         self_culls,
         sturdy,
@@ -269,6 +273,7 @@ fn model_quads(
     state: &BlockStateKey,
     baked: &BakedBlock,
     sprites: &mut SpriteRegistry,
+    lacking: &mut Vec<SpriteError>,
     indices: impl IntoIterator<Item = usize>,
 ) -> Result<Vec<ModelQuad>, BakeError> {
     let mut quads = Vec::new();
@@ -278,7 +283,7 @@ fn model_quads(
             .sprites
             .get(quad.sprite)
             .ok_or(BakeError::PastSprites)?;
-        let interned = sprites.intern(set, sprite)?;
+        let interned = sprites.intern_or_missing(set, sprite, lacking)?;
         quads.push(ModelQuad {
             positions: quad.face.positions,
             uvs: quad.face.uvs,
@@ -301,6 +306,7 @@ fn shape_quads(
     pack: &ResourceSet,
     state: &BlockStateKey,
     sprites: &mut SpriteRegistry,
+    lacking: &mut Vec<SpriteError>,
 ) -> Result<Vec<ModelQuad>, BakeError> {
     let shapes = pack
         .block_entity_models()
@@ -313,7 +319,7 @@ fn shape_quads(
             cull: None,
             facing: shape.facing,
             face: face_group(&shape.positions),
-            sprite: sprites.intern(pack, shape.texture)?,
+            sprite: sprites.intern_or_missing(pack, shape.texture, lacking)?,
             pass: surface_pass(shape.surface),
             shade: FaceShade::Factor(shape.shade),
             tint: shape.dye.map_or(Tint::None, Tint::dye),

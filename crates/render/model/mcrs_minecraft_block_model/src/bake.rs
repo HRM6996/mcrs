@@ -14,6 +14,7 @@ use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource_pack::pack_path;
 use mcrs_minecraft_resource_set::bake_error::BakeError;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BakedFace {
@@ -108,6 +109,7 @@ pub struct BlockModels<'a> {
     resolver: ModelResolver<'a>,
     block_states: HashMap<String, Vec<BlockStateFile>>,
     errors: Vec<ContentError>,
+    pub(crate) lacking: Vec<SpriteError>,
 }
 
 impl<'a> BlockModels<'a> {
@@ -118,6 +120,7 @@ impl<'a> BlockModels<'a> {
             resolver: ModelResolver::new(set.files()),
             block_states: HashMap::new(),
             errors: Vec::new(),
+            lacking: Vec::new(),
         }
     }
 

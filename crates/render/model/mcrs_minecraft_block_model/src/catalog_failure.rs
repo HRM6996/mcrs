@@ -4,6 +4,7 @@ use std::fmt;
 use mcrs_minecraft_model_file::content_error::ContentError;
 
 use mcrs_minecraft_resource_set::bake_error::BakeError;
+use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -12,6 +13,7 @@ pub enum CatalogFailure {
     NoOwner { id: u16 },
     Build { state: String, cause: BakeError },
     Content(ContentError),
+    Texture(SpriteError),
 }
 
 impl fmt::Display for CatalogFailure {
@@ -23,6 +25,9 @@ impl fmt::Display for CatalogFailure {
             CatalogFailure::NoOwner { id } => write!(f, "state {id}: no registry block owns it"),
             CatalogFailure::Build { state, cause } => write!(f, "{state}: {cause}"),
             CatalogFailure::Content(error) => write!(f, "content error: {error}"),
+            CatalogFailure::Texture(error) => {
+                write!(f, "faces draw the missing sprite: {error}")
+            }
         }
     }
 }

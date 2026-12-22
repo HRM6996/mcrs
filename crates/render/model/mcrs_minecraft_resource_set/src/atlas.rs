@@ -371,6 +371,26 @@ impl SpriteRegistry {
         self.index.insert(id.to_string(), sprite);
         Ok(sprite)
     }
+
+    pub fn intern_or_missing(
+        &mut self,
+        pack: &ResourceSet,
+        id: &str,
+        lacking: &mut Vec<SpriteError>,
+    ) -> Result<u16, SpriteError> {
+        match self.intern(pack, id) {
+            Err(
+                error @ (SpriteError::TooManySprites { .. } | SpriteError::TooManyArrays { .. }),
+            ) => Err(error),
+            Err(error) => {
+                if !lacking.contains(&error) {
+                    lacking.push(error);
+                }
+                self.intern(pack, MISSING_SPRITE)
+            }
+            found => found,
+        }
+    }
 }
 
 pub(crate) fn argb(rgba: &[u8; 4]) -> u32 {

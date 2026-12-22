@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_model::block_catalog::{self, Catalog};
+use mcrs_minecraft_block_model::catalog_failure::CatalogFailure;
 use mcrs_minecraft_font::{ClientLanguage, Font, FontOptions};
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_atlas::inflate_zip;
@@ -241,7 +242,10 @@ impl BlockCatalog {
             uploads.push(sprites);
         }
         for failure in baked.catalog.failures.iter().skip(self.failures) {
-            warn!("no model for {failure}");
+            match failure {
+                CatalogFailure::Texture(_) => warn!("{failure}"),
+                _ => warn!("no model for {failure}"),
+            }
         }
         self.failures = baked.catalog.failures.len();
         self.catalog = Some(baked.catalog);
