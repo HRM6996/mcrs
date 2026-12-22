@@ -33,6 +33,7 @@ use mcrs_minecraft_region_file::{
 use mcrs_minecraft_registries::{Registries, Registry};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocation, ResourceLocationBuf, rl};
 use mcrs_minecraft_scheduled_tick::TickUrgency;
+use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
 use mcrs_voxel::{LocalPos, RegionPos};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -69,6 +70,7 @@ fn key_dir(world: &Path, root: &str, dimension: &ResourceKeyBuf<Dimension>) -> O
 
 pub struct RegionDisk {
     dir: PathBuf,
+    layout: ColumnLayout,
     blocks: Blocks,
     registries: Registries,
     open: FxHashMap<RegionPos, RegionFile>,
@@ -98,9 +100,10 @@ enum ColumnFate {
 }
 
 impl RegionDisk {
-    pub fn new(dir: PathBuf, blocks: Blocks, registries: Registries) -> Self {
+    pub fn new(dir: PathBuf, layout: ColumnLayout, blocks: Blocks, registries: Registries) -> Self {
         Self {
             dir,
+            layout,
             blocks,
             registries,
             open: FxHashMap::default(),
@@ -181,6 +184,10 @@ impl DiskStore for RegionDisk {
             .registries
             .registry::<BiomeFile>()
             .ok_or(RegionDiskError::NoBiomes)?;
+        let absent_biome = biomes
+            .by_name(rl!("minecraft:plains"))
+            .and_then(|id| id.narrow::<u8>().ok())
+            .unwrap_or_default();
         let read = {
             let region = self.open.get(&at).ok_or(RegionDiskError::NoRegion(at))?;
             let blocks = CorpusBlockStates(&self.blocks);
@@ -200,7 +207,7 @@ impl DiskStore for RegionDisk {
                 if read.value.status
                     == mcrs_minecraft_chunk_key::chunk_status_keys::ChunkStatus::Full =>
             {
-                let chunk = match stored(read.value, &self.blocks) {
+                let chunk = match stored(read.value, self.layout, &self.blocks, absent_biome) {
                     Ok(chunk) => VersionedChunk {
                         version: self.durable.get(&key).copied().unwrap_or_default(),
                         chunk,
@@ -540,7 +547,12 @@ fn stored_blocks(
     ))
 }
 
-fn stored(chunk: Chunk, blocks: &Blocks) -> Result<StoredColumn, RegionDiskError> {
+fn stored(
+    chunk: Chunk,
+    layout: ColumnLayout,
+    blocks: &Blocks,
+    absent_biome: u8,
+) -> Result<StoredColumn, RegionDiskError> {
     if !chunk.decode_report.is_clean() {
         tracing::warn!(
             column = ?chunk.pos,
@@ -550,6 +562,7 @@ fn stored(chunk: Chunk, blocks: &Blocks) -> Result<StoredColumn, RegionDiskError
     }
     let ticks = ticks_of(chunk.block_ticks, chunk.fluid_ticks);
     let mut sections = chunk.sections;
+    sections.retain(|section| section.block_states.is_some());
     sections.sort_by_key(|section| section.y);
     let min_section_y = sections.first().map_or(0, |section| i32::from(section.y));
     let subsequent_y = sections.last().map_or(0, |section| i32::from(section.y)) + 1;
@@ -561,17 +574,19 @@ fn stored(chunk: Chunk, blocks: &Blocks) -> Result<StoredColumn, RegionDiskError
             .and_then(|raw| ColumnHeights::from_raw(height, base, raw))
             .ok_or(RegionDiskError::MissingHeightmaps)
     };
-    let heightmaps = ColumnHeightmapSet {
+    let saved_heightmaps = ColumnHeightmapSet {
         surface: SurfaceHeightmap(heights(&chunk.heightmaps.world_surface)?),
         solid: SolidHeightmap(heights(&chunk.heightmaps.ocean_floor)?),
         motion: MotionHeightmap(heights(&chunk.heightmaps.motion_blocking)?),
         no_leaves: NoLeavesHeightmap(heights(&chunk.heightmaps.motion_blocking_no_leaves)?),
     };
-    let mut column = StoredColumn::new(chunk.status, min_section_y, heightmaps);
+    let mut heightmaps = ColumnHeightmapSet::new(layout);
+    heightmaps.raise_to(&saved_heightmaps);
+    let mut column = StoredColumn::new(chunk.status, layout.min_section_y(), heightmaps);
     column.is_light_on = chunk.is_light_on;
     column.inhabited_time = chunk.inhabited_time;
     column.last_update = chunk.last_update;
-    column.sections = dense_sections(sections, min_section_y, subsequent_y)?;
+    column.sections = dense_sections(sections, layout, absent_biome)?;
     for mut compound in chunk.block_entities {
         let Some(kind) = compound.get_string("id").and_then(BlockEntityType::read) else {
             column.unknown_block_entities.push(compound);
@@ -623,31 +638,33 @@ fn jigsaw_front(
 
 fn dense_sections(
     sections: Vec<Section>,
-    min_section_y: i32,
-    subsequent_y: i32,
+    layout: ColumnLayout,
+    absent_biome: u8,
 ) -> Result<Vec<StoredSection>, RegionDiskError> {
-    let rows = usize::try_from(subsequent_y - min_section_y).unwrap_or_default();
-    let mut rows_by_y: Vec<Option<Section>> = (0..rows).map(|_| None).collect();
-    for section in sections {
-        let index = usize::try_from(i32::from(section.y) - min_section_y).unwrap_or_default();
-        if let Some(row) = rows_by_y.get_mut(index) {
-            *row = Some(section);
-        }
-    }
-    rows_by_y
-        .into_iter()
-        .map(|section| {
+    let mut sections = sections.into_iter().peekable();
+    layout
+        .section_ys()
+        .map(|y| {
+            while sections
+                .next_if(|section| i32::from(section.y) < y)
+                .is_some()
+            {}
+            let section = sections.next_if(|section| i32::from(section.y) == y);
             let Some(section) = section else {
                 return Ok(StoredSection::new(
                     stored_blocks(None)?,
-                    VoxelPalette(PalettedContainer::Homogeneous(0)),
+                    VoxelPalette::homogeneous(absent_biome),
                     None,
                     None,
                 ));
             };
             Ok(StoredSection::new(
                 stored_blocks(section.block_states)?,
-                VoxelPalette(section.biomes.unwrap_or(PalettedContainer::Homogeneous(0))),
+                VoxelPalette(
+                    section
+                        .biomes
+                        .unwrap_or(PalettedContainer::Homogeneous(absent_biome)),
+                ),
                 section.block_light.map(|light| {
                     BlockLight(mcrs_minecraft_chunk::LightStorage::from_nibbles(&light))
                 }),
@@ -714,9 +731,7 @@ mod tests {
     }
 
     fn full_maps() -> ColumnHeightmapSet {
-        let mut maps = ColumnHeightmapSet::new(
-            mcrs_minecraft_volume::ColumnLayout::new(0, 1).expect("a column extent"),
-        );
+        let mut maps = ColumnHeightmapSet::new(one_section());
         for map in [
             &mut maps.surface.0,
             &mut maps.solid.0,
@@ -730,6 +745,10 @@ mod tests {
             }
         }
         maps
+    }
+
+    fn one_section() -> ColumnLayout {
+        ColumnLayout::new(0, 1).expect("a column extent")
     }
 
     fn column(block: Block, biome: u8, status: ChunkStatus) -> StoredColumn {
@@ -761,7 +780,12 @@ mod tests {
             .expect("the test corpus has a biome");
         let first = ColumnPos::new(-1, -1);
         let second = ColumnPos::new(-1, -2);
-        let mut disk = RegionDisk::new(dir.clone(), blocks.clone(), registries.clone());
+        let mut disk = RegionDisk::new(
+            dir.clone(),
+            one_section(),
+            blocks.clone(),
+            registries.clone(),
+        );
         let stone = VersionedChunk {
             version: ChunkVersion::default(),
             chunk: column(Block::Stone, biome, ChunkStatus::Full),
@@ -774,7 +798,7 @@ mod tests {
         write(&mut disk, second, dirt).unwrap();
 
         assert!(dir.join("r.-1.-1.mca").is_file());
-        let mut disk = RegionDisk::new(dir.clone(), blocks, registries);
+        let mut disk = RegionDisk::new(dir.clone(), one_section(), blocks, registries);
         let read = read_back(&mut disk, first);
         assert_eq!(read.status, ChunkStatus::Full);
         assert_eq!(read.inhabited_time, 12);
@@ -842,7 +866,7 @@ mod tests {
                 .and_then(|(id, _, _)| id.narrow::<u8>().ok())
                 .expect("the test corpus has a biome"),
         );
-        let mut disk = RegionDisk::new(dir.clone(), blocks, registries);
+        let mut disk = RegionDisk::new(dir.clone(), one_section(), blocks, registries);
         let at = ColumnPos::new(0, 0);
         write(
             &mut disk,
@@ -926,14 +950,14 @@ mod tests {
             "MOTION_BLOCKING",
             "MOTION_BLOCKING_NO_LEAVES",
         ]);
-        assert!(stored(chunk, &test_corpus().0).is_ok());
+        assert!(stored(chunk, one_section(), &test_corpus().0, 0).is_ok());
     }
 
     #[test]
     fn a_full_column_without_its_four_heightmaps_does_not_load() {
         let chunk = full_chunk_with_maps(&["WORLD_SURFACE_WG", "OCEAN_FLOOR_WG", "WORLD_SURFACE"]);
         assert!(matches!(
-            stored(chunk, &test_corpus().0),
+            stored(chunk, one_section(), &test_corpus().0, 0),
             Err(RegionDiskError::MissingHeightmaps)
         ));
     }
@@ -964,18 +988,18 @@ mod tests {
             id.clone(),
             StructureStart {
                 references: 1,
-                pieces: vec![piece.clone()],
+                pieces: vec![piece],
             },
         );
         structures
             .references
             .insert(id, BTreeSet::from([ColumnPos::new(4, 5)]));
         let mut chunk = column(Block::Stone, biome(), ChunkStatus::Full);
-        chunk.unknown_block_entities.push(raw.clone());
+        chunk.unknown_block_entities.push(raw);
         let spawner =
             GeneratedBlockEntity::mob_spawner(BlockPos::new(7, 8, 9), "minecraft:cave_spider");
-        chunk.block_entities.push(spawner.clone());
-        chunk.structures = structures.clone();
+        chunk.block_entities.push(spawner);
+        chunk.structures = structures;
         chunk.post_processing = vec![vec![5], Vec::new()];
         chunk.upgrade_data.sides = 3;
         chunk.blending_data = Some(BlendingData {
@@ -996,9 +1020,15 @@ mod tests {
             TickUrgency::Low,
         ));
 
+        let written = chunk.clone();
         let blocks = test_corpus().0.clone();
         let registries = test_registries().clone();
-        let mut disk = RegionDisk::new(dir.clone(), blocks.clone(), registries.clone());
+        let mut disk = RegionDisk::new(
+            dir.clone(),
+            one_section(),
+            blocks.clone(),
+            registries.clone(),
+        );
         write(
             &mut disk,
             ColumnPos::new(0, 0),
@@ -1009,45 +1039,22 @@ mod tests {
         )
         .unwrap();
 
-        let mut disk = RegionDisk::new(dir.clone(), blocks, registries);
+        let mut disk = RegionDisk::new(dir.clone(), one_section(), blocks, registries);
         let read = read_back(&mut disk, ColumnPos::new(0, 0));
-        assert_eq!(read.unknown_block_entities, vec![raw]);
-        assert_eq!(read.block_entities, vec![spawner]);
-        assert_eq!(read.structures, structures);
-        assert_eq!(read.post_processing, vec![vec![5], Vec::new()]);
-        assert_eq!(read.upgrade_data.sides, 3);
-        assert_eq!(
-            read.blending_data,
-            Some(BlendingData {
-                min_section: -4,
-                max_section: 20,
-                heights: None,
-            })
-        );
-        assert_eq!(
-            read.ticks.block,
-            vec![StoredTick::new(
-                BlockPos::new(3, 5, 4),
-                Block::Stone.id(),
-                -2,
-                TickUrgency::High,
-            )]
-        );
-        assert_eq!(
-            read.ticks.fluid,
-            vec![StoredTick::new(
-                BlockPos::new(5, 6, 7),
-                Fluid::Water.id(),
-                9,
-                TickUrgency::Low,
-            )]
-        );
+        assert_eq!(read.unknown_block_entities, written.unknown_block_entities);
+        assert_eq!(read.block_entities, written.block_entities);
+        assert_eq!(read.structures, written.structures);
+        assert_eq!(read.post_processing, written.post_processing);
+        assert_eq!(read.upgrade_data.sides, written.upgrade_data.sides);
+        assert_eq!(read.blending_data, written.blending_data);
+        assert_eq!(read.ticks, written.ticks);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn disk_with_quarantine(dir: &Path) -> RegionDisk {
         RegionDisk::new(
             dir.join("region"),
+            one_section(),
             test_corpus().0.clone(),
             test_registries().clone(),
         )
@@ -1221,6 +1228,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("r.1.0.mca")).unwrap();
         let mut disk = RegionDisk::new(
             dir.clone(),
+            one_section(),
             test_corpus().0.clone(),
             test_registries().clone(),
         );
@@ -1246,6 +1254,7 @@ mod tests {
         .unwrap();
         let mut disk = RegionDisk::new(
             dir.clone(),
+            one_section(),
             test_corpus().0.clone(),
             test_registries().clone(),
         );
@@ -1264,6 +1273,7 @@ mod tests {
         let new_disk = || {
             RegionDisk::new(
                 dir.clone(),
+                one_section(),
                 test_corpus().0.clone(),
                 test_registries().clone(),
             )
@@ -1448,6 +1458,7 @@ mod tests {
 
         let mut disk = RegionDisk::new(
             dir.join("region"),
+            one_section(),
             test_corpus().0.clone(),
             test_registries().clone(),
         );
@@ -1510,6 +1521,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let mut disk = RegionDisk::new(
             dir.clone(),
+            one_section(),
             test_corpus().0.clone(),
             test_registries().clone(),
         );
@@ -1650,7 +1662,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_column_with_sparse_unsorted_sections_keeps_each_section_at_its_y() {
+    fn a_saved_column_fills_each_row_of_its_dimension_and_keeps_each_section_at_its_y() {
         let blocks = test_corpus().0.clone();
         let registries = test_registries().clone();
         let block_names = PaletteNames::<VoxelId>::new();
@@ -1672,24 +1684,48 @@ mod tests {
         let (dirt, _) = section_at(Block::Dirt, 2);
         let (stone, mut chunk) = section_at(Block::Stone, 0);
         chunk.sections = vec![dirt, stone];
-        chunk.heightmaps = heightmaps_of(&ColumnHeightmapSet::new(
-            mcrs_minecraft_volume::ColumnLayout::new(0, 3).expect("a column extent"),
-        ));
+        let mut maps = ColumnHeightmapSet::new(ColumnLayout::new(0, 3).expect("a column extent"));
+        maps.surface.0.set(3, 5, 48);
+        chunk.heightmaps = heightmaps_of(&maps);
 
-        let read = stored(chunk, &test_corpus().0).unwrap();
+        for (min_section_y, blocks) in [
+            (0, vec![Block::Stone, Block::Air, Block::Dirt]),
+            (
+                -1,
+                vec![
+                    Block::Air,
+                    Block::Stone,
+                    Block::Air,
+                    Block::Dirt,
+                    Block::Air,
+                ],
+            ),
+        ] {
+            let layout =
+                ColumnLayout::new(min_section_y, blocks.len() as u32).expect("a column extent");
 
-        assert_eq!(read.min_section_y, 0);
-        assert_eq!(read.sections.len(), 3);
-        let state = |block: Block| Some(test_corpus().0.default_state_of(block.id()));
-        assert_eq!(
-            read.sections[0].blocks.get_cell(0, 0, 0),
-            state(Block::Stone)
-        );
-        assert_eq!(read.sections[1].blocks.get_cell(0, 0, 0), state(Block::Air));
-        assert_eq!(
-            read.sections[2].blocks.get_cell(0, 0, 0),
-            state(Block::Dirt)
-        );
+            let read = stored(chunk.clone(), layout, &test_corpus().0, 0).unwrap();
+
+            let cells: Vec<_> = read
+                .sections
+                .iter()
+                .map(|section| section.blocks.get_cell(0, 0, 0))
+                .collect();
+            let expected: Vec<_> = blocks
+                .iter()
+                .map(|block| Some(test_corpus().0.default_state_of(block.id())))
+                .collect();
+            assert_eq!(
+                (
+                    read.min_section_y,
+                    cells,
+                    read.heightmaps.surface.0.get(3, 5)
+                ),
+                (min_section_y, expected, 48),
+                "a column saved with three sections in a dimension of {} sections",
+                blocks.len()
+            );
+        }
     }
 
     #[test]
@@ -1699,6 +1735,7 @@ mod tests {
         let key = ColumnPos::new(0, 0);
         let mut disk = RegionDisk::new(
             dir.clone(),
+            one_section(),
             test_corpus().0.clone(),
             test_registries().clone(),
         );
@@ -1722,6 +1759,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             let mut disk = RegionDisk::new(
                 dir.clone(),
+                one_section(),
                 test_corpus().0.clone(),
                 test_registries().clone(),
             )

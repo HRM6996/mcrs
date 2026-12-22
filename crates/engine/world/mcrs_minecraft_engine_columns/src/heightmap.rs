@@ -2,7 +2,7 @@ use bevy_app::{App, Last, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_key::block_keys::Block;
-use mcrs_minecraft_chunk::{ColumnHeights, VoxelId};
+use mcrs_minecraft_chunk::VoxelId;
 use mcrs_minecraft_engine_block_update::BlockPlaced;
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
 use mcrs_minecraft_engine_section::{ColumnIndex, SectionIndex};
@@ -11,7 +11,6 @@ use mcrs_minecraft_heightmap::{
     SurfaceHeightmap, apply_write, heightmap_predicates,
 };
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_voxel::{ColumnPos, SectionPos};
 use rustc_hash::FxHashMap;
 
@@ -92,14 +91,12 @@ pub fn prime_column_heightmaps(
             continue;
         };
         if let Some((mut surface, mut solid, mut motion, mut no_leaves)) = existing {
-            merge_max(&mut surface.0, &built.surface.0);
-            merge_max(&mut solid.0, &built.solid.0);
-            merge_max(&mut motion.0, &built.motion.0);
-            merge_max(&mut no_leaves.0, &built.no_leaves.0);
+            surface.0.raise_to(&built.surface.0);
+            solid.0.raise_to(&built.solid.0);
+            motion.0.raise_to(&built.motion.0);
+            no_leaves.0.raise_to(&built.no_leaves.0);
         } else {
-            let Some(layout) =
-                ColumnLayout::new(config.min_y >> SectionPos::BITS, config.section_count)
-            else {
+            let Some(layout) = config.layout() else {
                 tracing::error!(
                     height = config.height,
                     "the dimension type gives no column extent"
@@ -107,26 +104,8 @@ pub fn prime_column_heightmaps(
                 continue;
             };
             let mut set = ColumnHeightmapSet::new(layout);
-            merge_max(&mut set.surface.0, &built.surface.0);
-            merge_max(&mut set.solid.0, &built.solid.0);
-            merge_max(&mut set.motion.0, &built.motion.0);
-            merge_max(&mut set.no_leaves.0, &built.no_leaves.0);
+            set.raise_to(&built);
             commands.entity(entity).insert(set);
-        }
-    }
-}
-
-fn merge_max(into: &mut ColumnHeights, from: &ColumnHeights) {
-    for z in 0..SectionPos::SIZE {
-        for x in 0..SectionPos::SIZE {
-            let candidate = from.get(x, z);
-            if candidate == from.min_y() {
-                continue;
-            }
-            let candidate = candidate.clamp(into.min_y(), into.max_y());
-            if candidate > into.get(x, z) {
-                into.set(x, z, candidate);
-            }
         }
     }
 }

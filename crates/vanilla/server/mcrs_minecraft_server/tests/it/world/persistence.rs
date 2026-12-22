@@ -46,6 +46,7 @@ use mcrs_minecraft_save::{
 use mcrs_minecraft_structure_piece::piece::{GridTag, MonumentBuildingTag, SavedPiece};
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
 use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
+use mcrs_minecraft_volume::ColumnLayout;
 use mcrs_minecraft_world_preset::dimension::Dimensions;
 use mcrs_minecraft_worldgen_structure::hardcoded::ocean_monument;
 use mcrs_voxel::{BlockPos, BlockStateId, ColumnPos, SectionPos};
@@ -618,6 +619,7 @@ fn overworld_disk(app: &App, save_dir: &std::path::Path) -> RegionDisk {
     let key = OVERWORLD.parse().unwrap();
     RegionDisk::new(
         region_dir(save_dir, &key).unwrap(),
+        ColumnLayout::new(-4, 24).expect("a column extent"),
         app.world().resource::<Blocks>().clone(),
         (**app.world().resource::<CurrentRegistries>()).clone(),
     )

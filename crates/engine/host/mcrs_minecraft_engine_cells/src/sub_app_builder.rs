@@ -91,7 +91,7 @@ fn spawn_dim_subapp(app: &mut App, request: &DimSpawnRequest) -> Result<Entity, 
         .cloned()
         .ok_or(DimSpawnError::NoPackRoots)?;
 
-    let disk = column_disk(app.world(), request)?;
+    let disk = column_disk(app.world(), request, type_config)?;
 
     let label_entity = app
         .world_mut()
@@ -402,6 +402,8 @@ pub enum DimSpawnError {
     NoPackRoots,
     #[error("the world has a save but no block table for its region files")]
     NoBlocks,
+    #[error("the dimension type gives no column extent")]
+    NoColumnExtent,
     #[error("the dimension key leaves the world save")]
     DimensionOutsideSave,
 }
@@ -493,7 +495,11 @@ pub struct ChunkRecordCompression(pub RecordCompression);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SynchronousChunkWrites(pub SynchronousWrites);
 
-fn column_disk(world: &World, request: &DimSpawnRequest) -> Result<ColumnDisk, DimSpawnError> {
+fn column_disk(
+    world: &World,
+    request: &DimSpawnRequest,
+    type_config: DimensionTypeConfig,
+) -> Result<ColumnDisk, DimSpawnError> {
     let Some(save) = world.get_resource::<WorldSave>() else {
         return Ok(ColumnDisk::Memory(MemoryDisk::new()));
     };
@@ -508,6 +514,7 @@ fn column_disk(world: &World, request: &DimSpawnRequest) -> Result<ColumnDisk, D
                 dimension_type: request.dimension_type.number(),
             })?;
     let dir = region_dir(&save.0, &request.dimension).ok_or(DimSpawnError::DimensionOutsideSave)?;
+    let layout = type_config.layout().ok_or(DimSpawnError::NoColumnExtent)?;
     let sync = world
         .get_resource::<SynchronousChunkWrites>()
         .copied()
@@ -516,7 +523,7 @@ fn column_disk(world: &World, request: &DimSpawnRequest) -> Result<ColumnDisk, D
         .get_resource::<ChunkRecordCompression>()
         .copied()
         .unwrap_or_default();
-    let mut disk = RegionDisk::new(dir, blocks.clone(), (**registries).clone())
+    let mut disk = RegionDisk::new(dir, layout, blocks.clone(), (**registries).clone())
         .with_synchronous_writes(sync.0)
         .with_record_compression(compression.0);
     if let Some(quarantine) = quarantine_dir(&save.0, &request.dimension) {

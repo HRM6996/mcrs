@@ -108,6 +108,13 @@ impl ColumnHeightmapSet {
         }
     }
 
+    pub fn raise_to(&mut self, other: &Self) {
+        self.surface.0.raise_to(&other.surface.0);
+        self.solid.0.raise_to(&other.solid.0);
+        self.motion.0.raise_to(&other.motion.0);
+        self.no_leaves.0.raise_to(&other.no_leaves.0);
+    }
+
     pub fn set(&mut self, kinds: HeightmapKinds, x: usize, z: usize, y: i32) {
         if kinds.contains(HeightmapKinds::SURFACE) {
             self.surface.0.set(x, z, y);

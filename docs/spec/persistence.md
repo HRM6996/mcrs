@@ -957,6 +957,10 @@ A section compound has these keys:
 A section compound can hold only `Y` and light. This is the case for a section whose `Y` is outside
 the section range of the dimension. The game writes no empty section compound.
 
+A reader gives a column all the sections of its dimension (`design`). A section with no compound
+gets the defaults of the table. A compound whose `Y` is outside the range is not a section of the
+column.
+
 The compounds `block_states`, `biomes` and `noise_biomes` have the list `palette` and the long array
 `data`. The key `palette` is required. The key `data` is missing when the palette has one entry.
 A palette entry of `block_states` is a string or a compound. The string is a block id, and it

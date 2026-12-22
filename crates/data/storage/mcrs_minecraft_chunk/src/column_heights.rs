@@ -40,7 +40,7 @@ impl ColumnHeights {
         self.min_y
     }
 
-    pub fn max_y(&self) -> i32 {
+    fn max_y(&self) -> i32 {
         self.min_y + self.height as i32
     }
 
@@ -80,6 +80,21 @@ impl ColumnHeights {
         let (word, shift, mask) = self.slot(x, z);
         if let Some(long) = self.longs.get_mut(word) {
             *long = (*long & !(mask << shift)) | ((rel as u64) << shift);
+        }
+    }
+
+    pub fn raise_to(&mut self, other: &Self) {
+        for z in 0..SectionPos::SIZE {
+            for x in 0..SectionPos::SIZE {
+                let candidate = other.get(x, z);
+                if candidate == other.min_y() {
+                    continue;
+                }
+                let candidate = candidate.clamp(self.min_y(), self.max_y());
+                if candidate > self.get(x, z) {
+                    self.set(x, z, candidate);
+                }
+            }
         }
     }
 
