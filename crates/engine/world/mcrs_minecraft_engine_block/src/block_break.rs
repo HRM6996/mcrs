@@ -4,11 +4,11 @@ use crate::diggers::Diggers;
 use crate::pending_writes::BlockWrites;
 use crate::use_item_on_request::UseItemOnRequest;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::event::EntityEvent;
 use bevy_ecs::message::{Message, MessageReader, MessageWriter};
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
-use bevy_ecs::schedule::SystemSet;
-use bevy_ecs::system::{Local, Query, Res, ResMut};
+use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_math::{DVec3, IVec3};
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::block_schema::PropertyValue;
@@ -51,17 +51,15 @@ const BREAK_EVENT: i32 = 2001;
 const HIGHEST_STAYING_LEVEL: i32 = 8;
 pub(crate) const DESTRUCTION_NONE: i8 = -1;
 
-#[derive(Message)]
+#[derive(Message, EntityEvent, Clone, Copy, Debug)]
 pub struct BlockActionRequest {
     pub action: PlayerAction,
     pub block_pos: BlockPos,
     pub face: Direction,
+    #[event_target]
     pub entity: Entity,
     pub sequence: VarInt,
 }
-
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BlockBreakSet;
 
 pub(crate) fn send_acks(
     mut requests: MessageReader<BlockActionRequest>,
@@ -335,8 +333,8 @@ pub(crate) fn harvest(
     clippy::too_many_lines,
     reason = "the checks of one request run in the order that the specification states"
 )]
-pub(crate) fn break_blocks(
-    mut requests: MessageReader<BlockActionRequest>,
+pub(crate) fn break_requested_block(
+    requested: On<BlockActionRequest>,
     mut players: Query<(
         &Owner,
         &PlayerGameMode,
@@ -355,135 +353,133 @@ pub(crate) fn break_blocks(
     mut diggers: ResMut<Diggers>,
 ) {
     let Some(definitions) = definitions else {
-        requests.clear();
         return;
     };
-    for request in requests.read() {
-        let Ok((&Owner(session), mode, body, dimension, transform, &on_ground, mut digging)) =
-            players.get_mut(request.entity)
-        else {
-            continue;
-        };
-        let pos = request.block_pos;
-        let eye = eye_position(transform.translation, body.dimensions());
-        let limit = reach(body.attributes.map(Attributes::instances));
-        if !limit.is_some_and(|limit| in_reach(eye, pos, limit)) {
-            let aborts = request.action == PlayerAction::AbortDestroyBlock;
-            if mode.0 == GameMode::Survival && aborts && digging.dig.is_some() {
-                remove_cracks(&mut changes, session, digging.dig.take(), pos);
-            }
-            continue;
+    let request = requested.event();
+    let Ok((&Owner(session), mode, body, dimension, transform, &on_ground, mut digging)) =
+        players.get_mut(request.entity)
+    else {
+        return;
+    };
+    let pos = request.block_pos;
+    let eye = eye_position(transform.translation, body.dimensions());
+    let limit = reach(body.attributes.map(Attributes::instances));
+    if !limit.is_some_and(|limit| in_reach(eye, pos, limit)) {
+        let aborts = request.action == PlayerAction::AbortDestroyBlock;
+        if mode.0 == GameMode::Survival && aborts && digging.dig.is_some() {
+            remove_cracks(&mut changes, session, digging.dig.take(), pos);
         }
-        let Some(view) = world.get(dimension.0) else {
-            continue;
-        };
-        let void_air = definitions.default_state_of(Block::VoidAir.id());
-        if pos.y > view.bounds().max.y {
-            packets.write(to(session, block_state(pos, void_air)));
-            continue;
+        return;
+    }
+    let Some(view) = world.get(dimension.0) else {
+        return;
+    };
+    let void_air = definitions.default_state_of(Block::VoidAir.id());
+    if pos.y > view.bounds().max.y {
+        packets.write(to(session, block_state(pos, void_air)));
+        return;
+    }
+    match (mode.0, request.action) {
+        (_, PlayerAction::StartDestroyBlock)
+        | (GameMode::Survival, PlayerAction::StopDestroyBlock) => {}
+        (GameMode::Creative | GameMode::Survival, PlayerAction::AbortDestroyBlock) => {
+            remove_cracks(&mut changes, session, digging.dig.take(), pos);
+            return;
         }
-        match (mode.0, request.action) {
-            (_, PlayerAction::StartDestroyBlock)
-            | (GameMode::Survival, PlayerAction::StopDestroyBlock) => {}
-            (GameMode::Creative | GameMode::Survival, PlayerAction::AbortDestroyBlock) => {
-                remove_cracks(&mut changes, session, digging.dig.take(), pos);
-                continue;
+        (GameMode::Survival, PlayerAction::ChangeDestroyDirection) => {
+            if let Some(dig) = digging.dig.as_mut() {
+                dig.face = request.face;
             }
-            (GameMode::Survival, PlayerAction::ChangeDestroyDirection) => {
-                if let Some(dig) = digging.dig.as_mut() {
-                    dig.face = request.face;
-                }
-                continue;
-            }
-            _ => continue,
+            return;
         }
+        _ => return,
+    }
 
-        let (old_state, inside) = match blocks.block(&view, pos) {
-            Ok(state) => (state, true),
-            Err(Unavailable::Outside) => (void_air, false),
-            Err(error @ (Unavailable::Unloaded | Unavailable::Foreign)) => {
-                tracing::debug!(?pos, "dig request on an unavailable block: {error}");
-                continue;
-            }
-        };
-        match mode.0 {
-            GameMode::Creative => {}
-            GameMode::Adventure | GameMode::Spectator => {
-                packets.write(to(session, block_state(pos, old_state)));
-                continue;
-            }
-            GameMode::Survival => {
-                let air = definitions
-                    .state(old_state)
-                    .flags
-                    .contains(BlockStateFlags::IS_AIR);
-                let rate = dig_rate(&definitions, &view, old_state, eye, on_ground);
-                if request.action == PlayerAction::StartDestroyBlock {
-                    if air || rate < 1.0 {
-                        if let Some(replaced) = digging.dig
-                            && let Ok(state) = blocks.block(&view, replaced.crack.pos)
-                        {
-                            packets.write(to(session, block_state(replaced.crack.pos, state)));
-                        }
-                        let dig = Dig::start(rate);
-                        let sent_stage = dig.stage();
-                        digging.dig = Some(ActiveDig {
-                            crack: Crack {
-                                pos,
-                                dig,
-                                sent_stage,
-                            },
-                            face: request.face,
+    let (old_state, inside) = match blocks.block(&view, pos) {
+        Ok(state) => (state, true),
+        Err(Unavailable::Outside) => (void_air, false),
+        Err(error @ (Unavailable::Unloaded | Unavailable::Foreign)) => {
+            tracing::debug!(?pos, "dig request on an unavailable block: {error}");
+            return;
+        }
+    };
+    match mode.0 {
+        GameMode::Creative => {}
+        GameMode::Adventure | GameMode::Spectator => {
+            packets.write(to(session, block_state(pos, old_state)));
+            return;
+        }
+        GameMode::Survival => {
+            let air = definitions
+                .state(old_state)
+                .flags
+                .contains(BlockStateFlags::IS_AIR);
+            let rate = dig_rate(&definitions, &view, old_state, eye, on_ground);
+            if request.action == PlayerAction::StartDestroyBlock {
+                if air || rate < 1.0 {
+                    if let Some(replaced) = digging.dig
+                        && let Ok(state) = blocks.block(&view, replaced.crack.pos)
+                    {
+                        packets.write(to(session, block_state(replaced.crack.pos, state)));
+                    }
+                    let dig = Dig::start(rate);
+                    let sent_stage = dig.stage();
+                    digging.dig = Some(ActiveDig {
+                        crack: Crack {
+                            pos,
+                            dig,
+                            sent_stage,
+                        },
+                        face: request.face,
+                    });
+                    changes.write(destruction(session, pos, sent_stage.cast_signed()));
+                    if !diggers.0.contains(&request.entity) {
+                        diggers.0.push(request.entity);
+                    }
+                    return;
+                }
+            } else {
+                let Some(dig) = digging.dig.filter(|dig| dig.crack.pos == pos && !air) else {
+                    return;
+                };
+                match dig.crack.dig.finish(rate) {
+                    Finish::Break => {
+                        digging.dig = None;
+                        changes.write(destruction(session, pos, DESTRUCTION_NONE));
+                    }
+                    Finish::DelayedBreak if digging.delayed.is_none() => {
+                        digging.dig = None;
+                        digging.delayed = Some(DelayedBreak {
+                            crack: dig.crack,
+                            state: old_state,
                         });
-                        changes.write(destruction(session, pos, sent_stage.cast_signed()));
-                        if !diggers.0.contains(&request.entity) {
-                            diggers.0.push(request.entity);
-                        }
-                        continue;
+                        return;
                     }
-                } else {
-                    let Some(dig) = digging.dig.filter(|dig| dig.crack.pos == pos && !air) else {
-                        continue;
-                    };
-                    match dig.crack.dig.finish(rate) {
-                        Finish::Break => {
-                            digging.dig = None;
-                            changes.write(destruction(session, pos, DESTRUCTION_NONE));
-                        }
-                        Finish::DelayedBreak if digging.delayed.is_none() => {
-                            digging.dig = None;
-                            digging.delayed = Some(DelayedBreak {
-                                crack: dig.crack,
-                                state: old_state,
-                            });
-                            continue;
-                        }
-                        Finish::DelayedBreak | Finish::Stay => continue,
-                    }
+                    Finish::DelayedBreak | Finish::Stay => return,
                 }
             }
         }
-        if !inside {
-            changes.write(observed(pos, break_event(pos, old_state), Some(session)));
-            continue;
-        }
-        let hit = Hit {
-            pos,
-            state: old_state,
-            breaker: session,
-            dimension: dimension.0,
-        };
-        let replaced = break_block(
-            &definitions,
-            &view,
-            &hit,
-            &mut packets,
-            &mut changes,
-            &mut blocks,
-        );
-        if mode.0 == GameMode::Survival {
-            broken_blocks.write_batch(harvest(&definitions, &hit, &replaced, request.entity));
-        }
+    }
+    if !inside {
+        changes.write(observed(pos, break_event(pos, old_state), Some(session)));
+        return;
+    }
+    let hit = Hit {
+        pos,
+        state: old_state,
+        breaker: session,
+        dimension: dimension.0,
+    };
+    let replaced = break_block(
+        &definitions,
+        &view,
+        &hit,
+        &mut packets,
+        &mut changes,
+        &mut blocks,
+    );
+    if mode.0 == GameMode::Survival {
+        broken_blocks.write_batch(harvest(&definitions, &hit, &replaced, request.entity));
     }
 }
 
@@ -491,6 +487,7 @@ pub(crate) fn handle_player_action(
     on: On<Received<ServerboundPlayerAction>>,
     players: Query<(), With<UnloadedClient>>,
     mut writer: MessageWriter<BlockActionRequest>,
+    mut commands: Commands,
 ) {
     let Some(p) = on.packet() else {
         return;
@@ -505,13 +502,15 @@ pub(crate) fn handle_player_action(
             | PlayerAction::AbortDestroyBlock
             | PlayerAction::StopDestroyBlock
     ) {
-        writer.write(BlockActionRequest {
+        let request = BlockActionRequest {
             action: p.action,
             block_pos: p.pos,
             face: p.direction,
             sequence: p.sequence,
             entity: on.entity,
-        });
+        };
+        writer.write(request);
+        commands.trigger(request);
     }
 }
 

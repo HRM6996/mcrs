@@ -446,7 +446,7 @@ that the step moves.
 
 The author did not build this step. The rules above apply to it.
 
-- **The swing.** `swing.rs` reads only the state: `LoadedClientTickSet` and `PlayerFileState`.
+- **The swing.** `swing.rs` reads only the state: `PlayerFileState`.
   `PlayerSwingPlugin` already registers `apply_player_swings`. The replication of a swing
   belongs to the remainder: only `player_tracker.rs` names `publish_player_swings` and
   `has_pending_player_swings`. The two functions move to the new file
@@ -876,7 +876,7 @@ A cut makes a crate-private item public when a file of an upper crate uses it.
 
 | Crate | Items | Upper crate |
 |---|---|---|
-| `engine_player_state` | `ListedGameMode` and `GameModePlugin` of `game_mode.rs`; `LoadedClientTickSet`; `AcceptOutcome`, `landing`, `position_packet` and `teleport_to` of `teleport.rs`; `SavedTransform` with its two fields; `Ints` and `player_state_keys` of `player_state.rs`; the new items `PlayerSprintingPlugin`, `ShiftKeyPlugin` and `GameModeSendSet` | `engine_player` in step 8; the swing, the flow and the remainder after step 10 |
+| `engine_player_state` | `ListedGameMode` and `GameModePlugin` of `game_mode.rs`; `AcceptOutcome`, `landing`, `position_packet` and `teleport_to` of `teleport.rs`; `SavedTransform` with its two fields; `Ints` and `player_state_keys` of `player_state.rs`; the new items `PlayerSprintingPlugin`, `ShiftKeyPlugin` and `GameModeSendSet` | `engine_player` in step 8; the swing, the flow and the remainder after step 10 |
 | `engine_player_swing` | `PendingPlayerSwings` with its methods `is_empty` and `drain` | `engine_player` |
 | `engine_player_flow` | `CrossedAt` and its field; `AnnounceJoin`; `queue_player_save` of `persistence.rs`; `SwingOrder` with `SwingOrder::new`, because a user orders a swing through the public message `PlayerOrder::Swing`; the new items `PlayerFlowPlugin` and the moved `InboundPlayerDespawnSet` | `engine_player` |
 | `engine_columns` | `ColumnProduction::{want, has_dropped, release_dropped}`; `ColumnStoreLink::{take_viewed, is_refused}`; `ViewedColumn` with its three fields; `Delivery`; `ColumnSnapshots` and its method `take`; the new items `HeldColumns`, `NoHeldColumns` and `ColumnProductionSet` | `engine_column_streams` |

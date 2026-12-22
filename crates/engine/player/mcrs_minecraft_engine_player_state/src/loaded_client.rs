@@ -3,8 +3,8 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::any_with_component;
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, Query};
 use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_entity::Player;
@@ -12,9 +12,6 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerLoaded;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct LoadedClientTickSet;
 
 pub struct LoadedClientPlugin;
 
@@ -28,7 +25,6 @@ impl Plugin for LoadedClientPlugin {
             FixedUpdate,
             tick_loaded_clients
                 .run_if(any_with_component::<UnloadedClient>)
-                .in_set(LoadedClientTickSet)
                 .in_set(TickSet::ClientInput),
         );
     }

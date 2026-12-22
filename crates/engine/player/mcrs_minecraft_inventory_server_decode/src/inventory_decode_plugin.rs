@@ -1,6 +1,5 @@
 use bevy_app::App;
 use bevy_app::Plugin;
-use bevy_ecs::message::MessageWriter;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::system::Commands;
@@ -34,7 +33,6 @@ pub struct InventoryDecodePlugin;
 impl Plugin for InventoryDecodePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<InventoryInput>()
-            .add_message::<PickBlockRequest>()
             .add_observer(pick_item_from_block)
             .add_observer(set_carried_item)
             .add_observer(decode_click)
@@ -156,7 +154,7 @@ fn pick_item_from_block(
     received: On<Received<ServerboundPickItemFromBlock>>,
     unloaded: Query<(), With<UnloadedClient>>,
     health: Query<&Health>,
-    mut requests: MessageWriter<PickBlockRequest>,
+    mut commands: Commands,
 ) {
     if unloaded.contains(received.entity)
         || health
@@ -168,7 +166,7 @@ fn pick_item_from_block(
     let Some(packet) = received.packet() else {
         return;
     };
-    requests.write(PickBlockRequest {
+    commands.trigger(PickBlockRequest {
         player: received.entity,
         pos: packet.pos,
         include_data: packet.include_data,

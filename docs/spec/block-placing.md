@@ -938,8 +938,9 @@ starts. Each entry has the parts of a deviation entry, with these changes:
 - **Reference**: each break request has a turn in the request order, between the turns of the
   placement requests. At that turn, the break reads the world after each earlier request of the tick
   and its cascades.
-- **Defect**: the break requests of a tick have no place in the request order. The server handles all
-  break requests of the tick before the placement requests. The steps of a break that read the block
+- **Defect**: the break requests of a tick have no place in the request order. The server handles
+  each request when its packet arrives, and it writes the block of a break at that moment. A placement
+  writes its block only at its turn, after all packets of the tick. The steps of a break that read the block
   run at the handling of the break request, not at a turn. These steps read the world before the turns
   of the tick. They read the block writes of the earlier break requests of the tick, but not the
   cascades of these writes. Each break and its cascades complete before the first turn of a placement
@@ -978,8 +979,7 @@ starts. Each entry has the parts of a deviation entry, with these changes:
 - **Reference**: the test of PLC-INV-003 reads the clicked block at the turn, after each earlier request
   of the tick and its cascades.
 - **Defect**: the test runs at the handling. It reads the clicked block before the turns of the tick. It
-  reads the block writes of all break requests of the tick (DEV-12), also of a break request that comes
-  after the placement request. It does not read the cascades of these writes, and it does not read the
+  reads the block writes of the earlier break requests of the tick (DEV-12). It does not read the cascades of these writes, and it does not read the
   placements of the tick.
 - **Cases**: each case is in adventure mode, with a held item that has the `minecraft:can_place_on`
   component.
@@ -988,8 +988,6 @@ starts. Each entry has the parts of a deviation entry, with these changes:
     reference allows the request. mcrs tests the block at P before the turn of the stone, and refuses
     the request when the component does not allow that block. The reverse case also occurs: mcrs
     allows a request that the reference refuses.
-  - A break request that comes later in the same tick changes the clicked block to air. The reference
-    tests the old block, and mcrs tests air.
   - The cascade of an earlier request changes the clicked block. For example, a break of dirt removes
     the short grass above it. The reference tests air at the position of the short grass, and mcrs
     tests the short grass.

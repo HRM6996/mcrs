@@ -126,9 +126,9 @@ this plugin. RFD 43, step 6, moves the plugin to `vanilla_worldgen_features`.
 
 ### The item use path
 
-- `engine_block` turns the packet of a use on a block into the message `UseItemOnRequest`.
-- `BlockPlacePlugin` of `vanilla_block_place` is a dimension plugin. Its system reads the
-  message in `TickSet::ClientInput`, reads the blocks through `WorldView`, and writes
+- `engine_block` turns the packet of a use on a block into the event `UseItemOnRequest`.
+- `BlockPlacePlugin` of `vanilla_block_place` is a dimension plugin. Its observer handles the
+  event when the packet arrives, reads the blocks through `WorldView`, and writes
   `BlockSetRequest` with a flag word.
 - `run_block_simulation` reads `BlockSetRequest` in `TickSet::WorldWrite`. It writes a request
   for a column of another partition into the outbox of that partition.
@@ -247,7 +247,7 @@ removal, a placement and a put back has its flag word, and a read sees the sets 
 the one mechanism that writes blocks with a flag word and reads its own writes. Thus the use
 runs inside the step.
 
-1. A system of `vanilla_growth` reads `UseItemOnRequest` in `TickSet::ClientInput`. When the
+1. An observer of `vanilla_growth` handles `UseItemOnRequest`. When the
    item in the hand is `minecraft:bone_meal`, it writes `FertilizeRequest` of `engine_block`:
    the dimension, the target, and a ticket that names the entity and the hand.
 2. `run_block_simulation` reads the requests with `BlockSetRequest`. The step runs each request

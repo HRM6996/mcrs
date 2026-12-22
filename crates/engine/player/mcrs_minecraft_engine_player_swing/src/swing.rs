@@ -4,8 +4,8 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::on_message;
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Query, Res, ResMut};
 use mcrs_minecraft_damage::DyingState;
 use mcrs_minecraft_engine_damage::Dying;
@@ -30,10 +30,7 @@ impl Plugin for PlayerSwingPlugin {
         app.add_message::<SwingPlayer>();
         app.configure_sets(
             FixedUpdate,
-            (
-                (TickSet::ClientInput, TickSet::Simulate, TickSet::Project).chain(),
-                SwingSimulateSet.in_set(TickSet::Simulate),
-            ),
+            (TickSet::ClientInput, TickSet::Simulate, TickSet::Project).chain(),
         );
         app.add_systems(
             FixedUpdate,
@@ -43,9 +40,6 @@ impl Plugin for PlayerSwingPlugin {
         );
     }
 }
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SwingSimulateSet;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerSwing(pub SwingTracker);

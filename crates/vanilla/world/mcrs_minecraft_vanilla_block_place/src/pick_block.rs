@@ -1,4 +1,4 @@
-use bevy_ecs::message::MessageReader;
+use bevy_ecs::observer::On;
 use bevy_ecs::system::Commands;
 use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
@@ -33,8 +33,8 @@ type PickerItem<'a> = (
     &'a Transform,
 );
 
-pub(crate) fn pick_blocks(
-    mut requests: MessageReader<PickBlockRequest>,
+pub(crate) fn pick_block(
+    requested: On<PickBlockRequest>,
     pickers: Query<PickerItem>,
     world: WorldView,
     blocks: Option<Res<Blocks>>,
@@ -48,64 +48,62 @@ pub(crate) fn pick_blocks(
     let (Some(blocks), Some(items), Some(item_table), Some(registries)) =
         (blocks, items, table_of_items, registries)
     else {
-        requests.clear();
         return;
     };
     let table = table.get_or_insert_with(|| BlockPickItems::new(&blocks, &items));
-    for request in requests.read() {
-        let Ok((mode, body, dimension, transform)) = pickers.get(request.player) else {
-            continue;
-        };
-        if mode.0 == GameMode::Spectator {
-            continue;
-        }
-        let eye = eye_position(transform.translation, body.dimensions());
-        if !reach(body.attributes.map(Attributes::instances))
-            .is_some_and(|limit| in_reach(eye, request.pos, limit))
-        {
-            continue;
-        }
-        let Some(state) = world
-            .get(dimension.0)
-            .and_then(|view| view.block(request.pos).ok())
-        else {
-            continue;
-        };
-        let Some(item) = table.item_of(&blocks, state) else {
-            continue;
-        };
-        let copy = if request.include_data && mode.0 == GameMode::Creative {
-            DataCopy::With
-        } else {
-            DataCopy::Without
-        };
-        let entity = blocks
-            .owner(state)
-            .filter(|block| {
-                needs_block_entity(
-                    block.identifier.as_str().trim_start_matches("minecraft:"),
-                    copy,
-                )
-            })
-            .and_then(|_| block_entities.saved_block_entity(dimension.0, request.pos));
-        let names = PickNames {
-            blocks: &blocks,
-            items: &items,
-            table: &item_table,
-            registries: &registries,
-        };
-        let stack = match names.stack(item, state, entity.as_ref(), copy) {
-            Ok(stack) => stack,
-            Err(error) => {
-                tracing::warn!("a picked block did not make an item stack: {error}");
-                continue;
-            }
-        };
-        let action = PlayerInventoryAction {
-            player: request.player,
-            kind: InventoryActionKind::PickItem(stack),
-        };
-        commands.write_message(action.clone());
-        commands.trigger(action);
+    let request = requested.event();
+    let Ok((mode, body, dimension, transform)) = pickers.get(request.player) else {
+        return;
+    };
+    if mode.0 == GameMode::Spectator {
+        return;
     }
+    let eye = eye_position(transform.translation, body.dimensions());
+    if !reach(body.attributes.map(Attributes::instances))
+        .is_some_and(|limit| in_reach(eye, request.pos, limit))
+    {
+        return;
+    }
+    let Some(state) = world
+        .get(dimension.0)
+        .and_then(|view| view.block(request.pos).ok())
+    else {
+        return;
+    };
+    let Some(item) = table.item_of(&blocks, state) else {
+        return;
+    };
+    let copy = if request.include_data && mode.0 == GameMode::Creative {
+        DataCopy::With
+    } else {
+        DataCopy::Without
+    };
+    let entity = blocks
+        .owner(state)
+        .filter(|block| {
+            needs_block_entity(
+                block.identifier.as_str().trim_start_matches("minecraft:"),
+                copy,
+            )
+        })
+        .and_then(|_| block_entities.saved_block_entity(dimension.0, request.pos));
+    let names = PickNames {
+        blocks: &blocks,
+        items: &items,
+        table: &item_table,
+        registries: &registries,
+    };
+    let stack = match names.stack(item, state, entity.as_ref(), copy) {
+        Ok(stack) => stack,
+        Err(error) => {
+            tracing::warn!("a picked block did not make an item stack: {error}");
+            return;
+        }
+    };
+    let action = PlayerInventoryAction {
+        player: request.player,
+        kind: InventoryActionKind::PickItem(stack),
+    };
+    commands.write_message(action.clone());
+    commands.trigger(action);
 }

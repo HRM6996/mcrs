@@ -159,11 +159,12 @@ readable but this shard does not write it), `NotPlaceable`, `Unsupported` and `O
 `BlockWriteOutcome` of `mcrs_minecraft_engine_block_update`. Each sender takes its ids from the
 resource `WriteIds` of that crate, so an id is unique across the senders of a tick.
 
-The plugin has two systems in one tick:
+The plugin has one observer and one system in one tick:
 
-1. `TickSet::ClientInput`, after `BlockBreakSet`: the handling. A request that passes takes one item
+1. The observer of `UseItemOnRequest`: the handling, when the packet arrives. A request that passes takes one item
    from the held stack outside creative mode, and it sends a `BlockPlaceRequest` with an id of
-   `WriteIds`. A later request of the tick reads the stack without that item (PLC-TCK-007).
+   `WriteIds`. A later packet of the tick reads the stack without that item (PLC-TCK-007), and a
+   later change of the selected slot does not change the item of the request.
 2. `TickSet::WorldWrite`, after `BlockSimulationSet`: the answer. For `Written { changed: true }`, it
    writes the swing. For `Written { changed: false }`, a refusal, or when no outcome arrives, it gives the item back: to the stack of the hand slot,
    or to an empty hand slot, else by the insert rule, else as an item entity at the placer. It also

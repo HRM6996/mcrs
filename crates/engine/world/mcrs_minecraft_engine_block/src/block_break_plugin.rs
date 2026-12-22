@@ -1,6 +1,6 @@
 use crate::advance_digs::{advance_digs, any_digger};
 use crate::block_break::{
-    BlockActionRequest, BlockBreakSet, break_blocks, handle_player_action, send_acks,
+    BlockActionRequest, break_requested_block, handle_player_action, send_acks,
 };
 use crate::break_session::BreakSession;
 use crate::diggers::Diggers;
@@ -26,6 +26,7 @@ impl Plugin for BlockBreakPlugin {
         app.add_message::<BlockActionAck>();
         app.add_message::<BlockBroken>();
         app.add_observer(handle_player_action);
+        app.add_observer(break_requested_block);
         app.add_observer(handle_use_item_on);
         app.init_resource::<Diggers>();
         if let Err(error) = app.try_register_required_components::<Player, BreakSession>() {
@@ -33,13 +34,7 @@ impl Plugin for BlockBreakPlugin {
         }
         app.add_systems(
             FixedUpdate,
-            (
-                break_blocks.run_if(on_message::<BlockActionRequest>),
-                advance_digs.run_if(any_digger),
-            )
-                .chain()
-                .in_set(TickSet::ClientInput)
-                .in_set(BlockBreakSet),
+            advance_digs.run_if(any_digger).in_set(TickSet::ClientInput),
         );
         app.add_systems(
             FixedPostUpdate,

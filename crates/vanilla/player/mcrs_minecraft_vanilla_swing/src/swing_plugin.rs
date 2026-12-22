@@ -1,15 +1,13 @@
-use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_app::{App, Plugin};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{Message, MessageReader, MessageWriter};
+use bevy_ecs::message::MessageWriter;
 use bevy_ecs::observer::On;
-use bevy_ecs::query::With;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::schedule::common_conditions::on_message;
-use bevy_ecs::system::Query;
+use bevy_ecs::query::{With, Without};
+use bevy_ecs::system::{Query, SystemParam};
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_player_state::UnloadedClient;
-use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSimulateSet, SwingSource};
+use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSource};
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_item_shape::Holds;
@@ -27,50 +25,29 @@ pub struct SwingPlugin;
 
 impl Plugin for SwingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<PendingSwingInput>()
-            .add_message::<SwingPlayer>()
+        app.add_message::<SwingPlayer>()
             .add_observer(on_punch)
-            .add_observer(on_player_action)
-            .add_systems(
-                FixedUpdate,
-                process_swing_inputs
-                    .run_if(on_message::<PendingSwingInput>)
-                    .in_set(SwingSimulateSet),
-            );
+            .add_observer(on_player_action);
     }
-}
-
-#[derive(Message, Clone, Copy, Debug)]
-struct PendingSwingInput {
-    player: Entity,
-    source: SwingSource,
 }
 
 fn on_punch(
     received: On<Received<ServerboundPunch>>,
-    mut pending: MessageWriter<PendingSwingInput>,
+    hands: MainHands,
+    mut swings: MessageWriter<SwingPlayer>,
 ) {
-    if received.packet().is_none() {
-        return;
+    if received.packet().is_some() {
+        swings.write_batch(hands.swing(received.entity, SwingSource::Punch));
     }
-    pending.write(PendingSwingInput {
-        player: received.entity,
-        source: SwingSource::Punch,
-    });
 }
 
 fn on_player_action(
     received: On<Received<ServerboundPlayerAction>>,
-    mut pending: MessageWriter<PendingSwingInput>,
+    hands: MainHands,
+    mut swings: MessageWriter<SwingPlayer>,
 ) {
-    let Some(packet) = received.packet() else {
-        return;
-    };
-    if packet.action == PlayerAction::Stab {
-        pending.write(PendingSwingInput {
-            player: received.entity,
-            source: SwingSource::Stab,
-        });
+    if (received.packet()).is_some_and(|packet| packet.action == PlayerAction::Stab) {
+        swings.write_batch(hands.swing(received.entity, SwingSource::Stab));
     }
 }
 
@@ -99,30 +76,34 @@ fn swing_for_animation(
     }
 }
 
-fn process_swing_inputs(
-    mut inputs: MessageReader<PendingSwingInput>,
-    players: Query<(Option<&UnloadedClient>, Option<&Slots>, Option<&Selected>), With<Owner>>,
-    stacks: Stacks,
-    mut swings: MessageWriter<SwingPlayer>,
-) {
-    for input in inputs.read() {
-        let Ok((unloaded, slots, selected)) = players.get(input.player) else {
-            continue;
-        };
-        if unloaded.is_some() {
-            continue;
-        }
-        let main_stack =
-            slots.and_then(|slots| slots.get(usize::from(selected.map_or(0, |slot| slot.0))));
-        let view = main_stack.and_then(|stack| stacks.view(stack));
-        if input.source == SwingSource::Stab {
-            let piercing: Option<PiercingWeapon> = view.as_ref().and_then(Holds::get);
-            if piercing.is_none() {
-                continue;
-            }
+type LoadedPlayers<'w, 's> = Query<
+    'w,
+    's,
+    (Option<&'static Slots>, Option<&'static Selected>),
+    (With<Owner>, Without<UnloadedClient>),
+>;
+
+#[derive(SystemParam)]
+struct MainHands<'w, 's> {
+    players: LoadedPlayers<'w, 's>,
+    stacks: Stacks<'w, 's>,
+}
+
+impl MainHands<'_, '_> {
+    fn swing(&self, player: Entity, source: SwingSource) -> Option<SwingPlayer> {
+        let (slots, selected) = self.players.get(player).ok()?;
+        let slot = selected.map_or(0, |selected| selected.0);
+        let view = slots
+            .and_then(|slots| slots.get(usize::from(slot)))
+            .and_then(|stack| self.stacks.view(stack));
+        if source == SwingSource::Stab {
+            let _: PiercingWeapon = view.as_ref()?.get()?;
         }
         let animation: Option<AttackAnimation> = view.and_then(|view| view.get());
-        let animation = animation.map(|animation| animation.0);
-        swings.write(swing_for_animation(input.player, input.source, animation));
+        Some(swing_for_animation(
+            player,
+            source,
+            animation.map(|animation| animation.0),
+        ))
     }
 }

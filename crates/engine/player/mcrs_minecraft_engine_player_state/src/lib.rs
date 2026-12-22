@@ -23,7 +23,7 @@ pub use game_mode::{
     ChangeGameMode, GameModeChanged, GameModePlugin, GameModeSendSet, ListedGameMode, SentAbilities,
 };
 pub use level_info::{LevelInfo, LevelState, level_info_packets};
-pub use loaded_client::{LoadedClientPlugin, LoadedClientTickSet, UnloadedClient};
+pub use loaded_client::{LoadedClientPlugin, UnloadedClient};
 pub use movement::{ClientOnGround, LastMove, MovementPlugin};
 pub use network_id::player_network_id;
 pub use own_attributes_set::OwnAttributesSet;

@@ -50,7 +50,11 @@ detection set to error.
 
 - **A client packet takes effect in its observer.** Do not queue its state change for a later
   system: a later packet of the same tick must see it. The hits are the exception: they go to
-  `PendingHits` (`docs/damage.md`).
+  `PendingHits` (`docs/damage.md`). When you move one packet to its observer, move every packet
+  that reads or writes the same state of the player: the order holds only when all of them apply
+  at their arrival.
+- **The plugin that owns an entity fills the index of that entity.** `DimPlayerPlugin` adds the
+  rebuild of `BodyGrid`. A consumer of an index does not decide whether the index is filled.
 - **`PlayerFileState` is the save.** Before you read a field as live state, find the system that
   updates it each tick.
 - **A hit that depends on another hit uses `PendingHits::push_follow_up`.** Do not add an apply

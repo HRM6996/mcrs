@@ -40,9 +40,11 @@ arithmetic and effect scaling without taking Bevy, tokio, item codecs, or engine
 
 ## 4. Server tick
 
+The observers `on_punch` and `on_player_action` handle `ServerboundPunch` and `PlayerAction::Stab` when the packet arrives. They read the held item at that moment and write `SwingPlayer`.
+
 An accepted hand drop triggers `RequestResult` when its packet is handled, and the observer `swing_on_hand_drop` writes `SwingPlayer`.
 
-1. `TickSet::ClientInput`: `place_blocks` reads `InteractAnimation` before consuming the held item and writes `SwingPlayer`.
-2. `TickSet::Simulate`: `tick_loaded_clients` (`LoadedClientTickSet`) advances unloaded players toward the 60-tick fallback; `SwingSimulateSet` (`process_swing_inputs`) handles `ServerboundPunch` and `PlayerAction::Stab`.
+1. The observer `request_placement` reads `InteractAnimation` before it takes the held item. `answer_placements` writes `SwingPlayer` in `TickSet::WorldWrite`, when the placement changed the world.
+2. `TickSet::ClientInput`: `tick_loaded_clients` advances unloaded players toward the 60-tick fallback.
 3. `TickSet::Project`: `apply_player_swings` (gated on `on_message::<SwingPlayer>`) checks the cause, `BirthClock` cooldown (`SWG-STA-003`, `SWG-STA-004`, `SWG-STA-005`), and status-effect scaling (`SWG-STA-002`), then queues `PendingPlayerSwings`; `take_mob_news` applies the same cooldown and scaling to each `MobSwung` message, and `publish_motion` forwards the swings that start into `TileEvents`.
 4. `FixedPostUpdate`, `dim_outputs::receive`, and `MuxerStage`: `publish_player_swings` emits player `TileEvents`; `MuxerStage` buffers `Dim` and `Entities` calls and flushes view packets, entity packets (`ClientboundSwingAnimation`), and block updates (`BlockUpdate`) in order at each `Send`/`Flush` batch boundary (`SWG-DST-003`).
