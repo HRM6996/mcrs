@@ -12,7 +12,7 @@ use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::{LocalPlayerTick, MovementInput};
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
-use mcrs_minecraft_client_world::hotbar_sync::{ApplySelectedSlot, SelectSlot};
+use mcrs_minecraft_client_world::hotbar_sync::SelectSlot;
 use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelNotches};
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
@@ -37,19 +37,7 @@ impl Plugin for ClientInputPlugin {
         #[cfg(feature = "dev")]
         let read_movement = read_movement.before(mcrs_minecraft_client_dev::ScriptedFlightSystems);
         app.init_resource::<AttackInput>()
-            .init_resource::<WheelInput>()
             .add_message::<SelectSlot>()
-            .configure_sets(
-                RunFixedMainLoop,
-                (
-                    WheelInputSet::Read,
-                    WheelInputSet::InterceptInterface,
-                    WheelInputSet::InterceptWorld,
-                    WheelInputSet::Apply.before(ApplySelectedSlot),
-                )
-                    .chain()
-                    .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-            )
             .add_systems(PreUpdate, track_cursor_focus)
             .add_systems(FixedUpdate, read_movement)
             .add_systems(
@@ -58,8 +46,7 @@ impl Plugin for ClientInputPlugin {
                     read_attack_input,
                     read_hotbar_keys
                         .run_if(cursor_grabbed_without_screen)
-                        .before(WheelInputSet::Apply)
-                        .before(ApplySelectedSlot),
+                        .before(WheelInputSet::Apply),
                 )
                     .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
             )
@@ -68,7 +55,7 @@ impl Plugin for ClientInputPlugin {
                 (
                     read_wheel
                         .in_set(WheelInputSet::Read)
-                        .run_if(on_message::<MouseWheel>.or_else(wheel_has_notches)),
+                        .run_if(on_message::<MouseWheel>),
                     apply_wheel
                         .in_set(WheelInputSet::Apply)
                         .run_if(wheel_has_notches),
@@ -187,10 +174,9 @@ fn read_wheel(
     });
     let Some(scale_factor) = scale_factor.filter(|_| screens.none() && !players.is_empty()) else {
         wheel.clear();
-        input.claim();
         return;
     };
-    input.start_frame(
+    input.extend(
         wheel
             .read()
             .map(|event| {
@@ -202,32 +188,25 @@ fn read_wheel(
 }
 
 fn apply_wheel(
-    input: Res<WheelInput>,
+    mut input: ResMut<WheelInput>,
     mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
+    let notches = input.claim();
     let Ok((mut abilities, game_mode)) = player.single_mut() else {
         return;
     };
     if game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator) {
-        let flying_speed = input
-            .notches()
-            .iter()
-            .fold(abilities.flying_speed, |speed, notches| {
-                fly_speed_after(speed, notches.vertical)
-            });
+        let flying_speed = notches.fold(abilities.flying_speed, |speed, notches| {
+            fly_speed_after(speed, notches.vertical)
+        });
         let next = Abilities {
             flying_speed,
             ..*abilities
         };
         abilities.set_if_neq(next);
     } else {
-        requests.write_batch(
-            input
-                .notches()
-                .iter()
-                .map(|notches| SelectSlot::Scroll(notches.dominant())),
-        );
+        requests.write_batch(notches.map(|notches| SelectSlot::Scroll(notches.dominant())));
     }
 }
 

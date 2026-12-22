@@ -1,3 +1,5 @@
+use std::vec::Drain;
+
 use bevy::prelude::*;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,12 +41,13 @@ impl WheelInput {
         &self.0
     }
 
-    pub fn claim(&mut self) {
-        self.0.clear();
+    pub fn claim(&mut self) -> Drain<'_, WheelNotches> {
+        self.0.drain(..)
     }
+}
 
-    pub fn start_frame(&mut self, notches: impl IntoIterator<Item = WheelNotches>) {
-        self.0.clear();
+impl Extend<WheelNotches> for WheelInput {
+    fn extend<I: IntoIterator<Item = WheelNotches>>(&mut self, notches: I) {
         self.0.extend(notches);
     }
 }
