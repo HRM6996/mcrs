@@ -477,7 +477,7 @@ fn pack_format_range_decides_compatibility_warning() {
     );
 }
 
-const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 20] = [
+const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 26] = [
     (
         "no format field",
         Some(r#"{"pack":{"description":"x","zzz":1}}"#),
@@ -600,6 +600,44 @@ const SHARED_FORMAT_ROWS: [(&str, Option<&str>, Outcome); 20] = [
             r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[1]}}"#,
         ),
         Outcome::Unavailable,
+    ),
+    (
+        "an overlay with an empty directory",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"","min_format":100,"max_format":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an overlay in the parent directory",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":"..","min_format":100,"max_format":100}]}}"#,
+        ),
+        Outcome::Unavailable,
+    ),
+    (
+        "an overlay in the pack directory itself",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":{"entries":[{"directory":".","min_format":100,"max_format":100}]}}"#,
+        ),
+        Outcome::Available,
+    ),
+    (
+        "a null overlays section",
+        Some(r#"{"pack":{"description":"x","min_format":100,"max_format":100},"overlays":null}"#),
+        Outcome::Unavailable,
+    ),
+    (
+        "null format fields beside a range",
+        Some(
+            r#"{"pack":{"description":"x","min_format":100,"max_format":100,"pack_format":null,"supported_formats":null}}"#,
+        ),
+        Outcome::Available,
+    ),
+    (
+        "a null inside a format array",
+        Some(r#"{"pack":{"description":"x","min_format":[100,null],"max_format":100}}"#),
+        Outcome::AvailableWithWarning,
     ),
     (
         "a broken pack section beside a broken overlay",

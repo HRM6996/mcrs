@@ -41,7 +41,14 @@ struct Root {
     pack: PackSection,
     features: Option<FeaturesSection>,
     filter: Option<Lenient<FilterSection>>,
+    #[serde(default, deserialize_with = "not_null")]
     overlays: Option<OverlaysSection>,
+}
+
+fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -109,14 +116,15 @@ struct OverlayDirectory(String);
 impl<'de> Deserialize<'de> for OverlayDirectory {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let name = String::deserialize(deserializer)?;
-        let valid = name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        let valid = !matches!(name.as_str(), "" | "..")
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
         if valid {
             Ok(Self(name))
         } else {
             Err(de::Error::custom(format!(
-                "overlay directory {name:?} is not over [-_a-zA-Z0-9.]"
+                "overlay directory {name:?} is not a name over [-_a-zA-Z0-9.]"
             )))
         }
     }
