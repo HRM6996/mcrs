@@ -21,6 +21,7 @@ use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player_state::{PlayerBody, player_network_id};
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_entity_key::{EntityId, EntityUuid};
+use mcrs_minecraft_entity_tick::Liveness;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 
@@ -103,10 +104,17 @@ pub(crate) fn rebuild_body_grid(
     players.par_iter().for_each_init(
         || gathering.borrow_local_mut(),
         |part, (key, &Owner(session), transform, mode, body, dying)| {
+            if dying.is_some_and(|dying| dying.state().corpse_removed()) {
+                return;
+            }
             let mode = if mode.0 == GameMode::Spectator {
-                GridFlags::SPECTATOR
+                GridFlags::SPECTATOR | GridFlags::NO_PHYSICS
             } else {
                 GridFlags::empty()
+            };
+            let push_targets = match liveness(dying) {
+                Liveness::Alive => PushTargets::Each,
+                Liveness::Dying => PushTargets::None,
             };
             let id = EntityId(u64::from(player_network_id(session).cast_unsigned()));
             let dimensions = body.dimensions();
@@ -120,7 +128,7 @@ pub(crate) fn rebuild_body_grid(
                 root_vehicle: id,
                 team: TeamSlot::default(),
                 flags: GridFlags::PLAYER | mode | living_flags(liveness(dying)),
-                push_targets: PushTargets::None,
+                push_targets,
             };
             located.stage(part, row);
         },

@@ -58,9 +58,12 @@ impl Plugin for MotionPassPlugin {
         app.add_message::<BodyRequest>();
         app.configure_sets(
             FixedUpdate,
-            (MotionRelease, MotionSteps, MotionEffects)
-                .chain()
-                .in_set(MotionPass),
+            (
+                MotionPass.in_set(TickSet::Simulate),
+                (MotionRelease, MotionSteps, MotionEffects)
+                    .chain()
+                    .in_set(MotionPass),
+            ),
         );
         app.add_systems(
             FixedUpdate,

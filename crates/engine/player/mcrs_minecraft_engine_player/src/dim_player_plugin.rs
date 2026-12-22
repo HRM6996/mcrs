@@ -14,15 +14,17 @@ use mcrs_minecraft_engine_block_update::VoxelUpdateSet;
 use mcrs_minecraft_engine_column_streams::ColumnStreamPlugin;
 use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_entity::Player;
+use mcrs_minecraft_engine_entity_motion::MotionPassPlugin;
+use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_mob_attributes::AttributeChanged;
 use mcrs_minecraft_engine_player_flow::{
     InboundPlayerDespawnSet, InboundPlayerSpawnSet, PlayerFlowPlugin,
 };
 use mcrs_minecraft_engine_player_state::{
-    ClientInfoPlugin, GameModePlugin, GameModeSendSet, LoadedClientPlugin, LoadedClientTickSet,
-    MovementPlugin, OwnAttributesSet, PlayerMotionSet, PlayerSprintingPlugin, ShiftKeyPlugin,
+    ClientInfoPlugin, GameModePlugin, GameModeSendSet, LoadedClientPlugin, MovementPlugin,
+    OwnAttributesSet, PlayerMotionSet, PlayerSprintingPlugin, ShiftKeyPlugin,
 };
-use mcrs_minecraft_engine_player_swing::{PlayerSwingPlugin, SwingSimulateSet};
+use mcrs_minecraft_engine_player_swing::PlayerSwingPlugin;
 use mcrs_minecraft_engine_session::DimPlayerIndex;
 use mcrs_minecraft_engine_shared::{
     DimInboxDrain, InboundPlayerDespawn, InboundPlayerPacket, PlayerEnteredWorld,
@@ -54,17 +56,20 @@ impl Plugin for DimPlayerPlugin {
             tracing::error!("a player does not require its own pose entries: {error}");
         }
         app.add_plugins((LoadedClientPlugin, PlayerSwingPlugin));
+        if !app.is_plugin_added::<MotionPassPlugin>() {
+            app.add_plugins(MotionPassPlugin);
+        }
         app.configure_sets(
             FixedUpdate,
             (
                 PoseSystems::Select
                     .in_set(TickSet::Simulate)
-                    .in_set(GameTickSystems),
+                    .in_set(GameTickSystems)
+                    .before(MotionPass),
                 PoseSystems::Publish
                     .in_set(TickSet::Project)
                     .after(DamageSet::Clamp)
                     .before(OwnAttributesSet),
-                SwingSimulateSet.after(LoadedClientTickSet),
             ),
         );
         app.add_message::<AttributeChanged>();

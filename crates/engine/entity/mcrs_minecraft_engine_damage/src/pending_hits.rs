@@ -55,8 +55,16 @@ impl PendingHits {
         self.enqueue(target, writer, hit, None, crowd)
     }
 
-    pub fn push_follow_up(&mut self, primary: HitKey, target: HitTarget, hit: Hit) -> HitKey {
-        self.enqueue(target, primary.writer, hit, Some(primary), None)
+    #[must_use]
+    pub fn push_follow_up(
+        &mut self,
+        primary: HitKey,
+        target: HitTarget,
+        hit: Hit,
+    ) -> Option<HitKey> {
+        self.request(primary)
+            .filter(|request| request.follows.is_none())?;
+        Some(self.enqueue(target, primary.writer, hit, Some(primary), None))
     }
 
     fn enqueue(
@@ -87,16 +95,20 @@ impl PendingHits {
         &'a self,
         request: &'a DamageRequest,
     ) -> Option<&'a DamageRequest> {
-        let Some(primary) = request.follows else {
-            return Some(request);
-        };
+        match request.follows {
+            Some(primary) => self.request(primary),
+            None => Some(request),
+        }
+    }
+
+    fn request(&self, key: HitKey) -> Option<&DamageRequest> {
         let index = self
             .requests
-            .binary_search_by_key(&primary.sequence, |request| request.key.sequence)
+            .binary_search_by_key(&key.sequence, |request| request.key.sequence)
             .ok()?;
         self.requests
             .get(index)
-            .filter(|request| request.key == primary)
+            .filter(|request| request.key == key)
     }
 
     #[must_use]

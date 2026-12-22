@@ -33,9 +33,11 @@ impl Sweep<'_> {
         knockbacks: &mut AttackKnockbacks,
     ) {
         targets.living_in(self.target.bounds.inflate(GROWTH), |other| {
-            if self.takes(&other) {
+            if self.takes(&other)
+                && let Some(key) = pending.push_follow_up(self.primary, other.hit, self.hit)
+            {
                 knockbacks.0.push(AttackKnockback {
-                    key: pending.push_follow_up(self.primary, other.hit, self.hit),
+                    key,
                     knockback: Knockback {
                         strength: SWEEP_KNOCKBACK,
                         yaw: self.yaw,

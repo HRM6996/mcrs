@@ -184,7 +184,7 @@ gives one batch, and no dispatch runs for each hit.
 The attack writes the sweep hits of ATK-SWP-002 together with its primary hit, and `PacketFilter`
 sees them as other requests. `PendingHits::push` returns the `HitKey` of the hit.
 `PendingHits::push_follow_up` takes that key, so each sweep hit names its primary hit in the field
-`follows`. `apply_hits` applies the primary hit first. When it is accepted, `apply_hits` then applies
+`follows`. It returns `None` and adds nothing when the key names no primary hit of the list. `apply_hits` applies the primary hit first. When it is accepted, `apply_hits` then applies
 its sweep hits, in the order of PHY-CMP-015 (ATK-ORD-003). It drops the sweep hits of a primary hit
 that a filter removes or that the target rejects. `Damaged` holds the `HitKey` of its hit. The attack
 plugin finds the knockback of a hit by that key.

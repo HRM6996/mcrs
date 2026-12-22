@@ -170,7 +170,7 @@ temporal fact. A command is truth with one source.
 | `Air` | same | the air step, with its feature | truth |
 | the timer work list | same | the apply of the hits, `apply_health_requests` and the insert hook of `HurtTimers` add; the count systems remove | materialized |
 | the immunity table by entity type | same | one system, when the registries change | materialized derived |
-| `Attributes` (holds `AttributeInstances`) | `mcrs_minecraft_engine_mob_attributes` | `apply_attribute_edits` | truth |
+| `Attributes` (holds `AttributeInstances`) | `mcrs_minecraft_engine_mob_attributes` | `apply_attribute_edit` | truth |
 | `TeleportSync`, `PlayerSprinting`, the `Transform` of a server player | `mcrs_minecraft_engine_player_state` | the packet observers; `apply_player_requests`; `teleport` | truth |
 | `EntityUuid`, `EntityType` | the key crates | only the spawner | truth, fixed at the spawn |
 | `Steering` | `mcrs_minecraft_motion_state` | `decay_steering`, then the AI in `think_mobs<A>` | command |
@@ -414,7 +414,7 @@ the instance at the read, with no cache (PHY-ATT-001).
   of the player kernel, and the prediction log holds them in `Change::Attributes`.
 - The active effects are the truth. `MotionEffects` is a value of the step. `speed`, `slowness` and
   the frozen ticks are modifiers of `movement_speed`, not effects of the kernel.
-- `apply_attribute_edits` sends one `AttributeChanged` for each instance that it changed. That
+- `apply_attribute_edit` sends one `AttributeChanged` for each instance that it changed. That
   message is the one signal of a change. No dirty mask exists.
 - `AttributeChanged` is a fact for each edit. Two edits of one instance in a tick send two
   messages. A reader that needs a set of instances sorts and removes the duplicates once.
@@ -457,7 +457,10 @@ this tick" on both sides.
 
 **Players on the server.** The pass does not step a player.
 
-- The rebuild writes a row for each player, so that a player pushes mobs.
+- The rebuild writes a row for each player, so that a player pushes mobs. A spectator and a dying
+  player push nothing (PHY-PSH-001, PLD-DTH-006). A player whose corpse is removed has no row.
+- `DimPlayerPlugin` adds `MotionPassPlugin`, which owns the rebuild. A dimension with players
+  therefore has their rows, with or without the physics of the other bodies.
 - The server does not push a player. Only its own client does (PHY-CMP-012).
 - The server stores no velocity of a player. The knockback of a player starts from zero and goes
   to the client as a packet.

@@ -24,7 +24,6 @@ use mcrs_minecraft_engine_entity_motion::BlockSource;
 use mcrs_minecraft_engine_entity_motion::Crowding;
 use mcrs_minecraft_engine_entity_motion::ServerMotionPlugin;
 use mcrs_minecraft_engine_entity_motion::StirredTiles;
-use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_section::WorldView;
 use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
 use mcrs_minecraft_entity_key::TileKey;
@@ -41,7 +40,6 @@ impl Plugin for EntityMotionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BirthClock>();
         app.add_message::<BlockPlaced>();
-        app.configure_sets(FixedUpdate, MotionPass.in_set(TickSet::Simulate));
         app.add_systems(
             FixedUpdate,
             stir_tiles

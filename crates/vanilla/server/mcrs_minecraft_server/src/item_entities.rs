@@ -5,7 +5,6 @@ use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_item::ItemPlugin;
-use mcrs_minecraft_engine_player::PoseSystems;
 use mcrs_minecraft_engine_player_state::PlayerBody;
 use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_session::Owner;
@@ -52,7 +51,6 @@ fn build_dimension_items(host: &World, _: &DimensionBuild<'_>, sub_app: &mut Sub
         FixedUpdate,
         track_collectors
             .in_set(TickSet::Simulate)
-            .after(PoseSystems::Select)
             .after(MotionPass)
             .before(ItemEntitySet),
     );
