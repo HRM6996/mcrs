@@ -6,7 +6,7 @@ use mcrs_minecraft_registries::Named;
 
 use crate::request_respawn::RequestRespawn;
 use mcrs_minecraft_client_player::RespawnScreen;
-use mcrs_minecraft_client_session::{JoinedGame, Player};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
 
 #[derive(Message, Clone, Debug)]
 pub struct PlayerKilled {
@@ -17,7 +17,7 @@ pub struct PlayerKilled {
 pub(crate) fn on_player_combat_kill(
     event: On<Received<ClientboundPlayerCombatKill<'static>>>,
     connections: Query<&JoinedGame>,
-    screen: Query<&RespawnScreen, With<Player>>,
+    screen: Query<&RespawnScreen, With<LocalPlayer>>,
     mut killed: MessageWriter<PlayerKilled>,
     mut respawn: MessageWriter<RequestRespawn>,
 ) {
@@ -61,16 +61,14 @@ mod tests {
     use mcrs_minecraft_text::RawText;
 
     use crate::client_world_plugin::ClientWorldPlugin;
-    use mcrs_minecraft_client_player::{
-        ClientPlayerPlugin, FoodLevel, GameModePlugin, RespawnScreen, player_at,
-    };
+    use mcrs_minecraft_client_player::{ClientPlayerPlugin, FoodLevel, RespawnScreen, player_at};
     use mcrs_minecraft_client_session_fixtures::{
         Joined, OWN_PLAYER, TestSession, joined, login, receive,
     };
 
     fn session() -> TestSession {
         let mut session = TestSession::new(
-            (GameModePlugin, ClientPlayerPlugin, ClientWorldPlugin),
+            (ClientPlayerPlugin, ClientWorldPlugin),
             (
                 player_at(DVec3::ZERO, 0.0, 0.0),
                 FoodLevel {
@@ -97,14 +95,14 @@ mod tests {
             mut server,
             connection,
         } = joined(session.app).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
         app.world_mut()
             .entity_mut(player)
             .insert(RespawnScreen::Immediate);
         receive(
             &mut app,
             connection,
-            ClientboundPlayerCombatKill {
+            &ClientboundPlayerCombatKill {
                 player_id: VarInt(OWN_PLAYER),
                 message: RawText::from_text(&Text::text("fell")).unwrap(),
             },

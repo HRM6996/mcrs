@@ -1,4 +1,5 @@
 use glam::DVec3;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_environment_attribute::AttributeValue;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
@@ -39,8 +40,7 @@ impl Mob {
 pub struct Mobs<'a> {
     pub weapon: Option<&'a ItemStack>,
     pub scores: &'a [(Mob, &'a str, i32)],
-    pub rain: Option<f32>,
-    pub thunder: Option<f32>,
+    pub weather: Option<WeatherLevel>,
     pub clock: Option<i64>,
     pub environment: &'a [(Option<DVec3>, AttributeValue)],
 }
@@ -105,12 +105,8 @@ impl EnvironmentView for Mobs<'_> {
 }
 
 impl WeatherView for Mobs<'_> {
-    fn rain_strength(&self) -> Option<f32> {
-        self.rain
-    }
-
-    fn thunder_strength(&self) -> Option<f32> {
-        self.thunder
+    fn weather(&self) -> Option<WeatherLevel> {
+        self.weather
     }
 }
 

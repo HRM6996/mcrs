@@ -2,7 +2,6 @@ use std::io::Read;
 use std::io::Write;
 use std::net::TcpListener;
 use std::net::TcpStream;
-use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -81,6 +80,9 @@ impl Peer {
     fn received(&mut self) -> Vec<(i32, Vec<u8>)> {
         let mut chunk = [0; 4096];
         while let Ok(read) = self.stream.read(&mut chunk) {
+            if read == 0 {
+                break;
+            }
             self.decoder.queue_bytes(BytesMut::from(&chunk[..read]));
         }
         let mut packets = Vec::new();
@@ -185,7 +187,7 @@ fn join(client: &mut Peer, server: &mut Peer, connection: &mut Connection, names
 
 #[test]
 fn a_clientbound_change_applies_at_the_answer_to_the_probe_after_it() {
-    let names = Names::load(Path::new(env!("MCRS_WORKSPACE_ROOT"))).unwrap();
+    let names = Names::load(&std::fs::canonicalize("../..").unwrap()).unwrap();
     let (mut client, proxy_client) = pair();
     let (mut server, proxy_server) = pair();
     let mut connection = Connection::new(proxy_client, proxy_server, &[], None).unwrap();
@@ -264,7 +266,7 @@ fn a_clientbound_change_applies_at_the_answer_to_the_probe_after_it() {
 
 #[test]
 fn every_scenario_parses() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
+    let directory = std::path::Path::new("scenarios");
     for entry in std::fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -328,7 +330,7 @@ fn a_delayed_item_waits_half_its_round_trip_and_never_passes_an_earlier_one() {
 
 #[test]
 fn each_entity_data_entry_is_one_event_until_a_value_without_a_known_length() {
-    let names = Names::load(Path::new(env!("MCRS_WORKSPACE_ROOT"))).unwrap();
+    let names = Names::load(&std::fs::canonicalize("../..").unwrap()).unwrap();
     let packed_position: i64 = (2 << 38) | 100;
     let mut body = vec![42, 0, 0, 0x82, 6, 20, 5, 14, 11, 1];
     body.extend_from_slice(&packed_position.to_be_bytes());
@@ -356,15 +358,21 @@ fn each_entity_data_entry_is_one_event_until_a_value_without_a_known_length() {
     );
 }
 
+fn receive_via_tee(tee: &mut Tee<Vec<u8>>, peer: &mut Peer, expected: usize) -> usize {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut received = 0;
+    while received < expected {
+        assert!(Instant::now() < deadline, "the tee forwards in time");
+        assert!(tee.poll().unwrap(), "both peers stay open");
+        received += peer.received().len();
+    }
+    received
+}
+
 fn tee_session(delayed: bool) {
     let (mut client, proxy_client) = pair();
     let (mut server, proxy_server) = pair();
     let mut tee = Tee::new(proxy_client, proxy_server, Vec::new()).unwrap();
-    let advance = |tee: &mut Tee<Vec<u8>>| {
-        for _ in 0..5 {
-            assert!(tee.poll().unwrap(), "both peers stay open");
-        }
-    };
 
     let mut handshake = Vec::new();
     ServerboundHandshake {
@@ -377,37 +385,29 @@ fn tee_session(delayed: bool) {
     .unwrap();
     client.send_id(0, &handshake);
     client.send_id(0, b"hello");
-    advance(&mut tee);
+    let mut to_server = receive_via_tee(&mut tee, &mut server, 2);
     server.send_id(3, &[64]);
-    advance(&mut tee);
-    let mut to_server = 0;
-    let mut to_client = 0;
+    let mut to_client = receive_via_tee(&mut tee, &mut client, 1);
     if !delayed {
-        to_server += server.received().len();
-        to_client += client.received().len();
         server.compress_at(64);
         client.compress_at(64);
     }
     server.send_id(2, b"finished");
-    advance(&mut tee);
+    to_client += receive_via_tee(&mut tee, &mut client, 1);
     client.send_id(3, &[]);
-    advance(&mut tee);
+    to_server += receive_via_tee(&mut tee, &mut server, 1);
     if delayed {
-        to_server += server.received().len();
-        to_client += client.received().len();
         server.compress_at(64);
         client.compress_at(64);
     }
     client.send_id(3, &[]);
-    advance(&mut tee);
+    to_server += receive_via_tee(&mut tee, &mut server, 1);
     let big = vec![7; 300];
     server.send_id(0x2b, &big);
-    advance(&mut tee);
+    to_client += receive_via_tee(&mut tee, &mut client, 1);
     client.send_id(0x2b, b"small");
-    advance(&mut tee);
+    to_server += receive_via_tee(&mut tee, &mut server, 1);
 
-    to_server += server.received().len();
-    to_client += client.received().len();
     assert_eq!(to_server, 5, "the server gets what the client sent");
     assert_eq!(to_client, 3, "the client gets what the server sent");
 

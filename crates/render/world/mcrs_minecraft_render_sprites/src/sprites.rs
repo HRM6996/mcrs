@@ -8,7 +8,7 @@ use mcrs_minecraft_mesh_format::pack::{MAX_SPRITE_ARRAYS, MAX_SPRITES};
 use mcrs_minecraft_render_frame::RenderPath;
 use mcrs_minecraft_render_layout::{AnimationFrame, SpriteEntry};
 
-use crate::sprite_animations::{PinnedTick, SpriteAnimations, TICKS_PER_SECOND};
+use crate::sprite_animations::{SpriteAnimations, TICKS_PER_SECOND};
 use crate::sprite_upload::SpriteUpload;
 use crate::texture::{
     AtlasSlot, AtlasWriter, TooManyLayers, array_view, atlas_sampler, atlas_staging, blank_atlas,
@@ -118,13 +118,9 @@ pub(crate) fn init_sprites(
 pub(crate) fn write_animation_frames(
     If(mut sprites): If<ResMut<Sprites>>,
     time: Res<Time>,
-    pinned: Option<Res<PinnedTick>>,
     queue: Res<RenderQueue>,
 ) {
-    let ticks = match pinned {
-        Some(pinned) => pinned.0 as f64,
-        None => time.elapsed_secs_f64() * TICKS_PER_SECOND,
-    };
+    let ticks = time.elapsed_secs_f64() * TICKS_PER_SECOND;
     let Sprites {
         frames, animations, ..
     } = &mut *sprites;

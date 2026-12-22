@@ -92,14 +92,16 @@ It is not a mix in linear light.
 
 ### 0.5 Scope
 
-In scope: a world with the camera medium air, and a camera entity with no effect. The
+In scope: a world with the camera medium air, and a camera entity that holds none of the effects
+blindness, darkness and night vision (`client-effects.md`). The
 render-distance fog is in MENU-DIST-001, steps 5 and 6. This document refers to it and does not
 state it again.
 
 Out of scope, one line for each:
 
 - The fog when the camera medium is water, lava or powder snow.
-- The fog of the effects blindness and darkness, and the brighter fog of night vision.
+- The fog of the effects blindness and darkness, and the brighter fog of night vision
+  (`client-effects.md`, section 6).
 - The fog of the panorama and of the menus. The GUI takes no fog (CFOG-TIME-001).
 - The fog and the darker world of a boss bar.
 - The fade of a new chunk section, the option `options.chunkFade`.
@@ -139,7 +141,8 @@ Out of scope, one line for each:
      `P + N − h·U − w·L` (bottom right).
   4. For each point, find the block cell that contains it.
   5. When the cell holds a fluid, let `H` be the surface height of that fluid in the cell:
-     - 1 when the fluid is a source and the bottom face of the block above the cell is sturdy;
+     - 1 when the fluid is a source and the bottom face of the support shape of the block above
+       the cell passes the full test (`block-support.md`, SUP-FACE-001 and SUP-FACE-002);
      - else 1 when the cell above holds the same fluid;
      - else the amount of the fluid divided by 9.
   6. When the cell holds lava and the `y` of the point is at or below the cell bottom plus `H`,
@@ -162,6 +165,9 @@ Out of scope, one line for each:
     the surface. The medium is then air. Only the position of the camera gives water.
   - With the camera in a cell that holds water, at or above the surface of that cell, and a
     point in the cell above that holds powder snow, the medium is powder snow.
+  - Step 5 reads the support shape, not the collision shape. Leaves above a source do not give
+    the height 1, because their support shape is empty. A snow layer above a source gives the
+    height 1.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: record frames at 240
 Hz and dive through the surface of the water with the camera. The fog changes in the first frame
@@ -190,6 +196,12 @@ near plane is under it. The field of view changes in the next frame.
   9. The GUI, the HUD and the screens take no fog.
 - **Postconditions:** a change of an attribute value changes the fog in the frame that reads
   it. The fog is the same for each draw of one frame.
+- **Edge cases:**
+  - When the camera entity holds blindness or darkness, `client-effects.md`, CEFX-FOG-001 or
+    CEFX-FOG-002, gives `es`, `ee`, `se` and `ce` in place of steps 4, 6 and 7. CEFX-FOG-003
+    changes `C` of step 3.
+  - When the camera entity holds night vision, CEFX-FOG-004 changes `C` of step 3.
+  - `client-medium-fog.md`, CMFG-PRIO-001, states the order of these rules.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
@@ -298,9 +310,29 @@ high for `q = 0`, medium for `q > 0`.
   - When `g` does not change, `q` comes near `g` with a time constant of 5 ticks. After 20 ticks
     of short frames, `q` is within 2 % of `g`.
   - In a desert in rain, `g = 0.5 · R`. In a cell with a sky light of 8 or less, `g = 0`.
+  - After the rain stops, `q` comes near `0`. In normal play, step 4 does not make `q` exactly
+    `0`. Thus in the game, `es` and `ee` do not return exactly to their values for `q = 0`. The
+    difference becomes too small to see.
+- **Edge cases:**
+  - When `|g − q| < 1e-4`, an implementation can set `q = g` (kind: unspecified). This moves
+    `es` by less than `0.016` blocks and `ee` by less than `0.026` blocks. The fog value then
+    changes by less than `0.026 / (ee − es)`, which is less than `1/255` when `ee − es ≥ 7`.
+  - In a frame in which CFOG-ENV-001 does not apply, the client does not use `q`. Such a frame
+    has another camera medium, or a camera entity with blindness or darkness. Whether `q` changes
+    in such a frame is unspecified. The game keeps `q` unchanged in such a frame.
+  - When the client joins a world or changes dimension, `q` can keep its value or start again at
+    `0` (kind: unspecified). The game keeps `q` for the whole run of the client.
+  - A parity test skips the first 20 ticks of air after a frame in which CFOG-ENV-001 does not
+    apply, after a join of a world and after a change of dimension.
 
-Provenance: `source_suggested`; `design` for the `min` of step 4 (CFOG-DEV-001). Kind: semantic.
-Confidence: medium.
+Provenance: `source_suggested_black_box_confirmed` for rain fog in open sky vs under a stone roof,
+exact `b = 0.5` in a pure chunk-reloaded `minecraft:desert` (`has_precipitation = false`, zero rain
+streaks; black wall at `d = 20`: measured `(13.5, 15.8, 24.3)` vs predicted `(13.6, 15.7, 24.0)`
+for `q = 0.5`, between roof `(6.7, 8.0, 13.6)` and plains `(24.2, 28.9, 46.7)`), and roof decay
+rate consistent with `0.2 · Δ` (`~5`-tick time constant: `0.20 s` to `1.22 s` averages `0.642` per
+`0.102 s` vs `0.8^2.04 = 0.634`); `design` for the `min` of step 4 (CFOG-DEV-001);
+`source_suggested` for the edge cases, which are of the kind unspecified. Kind: semantic.
+Confidence: high.
 
 ---
 
@@ -364,8 +396,16 @@ semantic. Confidence: high for steps 1 and 5 to 7, medium for steps 2 to 4.
   to go dark below `y = −32`, and it is black at `y = −64` and below. At `y = −50`,
   `a = 0.5625` and the factor is `0.19140625`. In a flat world, the dark part is the last block
   above `min_y`.
+- **Edge cases:**
+  - When the camera entity holds blindness or darkness, step 3 uses `a'` of `client-effects.md`,
+    CEFX-FOG-003, in place of `a`.
+  - When the camera entity holds night vision, CEFX-FOG-004 changes the colour after step 3.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested_black_box_confirmed` for pitch-black void darkness below `min_y` in
+a flat world and the non-flat `o = 32` transition curve (`r = 2`, `improvedFog = false`, white wall
+at `d = 35.5`, `eye_y = −32 / −36 / −40 / −48 / −50 / −56 / −60`: every channel matches `(1 − a)²`
+relative to `eye_y = −20` `(173, 203, 255)` within `0.5/255`, including `(33, 39, 49)` at `y = −50`
+vs predicted `(33.1, 38.9, 48.8)`). Kind: semantic. Confidence: high.
 
 ---
 
@@ -585,8 +625,8 @@ Provenance: `source_suggested_black_box_confirmed` (`assets/minecraft/shaders/co
   2. The occluder covers the full image. Let `e` be the elevation of the view ray of a pixel, in
      degrees.
   3. The alpha is `smoothstep(a0, a1, e)`. When the eye `y` is below `min_y`,
-     `(a0, a1) = (15, 10)`. Else, with the camera medium air, `(a0, a1) = (−1, −8)`. The angles
-     for the camera medium water are out of scope.
+     `(a0, a1) = (15, 10)`. Else, with the camera medium air, `(a0, a1) = (−1, −8)`. For the
+     camera medium water, `client-medium-fog.md`, CMFG-WATR-004, states the angles.
   4. The colour of the pixel is `lerp(alpha, colour below, C)`.
 - **Postconditions:**
   - With the eye `y` at or above `min_y`: above an elevation of −1°, the occluder has no effect.
@@ -775,13 +815,15 @@ values are those of the game.
   than the game shows at its largest render distance, 32 chunks. 512 blocks is 16 blocks times
   32 chunks. A dimension with a dense fog keeps it: the nether has `S = 10` and `E = 96`.
 - **Reference:** the environmental fog applies in each dimension. In the overworld,
-  `ve = ramp(ds, 0, 1024)`.
+  `ve = ramp(ds, −160 · q, 1024 − 256 · q)`, and `ve = ramp(ds, 0, 1024)` in clear weather.
 - **Visible to the client:** yes. In the overworld, near and middle terrain has less fog in
-  mcrs. With `r = 12`, the offset `(100, −20, 50)` has `v = 0` in mcrs and `v = 0.110916` in the
-  game (CFOG-TEST-001). At and near the end of the render distance, `vr` gives the larger value,
-  and the two are the same.
+  mcrs. With `r = 12` and `q = 0`, the offset `(100, −20, 50)` has `v = 0` in mcrs and
+  `v = 0.110916` in the game (CFOG-TEST-001). In rain, mcrs multiplies the environmental fog of
+  the game by `q`. With `q = 1`, the fog of mcrs is the fog of the game (CFOG-TEST-004). At and
+  near the end of the render distance, `vr` gives the larger value, and the two are the same.
 - **Test:** a differential test in a dimension with `A(fog_end_distance) > 512` compares the fog
-  values of mcrs with `vr` alone.
+  values of mcrs with `max(q · ramp(ds, es, ee), vr)`. The values `q`, `es` and `ee` are those of
+  the game in the same frame (CFOG-ENV-001, CFOG-ENV-002).
 
 ### CFOG-DEV-006: mcrs computes the fog distances of each pixel
 
@@ -803,9 +845,7 @@ values are those of the game.
 
 1. CFOG-ENV-002 and CFOG-COL-001: `R` and `T`, and how they change, belong to a weather
    specification that does not exist yet (`environment-attributes.md`, open question 3).
-2. CFOG-ENV-002: this document does not state if `q` keeps its value when the client goes to
-   another world or dimension.
-3. CFOG-DEV-002: mcrs composites the translucent layers in a fixed order. In the game, the
+2. CFOG-DEV-002: mcrs composites the translucent layers in a fixed order. In the game, the
    order is that of their depth (CFOG-TIME-002, step 4.4). The options are:
    - (a) a later release adds such a method for Improved Transparency on, and CFOG-DEV-002 then
      goes away;
@@ -814,22 +854,10 @@ values are those of the game.
    Recommendation: (a), after mcrs draws the particles and the rain and the snow. Until then,
    the translucent terrain and the clouds are the only translucent layers of mcrs, and the
    method has little to sort.
-4. CFOG-DEV-003 and the rain fog (CFOG-ENV-002): in the overworld at `q = 0`, mcrs has no
-   environmental fog. In the game, `q > 0` gives `ve = ramp(ds, S − 160 · q, E − 256 · q)`.
-   When mcrs takes that ramp for each `q > 0`, the fog jumps when rain starts: at `ds = 100`,
-   `ve` goes from 0 to about 0.098. The fog of mcrs must change with no jump in `q`. The
-   options are:
-   - (a) when `E > 512`, `ve = q · ramp(ds, es, ee)`, with `es` and `ee` of CFOG-ENV-001. At
-     `q = 0` it gives 0. At `q = 1` it gives the fog of the game, so CFOG-TEST-004 applies to
-     mcrs;
-   - (b) mcrs tests `ee > 512` in place of `E > 512`. In the overworld, `ee ≥ 768`, so mcrs then
-     has no rain fog in the overworld;
-   - (c) when `E > 512`, `ve = max(0, ramp(ds, es, ee) − ramp(ds, S, E))`: the fog that the rain
-     adds. At `q = 1` it is less than the fog of the game.
-
-   Recommendation: (a). It is continuous, it keeps the fog of the game in full rain, and it
-   needs no new constant. The same question applies when a data pack moves `E` across 512, for
-   example with a timeline: the fog of mcrs then jumps at 512.
+3. CFOG-MCRS-002, item 3.1: when a data pack or a timeline moves `E` across 512, the
+   environmental fog of mcrs jumps at 512 while `q < 1`. Below 512, `ve = ramp(ds, es, ee)`. Above
+   512, `ve = q · ramp(ds, es, ee)`. The document does not state a fog that changes with no jump
+   there.
 
 ---
 
@@ -839,18 +867,19 @@ values are those of the game.
 
 - **Observer:** a player.
 - **Behavior:** the first release of the fog in mcrs implements these rules:
-  1. CFOG-TIME-001 with `q = 0`, and CFOG-TIME-002 steps 1 to 4. In place of step 4.4, mcrs
+  1. CFOG-TIME-001, and CFOG-TIME-002 steps 1 to 4. In place of step 4.4, mcrs
      composites the layers of step 4.3 in this fixed order, each with the over blend:
      1. the cloud image, with the colour `cl / ca` and the alpha `ca`, in each pixel with `ca > 0`
         where no opaque face is nearer than the depth of the cloud image;
      2. then the translucent terrain, with the fog of CFOG-DRAW-002, in the order of the draws
         of mcrs. The cloud image does not hide it.
-  2. CFOG-COL-001, with steps 3 and 4;
-  3. CFOG-ENV-001 with `q = 0`, and CFOG-MIX-001, with this limit (CFOG-DEV-003). Let
+  2. CFOG-COL-001, with steps 3 and 4, then CFOG-COL-002;
+  3. CFOG-ENV-002, CFOG-ENV-001 and CFOG-MIX-001, with this limit (CFOG-DEV-003). Let
      `E = A(fog_end_distance)` of the frame:
-     1. When `E > 512`, `ve = 0` for each point of each draw, and the fog parameters of the
-        frame have no environmental ramp. The fog value is `v = vr`. How the fog parameters
-        express this has no observer.
+     1. When `E > 512`, `ve = q · ramp(ds, es, ee)` for each point of each draw, with `es` and
+        `ee` of CFOG-ENV-001. With `q = 0`, `ve = 0` and the fog value is `v = vr`. With `q = 1`,
+        `ve` is that of the game. `ve` changes with no jump when `q` changes. How the fog
+        parameters express this has no observer.
      2. When `E ≤ 512`, CFOG-ENV-001 applies with no change. In the nether, `es = 10` and
         `ee = 96`.
      3. The limit 512 is 16 blocks times 32 chunks, the largest render distance of the game. It
@@ -871,11 +900,13 @@ values are those of the game.
   - With Improved Transparency on, the clouds show behind the translucent terrain. Where a pixel has one
     translucent layer with the alpha from 0.01 to 0.98, the image is that of the game
     (CFOG-TIME-002, the second postcondition).
-  - In the overworld, a point nearer than `rs` has no fog (item 3).
+  - In the overworld in clear weather (`q = 0`), a point nearer than `rs` has no fog (item 3).
+  - In full rain (`q = 1`), CFOG-TEST-004 applies to mcrs.
 
 Provenance: `design`. These rules give the render-distance fog with a colour that meets the
-sky at the horizon. The limit of item 3 is CFOG-DEV-003. The rain fog and the void darkness
-are not part of this subset. Improved
+sky at the horizon. The limit of item 3 is CFOG-DEV-003. The rain fog of item 3.1 is
+continuous in `q`, keeps the fog of the game in full rain, and needs no new constant. The void
+darkness of item 2 is that of the game. Improved
 Fog and Improved Transparency are part of it. Improved Fog changes the colour of the far terrain
 only in some scenes: where the sky behind the terrain is not `C`. Examples are terrain above the horizon,
 the sunrise and the sunset, and clouds behind the terrain. The fixed order of item 1 is

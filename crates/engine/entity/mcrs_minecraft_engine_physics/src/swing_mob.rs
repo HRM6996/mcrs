@@ -112,8 +112,12 @@ mod tests {
         let living = Some(&gait);
         let mut swing = MobSwing::default();
         let default_spec = MobSwingSpec::new(Hand::Main, SwingAnimationKind::Whack, 6);
-        let haste = MobSwingSpec::new(Hand::Off, SwingAnimationKind::Stab, 10)
-            .with_modifiers(SwingModifiers::from_effects([("minecraft:haste", 2)]));
+        let haste = MobSwingSpec::new(Hand::Off, SwingAnimationKind::Stab, 10).with_modifiers(
+            SwingModifiers {
+                haste: Some(2),
+                ..SwingModifiers::default()
+            },
+        );
 
         let first = swing_mob(entity, living, None, &mut swing, haste, 10);
         assert!(first.is_some(), "alive mob starts swing");

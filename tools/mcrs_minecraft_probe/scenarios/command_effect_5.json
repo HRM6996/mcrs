@@ -1,0 +1,72 @@
+{
+  "target": {
+    "operators": [
+      "effectspecopera"
+    ]
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "join": "effectspecopera"
+    },
+    {
+      "id": "prepare",
+      "console": {
+        "lines": [
+          "difficulty peaceful",
+          "gamerule natural_health_regeneration false",
+          "effect clear @a",
+          "gamemode survival effectspecopera"
+        ]
+      }
+    },
+    {
+      "id": "wait",
+      "wait": {
+        "ms": 5000
+      }
+    },
+    {
+      "id": "hurt",
+      "command": {
+        "client": "effectspecopera",
+        "line": "damage @s 15 minecraft:generic"
+      }
+    },
+    {
+      "id": "read-0",
+      "command": {
+        "client": "effectspecopera",
+        "line": "data get entity @s Health"
+      }
+    },
+    {
+      "id": "give-default-instant",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:instant_health"
+      }
+    },
+    {
+      "id": "read-1",
+      "command": {
+        "client": "effectspecopera",
+        "line": "data get entity @s Health"
+      }
+    },
+    {
+      "id": "give-two-instant",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:instant_health 2"
+      }
+    },
+    {
+      "id": "read-2",
+      "command": {
+        "client": "effectspecopera",
+        "line": "data get entity @s Health"
+      }
+    }
+  ]
+}

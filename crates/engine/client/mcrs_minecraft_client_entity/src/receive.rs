@@ -2,7 +2,8 @@ use bevy_ecs::prelude::*;
 use glam::DVec3;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_player::apply_entity_data;
-use mcrs_minecraft_client_session::{InSession, JoinedGame, Player};
+use mcrs_minecraft_client_session::{InSession, JoinedGame, LocalPlayer};
+use mcrs_minecraft_engine_entity::Riding;
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyWrite};
 use mcrs_minecraft_engine_mob_attributes::{
     AttributeChanged, AttributeEdit, Attributes, spawn_attributes,
@@ -12,7 +13,7 @@ use mcrs_minecraft_entity_attribute::AttributeInstances;
 use mcrs_minecraft_entity_key::{Cause, EntityUuid};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{
-    ClientEntity, Equipment, Living, Motion, OrbTurn, Placement, PlayerPoseTicks, ServerTicking,
+    BodyData, ClientEntity, Equipment, Living, Motion, OrbTurn, Placement, PlayerPoseTicks,
     SyncedData,
 };
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
@@ -21,8 +22,7 @@ use mcrs_minecraft_motion_state::{Age, BodyState};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntity, ClientboundDamageEvent, ClientboundEntityEvent, ClientboundHurtAnimation,
     ClientboundLogin, ClientboundRemoveEntities, ClientboundRespawn, ClientboundRotateHead,
-    ClientboundSetEntityData, ClientboundSetEquipment, ClientboundTickingState,
-    ClientboundTickingStep, ClientboundUpdateAttributes,
+    ClientboundSetEntityData, ClientboundSetEquipment, ClientboundUpdateAttributes,
 };
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::entity_data_index;
@@ -32,7 +32,9 @@ use crate::add_entity_data::AddEntityData;
 use crate::fuse::{FUSE_INDEX, Fuse};
 use crate::item_entity_stack::{ITEM_STACK_INDEX, ItemEntityStack};
 use crate::network_entities::NetworkEntities;
+use crate::passengers::{on_set_passengers, remember_carried_player};
 use crate::receive_movement;
+use crate::remembered_vehicle::RememberedVehicle;
 use crate::tracked_velocity::TrackedVelocity;
 use mcrs_minecraft_engine_entity_motion::{Body, LifelessStart, OrbTarget, spawn_body};
 
@@ -57,21 +59,22 @@ pub(crate) fn add_observers(app: &mut bevy_app::App) {
         .add_observer(on_damage_event)
         .add_observer(on_hurt_animation)
         .add_observer(on_entity_event)
-        .add_observer(on_ticking_state)
-        .add_observer(on_ticking_step)
         .add_observer(on_login)
-        .add_observer(on_respawn);
+        .add_observer(on_respawn)
+        .add_observer(on_set_passengers);
     receive_movement::add_observers(app);
 }
 
 fn on_add_entity(
     event: On<Received<ClientboundAddEntity>>,
     mut entities: ResMut<NetworkEntities>,
+    mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
         return;
     };
+    remembered.forget_id(packet.id.0);
     let client = ClientEntity {
         network_id: packet.id.0,
         uuid: packet.uuid,
@@ -91,7 +94,10 @@ fn on_add_entity(
         client,
         Motion::new(placement, packet.pos),
         Age::new(0),
-        SyncedData::default(),
+        SyncedData {
+            body: BodyData::initial(client.kind),
+            ..SyncedData::default()
+        },
         InSession(event.entity),
     ));
     let velocity = packet.movement.0;
@@ -149,6 +155,9 @@ fn on_add_entity(
 fn on_remove_entities(
     event: On<Received<ClientboundRemoveEntities>>,
     mut entities: ResMut<NetworkEntities>,
+    riding: Query<&Riding>,
+    own_player: Query<Entity, With<LocalPlayer>>,
+    mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
@@ -156,6 +165,7 @@ fn on_remove_entities(
     };
     for id in packet.entity_ids {
         if let Some(entity) = entities.remove(id.0) {
+            remember_carried_player(entity, id.0, &riding, &own_player, &mut remembered);
             commands.entity(entity).despawn();
         }
     }
@@ -211,7 +221,7 @@ fn on_set_entity_data(
     let Ok((client, mut data, mut fuse, mut stack, simulated)) = query.get_mut(entity) else {
         return;
     };
-    apply_entity_data(&mut data, client.type_data(), &packet.metadata.0);
+    apply_entity_data(&mut data, client.kind, &packet.metadata.0);
     for entry in &packet.metadata.0 {
         match (
             entry.index,
@@ -296,7 +306,7 @@ fn on_update_attributes(
 
 pub(crate) fn sync_scale(
     mut changes: MessageReader<AttributeChanged>,
-    mut entities: Query<(&Attributes, &mut SyncedData), Without<Player>>,
+    mut entities: Query<(&Attributes, &mut SyncedData), Without<LocalPlayer>>,
 ) {
     for change in changes.read() {
         if change.attribute != Attribute::Scale {
@@ -315,7 +325,7 @@ fn on_damage_event(
     event: On<Received<ClientboundDamageEvent>>,
     entities: Res<NetworkEntities>,
     connections: Query<&JoinedGame>,
-    own_player: Query<Entity, With<Player>>,
+    own_player: Query<Entity, With<LocalPlayer>>,
     clients: Query<&ClientEntity>,
     mut living: Query<&mut Living>,
     mut damaged: MessageWriter<EntityDamaged>,
@@ -383,26 +393,6 @@ fn on_entity_event(
         && let Ok(mut data) = data.get_mut(entity)
     {
         data.health = 0.0;
-    }
-}
-
-fn on_ticking_state(
-    event: On<Received<ClientboundTickingState>>,
-    mut ticking: ResMut<ServerTicking>,
-) {
-    if let Some(packet) = event.packet()
-        && (ticking.tick_rate != packet.tick_rate || ticking.frozen != packet.frozen)
-    {
-        ticking.tick_rate = packet.tick_rate;
-        ticking.frozen = packet.frozen;
-    }
-}
-
-fn on_ticking_step(event: On<Received<ClientboundTickingStep>>, ticking: ResMut<ServerTicking>) {
-    if let Some(packet) = event.packet() {
-        ticking
-            .map_unchanged(|ticking| &mut ticking.steps)
-            .set_if_neq(u32::try_from(packet.steps.0).unwrap_or(0));
     }
 }
 

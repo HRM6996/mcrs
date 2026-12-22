@@ -46,7 +46,10 @@ pub fn capture(protocol: i32) -> Vec<Record> {
 }
 
 pub fn records(file: &str) -> Vec<Record> {
-    let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/tests/fixtures/{file}",
+        std::path::Path::new(".").display()
+    );
     let data = std::fs::read(path).unwrap();
     let mut rest = data.strip_prefix(b"MCRSCAP\x01").unwrap();
     let mut records = Vec::new();

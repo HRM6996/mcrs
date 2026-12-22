@@ -3,7 +3,7 @@ use mcrs_minecraft_engine_shared::{
     DefaultOpLevel, GameProfile, InboundPlayerDespawn, InboundPlayerPacket, InboundPlayerSpawn,
     OpList, OpListEntry, OutboundPlayerAttached, PersistedSnapshot, PlayerOpLevel,
 };
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceKeyBuf;
 use std::sync::Arc;
 
 use bevy_app::{App, SubApp, TaskPoolPlugin};
@@ -11,6 +11,7 @@ use bevy_asset::AssetPlugin;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::With;
+use bevy_ecs::schedule::Schedule;
 use bevy_ecs::world::World;
 use bevy_math::{DVec3, Vec2};
 use bevy_state::app::{AppExtStates, StatesPlugin};
@@ -22,7 +23,8 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_damage::{HealthState, HurtTimersState};
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use mcrs_minecraft_engine_bridge::{
-    DimInputs, DimInputsPlugin, HostAnchorRef, SessionBundle, SessionConnection,
+    DimInputs, DimInputsPlugin, HostAnchorRef, OutboundFlush, SessionBundle, SessionConnection,
+    bridge_player_attach,
 };
 use mcrs_minecraft_engine_cells::{DimCells, DimCellsPlugin, DimSubAppHandle};
 use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested, ToDim};
@@ -52,7 +54,11 @@ use mcrs_minecraft_vanilla_light::LightingPlugin;
 
 pub fn add_assets(app: &mut App) {
     let roots = mcrs_minecraft_assets::packs::PackRoots {
-        assets: concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets").to_owned(),
+        assets: std::fs::canonicalize("../../../..")
+            .unwrap()
+            .join("assets")
+            .display()
+            .to_string(),
         vanilla: mcrs_minecraft_client_jar::vanilla_dir()
             .expect("the vanilla data pack is installed")
             .to_owned(),
@@ -88,6 +94,8 @@ pub fn make_host_app() -> App {
     app.add_message::<InboundPlayerPacket>();
     app.add_message::<OutboundPlayerAttached>();
     app.add_message::<InboundPlayerDespawn>();
+    app.add_schedule(Schedule::new(OutboundFlush));
+    app.add_systems(OutboundFlush, bridge_player_attach);
 
     app.add_plugins(DimCellsPlugin);
     app.add_plugins(DimInputsPlugin);
@@ -120,9 +128,9 @@ pub fn enqueue_spawn(app: &mut App, id: &str, dimension_type: &str) {
         .resource_mut::<DimSpawnQueue>()
         .0
         .push(DimSpawnRequest {
-            dimension: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read(id).expect("a test dimension id is a valid identifier"),
-            ),
+            dimension: id
+                .parse()
+                .expect("a test dimension id is a valid identifier"),
             dimension_type: crate::support::dimension_type(dimension_type),
         });
 }

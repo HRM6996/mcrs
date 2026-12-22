@@ -64,7 +64,6 @@ mcrs_minecraft_gui_menu_draw.workspace = true
 mcrs_minecraft_protocol.workspace = true
 mcrs_minecraft_registries = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_text.workspace = true
-mcrs_minecraft_volume.workspace = true
 mcrs_voxel.workspace = true
 mcrs_minecraft_engine_entity.workspace = true
 bevy = { version = "0.20.1", default-features = false, features = [

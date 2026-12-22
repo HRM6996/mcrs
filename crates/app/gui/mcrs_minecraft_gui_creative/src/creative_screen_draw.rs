@@ -1,7 +1,7 @@
 use bevy::math::IVec2;
 use bevy::prelude::*;
 use bevy::time::Real;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_gesture::DragPreview;
 use mcrs_minecraft_creative_geometry::{
     CreativeGeometry, CreativeHit, CreativeTab, CreativeTabKind, CreativeTabPicture,
@@ -16,7 +16,7 @@ use mcrs_minecraft_player_holders::PlayerHolders;
 
 use crate::creative_screen_state::CreativeScreenState;
 use crate::creative_tab_content::CreativeTabContent;
-use mcrs_minecraft_font::{ClientLanguage, Font, Span, Weight};
+use mcrs_minecraft_font::{ClientLanguage, Font, GlyphStyle, Span};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_container::menu_label_text::LABEL_COLOR;
 use mcrs_minecraft_gui_container::menu_screen;
@@ -50,7 +50,7 @@ const DESTROY_SLOT_KEY: &str = "inventory.binSlot";
 
 pub(crate) fn draw_creative_screen(
     screens: MenuScreens,
-    player: Query<(&PlayerHolders, &Menus), With<Player>>,
+    player: Query<(&PlayerHolders, &Menus), With<LocalPlayer>>,
     menus: Query<(&MenuLayout, &MenuParts, Option<&ShowsFigure>)>,
     holders: Query<&Slots>,
     (creative, content): (Res<CreativeScreenState>, Res<CreativeTabContent>),
@@ -204,7 +204,7 @@ fn creative_screen(
         state.draw_search(
             EditBoxFrame::new(geometry.search_box(), frame.now_ms),
             &|text| frame.font.str_width(text),
-            &mut |part| draw_edit_box_part(frame.atlas, frame.font, part, &mut out),
+            &mut |part| draw_edit_box_part(frame.atlas, frame.font, &[], part, &mut out),
         );
     }
     if let Some(thumb) = state.thumb() {
@@ -220,7 +220,7 @@ fn creative_screen(
             (top_left + CreativeGeometry::TITLE.ivec2()).as_vec2(),
             frame.language.get(tab.title_key()),
             LABEL_COLOR,
-            Weight::Regular,
+            GlyphStyle::default(),
             Shadow::Omitted,
             &mut out,
         );

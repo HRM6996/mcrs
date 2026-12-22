@@ -22,9 +22,8 @@ struct Record {
 }
 
 static CAPTURE: LazyLock<Vec<Record>> = LazyLock::new(|| {
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/778-empty-known-packs.cap"
+    let bytes = std::fs::read(std::path::Path::new(
+        "tests/fixtures/778-empty-known-packs.cap",
     ))
     .unwrap();
     let mut rest = bytes.strip_prefix(MAGIC).unwrap();
@@ -46,7 +45,7 @@ static CAPTURE: LazyLock<Vec<Record>> = LazyLock::new(|| {
 static TARGET_TABLES: LazyLock<BTreeMap<String, Vec<String>>> = LazyLock::new(|| {
     let path = format!(
         "{}/assets/mcrs/protocol_translation/776/packets.json",
-        env!("MCRS_WORKSPACE_ROOT")
+        std::fs::canonicalize("../../../..").unwrap().display()
     );
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 });

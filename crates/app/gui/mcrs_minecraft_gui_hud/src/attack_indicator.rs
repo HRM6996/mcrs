@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attack_cooldown::attack_delay;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
@@ -69,7 +69,7 @@ impl AttackCharge {
 }
 
 pub(crate) fn charging(
-    players: Query<(Option<&AttackCounter>, Option<&Attributes>), With<Player>>,
+    players: Query<(Option<&AttackCounter>, Option<&Attributes>), With<LocalPlayer>>,
     tick: Option<Res<GuiTick>>,
 ) -> bool {
     players.iter().any(|(counter, attributes)| {

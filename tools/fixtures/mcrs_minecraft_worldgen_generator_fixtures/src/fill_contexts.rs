@@ -6,6 +6,7 @@ use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_volume::ColumnLayout;
 use std::sync::{Arc, LazyLock};
 
+use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_chunk::voxel_palette::{BiomePalette, BlockPalette};
 use mcrs_minecraft_chunk::{ColumnHeights, VoxelId};
 use mcrs_minecraft_registries::Registries;
@@ -74,7 +75,19 @@ pub fn feature_decoration(
             },
         ),
         seed: terrain.router.world_seed,
+        support: block_support().clone(),
     }
+}
+
+fn block_support() -> &'static BlockSupport {
+    static SUPPORT: LazyLock<BlockSupport> = LazyLock::new(|| {
+        let (support, issues) = BlockSupport::bake(&blocks().0, test_registries());
+        if let Some(issue) = issues.first() {
+            panic!("the block support of the test registries bakes with an issue: {issue}");
+        }
+        support
+    });
+    &SUPPORT
 }
 
 pub fn bare_fill_context(

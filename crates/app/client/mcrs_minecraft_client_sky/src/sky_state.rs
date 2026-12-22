@@ -2,92 +2,166 @@ use bevy::prelude::*;
 
 use mcrs_minecraft_dimension::Skybox;
 use mcrs_minecraft_dimension_environment::environment::{
-    AttributeStack, DimensionAttributes, EnvironmentContext, WeatherLevel,
+    DimensionAttributes, EnvironmentContext, PlainStack,
 };
-use mcrs_minecraft_environment_attribute::AttributeValue;
-use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
-use mcrs_minecraft_fog::{FogInputs, FogParameters};
+use mcrs_minecraft_environment_attribute::{PlainAttribute, PlainValue};
 
 use mcrs_minecraft_render::sky::SkyEffects;
+use mcrs_minecraft_render_layout::SkyUniform;
 
-const SKY_ATTRIBUTES: [EnvironmentAttribute; 23] = [
-    EnvironmentAttribute::VisualSkyColor,
-    EnvironmentAttribute::VisualFogColor,
-    EnvironmentAttribute::VisualCloudColor,
-    EnvironmentAttribute::VisualSkyLightColor,
-    EnvironmentAttribute::VisualSkyLightFactor,
-    EnvironmentAttribute::VisualSunriseSunsetColor,
-    EnvironmentAttribute::VisualStarBrightness,
-    EnvironmentAttribute::VisualSunAngle,
-    EnvironmentAttribute::VisualMoonAngle,
-    EnvironmentAttribute::VisualStarAngle,
-    EnvironmentAttribute::VisualMoonPhase,
-    EnvironmentAttribute::VisualAmbientLightColor,
-    EnvironmentAttribute::VisualBlockLightTint,
-    EnvironmentAttribute::VisualNightVisionColor,
-    EnvironmentAttribute::VisualWaterFogColor,
-    EnvironmentAttribute::VisualCloudFogEndDistance,
-    EnvironmentAttribute::VisualCloudHeight,
-    EnvironmentAttribute::VisualFogEndDistance,
-    EnvironmentAttribute::VisualFogStartDistance,
-    EnvironmentAttribute::VisualSkyFogEndDistance,
-    EnvironmentAttribute::VisualWaterFogEndDistance,
-    EnvironmentAttribute::VisualWaterFogStartDistance,
-    EnvironmentAttribute::VisualHasSkyOccluder,
+const SKY_ATTRIBUTE_COUNT: usize = 22;
+
+const SKY_ATTRIBUTES: [PlainAttribute; SKY_ATTRIBUTE_COUNT] = [
+    PlainAttribute::VisualSkyColor,
+    PlainAttribute::VisualFogColor,
+    PlainAttribute::VisualCloudColor,
+    PlainAttribute::VisualSkyLightColor,
+    PlainAttribute::VisualSunriseSunsetColor,
+    PlainAttribute::VisualAmbientLightColor,
+    PlainAttribute::VisualBlockLightTint,
+    PlainAttribute::VisualSkyLightFactor,
+    PlainAttribute::VisualStarBrightness,
+    PlainAttribute::VisualSunAngle,
+    PlainAttribute::VisualMoonAngle,
+    PlainAttribute::VisualStarAngle,
+    PlainAttribute::VisualMoonPhase,
+    PlainAttribute::VisualCloudFogEndDistance,
+    PlainAttribute::VisualCloudHeight,
+    PlainAttribute::VisualFogEndDistance,
+    PlainAttribute::VisualFogStartDistance,
+    PlainAttribute::VisualSkyFogEndDistance,
+    PlainAttribute::VisualHasSkyOccluder,
+    PlainAttribute::VisualWaterFogColor,
+    PlainAttribute::VisualWaterFogStartDistance,
+    PlainAttribute::VisualWaterFogEndDistance,
 ];
 
-pub type SkyValues = [Option<SkyValue>; EnvironmentAttribute::ALL.len()];
-
-fn value_of(values: &SkyValues, attribute: EnvironmentAttribute) -> Option<SkyValue> {
-    values.get(attribute.id().index()).copied().flatten()
-}
-
-fn set_value(values: &mut SkyValues, attribute: EnvironmentAttribute, value: SkyValue) {
-    if let Some(slot) = values.get_mut(attribute.id().index()) {
-        *slot = Some(value);
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum SkyValue {
-    Scalar(f32),
-    Color([f32; 4]),
+pub(crate) struct SkyValues {
+    pub sky_color: [f32; 4],
+    pub fog_color: [f32; 4],
+    pub cloud_color: [f32; 4],
+    pub sky_light_color: [f32; 4],
+    pub sunrise_sunset_color: [f32; 4],
+    pub ambient_light_color: [f32; 4],
+    pub block_light_tint: [f32; 4],
+    pub sky_light_factor: f32,
+    pub star_brightness: f32,
+    pub sun_angle: f32,
+    pub moon_angle: f32,
+    pub star_angle: f32,
+    pub moon_phase: f32,
+    pub cloud_fog_end_distance: f32,
+    pub cloud_height: f32,
+    pub fog_end_distance: f32,
+    pub fog_start_distance: f32,
+    pub sky_fog_end_distance: f32,
+    pub has_sky_occluder: f32,
+    pub water_fog_color: [f32; 4],
+    pub water_fog_start_distance: f32,
+    pub water_fog_end_distance: f32,
 }
 
-impl SkyValue {
-    pub fn color(self) -> [f32; 4] {
-        match self {
-            SkyValue::Color(channels) => channels,
-            SkyValue::Scalar(_) => [0.0; 4],
+impl SkyValues {
+    fn of(table: [PlainValue; SKY_ATTRIBUTE_COUNT]) -> Self {
+        let [
+            sky_color,
+            fog_color,
+            cloud_color,
+            sky_light_color,
+            sunrise_sunset_color,
+            ambient_light_color,
+            block_light_tint,
+            sky_light_factor,
+            star_brightness,
+            sun_angle,
+            moon_angle,
+            star_angle,
+            moon_phase,
+            cloud_fog_end_distance,
+            cloud_height,
+            fog_end_distance,
+            fog_start_distance,
+            sky_fog_end_distance,
+            has_sky_occluder,
+            water_fog_color,
+            water_fog_start_distance,
+            water_fog_end_distance,
+        ] = table;
+        SkyValues {
+            sky_color: color(sky_color),
+            fog_color: color(fog_color),
+            cloud_color: color(cloud_color),
+            sky_light_color: color(sky_light_color),
+            sunrise_sunset_color: color(sunrise_sunset_color),
+            ambient_light_color: color(ambient_light_color),
+            block_light_tint: color(block_light_tint),
+            sky_light_factor: scalar(sky_light_factor),
+            star_brightness: scalar(star_brightness),
+            sun_angle: scalar(sun_angle),
+            moon_angle: scalar(moon_angle),
+            star_angle: scalar(star_angle),
+            moon_phase: scalar(moon_phase),
+            cloud_fog_end_distance: scalar(cloud_fog_end_distance),
+            cloud_height: scalar(cloud_height),
+            fog_end_distance: scalar(fog_end_distance),
+            fog_start_distance: scalar(fog_start_distance),
+            sky_fog_end_distance: scalar(sky_fog_end_distance),
+            has_sky_occluder: scalar(has_sky_occluder),
+            water_fog_color: color(water_fog_color),
+            water_fog_start_distance: scalar(water_fog_start_distance),
+            water_fog_end_distance: scalar(water_fog_end_distance),
         }
     }
 }
 
-fn stack_value(
-    attributes: &DimensionAttributes,
-    attribute: EnvironmentAttribute,
-    ctx: &EnvironmentContext,
-) -> SkyValue {
-    attributes
-        .stack(attribute)
-        .map_or(SkyValue::Scalar(0.0), |stack| {
-            sky_value(&stack.evaluate(ctx))
-        })
-}
-
-fn sky_value(value: &AttributeValue) -> SkyValue {
+fn color(value: PlainValue) -> [f32; 4] {
     match value {
-        AttributeValue::Rgb([red, green, blue]) => SkyValue::Color([*red, *green, *blue, 1.0]),
-        AttributeValue::Argb(channels) => SkyValue::Color(*channels),
-        AttributeValue::Float(v) => SkyValue::Scalar(*v),
-        AttributeValue::Integer(v) => SkyValue::Scalar(*v as f32),
-        AttributeValue::MoonPhase(phase) => SkyValue::Scalar(phase.index() as f32),
-        AttributeValue::Boolean(v) => SkyValue::Scalar(if *v { 1.0 } else { 0.0 }),
-        _ => SkyValue::Scalar(0.0),
+        PlainValue::Rgb([red, green, blue]) => [red, green, blue, 1.0],
+        PlainValue::Argb(channels) => channels,
+        _ => [0.0; 4],
     }
 }
 
-pub struct SkyTime<'a> {
+fn scalar(value: PlainValue) -> f32 {
+    match value {
+        PlainValue::Float(value) => value,
+        PlainValue::Integer(value) => value as f32,
+        PlainValue::MoonPhase(phase) => phase.index() as f32,
+        PlainValue::Boolean(value) => f32::from(u8::from(value)),
+        _ => 0.0,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SkyStacks([PlainStack; SKY_ATTRIBUTE_COUNT]);
+
+impl SkyStacks {
+    pub(crate) fn compile(attributes: &DimensionAttributes) -> Self {
+        SkyStacks(SKY_ATTRIBUTES.map(|attribute| attributes.plain_stack(attribute).clone()))
+    }
+
+    pub(crate) fn table(&self, time: &SkyTime) -> [PlainValue; SKY_ATTRIBUTE_COUNT] {
+        self.0
+            .each_ref()
+            .map(|stack| stack.frame_value(&time.previous, &time.current, time.partial))
+    }
+
+    pub(crate) fn evaluate(&self, time: &SkyTime) -> SkyValues {
+        SkyValues::of(self.table(time))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dynamic(&self) -> impl Iterator<Item = PlainAttribute> + '_ {
+        SKY_ATTRIBUTES
+            .into_iter()
+            .zip(&self.0)
+            .filter(|(_, stack)| stack.is_dynamic())
+            .map(|(attribute, _)| attribute)
+    }
+}
+
+pub(crate) struct SkyTime<'a> {
     pub previous: EnvironmentContext<'a>,
     pub current: EnvironmentContext<'a>,
     pub partial: f32,
@@ -100,161 +174,41 @@ pub struct SkyKey {
 }
 
 impl SkyKey {
+    pub fn of(attributes: &DimensionAttributes) -> Self {
+        let skybox = attributes.skybox();
+        SkyKey {
+            skybox,
+            effects: effects(skybox, attributes),
+        }
+    }
+
     pub fn draws(self) -> u32 {
         self.effects.bits().count_ones()
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct SkyLayout {
-    frame: Vec<EnvironmentAttribute>,
-    constant: Vec<EnvironmentAttribute>,
-}
-
-impl SkyLayout {
-    pub fn derive(attributes: &DimensionAttributes) -> Self {
-        let (frame, constant) = SKY_ATTRIBUTES.into_iter().partition(|attribute| {
-            attributes
-                .stack(*attribute)
-                .is_some_and(AttributeStack::is_dynamic)
-        });
-
-        SkyLayout { frame, constant }
-    }
-
-    #[cfg(test)]
-    pub fn frame_attributes(&self) -> impl Iterator<Item = EnvironmentAttribute> + '_ {
-        self.frame.iter().copied()
-    }
-
-    #[cfg(test)]
-    pub fn constant_attributes(&self) -> impl Iterator<Item = EnvironmentAttribute> + '_ {
-        self.constant.iter().copied()
-    }
-
-    pub fn evaluate(
-        &self,
-        attributes: &DimensionAttributes,
-        time: &SkyTime,
-        camera: Vec3,
-        weather: WeatherLevel,
-        frame: &mut SkyFrame,
-    ) {
-        frame.camera = camera.to_array();
-        frame.rain = weather.rain;
-        frame.thunder = weather.thunder;
-        frame.values = [None; EnvironmentAttribute::ALL.len()];
-        for &attribute in &self.frame {
-            let value = attributes
-                .stack(attribute)
-                .map_or(SkyValue::Scalar(0.0), |stack| {
-                    sky_value(&stack.frame_value(&time.previous, &time.current, time.partial))
-                });
-            set_value(&mut frame.values, attribute, value);
-        }
-    }
-
-    pub fn constants(
-        &self,
-        attributes: &DimensionAttributes,
-        ctx: &EnvironmentContext,
-    ) -> SkyStatic {
-        let skybox = attributes.skybox();
-        let mut values = [None; EnvironmentAttribute::ALL.len()];
-        for &attribute in &self.constant {
-            set_value(
-                &mut values,
-                attribute,
-                stack_value(attributes, attribute, ctx),
-            );
-        }
-
-        SkyStatic {
-            key: SkyKey {
-                skybox,
-                effects: effects(skybox, attributes, ctx),
-            },
-            values,
-        }
-    }
-}
-
-fn effects(
-    skybox: Skybox,
-    attributes: &DimensionAttributes,
-    ctx: &EnvironmentContext,
-) -> SkyEffects {
+fn effects(skybox: Skybox, attributes: &DimensionAttributes) -> SkyEffects {
     if skybox != Skybox::Overworld {
         return SkyEffects::empty();
     }
+    let ctx = EnvironmentContext { ticks: &[] };
     let mut effects =
         SkyEffects::DISC | SkyEffects::TWILIGHT | SkyEffects::CELESTIAL | SkyEffects::STARS;
-    let clouds = attributes
-        .stack(EnvironmentAttribute::VisualCloudColor)
-        .is_some_and(|stack| {
-            stack.is_dynamic() || sky_value(&stack.evaluate(ctx)).color()[3] > 0.0
-        });
-    if clouds {
+    let clouds = attributes.plain_stack(PlainAttribute::VisualCloudColor);
+    if clouds.is_dynamic() || color(clouds.evaluate(&ctx))[3] > 0.0 {
         effects |= SkyEffects::CLOUDS;
     }
-    let occluder = attributes
-        .stack(EnvironmentAttribute::VisualHasSkyOccluder)
-        .is_some_and(|stack| {
-            stack.is_dynamic() || matches!(stack.evaluate(ctx), AttributeValue::Boolean(true))
-        });
-    if occluder {
+    let occluder = attributes.plain_stack(PlainAttribute::VisualHasSkyOccluder);
+    if occluder.is_dynamic() || occluder.evaluate(&ctx) == PlainValue::Boolean(true) {
         effects |= SkyEffects::OCCLUDER;
     }
     effects
 }
 
-#[derive(Resource, Debug, Clone, PartialEq)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SkyFrame {
-    camera: [f32; 3],
-    pub rain: f32,
-    pub thunder: f32,
-    pub values: SkyValues,
-    pub fog: FogParameters,
-}
-
-impl Default for SkyFrame {
-    fn default() -> Self {
-        Self {
-            camera: [0.0; 3],
-            rain: 0.0,
-            thunder: 0.0,
-            values: [None; EnvironmentAttribute::ALL.len()],
-            fog: FogParameters::from_inputs(&FogInputs::default()),
-        }
-    }
-}
-
-impl SkyFrame {
-    pub fn get(&self, attribute: EnvironmentAttribute) -> Option<SkyValue> {
-        value_of(&self.values, attribute)
-    }
-
-    #[must_use]
-    pub(crate) fn camera_below(&self, y: f32) -> bool {
-        self.camera[1] < y
-    }
-
-    pub(crate) fn derive_fog(&mut self, inputs: &FogInputs) -> FogParameters {
-        self.fog = FogParameters::from_inputs(inputs);
-        self.fog
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SkyStatic {
-    pub key: SkyKey,
-    pub values: SkyValues,
-}
-
-impl SkyStatic {
-    pub fn get(&self, attribute: EnvironmentAttribute) -> Option<SkyValue> {
-        value_of(&self.values, attribute)
-    }
+    pub uniform: SkyUniform,
+    pub effects: SkyEffects,
 }
 
 #[cfg(test)]
@@ -271,40 +225,39 @@ pub(crate) fn test_clock_count() -> usize {
 }
 
 #[cfg(test)]
+pub(crate) fn test_dimension(
+    name: &str,
+) -> (
+    DimensionAttributes,
+    &'static mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile,
+) {
+    use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
+    use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+
+    let registries = mcrs_minecraft_registry_fixtures::test_registries();
+    let types = registries.registry::<DimensionTypeFile>().unwrap();
+    let location = ResourceLocationBuf::read(name).unwrap();
+    let id = types.by_name(&location).unwrap();
+    let key = ResourceKeyBuf::from_location(location);
+    let attributes = DimensionAttributes::of_dimension(registries, &key, id).unwrap();
+    (attributes, types.get(id).unwrap())
+}
+
+#[cfg(test)]
 mod tests {
     use mcrs_minecraft_dimension_environment::environment::{
-        DimensionAttributes, DimensionEnvironment, EnvironmentContext, WeatherLevel,
+        DimensionAttributes, DimensionEnvironment, EnvironmentContext,
     };
     use mcrs_minecraft_environment::Timeline;
     use mcrs_minecraft_environment::{ClockTime, WorldClocks};
-    use mcrs_minecraft_environment_attribute::ModifierMap;
+    use mcrs_minecraft_environment_attribute::AttributeValue;
+    use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 
     use super::*;
-    use super::{test_clock_count, test_resolved};
+    use super::{test_clock_count, test_dimension, test_resolved};
     use mcrs_minecraft_registries::Named;
 
     const NOON: i64 = 6000;
-
-    #[derive(serde::Deserialize)]
-    struct Dimension {
-        has_skylight: bool,
-        has_ceiling: bool,
-        #[serde(default)]
-        skybox: Skybox,
-        #[serde(default)]
-        attributes: ModifierMap,
-    }
-
-    fn dimension_type(name: &str) -> Dimension {
-        let bytes = std::fs::read(
-            mcrs_minecraft_client_jar::vanilla_dir()
-                .expect("the vanilla data pack is installed")
-                .join("dimension_type")
-                .join(name),
-        )
-        .unwrap();
-        serde_json::from_slice(&bytes).unwrap()
-    }
 
     fn timeline(name: &str) -> Timeline {
         let bytes = std::fs::read(
@@ -344,23 +297,21 @@ mod tests {
             .collect()
     }
 
-    fn shape(proto: &Dimension) -> DimensionEnvironment<'_> {
-        DimensionEnvironment {
-            attributes: &proto.attributes,
-            skybox: proto.skybox,
-            can_have_weather: proto.has_skylight && !proto.has_ceiling,
-        }
-    }
-
-    fn build(file: &str, timelines: &[Timeline]) -> DimensionAttributes {
-        let proto = dimension_type(file);
+    fn build(name: &str, timelines: &[Timeline]) -> DimensionAttributes {
+        let (_, file) = test_dimension(name);
+        let (dimension_type, environment) = file.split();
+        let key = name.parse().unwrap();
         let borrowed: Vec<&Timeline> = timelines.iter().collect();
-        DimensionAttributes::build(&shape(&proto), &borrowed, test_clock_count()).unwrap()
+        DimensionAttributes::build(
+            &DimensionEnvironment::of(&key, &dimension_type, &environment),
+            &borrowed,
+            test_clock_count(),
+        )
+        .unwrap()
     }
 
-    fn overworld() -> (DimensionAttributes, Vec<Timeline>) {
-        let timelines = tagged_timelines("in_overworld");
-        (build("overworld.json", &timelines), timelines)
+    fn overworld() -> DimensionAttributes {
+        test_dimension("minecraft:overworld").0
     }
 
     fn ticks_at(attributes: &DimensionAttributes, total_ticks: i64) -> Vec<i64> {
@@ -388,7 +339,7 @@ mod tests {
         attribute: EnvironmentAttribute,
         ctx: &EnvironmentContext,
     ) -> u32 {
-        let value = attributes.value(attribute, ctx).unwrap();
+        let value = attributes.value(attribute, ctx);
         value
             .packed_argb()
             .unwrap_or_else(|| panic!("{attribute:?} is not a colour: {value:?}"))
@@ -399,50 +350,47 @@ mod tests {
         attribute: EnvironmentAttribute,
         ctx: &EnvironmentContext,
     ) -> f32 {
-        match attributes.value(attribute, ctx).unwrap() {
-            AttributeValue::Float(value) => value,
+        match attributes.value(attribute, ctx) {
+            AttributeValue::Plain(PlainValue::Float(value)) => value,
             other => panic!("{attribute:?} is not a float: {other:?}"),
         }
     }
 
-    #[test]
-    fn the_dimension_constant_set_comes_from_the_loaded_timelines() {
-        let (attributes, _timelines) = overworld();
-        let layout = SkyLayout::derive(&attributes);
+    fn stacks(attributes: &DimensionAttributes) -> SkyStacks {
+        SkyStacks::compile(attributes)
+    }
 
-        let frame: Vec<EnvironmentAttribute> = layout.frame_attributes().collect();
-        let constant: Vec<EnvironmentAttribute> = layout.constant_attributes().collect();
-        assert_eq!(frame.len() + constant.len(), SKY_ATTRIBUTES.len());
-        assert_eq!(frame.len(), 11, "{frame:?}");
-        assert_eq!(
-            constant.len(),
-            12,
-            "the 14 constants less the two particle payloads"
-        );
-
-        for attribute in [
-            EnvironmentAttribute::VisualSkyColor,
-            EnvironmentAttribute::VisualFogColor,
-            EnvironmentAttribute::VisualCloudColor,
-            EnvironmentAttribute::VisualSkyLightColor,
-            EnvironmentAttribute::VisualSkyLightFactor,
-            EnvironmentAttribute::VisualSunriseSunsetColor,
-            EnvironmentAttribute::VisualStarBrightness,
-            EnvironmentAttribute::VisualSunAngle,
-            EnvironmentAttribute::VisualMoonAngle,
-            EnvironmentAttribute::VisualStarAngle,
-            EnvironmentAttribute::VisualMoonPhase,
-        ] {
-            assert!(
-                frame.contains(&attribute),
-                "{attribute:?} has a track and belongs in the frame block"
-            );
+    fn time<'a>(previous: &'a [i64], current: &'a [i64], partial: f32) -> SkyTime<'a> {
+        SkyTime {
+            previous: context(previous),
+            current: context(current),
+            partial,
         }
-        assert!(constant.contains(&EnvironmentAttribute::VisualCloudHeight));
     }
 
     #[test]
-    fn a_track_for_cloud_height_moves_it_into_the_frame_block() {
+    fn the_dynamic_sky_attributes_come_from_the_loaded_timelines() {
+        let dynamic: Vec<PlainAttribute> = stacks(&overworld()).dynamic().collect();
+        assert_eq!(
+            dynamic,
+            [
+                PlainAttribute::VisualSkyColor,
+                PlainAttribute::VisualFogColor,
+                PlainAttribute::VisualCloudColor,
+                PlainAttribute::VisualSkyLightColor,
+                PlainAttribute::VisualSunriseSunsetColor,
+                PlainAttribute::VisualSkyLightFactor,
+                PlainAttribute::VisualStarBrightness,
+                PlainAttribute::VisualSunAngle,
+                PlainAttribute::VisualMoonAngle,
+                PlainAttribute::VisualStarAngle,
+                PlainAttribute::VisualMoonPhase,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_track_for_cloud_height_makes_it_dynamic() {
         let mut timelines = tagged_timelines("in_overworld");
         timelines.push(test_resolved(
             serde_json::from_str::<Timeline<Named>>(
@@ -458,98 +406,51 @@ mod tests {
             )
             .unwrap(),
         ));
-        let attributes = build("overworld.json", &timelines);
-        let layout = SkyLayout::derive(&attributes);
+        let attributes = build("minecraft:overworld", &timelines);
 
-        let frame: Vec<EnvironmentAttribute> = layout.frame_attributes().collect();
+        let dynamic: Vec<PlainAttribute> = stacks(&attributes).dynamic().collect();
         assert!(
-            frame.contains(&EnvironmentAttribute::VisualCloudHeight),
-            "{frame:?}"
+            dynamic.contains(&PlainAttribute::VisualCloudHeight),
+            "{dynamic:?}"
         );
-        assert!(
-            !layout
-                .constant_attributes()
-                .any(|attribute| attribute == EnvironmentAttribute::VisualCloudHeight)
-        );
-        assert_eq!(frame.len(), 12);
+        assert_eq!(dynamic.len(), 12);
     }
 
     #[test]
-    fn one_pass_fills_the_frame_block_in_layout_order() {
-        let (attributes, _timelines) = overworld();
-        let layout = SkyLayout::derive(&attributes);
+    fn one_evaluation_reads_the_frame_values() {
+        let attributes = overworld();
+        let compiled = stacks(&attributes);
         let ticks = ticks_at(&attributes, NOON);
-        let weather = WeatherLevel {
-            rain: 0.5,
-            thunder: 0.25,
-        };
 
-        let mut frame = SkyFrame::default();
-        let time = SkyTime {
-            previous: context(&ticks),
-            current: context(&ticks),
-            partial: 0.5,
-        };
-        let camera = Vec3::new(8.0, 64.0, -8.0);
-        layout.evaluate(&attributes, &time, camera, weather, &mut frame);
-
-        assert_eq!(
-            frame.values.iter().flatten().count(),
-            layout.frame_attributes().count()
-        );
-        assert_eq!(frame.camera, [8.0, 64.0, -8.0]);
-        assert_eq!((frame.rain, frame.thunder), (0.5, 0.25));
-        assert_eq!(
-            frame.get(EnvironmentAttribute::VisualSunAngle),
-            Some(SkyValue::Scalar(0.0))
-        );
-
-        let before = frame.values;
-        layout.evaluate(&attributes, &time, camera, weather, &mut frame);
-        assert_eq!(frame.values, before);
+        let values = compiled.evaluate(&time(&ticks, &ticks, 0.5));
+        assert_eq!(values.sun_angle, 0.0);
+        assert_eq!(values.cloud_height, 192.33);
+        assert_eq!(compiled.evaluate(&time(&ticks, &ticks, 0.5)), values);
     }
 
     #[test]
     fn the_overworld_draws_the_whole_sky() {
-        let (attributes, _timelines) = overworld();
-        let layout = SkyLayout::derive(&attributes);
-        let ticks = ticks_at(&attributes, NOON);
-
-        let constants = layout.constants(&attributes, &context(&ticks));
-        assert_eq!(constants.key.skybox, Skybox::Overworld);
-        assert_eq!(constants.key.effects, SkyEffects::all());
-        assert_eq!(constants.key.draws(), 6);
-        assert_eq!(
-            constants.get(EnvironmentAttribute::VisualCloudHeight),
-            Some(SkyValue::Scalar(192.33))
-        );
+        let key = SkyKey::of(&overworld());
+        assert_eq!(key.skybox, Skybox::Overworld);
+        assert_eq!(key.effects, SkyEffects::all());
+        assert_eq!(key.draws(), 6);
     }
 
     #[test]
     fn the_nether_draws_no_sky() {
-        let nether_timelines = [timeline("villager_schedule.json")];
-        let borrowed: Vec<&Timeline> = nether_timelines.iter().collect();
-        let proto = dimension_type("the_nether.json");
-        let attributes =
-            DimensionAttributes::build(&shape(&proto), &borrowed, test_clock_count()).unwrap();
+        let attributes = build(
+            "minecraft:the_nether",
+            &[timeline("villager_schedule.json")],
+        );
 
-        let layout = SkyLayout::derive(&attributes);
         let ticks = ticks_at(&attributes, NOON);
         let ctx = context(&ticks);
-        let constants = layout.constants(&attributes, &ctx);
+        let key = SkyKey::of(&attributes);
 
-        assert_eq!(constants.key.skybox, Skybox::None);
-        assert_eq!(constants.key.effects, SkyEffects::empty());
-        assert_eq!(constants.key.draws(), 0);
-
-        let overworld_draws = {
-            let (overworld, _timelines) = overworld();
-            SkyLayout::derive(&overworld)
-                .constants(&overworld, &context(&ticks_at(&overworld, NOON)))
-                .key
-                .draws()
-        };
-        assert_eq!(overworld_draws - constants.key.draws(), 6);
+        assert_eq!(key.skybox, Skybox::None);
+        assert_eq!(key.effects, SkyEffects::empty());
+        assert_eq!(key.draws(), 0);
+        assert_eq!(SkyKey::of(&overworld()).draws() - key.draws(), 6);
 
         for id in [
             EnvironmentAttribute::VisualSunAngle,

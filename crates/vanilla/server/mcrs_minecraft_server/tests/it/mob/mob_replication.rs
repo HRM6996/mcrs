@@ -38,6 +38,7 @@ use mcrs_minecraft_protocol::table::Decoded;
 use mcrs_minecraft_protocol::table::game_clientbound::ClientboundGamePacket as BasePacket;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol::{Bounded, Decode, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{PositionPath, VecDelta};
 use mcrs_minecraft_protocol_clientbound::table::game_clientbound::{self, ClientboundGamePacket};
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
@@ -1220,7 +1221,7 @@ fn assert_removed_after_death_and_shown_again(
 
 #[derive(Debug, PartialEq)]
 enum Respawned {
-    Respawn { data_to_keep: u8 },
+    Respawn { data_to_keep: KeptPlayerData },
     Position { at: DVec3 },
     Health { health: f32 },
 }
@@ -1292,7 +1293,9 @@ fn a_respawn_request_restores_a_dead_player_and_shows_it_again() {
     assert_eq!(
         respawned(&sent_to(target_session, raw.clone())),
         vec![
-            Respawned::Respawn { data_to_keep: 0 },
+            Respawned::Respawn {
+                data_to_keep: KeptPlayerData::new()
+            },
             Respawned::Position { at },
             Respawned::Health { health: 20.0 }
         ],

@@ -1,5 +1,5 @@
 #[cfg(feature = "bevy")]
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::{Component, Resource};
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource_id::Id;
@@ -11,7 +11,8 @@ use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType as Di
 use mcrs_minecraft_environment::{Timeline, Track};
 use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 use mcrs_minecraft_environment_attribute::{
-    AttributeValue, Interpolation, ModifierMap, default_value, info,
+    AttributeValue, HeapAttribute, Interpolation, ModifierMap, PlainAttribute, PlainValue,
+    default_plain, default_value, info,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 use mcrs_minecraft_environment_key::registry_keys::{
@@ -19,10 +20,47 @@ use mcrs_minecraft_environment_key::registry_keys::{
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-#[cfg_attr(feature = "bevy", derive(Resource))]
+#[cfg_attr(feature = "bevy", derive(Component))]
 pub struct WeatherLevel {
     pub rain: f32,
     pub thunder: f32,
+}
+
+impl WeatherLevel {
+    const STEP: f32 = 0.01;
+
+    #[must_use]
+    pub fn effective_thunder(self) -> f32 {
+        self.thunder * self.rain
+    }
+
+    #[must_use]
+    pub fn rains(self) -> bool {
+        f64::from(self.rain) > 0.2
+    }
+
+    #[must_use]
+    pub fn thunders(self) -> bool {
+        f64::from(self.effective_thunder()) > 0.9
+    }
+
+    #[must_use]
+    pub fn step_toward(self, target: Self) -> Self {
+        Self {
+            rain: approach(self.rain, target.rain),
+            thunder: approach(self.thunder, target.thunder),
+        }
+    }
+}
+
+fn approach(value: f32, target: f32) -> f32 {
+    if value < target {
+        (value + WeatherLevel::STEP).min(target)
+    } else if value > target {
+        (value - WeatherLevel::STEP).max(target)
+    } else {
+        value
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -35,72 +73,79 @@ pub enum EnvironmentError {
     UnknownDimensionType(u16),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct TrackLayer {
     clock: usize,
     track: Track,
 }
 
+impl TrackLayer {
+    fn ticks(&self, ctx: &EnvironmentContext) -> i64 {
+        ctx.ticks.get(self.clock).copied().unwrap_or(0)
+    }
+}
+
 #[derive(Debug, Clone)]
-pub struct AttributeStack {
-    attribute: EnvironmentAttribute,
+struct AttributeStack {
+    attribute: HeapAttribute,
     base: AttributeValue,
     dimension_entry: bool,
     tracks: Vec<TrackLayer>,
 }
 
 impl AttributeStack {
-    #[must_use]
-    pub fn attribute(&self) -> EnvironmentAttribute {
-        self.attribute
+    fn evaluate(&self, ctx: &EnvironmentContext) -> AttributeValue {
+        self.tracks
+            .iter()
+            .fold(self.base.clone(), |value, layer| {
+                layer.track.apply(value, layer.ticks(ctx))
+            })
+            .sanitized(self.attribute.into())
     }
 
+    fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
+        trace(
+            self.attribute.into(),
+            self.base.clone(),
+            self.dimension_entry,
+            &self.tracks,
+            ctx,
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlainStack {
+    attribute: PlainAttribute,
+    base: PlainValue,
+    dimension_entry: bool,
+    tracks: Vec<TrackLayer>,
+}
+
+impl PlainStack {
     #[must_use]
     pub fn is_dynamic(&self) -> bool {
         !self.tracks.is_empty()
     }
 
     #[must_use]
-    pub fn evaluate(&self, ctx: &EnvironmentContext) -> AttributeValue {
+    pub fn evaluate(&self, ctx: &EnvironmentContext) -> PlainValue {
         self.tracks
             .iter()
-            .fold(self.base.clone(), |value, layer| {
-                let ticks = ctx.ticks.get(layer.clock).copied().unwrap_or(0);
-                layer.track.apply(value, ticks)
+            .fold(self.base, |value, layer| {
+                layer.track.apply_plain(value, layer.ticks(ctx))
             })
-            .sanitized(self.attribute)
+            .sanitized(self.attribute.into())
     }
 
-    #[must_use]
-    pub fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
-        let mut rows = Vec::with_capacity(self.tracks.len() + 1);
-        if self.dimension_entry || !self.tracks.is_empty() {
-            rows.push(TraceRow {
-                kind: TraceKind::BaseValue,
-                index: None,
-                modifier: None,
-                value: self.base.clone(),
-            });
-        }
-        let mut value = self.base.clone();
-        for (index, layer) in self.tracks.iter().enumerate() {
-            let ticks = ctx.ticks.get(layer.clock).copied().unwrap_or(0);
-            let modifier = layer.track.sample(ticks).map(|argument| TraceModifier {
-                operation: layer.track.modifier(),
-                argument,
-            });
-            value = layer.track.apply(value, ticks);
-            rows.push(TraceRow {
-                kind: TraceKind::Timeline,
-                index: Some(index),
-                modifier,
-                value: value.clone(),
-            });
-        }
-        AttributeTrace {
-            rows,
-            value: value.sanitized(self.attribute),
-        }
+    fn trace(&self, ctx: &EnvironmentContext) -> AttributeTrace {
+        trace(
+            self.attribute.into(),
+            self.base.into(),
+            self.dimension_entry,
+            &self.tracks,
+            ctx,
+        )
     }
 
     #[must_use]
@@ -109,18 +154,55 @@ impl AttributeStack {
         previous: &EnvironmentContext,
         current: &EnvironmentContext,
         partial: f32,
-    ) -> AttributeValue {
+    ) -> PlainValue {
         let now = self.evaluate(current);
         if !self.is_dynamic() {
             return now;
         }
-        AttributeValue::interpolate(
-            info(self.attribute).kind,
+        PlainValue::interpolate(
+            info(self.attribute.into()).kind,
             Interpolation::PartialTick,
             partial,
-            &self.evaluate(previous),
-            &now,
+            self.evaluate(previous),
+            now,
         )
+    }
+}
+
+fn trace(
+    attribute: EnvironmentAttribute,
+    base: AttributeValue,
+    dimension_entry: bool,
+    tracks: &[TrackLayer],
+    ctx: &EnvironmentContext,
+) -> AttributeTrace {
+    let mut rows = Vec::with_capacity(tracks.len() + 1);
+    if dimension_entry || !tracks.is_empty() {
+        rows.push(TraceRow {
+            kind: TraceKind::BaseValue,
+            index: None,
+            modifier: None,
+            value: base.clone(),
+        });
+    }
+    let mut value = base;
+    for (index, layer) in tracks.iter().enumerate() {
+        let ticks = layer.ticks(ctx);
+        let modifier = layer.track.sample(ticks).map(|argument| TraceModifier {
+            operation: layer.track.modifier(),
+            argument,
+        });
+        value = layer.track.apply(value, ticks);
+        rows.push(TraceRow {
+            kind: TraceKind::Timeline,
+            index: Some(index),
+            modifier,
+            value: value.clone(),
+        });
+    }
+    AttributeTrace {
+        rows,
+        value: value.sanitized(attribute),
     }
 }
 
@@ -151,8 +233,10 @@ impl<'a> DimensionEnvironment<'a> {
 #[cfg_attr(feature = "bevy", derive(Resource))]
 pub struct DimensionAttributes {
     skybox: Skybox,
+    can_have_weather: bool,
     clocks: Vec<Id<WorldClockKey>>,
-    stacks: Vec<AttributeStack>,
+    plain: [PlainStack; PlainAttribute::COUNT],
+    heap: [AttributeStack; HeapAttribute::COUNT],
 }
 
 impl DimensionAttributes {
@@ -161,21 +245,29 @@ impl DimensionAttributes {
         timelines: &[&Timeline],
         clock_count: usize,
     ) -> Result<Self, EnvironmentError> {
-        let mut stacks: Vec<AttributeStack> = EnvironmentAttribute::ALL
-            .iter()
-            .map(|attribute| {
-                let base = default_value(*attribute);
-                AttributeStack {
-                    attribute: *attribute,
-                    base: match dimension.attributes.get(*attribute) {
-                        Some(entry) => entry.apply(base),
-                        None => base,
-                    },
-                    dimension_entry: dimension.attributes.get(*attribute).is_some(),
-                    tracks: Vec::new(),
-                }
-            })
-            .collect();
+        let mut plain = PlainAttribute::ALL.map(|attribute| {
+            let base = default_plain(attribute);
+            let entry = dimension.attributes.get(attribute.into());
+            PlainStack {
+                attribute,
+                base: entry.map_or(base, |entry| entry.apply_plain(base)),
+                dimension_entry: entry.is_some(),
+                tracks: Vec::new(),
+            }
+        });
+        let mut heap = HeapAttribute::ALL.map(|attribute| {
+            let base = default_value(attribute.into());
+            let entry = dimension.attributes.get(attribute.into());
+            AttributeStack {
+                attribute,
+                dimension_entry: entry.is_some(),
+                base: match entry {
+                    Some(entry) => entry.apply(base),
+                    None => base,
+                },
+                tracks: Vec::new(),
+            }
+        });
 
         let mut clocks: Vec<Id<WorldClockKey>> = Vec::new();
         for timeline in timelines {
@@ -190,19 +282,23 @@ impl DimensionAttributes {
                     clocks.len() - 1
                 };
             for (attribute, track) in &timeline.tracks {
-                if let Some(stack) = stacks.get_mut(*attribute as usize) {
-                    stack.tracks.push(TrackLayer {
-                        clock,
-                        track: track.clone(),
-                    });
+                let layer = TrackLayer {
+                    clock,
+                    track: track.clone(),
+                };
+                match PlainAttribute::try_from(*attribute) {
+                    Ok(attribute) => attribute.select_mut(&mut plain).tracks.push(layer),
+                    Err(attribute) => attribute.select_mut(&mut heap).tracks.push(layer),
                 }
             }
         }
 
         Ok(DimensionAttributes {
             skybox: dimension.skybox,
+            can_have_weather: dimension.can_have_weather,
             clocks,
-            stacks,
+            plain,
+            heap,
         })
     }
 
@@ -245,18 +341,22 @@ impl DimensionAttributes {
     }
 
     #[must_use]
-    pub fn stack(&self, attribute: EnvironmentAttribute) -> Option<&AttributeStack> {
-        self.stacks.get(attribute as usize)
+    pub fn plain_stack(&self, attribute: PlainAttribute) -> &PlainStack {
+        attribute.select(&self.plain)
     }
 
-    #[must_use]
-    pub fn stacks(&self) -> &[AttributeStack] {
-        &self.stacks
+    fn heap_stack(&self, attribute: HeapAttribute) -> &AttributeStack {
+        attribute.select(&self.heap)
     }
 
     #[must_use]
     pub fn skybox(&self) -> Skybox {
         self.skybox
+    }
+
+    #[must_use]
+    pub fn can_have_weather(&self) -> bool {
+        self.can_have_weather
     }
 
     #[must_use]
@@ -278,8 +378,23 @@ impl DimensionAttributes {
         &self,
         attribute: EnvironmentAttribute,
         ctx: &EnvironmentContext,
-    ) -> Option<AttributeValue> {
-        self.stack(attribute).map(|stack| stack.evaluate(ctx))
+    ) -> AttributeValue {
+        match PlainAttribute::try_from(attribute) {
+            Ok(attribute) => self.plain_stack(attribute).evaluate(ctx).into(),
+            Err(attribute) => self.heap_stack(attribute).evaluate(ctx),
+        }
+    }
+
+    #[must_use]
+    pub fn trace(
+        &self,
+        attribute: EnvironmentAttribute,
+        ctx: &EnvironmentContext,
+    ) -> AttributeTrace {
+        match PlainAttribute::try_from(attribute) {
+            Ok(attribute) => self.plain_stack(attribute).trace(ctx),
+            Err(attribute) => self.heap_stack(attribute).trace(ctx),
+        }
     }
 }
 
@@ -294,7 +409,7 @@ mod tests {
 
     use super::*;
 
-    const ATTRIBUTE: EnvironmentAttribute = EnvironmentAttribute::VisualStarBrightness;
+    const ATTRIBUTE: PlainAttribute = PlainAttribute::VisualStarBrightness;
 
     fn trace(entries: &ModifierMap) -> AttributeTrace {
         let environment = DimensionEnvironment {
@@ -303,15 +418,14 @@ mod tests {
             can_have_weather: false,
         };
         let attributes = DimensionAttributes::build(&environment, &[], 0).unwrap();
-        let stack = attributes.stack(ATTRIBUTE).unwrap();
-        stack.trace(&EnvironmentContext { ticks: &[] })
+        attributes.trace(ATTRIBUTE.into(), &EnvironmentContext { ticks: &[] })
     }
 
     #[test]
     fn an_attribute_without_a_layer_has_no_row() {
         let trace = trace(&ModifierMap::default());
         assert!(trace.rows.is_empty());
-        assert_eq!(trace.value, default_value(ATTRIBUTE));
+        assert_eq!(trace.value, default_value(ATTRIBUTE.into()));
     }
 
     #[test]
@@ -328,7 +442,19 @@ mod tests {
         assert_eq!(trace.rows.len(), 1);
         assert_eq!(trace.rows[0].kind, TraceKind::BaseValue);
         assert_eq!(trace.rows[0].index, None);
-        assert_eq!(trace.rows[0].value, AttributeValue::Float(0.5));
-        assert_eq!(trace.value, AttributeValue::Float(0.5));
+        assert_eq!(
+            trace.rows[0].value,
+            AttributeValue::Plain(PlainValue::Float(0.5))
+        );
+        assert_eq!(trace.value, AttributeValue::Plain(PlainValue::Float(0.5)));
+    }
+
+    #[test]
+    fn effective_thunder_scales_thunder_by_rain() {
+        let weather = WeatherLevel {
+            rain: 0.5,
+            thunder: 0.8,
+        };
+        assert_eq!(weather.effective_thunder(), 0.4);
     }
 }

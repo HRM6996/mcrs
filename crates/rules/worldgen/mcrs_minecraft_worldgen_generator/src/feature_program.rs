@@ -13,7 +13,7 @@ use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_structure_piece::piece::LiquidSettings;
 use mcrs_minecraft_worldgen_feature::compile::{FeatureCompileError, LoadedFeatures};
 use mcrs_minecraft_worldgen_feature::placer::{
-    FeatureRow, OreBuffers, PlacerBuffers, SurviveRules, TreeBuffers, WorldStates,
+    FeatureRow, OreBuffers, PlacerBuffers, TreeBuffers, WorldStates,
 };
 use mcrs_minecraft_worldgen_feature::proto::{ProcessorList, processor_list};
 use mcrs_minecraft_worldgen_feature::template::{FrozenTemplate, TemplateManifest};
@@ -95,7 +95,6 @@ pub struct FeatureProgram {
     token: Vec<Vec<usize>>,
     slots: Vec<SlotTables>,
     biome_slot: [Option<u16>; 256],
-    trees: Arc<TreeTables>,
     moss_patch: Option<Box<Generator>>,
     elements: Vec<CompiledElement>,
     structures: Vec<Option<CompiledStructure>>,
@@ -184,8 +183,7 @@ impl FeatureProgram {
             &climate,
             &corpus.block_state_providers,
         )?;
-        let trees =
-            Arc::new(build_tree_tables(&resolver, world).map_err(|e| e.within("tree tables"))?);
+        let trees = Arc::new(build_tree_tables(&resolver).map_err(|e| e.within("tree tables"))?);
         let mut steps = compile_steps(tables, &trees, &resolver, world, corpus)?;
         steps.resize_with(steps.len().max(DECORATION_STEPS), Vec::new);
 
@@ -247,7 +245,6 @@ impl FeatureProgram {
             moss_patch,
             elements,
             structures: compiled_structures,
-            trees,
         })
     }
 
@@ -341,11 +338,6 @@ impl FeatureProgram {
             .nested
             .generator
             .as_ref()
-    }
-
-    #[must_use]
-    pub fn survive_rules(&self) -> &SurviveRules {
-        &self.trees.survive
     }
 }
 

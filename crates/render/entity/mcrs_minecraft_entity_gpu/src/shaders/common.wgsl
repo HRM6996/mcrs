@@ -63,6 +63,7 @@ struct StateRecord {
 
 const STATE_BABY: u32 = 1u;
 const STATE_DYING: u32 = 16u;
+const STATE_STOPPED: u32 = 32u;
 const STATE_HIDDEN_SHIFT: u32 = 16u;
 
 struct InputRecord {

@@ -9,14 +9,8 @@ use mcrs_minecraft_registry_fixtures::{
 };
 
 const REPORTS: Reports<'static> = Reports {
-    datapack: include_bytes!(concat!(
-        env!("MCRS_WORKSPACE_ROOT"),
-        "/assets/mcrs/reports/datapack.json"
-    )),
-    registries: include_bytes!(concat!(
-        env!("MCRS_WORKSPACE_ROOT"),
-        "/assets/mcrs/reports/registries.json"
-    )),
+    datapack: include_bytes!("../../../../../../../assets/mcrs/reports/datapack.json"),
+    registries: include_bytes!("../../../../../../../assets/mcrs/reports/registries.json"),
 };
 
 type Contents = BTreeMap<String, (Vec<String>, Vec<(String, Vec<u16>)>)>;
@@ -117,7 +111,6 @@ fn received_overworld_timelines_wrap_across_days() {
     use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
     use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute as A;
     use mcrs_minecraft_registries::Resolver;
-    use mcrs_minecraft_resource::ResourceKeyBuf;
 
     let packs = test_packs();
     for (known, local) in [
@@ -126,13 +119,9 @@ fn received_overworld_timelines_wrap_across_days() {
     ] {
         let received = sent_by(test_registries(), known);
         let (client, _) = load_received(REPORTS, &received, local).unwrap();
-        let dim_type_id = Resolver::id::<DimensionType>(
-            &client,
-            &ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:overworld").unwrap(),
-            ),
-        )
-        .unwrap();
+        let dim_type_id =
+            Resolver::id::<DimensionType>(&client, &"minecraft:overworld".parse().unwrap())
+                .unwrap();
         let attrs =
             DimensionAttributes::of_dimension(&client, &OVERWORLD.to_buf(), dim_type_id).unwrap();
         assert_eq!(attrs.clocks().len(), 1);

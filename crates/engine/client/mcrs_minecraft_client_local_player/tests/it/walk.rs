@@ -238,8 +238,8 @@ mod wire {
             mut server,
             connection,
         } = joined(session.app).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
-        receive(&mut app, connection, LEVEL_CHUNKS_LOAD_START).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
         app.insert_resource(MovementInput {
             shift: true,
             ..MovementInput::EMPTY
@@ -272,13 +272,13 @@ mod wire {
         } = joined(session.app).unwrap();
         let spawn_column = ColumnPos::new(0, 0);
         let column = take_column(&mut app, spawn_column).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
         app.insert_resource(MovementInput {
             shift: true,
             ..MovementInput::EMPTY
         });
         app.world_mut().run_schedule(FixedUpdate);
-        receive(&mut app, connection, LEVEL_CHUNKS_LOAD_START).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
         app.world_mut().run_schedule(FixedUpdate);
         app.world_mut()
             .resource_mut::<ColumnStore>()
@@ -321,8 +321,8 @@ mod wire {
         } = joined(session.app).unwrap();
         let spawn_column = ColumnPos::new(0, 0);
         let column = take_column(&mut app, spawn_column).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
-        receive(&mut app, connection, LEVEL_CHUNKS_LOAD_START).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
         for _ in 0..5 {
             app.world_mut().run_schedule(FixedUpdate);
         }
@@ -361,12 +361,12 @@ mod wire {
             mut server,
             connection,
         } = joined(session.app).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
-        receive(&mut app, connection, LEVEL_CHUNKS_LOAD_START).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
         receive(
             &mut app,
             connection,
-            ClientboundPlayerPosition {
+            &ClientboundPlayerPosition {
                 teleport_id: VarInt(1),
                 position: DVec3::new(8.5, FLOOR_TOP + 1.0, 8.5),
                 velocity: DVec3::ZERO,
@@ -417,12 +417,12 @@ mod wire {
             mut server,
             connection,
         } = joined(session.app).unwrap();
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
         let target = DVec3::new(8.5, FLOOR_TOP + 1.0, 8.5);
         receive(
             &mut app,
             connection,
-            ClientboundPlayerPosition {
+            &ClientboundPlayerPosition {
                 teleport_id: VarInt(7),
                 position: target,
                 velocity: DVec3::ZERO,
@@ -467,12 +467,12 @@ mod wire {
         let spawn_column = ColumnPos::new(0, 0);
         let column = take_column(&mut app, spawn_column).unwrap();
         let target = DVec3::new(8.5, FLOOR_TOP + 1.0, 8.5);
-        receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
-        receive(&mut app, connection, LEVEL_CHUNKS_LOAD_START).unwrap();
+        receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
+        receive(&mut app, connection, &LEVEL_CHUNKS_LOAD_START).unwrap();
         receive(
             &mut app,
             connection,
-            ClientboundPlayerPosition {
+            &ClientboundPlayerPosition {
                 teleport_id: VarInt(1),
                 position: target,
                 velocity: DVec3::ZERO,

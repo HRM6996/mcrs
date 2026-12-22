@@ -7,6 +7,7 @@ use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_mode::OptGameMode;
 use mcrs_minecraft_protocol::{Decode, Encode, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::*;
 use mcrs_minecraft_protocol_field::GlobalPos;
 use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
@@ -115,7 +116,9 @@ fn respawn_equals_the_reference_bytes() {
             portal_cooldown: VarInt(0),
             sea_level: VarInt(32),
         },
-        data_to_keep: 3,
+        data_to_keep: KeptPlayerData::new()
+            .with_attribute_modifiers(true)
+            .with_entity_data(true),
     };
     check(&fixture, "respawn", expected);
 }
@@ -194,4 +197,20 @@ fn abilities_and_look_at_follow_their_field_layouts() {
     };
     assert_eq!(encoded(&at_point)[0], 1);
     assert_eq!(encoded(&at_point).last(), Some(&0));
+}
+
+#[test]
+fn rain_game_events_carry_their_wire_ids_and_decode_back() {
+    use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
+
+    for (id, kind) in [
+        (1, GameEventKind::BeginRaining),
+        (2, GameEventKind::EndRaining),
+    ] {
+        let bytes = encoded(&kind);
+        assert_eq!(bytes.first(), Some(&id));
+        let mut rest = bytes.as_slice();
+        assert_eq!(GameEventKind::decode(&mut rest).unwrap(), kind);
+        assert!(rest.is_empty());
+    }
 }

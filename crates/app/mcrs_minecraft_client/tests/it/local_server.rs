@@ -7,11 +7,12 @@ use bevy::prelude::*;
 use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_local_server::test_support::{joined, open, update_until};
 use mcrs_minecraft_client_local_world::{LocalServer, LocalServerError, LocalServerStopped};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_slots::Selected;
 use mcrs_minecraft_game_mode::{PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_item::inventory::slots;
-use mcrs_minecraft_save::SaveLock;
+use mcrs_minecraft_save::{SaveLock, WeatherData, write_weather};
 use mcrs_minecraft_server_settings::ServerSettings;
 
 use crate::local_world::{client, local_client, world_folder};
@@ -31,6 +32,11 @@ fn count_server_ticks(server: &mut App) {
     server.add_systems(FixedLast, || {
         SERVER_TICKS.fetch_add(1, Ordering::SeqCst);
     });
+}
+
+fn weather(app: &mut App) -> Option<WeatherLevel> {
+    let world = app.world_mut();
+    world.query::<&WeatherLevel>().iter(world).next().copied()
 }
 
 fn resources_and_entities(app: &mut App) -> (BTreeSet<String>, usize) {
@@ -73,7 +79,7 @@ fn leaving_a_local_world_restores_the_title_world() {
     update_until(&mut app, joined);
     let players = app
         .world_mut()
-        .query_filtered::<(), With<Player>>()
+        .query_filtered::<(), With<LocalPlayer>>()
         .iter(app.world())
         .count();
     assert_eq!(players, 1);
@@ -95,7 +101,7 @@ fn a_new_local_player_joins_with_the_server_default_mode_the_first_slot_and_an_e
     update_until(&mut app, |_| SERVER_TICKS.load(Ordering::SeqCst) >= settled);
     let player = app
         .world_mut()
-        .query_filtered::<Entity, With<Player>>()
+        .query_filtered::<Entity, With<LocalPlayer>>()
         .single(app.world())
         .expect("one local player");
     assert_eq!(app.world().get::<Selected>(player), Some(&Selected(0)));
@@ -174,4 +180,35 @@ fn an_open_waits_for_the_running_server_and_a_further_open_is_refused() {
     for folder in &folders {
         std::fs::remove_dir_all(folder).ok();
     }
+}
+
+#[test]
+fn reopening_a_rainy_local_world_syncs_weather_from_server_packets() {
+    let folder = world_folder("rainy");
+    std::fs::create_dir_all(&folder).unwrap();
+    write_weather(
+        &folder,
+        &WeatherData {
+            clear_weather_time: 0,
+            rain_time: 6000,
+            thunder_time: 6000,
+            raining: true,
+            thundering: true,
+        },
+    )
+    .unwrap();
+    let mut app = client();
+    open(&mut app, &folder);
+    update_until(&mut app, joined);
+    let full = WeatherLevel {
+        rain: 1.0,
+        thunder: 1.0,
+    };
+    update_until(&mut app, |app| weather(app) == Some(full));
+    assert_eq!(weather(&mut app), Some(full));
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    let lock = SaveLock::take(&folder).expect("the server released the world");
+    drop(lock);
+    std::fs::remove_dir_all(&folder).ok();
 }

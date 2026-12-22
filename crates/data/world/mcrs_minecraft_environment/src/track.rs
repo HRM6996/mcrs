@@ -8,7 +8,8 @@ use serde::{Deserializer, Serialize, Serializer};
 
 use crate::easing::{Easing, NamedEasing};
 use mcrs_minecraft_environment_attribute::{
-    Argument, AttributeReadError, AttributeValue, Operation, info, read_argument,
+    Argument, AttributeReadError, AttributeValue, Operation, PlainArgument, PlainValue, info,
+    read_argument,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 
@@ -26,6 +27,15 @@ pub struct Track {
     ease: Easing,
     period: Option<u32>,
     segments: Vec<Segment>,
+}
+
+enum Sample<'a> {
+    At(&'a Argument),
+    Between {
+        from: &'a Argument,
+        to: &'a Argument,
+        t: f32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,8 +144,7 @@ impl Track {
         segments
     }
 
-    #[must_use]
-    pub fn sample(&self, ticks: i64) -> Option<Argument> {
+    fn locate(&self, ticks: i64) -> Option<Sample<'_>> {
         let at = match self.period {
             Some(period) => ticks.checked_rem_euclid(i64::from(period))?,
             None => ticks,
@@ -148,16 +157,40 @@ impl Track {
         let from = &self.keyframes.get(segment.from)?.argument;
         let to = &self.keyframes.get(segment.to)?.argument;
         if at <= segment.start {
-            return Some(from.clone());
+            return Some(Sample::At(from));
         }
         if at >= segment.end {
-            return Some(to.clone());
+            return Some(Sample::At(to));
         }
         let x = (at - segment.start) as f32 / (segment.end - segment.start) as f32;
-        Some(
-            self.modifier
-                .interpolate(info(self.attribute).kind, segment.ease.ease(x), from, to),
-        )
+        Some(Sample::Between {
+            from,
+            to,
+            t: segment.ease.ease(x),
+        })
+    }
+
+    #[must_use]
+    pub fn sample(&self, ticks: i64) -> Option<Argument> {
+        Some(match self.locate(ticks)? {
+            Sample::At(argument) => argument.clone(),
+            Sample::Between { from, to, t } => {
+                self.modifier
+                    .interpolate(info(self.attribute).kind, t, from, to)
+            }
+        })
+    }
+
+    fn sample_plain(&self, ticks: i64) -> Option<PlainArgument> {
+        Some(match self.locate(ticks)? {
+            Sample::At(argument) => argument.plain()?,
+            Sample::Between { from, to, t } => self.modifier.interpolate_plain(
+                info(self.attribute).kind,
+                t,
+                from.plain()?,
+                to.plain()?,
+            ),
+        })
     }
 
     #[must_use]
@@ -169,6 +202,13 @@ impl Track {
             Some(value) => value,
             None => subject,
         }
+    }
+
+    #[must_use]
+    pub fn apply_plain(&self, subject: PlainValue, ticks: i64) -> PlainValue {
+        self.sample_plain(ticks)
+            .and_then(|argument| self.modifier.apply_plain(subject, argument))
+            .unwrap_or(subject)
     }
 
     pub(crate) fn check(&self, period: Option<u32>) -> Result<(), String> {

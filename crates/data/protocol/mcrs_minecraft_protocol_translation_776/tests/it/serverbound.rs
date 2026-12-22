@@ -84,7 +84,7 @@ fn malformed() -> Result<Vec<Packet>, TranslateError> {
 fn names(protocol: i32) -> Vec<String> {
     let path = format!(
         "{}/assets/mcrs/protocol_translation/{protocol}/packets.json",
-        env!("MCRS_WORKSPACE_ROOT")
+        std::fs::canonicalize("../../../..").unwrap().display()
     );
     let tables: BTreeMap<String, Vec<String>> =
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
@@ -99,11 +99,7 @@ fn be(bytes: &[u8]) -> usize {
 
 #[test]
 fn every_serverbound_record_of_the_capture_translates_and_decodes() {
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/776.cap"
-    ))
-    .unwrap();
+    let bytes = std::fs::read(std::path::Path::new("tests/fixtures/776.cap")).unwrap();
     let (older, newer) = (names(776), names(777));
     let mut inbound = Inbound::new();
     let mut walker = Walker::new(LAYOUTS_778.stacks, |_| {});

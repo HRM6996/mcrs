@@ -16,7 +16,7 @@ use mcrs_minecraft_player_tick::tick_player;
 
 use mcrs_minecraft_client_column_cache::{ClientBlocks, ColumnStore};
 use mcrs_minecraft_client_player::{LocalMotion, MovementInput, Sprint};
-use mcrs_minecraft_client_session::{ClientPhysicsTables, Player};
+use mcrs_minecraft_client_session::{ClientPhysicsTables, LocalPlayer};
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
 
 #[derive(Default)]
@@ -42,7 +42,7 @@ pub(crate) fn walk(
             Option<&Health>,
             Option<&MoveRules>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
 ) {
     let (mut motion, mut transform, mut velocity, mut sprint, game_mode, synced, health, rules) =

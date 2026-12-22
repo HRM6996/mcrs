@@ -26,8 +26,6 @@ use mcrs_minecraft_player_holders::PlayerHolders;
 use mcrs_minecraft_save::SaveLock;
 use mcrs_minecraft_server_settings::ServerSettings;
 use std::path::Path;
-
-const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets");
 const FIRST_HOTBAR_ENTRY: u16 = 36;
 const ENTRIES: std::ops::RangeInclusive<u16> = 9..=45;
 const STONE: &str = "minecraft:stone";
@@ -38,7 +36,12 @@ fn the_bot_script_ends_with_the_expected_slots_and_no_correction() {
     std::fs::remove_dir_all(&folder).ok();
     let vanilla =
         mcrs_minecraft_client_jar::vanilla_dir().expect("the vanilla data pack is installed");
-    let mut app = bot(vanilla);
+    let assets = std::fs::canonicalize("../..")
+        .unwrap()
+        .join("assets")
+        .display()
+        .to_string();
+    let mut app = bot(vanilla, &assets);
     open(&mut app, &folder);
     update_until(&mut app, joined);
     update_until(&mut app, |app| {
@@ -83,18 +86,18 @@ fn the_bot_script_ends_with_the_expected_slots_and_no_correction() {
     std::fs::remove_dir_all(&folder).ok();
 }
 
-fn bot(vanilla: &Path) -> App {
+fn bot(vanilla: &Path, assets: &str) -> App {
     let mut app = App::new();
     app.add_plugins((
         HeadlessClientPlugin {
             packs: PackRoots {
-                assets: ASSETS.to_owned(),
+                assets: assets.to_owned(),
                 vanilla: vanilla.to_owned(),
             },
         },
         ClickScriptPlugin,
         LocalServerPlugin {
-            asset_path: ASSETS.to_owned(),
+            asset_path: assets.to_owned(),
             data_pack: vanilla.to_owned(),
             ops_file: None,
             username: "Bot".to_owned(),

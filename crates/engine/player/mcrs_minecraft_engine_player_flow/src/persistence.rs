@@ -14,6 +14,7 @@ use mcrs_minecraft_engine_mob_attributes::{
 };
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
@@ -58,6 +59,7 @@ const SPRINTING_KEYS: &[&str] = &["mcrs:sprinting"];
 const SHIFT_KEY_KEYS: &[&str] = &["mcrs:shift_key"];
 const UUID_KEYS: &[&str] = &["UUID"];
 const ON_GROUND_KEYS: &[&str] = &["OnGround"];
+const ACTIVE_EFFECTS_KEYS: &[&str] = &["active_effects"];
 const HEALTH_KEY: &str = "Health";
 const HEALTH_KEYS: &[&str] = &[HEALTH_KEY, "AbsorptionAmount", "HurtTime", "DeathTime"];
 
@@ -113,6 +115,7 @@ impl Plugin for PlayerPersistencePlugin {
                 apply_health,
             )
             .register_persisted::<PlayerSprinting>(SPRINTING_KEYS, PersistScope::TravelOnly)
+            .register_persisted::<ActiveEffects>(ACTIVE_EFFECTS_KEYS, PersistScope::Persisted)
             .register_persisted::<ShiftKey>(SHIFT_KEY_KEYS, PersistScope::TravelOnly);
     }
 }
@@ -1324,7 +1327,7 @@ mod tests {
 
     #[test]
     fn a_departing_player_hands_the_running_write_of_its_file_to_the_destination() {
-        use mcrs_minecraft_engine_entity::ChangeDimensionRequest;
+        use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause};
 
         let dir = temp_world_dir().unwrap();
         let mut app = persistence_test_app(&dir);
@@ -1338,6 +1341,7 @@ mod tests {
                     .unwrap(),
             ),
             transform: Transform::default(),
+            cause: DimensionChangeCause::Travel,
         });
         let write = hold_a_running_write(world);
 

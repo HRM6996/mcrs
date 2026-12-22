@@ -1,0 +1,61 @@
+{
+  "target": {
+    "operators": [
+      "effectspecopera"
+    ]
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "join": "effectspecopera"
+    },
+    {
+      "id": "join-b",
+      "join": "effectspecplayb"
+    },
+    {
+      "id": "prepare",
+      "console": {
+        "lines": [
+          "difficulty peaceful",
+          "effect clear @a"
+        ]
+      }
+    },
+    {
+      "id": "give-both-haste",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:haste 100 0"
+      }
+    },
+    {
+      "id": "give-none-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:haste 1 0"
+      }
+    },
+    {
+      "id": "clear-self-haste",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @s minecraft:haste"
+      }
+    },
+    {
+      "id": "clear-specific-one-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @a minecraft:haste"
+      }
+    },
+    {
+      "id": "give-instant-seconds",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:saturation 3"
+      }
+    }
+  ]
+}

@@ -26,8 +26,8 @@ pub use impostor_frame::{
 pub use pose_program::{EntryInputs, InputLayout, PoseProgram, PoseProgramError, QueryInput};
 pub use records::{
     CULL_FULL_RIG_ONLY, CULL_VALID, CULL_VIEWS_SHIFT, ClipSlot, CullRecord, HIDEABLE_ENTRIES,
-    InputRecord, MAX_LAYERS, STATE_BABY, STATE_DYING, STATE_HIDDEN_SHIFT, ScatterEntry,
-    StateRecord, TickRecord, VIEW_FIGURE, VIEW_WORLD, f16_up,
+    InputRecord, MAX_LAYERS, STATE_BABY, STATE_DYING, STATE_HIDDEN_SHIFT, STATE_STOPPED,
+    ScatterEntry, StateRecord, TickRecord, VIEW_FIGURE, VIEW_WORLD, f16_up,
 };
 pub use skin_image::{SKIN_SIDE, SkinError, SkinImage};
 pub use slot_records::{RecordRange, SlotRecords};

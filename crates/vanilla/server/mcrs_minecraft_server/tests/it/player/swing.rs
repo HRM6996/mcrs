@@ -10,7 +10,6 @@ use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_host::{BirthClockPlugin, WorldClockHostPlugin};
 use mcrs_minecraft_engine_item::{ItemCommandsExt, StackCommandsExt};
 use mcrs_minecraft_engine_player_state::TeleportSync;
-use mcrs_minecraft_engine_player_state::{Effect, PlayerFileState};
 use mcrs_minecraft_engine_registries::{WorldClockPlugin, install_item_table};
 use mcrs_minecraft_environment::AdvanceTime;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
@@ -18,6 +17,8 @@ use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack_saved::read_saved;
 use mcrs_minecraft_item_table::ItemTable;
+use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_protocol::client_information::ClientInformation;
 use mcrs_minecraft_protocol::client_information::{
     ChatMode, DisplayedSkinParts, MainArm, ParticleStatus,
@@ -194,21 +195,26 @@ fn join_pair(server: &mut PlayServer) -> JoinedPair {
     }
 }
 
-fn push_effect(server: &mut PlayServer, player: Entity, id: &str, amplifier: u8, duration: i32) {
-    server
-        .world()
-        .get_mut::<PlayerFileState>(player)
-        .unwrap()
-        .active_effects
-        .push(Effect {
-            id: id.to_owned(),
-            amplifier,
-            duration,
+fn push_effect(
+    server: &mut PlayServer,
+    player: Entity,
+    kind: MobEffect,
+    amplifier: u8,
+    duration: u32,
+) {
+    let effect = Effect::new(
+        kind,
+        amplifier,
+        EffectDuration::Ticks(duration),
+        EffectFlags {
             ambient: false,
-            show_particles: false,
-            show_icon: Some(false),
-            hidden_effect: None,
-        });
+            visible: false,
+            icon: false,
+        },
+    );
+    let mut effects = ActiveEffects::default();
+    let _ = effects.add(effect, |_| true, &mut Vec::new());
+    server.world().entity_mut(player).insert(effects);
 }
 
 #[test]
@@ -383,7 +389,7 @@ fn swg_item_components_effects_and_cooldowns() {
     push_effect(
         &mut server,
         pair.alice_entity,
-        "minecraft:mining_fatigue",
+        MobEffect::MiningFatigue,
         1,
         10,
     );

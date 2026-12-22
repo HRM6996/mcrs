@@ -10,14 +10,14 @@ use mcrs_minecraft_item::LAST_HOTBAR_SLOT;
 use mcrs_minecraft_client_camera::CursorFocus;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::{LocalPlayerTick, MovementInput};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::hotbar_sync::{ApplySelectedSlot, SelectSlot};
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
-use mcrs_minecraft_gui_scene::DEBUG_MODIFIER;
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys};
 use mcrs_minecraft_gui_screen::ScreenStack;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
@@ -70,23 +70,30 @@ impl Plugin for ClientInputPlugin {
 fn read_movement_keys(
     keys: Res<ButtonInput<KeyCode>>,
     cursor: Single<&CursorOptions, With<PrimaryWindow>>,
+    chord_keys: Option<Res<DebugChordKeys>>,
     mut input: ResMut<MovementInput>,
 ) {
-    input.set_if_neq(pressed(&keys, &cursor));
+    input.set_if_neq(pressed(&keys, &cursor, chord_keys.as_deref()));
 }
 
-fn pressed(keys: &ButtonInput<KeyCode>, cursor: &CursorOptions) -> MovementInput {
+fn pressed(
+    keys: &ButtonInput<KeyCode>,
+    cursor: &CursorOptions,
+    chord_keys: Option<&DebugChordKeys>,
+) -> MovementInput {
     if cursor.grab_mode == CursorGrabMode::None {
         return MovementInput::EMPTY;
     }
+    let active =
+        |key| keys.pressed(key) && !chord_keys.is_some_and(|chords| chords.is_suppressed(key));
     MovementInput {
-        forward: keys.pressed(KeyCode::KeyW),
-        backward: keys.pressed(KeyCode::KeyS),
-        left: keys.pressed(KeyCode::KeyA),
-        right: keys.pressed(KeyCode::KeyD),
-        jump: keys.pressed(KeyCode::Space),
-        shift: keys.pressed(KeyCode::ShiftLeft),
-        sprint: keys.pressed(KeyCode::ControlLeft),
+        forward: active(KeyCode::KeyW),
+        backward: active(KeyCode::KeyS),
+        left: active(KeyCode::KeyA),
+        right: active(KeyCode::KeyD),
+        jump: active(KeyCode::Space),
+        shift: active(KeyCode::ShiftLeft),
+        sprint: active(KeyCode::ControlLeft),
     }
 }
 
@@ -149,7 +156,7 @@ fn read_wheel(
     mut sums: Local<WheelSums>,
     screens: OpenScreens,
     window: Single<(&CursorOptions, &Window), With<PrimaryWindow>>,
-    mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<Player>>,
+    mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let (cursor, window) = *window;
@@ -187,7 +194,7 @@ fn read_wheel(
 
 fn read_hotbar_keys(
     keys: Res<ButtonInput<KeyCode>>,
-    player: Query<(Option<&Abilities>, Option<&PlayerGameMode>), With<Player>>,
+    player: Query<(Option<&Abilities>, Option<&PlayerGameMode>), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let Some(slot) = (0..=LAST_HOTBAR_SLOT)
@@ -213,7 +220,7 @@ fn read_hotbar_keys(
 fn grab_cursor_on_click(
     buttons: Res<ButtonInput<MouseButton>>,
     screens: OpenScreens,
-    players: Query<(), With<Player>>,
+    players: Query<(), With<LocalPlayer>>,
     mut window: Single<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     if buttons.just_pressed(MouseButton::Left) && !players.is_empty() && screens.none() {
@@ -279,7 +286,7 @@ pub(crate) fn apply_mouse_look(
     motion: Res<AccumulatedMouseMotion>,
     options: Res<ClientOptions>,
     window: Single<&CursorOptions, With<PrimaryWindow>>,
-    transform: Single<&mut PhysicsTransform, With<Player>>,
+    transform: Single<&mut PhysicsTransform, With<LocalPlayer>>,
 ) {
     if window.grab_mode == CursorGrabMode::None || motion.delta == Vec2::ZERO {
         return;

@@ -31,6 +31,5 @@ impl PluginGroup for ClientPlugins {
             .add(mcrs_minecraft_client_sky::SkyPlugin {
                 ready: vanilla::VanillaAssets::Ready,
             })
-            .add(mcrs_minecraft_client_sky::FrozenClocksPlugin)
     }
 }

@@ -1078,8 +1078,13 @@ impl<T: FrameTransform> RawConnection<T> {
     }
 
     pub fn flush(&mut self) -> anyhow::Result<()> {
-        self.send_written();
-        anyhow::ensure!(!self.outgoing.is_closed(), "connection closed");
+        self.queue.close();
+        let handed = self.send_unsent();
+        let closed = (!handed.sent || !handed.room) && self.outgoing.is_closed();
+        if handed.sent {
+            self.signal.wake();
+        }
+        anyhow::ensure!(!closed, "connection closed");
         Ok(())
     }
 }
@@ -1451,6 +1456,18 @@ mod tests {
                 assert_eq!(packet_id_of(&frames[0]), last_id, "{profile:?}");
             });
         }
+    }
+
+    #[test]
+    fn flush_reports_closed_when_outgoing_receiver_is_gone() {
+        let (mut raw, outbound, _inbound) = RawConnection::<Identity>::new_for_test_full(4);
+        drop(outbound);
+        assert!(raw.flush().is_err());
+
+        let (mut raw, outbound, _inbound) = RawConnection::<Identity>::new_for_test_full(4);
+        raw.append(&PingRequest { payload: 1 }).unwrap();
+        drop(outbound);
+        assert!(raw.flush().is_err());
     }
 
     #[test]

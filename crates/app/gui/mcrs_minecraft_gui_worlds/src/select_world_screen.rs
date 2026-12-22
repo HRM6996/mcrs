@@ -151,10 +151,7 @@ pub(crate) fn select_world_screen(
     ];
     let hint = WidgetHint {
         widget: SEARCH,
-        text: vec![Span::new(
-            language.get("gui.selectWorld.search"),
-            HINT_COLOR,
-        )],
+        text: vec![Span::new(language.get("gui.selectWorld.search"), HINT_COLOR).italic()],
     };
     Some((widgets, hint))
 }

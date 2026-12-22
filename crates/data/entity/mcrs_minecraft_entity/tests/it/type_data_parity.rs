@@ -1,4 +1,5 @@
-use mcrs_minecraft_entity::EntityTypeData;
+use mcrs_minecraft_entity::{EntitySize, EntityTypeData};
+use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_fixtures::fixture;
 use serde::Deserialize;
 
@@ -27,9 +28,11 @@ fn each_row_matches_the_type_artefact() {
         let Some(expected) = artefact.types.iter().find(|entry| entry.id == id) else {
             panic!("the type artefact has no {id}");
         };
-        assert_eq!(row.width, expected.width, "{id} width");
-        assert_eq!(row.height, expected.height, "{id} height");
-        assert_eq!(row.eye_height, expected.eye_height, "{id} eye height");
+        assert_eq!(
+            (row.width, row.height, row.eye_height),
+            (expected.width, expected.height, expected.eye_height),
+            "{id} size"
+        );
         assert_eq!(
             row.update_interval, expected.update_interval,
             "{id} update interval"
@@ -39,5 +42,22 @@ fn each_row_matches_the_type_artefact() {
             "{id} tracking range"
         );
         assert_eq!(row.fire_immune, expected.fire_immune, "{id} fire immune");
+    }
+}
+
+#[test]
+fn each_type_has_the_size_of_the_type_artefact() {
+    let text = fixture("entity_types").text();
+    let artefact: Types = serde_json::from_str(&text).expect("the type artefact is JSON");
+    for kind in EntityType::ALL {
+        let id = kind.as_static_str();
+        let Some(expected) = artefact.types.iter().find(|entry| entry.id == id) else {
+            panic!("the type artefact has no {id}");
+        };
+        assert_eq!(
+            EntitySize::of(*kind),
+            EntitySize::new(expected.width, expected.height, expected.eye_height),
+            "{id}"
+        );
     }
 }

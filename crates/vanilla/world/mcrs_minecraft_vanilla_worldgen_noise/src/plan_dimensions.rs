@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use bevy_app::AppExit;
 use bevy_ecs::prelude::{Commands, Local, MessageWriter, Res, Resource};
 use mcrs_minecraft_block::definition::Blocks;
+use mcrs_minecraft_block_support::BlockSupport;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_columns::BlockHeightmapPredicates;
 use mcrs_minecraft_engine_dimension::{DimensionList, DimensionTypeConfig};
@@ -51,6 +52,10 @@ pub(crate) fn build_dimension_plans(
         }
     };
     let terrain_tables = TerrainTables::build(&registries, predicates.0.clone());
+    let (support, issues) = BlockSupport::bake(&blocks, &registries);
+    for issue in &issues {
+        warn!("{issue}");
+    }
     for missing in terrain_tables.missing() {
         log_missing_terrain(missing);
     }
@@ -98,6 +103,7 @@ pub(crate) fn build_dimension_plans(
             generator,
             config.min_y,
             config.section_count,
+            &support,
         ) {
             Ok(worldgen) => {
                 plans.0.insert(dimension.clone(), worldgen);

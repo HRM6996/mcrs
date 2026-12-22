@@ -6,7 +6,7 @@ use bevy::time::Real;
 use mcrs_minecraft_gui_geometry::GuiExtent;
 
 use crate::title_screen::{TitleScreen, TitleText, notice_lines, version_text};
-use mcrs_minecraft_font::{Font, Weight};
+use mcrs_minecraft_font::{Font, GlyphStyle};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_atlas::GuiTextureId;
 use mcrs_minecraft_gui_menu::Menu;
@@ -86,7 +86,7 @@ pub(crate) fn draw(
             origin,
             text,
             WHITE,
-            Weight::Regular,
+            GlyphStyle::default(),
             Shadow::Drawn,
             &mut out,
         );
@@ -141,7 +141,7 @@ mod tests {
         use mcrs_minecraft_gui_screen::ScreenStack;
 
         use super::super::*;
-        use mcrs_minecraft_client_session::Player;
+        use mcrs_minecraft_client_session::LocalPlayer;
 
         use crate::session_test_app::{Stacked, session_app, stacked};
         use mcrs_minecraft_gui_fixtures::gui_test_app::advance;
@@ -156,7 +156,7 @@ mod tests {
             let atlas = app.world_mut().remove_resource::<GuiAtlasLayout>().unwrap();
             let player = app
                 .world_mut()
-                .query_filtered::<Entity, With<Player>>()
+                .query_filtered::<Entity, With<LocalPlayer>>()
                 .single(app.world())
                 .unwrap();
             app.world_mut().despawn(player);

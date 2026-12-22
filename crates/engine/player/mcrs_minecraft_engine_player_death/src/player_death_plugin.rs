@@ -13,6 +13,7 @@ use mcrs_minecraft_engine_entity::ChangeDimensionRequest;
 use mcrs_minecraft_engine_mob_attributes::MobAttributesPlugin;
 use mcrs_minecraft_engine_player::PoseSystems;
 use mcrs_minecraft_engine_player_state::OwnAttributesSet;
+use mcrs_minecraft_engine_shared::PlayerEnteredWorld;
 use mcrs_minecraft_engine_tick::TickSet;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -80,6 +81,7 @@ impl Plugin for PlayerDeathPlugin {
         );
         app.add_message::<RespawnRequest>();
         app.add_message::<ChangeDimensionRequest>();
+        app.add_message::<PlayerEnteredWorld>();
         app.add_systems(
             FixedUpdate,
             (

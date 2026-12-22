@@ -425,7 +425,11 @@ fn check(client: &mut Client, update: u32, row: &EntityRow, path_before: bool) {
             row.walk_position,
             &context("walk position"),
         );
-        assert_walk(living.walk.speed, row.walk_speed, &context("walk speed"));
+        assert_walk(
+            living.walk.speed.current,
+            row.walk_speed,
+            &context("walk speed"),
+        );
         assert_eq!(living.hurt_time, row.hurt_time, "{}", context("hurt time"));
         assert_eq!(
             living.death_time,

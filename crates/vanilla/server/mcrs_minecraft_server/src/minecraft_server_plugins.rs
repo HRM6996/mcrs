@@ -9,6 +9,7 @@ use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_datapack::REPOSITORY_PACKS;
 use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_generation::GenerationPlugin;
+use mcrs_minecraft_engine_mob_effect::MobEffectPlugin;
 use mcrs_minecraft_engine_player_death::PlayerDeathPlugin;
 use mcrs_minecraft_engine_server::{DimensionWorldsPlugin, ServerCorePlugin, ServerNetworkPlugin};
 use mcrs_minecraft_engine_world::DimensionBuilders;
@@ -152,6 +153,7 @@ pub struct VanillaEntityAttributesPlugin;
 impl Plugin for VanillaEntityAttributesPlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(PlayerDeathPlugin);
+        app.add_dimension_plugin(MobEffectPlugin);
     }
 }
 

@@ -233,7 +233,7 @@ adds `ItemPlugin`, `PlayerHoldersPlugin` and `InventoryClientPlugin` when the ap
 them. An app that configures one of these plugins adds it before `ClientRegistriesPlugin`. Thus
 the holders always come with their slot policy and with the receive observers, and a headless bot
 needs no GUI crate. `ClientRegistriesPlugin` does not add `InventoryPredictPlugin`. The program
-that sends clicks adds it: the client and the example bot. The local player does not get the `Player` of `engine_entity`. The
+that sends clicks adds it: the client and the example bot. The local player carries `LocalPlayer` of `client_session`, which requires the `Player` of `engine_entity`. The
 code that spawns the local player calls `restore_holders` with empty items. Thus the player gets
 the four holders and the open inventory menu, as a new player on the server. `client_world`
 depends on `inventory_client`. The reverse dependency does not exist. The client edge finds the
@@ -256,7 +256,7 @@ for all stacks when the item models change.
 ```rust
 app.add_plugins((ClientNetworkPlugin { holds_vanilla_pack: true, play: Some(GAME_CLIENTBOUND) }, ClientRegistriesPlugin::default()));
 
-fn act(player: Single<Entity, With<Player>>, mut inputs: MessageWriter<MenuInput>) {
+fn act(player: Single<Entity, With<LocalPlayer>>, mut inputs: MessageWriter<MenuInput>) {
     let viewer = *player;
     for click in [Click::from_input(Clicked::Entry(36), input), Click::from_input(Clicked::Entry(9), shift)].into_iter().flatten() {
         inputs.write(MenuInput { viewer, action: MenuAction::Click(click) });

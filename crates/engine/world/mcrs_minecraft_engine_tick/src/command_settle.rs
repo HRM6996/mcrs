@@ -9,5 +9,6 @@ pub enum SettleSet {
     Report,
     Body,
     Player,
+    Effects,
     Attributes,
 }

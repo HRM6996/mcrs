@@ -7,8 +7,9 @@ use mcrs_minecraft_engine_bus::{GameTime, PacketPayload, set_time_payload};
 use mcrs_minecraft_engine_channel::{Destination, RoutedDeparture, ToDim};
 use mcrs_minecraft_engine_player_flow::enter_level_packets;
 use mcrs_minecraft_engine_player_flow::{Departure, PlayerTransfer};
-use mcrs_minecraft_engine_player_state::{KeptPlayerData, respawn_packet};
+use mcrs_minecraft_engine_player_state::{LevelInfo, respawn_packet};
 use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionAnchors, SessionPlacement};
+use mcrs_minecraft_engine_shared::Weather;
 use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
@@ -63,6 +64,10 @@ fn announce(host: &mut World, anchor: Entity, destination: Destination, departur
     }
     let session = departure.session;
     let tick_state = host.get_resource::<TickPace>().map(TickPace::state);
+    let weather = host
+        .get_resource::<Weather>()
+        .filter(|_| destination.has_weather)
+        .map(|weather| weather.level);
     let time = set_time_payload(
         host.get_resource::<GameTime>().copied().unwrap_or_default(),
         host.get_resource::<WorldClocks>()
@@ -82,7 +87,7 @@ fn announce(host: &mut World, anchor: Entity, destination: Destination, departur
                 destination.dimension_type,
                 destination.key,
                 carried.game_mode(),
-                KeptPlayerData::AttributesAndEntityData,
+                departure.arrival.kept,
             ),
         ),
     );
@@ -91,8 +96,7 @@ fn announce(host: &mut World, anchor: Entity, destination: Destination, departur
         carried.op_level(),
         departure.arrival.position_packet(teleport_id),
         ClientboundPlayerAbilities::new(carried.game_mode(), carried.flying().0),
-        time,
-        tick_state,
+        LevelInfo::new(time, weather, tick_state),
         |packet| packet_delivery::deliver(host, packet),
     );
     if let Some(look_at) = departure.arrival.look_at.clone() {

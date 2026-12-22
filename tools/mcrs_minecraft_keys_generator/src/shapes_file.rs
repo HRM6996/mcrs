@@ -1473,7 +1473,6 @@ fn string_bytes<E: de::Error>(text: &str, out: &mut Vec<u8>) -> Result<(), E> {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::Path;
 
     use serde::Deserialize;
 
@@ -1516,7 +1515,7 @@ mod tests {
     ];
 
     fn read(path: &str) -> String {
-        fs::read_to_string(Path::new(env!("MCRS_WORKSPACE_ROOT")).join(path)).unwrap()
+        fs::read_to_string(std::fs::canonicalize("../..").unwrap().join(path)).unwrap()
     }
 
     #[test]

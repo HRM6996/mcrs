@@ -65,23 +65,45 @@
       {
         "condition": "q.block_state(\u0027waterlogged\u0027) \u003d\u003d false",
         "components": {
-          "minecraft:light_dampening": 0
+          "minecraft:light_dampening": 0,
+          "minecraft:flammable": {
+            "catch_chance_modifier": 60,
+            "destroy_chance_modifier": 100
+          }
         }
       },
       {
-        "condition": "q.block_state(\u0027half\u0027) \u003d\u003d \u0027lower\u0027 \u0026\u0026 q.block_state(\u0027waterlogged\u0027) \u003d\u003d false",
+        "condition": "q.block_state(\u0027half\u0027) \u003d\u003d \u0027lower\u0027",
         "components": {
           "minecraft:placement_filter": {
-            "conditions": [
-              {
-                "allowed_faces": [
-                  "up"
-                ],
-                "block_filter": [
-                  "#minecraft:supports_small_dripleaf"
-                ]
-              }
-            ],
+            "predicate": {
+              "type": "minecraft:any_of",
+              "predicates": [
+                {
+                  "type": "minecraft:matching_block_tag",
+                  "offset": [0, -1, 0],
+                  "tag": "minecraft:supports_small_dripleaf"
+                },
+                {
+                  "type": "minecraft:all_of",
+                  "predicates": [
+                    {
+                      "type": "minecraft:matching_fluids",
+                      "offset": [0, 0, 0],
+                      "fluids": "minecraft:water",
+                      "state": {
+                        "source": "true"
+                      }
+                    },
+                    {
+                      "type": "minecraft:matching_block_tag",
+                      "offset": [0, -1, 0],
+                      "tag": "minecraft:supports_vegetation"
+                    }
+                  ]
+                }
+              ]
+            },
             "tested_directions": "all"
           }
         }

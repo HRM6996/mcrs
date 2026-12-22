@@ -165,6 +165,8 @@ mcrs_minecraft_path = { path = "crates/rules/mob/mcrs_minecraft_path" }
 mcrs_minecraft_pathfind = { path = "crates/rules/mob/mcrs_minecraft_pathfind" }
 mcrs_minecraft_pose = { path = "crates/data/entity/mcrs_minecraft_pose" }
 mcrs_minecraft_swing = { path = "crates/rules/entity/mcrs_minecraft_swing" }
+mcrs_minecraft_mob_effect = { path = "crates/rules/entity/mcrs_minecraft_mob_effect" }
+mcrs_minecraft_engine_mob_effect = { path = "crates/engine/entity/mcrs_minecraft_engine_mob_effect" }
 mcrs_minecraft_collision_table = { path = "crates/rules/entity/mcrs_minecraft_collision_table" }
 mcrs_minecraft_engine_mob = { path = "crates/engine/entity/mcrs_minecraft_engine_mob" }
 mcrs_minecraft_engine_physics = { path = "crates/engine/entity/mcrs_minecraft_engine_physics" }
@@ -368,11 +370,13 @@ mcrs_minecraft_client_connection = { path = "crates/engine/client/mcrs_minecraft
 mcrs_minecraft_client_chat = { path = "crates/engine/client/mcrs_minecraft_client_chat" }
 mcrs_minecraft_client_local_player = { path = "crates/engine/client/mcrs_minecraft_client_local_player" }
 mcrs_minecraft_client_session = { path = "crates/engine/client/mcrs_minecraft_client_session" }
+mcrs_minecraft_client_world_time = { path = "crates/engine/client/mcrs_minecraft_client_world_time" }
 mcrs_minecraft_client_local_world = { path = "crates/engine/client/mcrs_minecraft_client_local_world" }
 mcrs_minecraft_client_column_cache = { path = "crates/engine/client/mcrs_minecraft_client_column_cache" }
 mcrs_minecraft_client_player = { path = "crates/engine/client/mcrs_minecraft_client_player" }
 mcrs_minecraft_client_control = { path = "crates/app/mcrs_minecraft_client_control" }
 mcrs_minecraft_client_entity = { path = "crates/engine/client/mcrs_minecraft_client_entity" }
+mcrs_minecraft_client_mob_effect = { path = "crates/engine/client/mcrs_minecraft_client_mob_effect" }
 mcrs_minecraft_gui_debug = { path = "crates/app/gui/mcrs_minecraft_gui_debug" }
 mcrs_minecraft_gui_figure = { path = "crates/app/gui/mcrs_minecraft_gui_figure" }
 mcrs_minecraft_client_headless = { path = "crates/app/client/mcrs_minecraft_client_headless" }
@@ -481,6 +485,7 @@ mcrs_minecraft_scheduled_tick = { path = "crates/data/storage/mcrs_minecraft_sch
 mcrs_minecraft_random_tick = { path = "crates/rules/world/mcrs_minecraft_random_tick" }
 mcrs_minecraft_simulation = { path = "crates/rules/world/mcrs_minecraft_simulation" }
 mcrs_minecraft_simulation_queue = { path = "crates/rules/world/mcrs_minecraft_simulation_queue" }
+mcrs_minecraft_server_ticking = { path = "crates/rules/world/mcrs_minecraft_server_ticking" }
 mcrs_minecraft_client_ticks = { path = "tools/mcrs_minecraft_client_ticks" }
 mcrs_minecraft_fixtures = { path = "crates/wire/core/mcrs_minecraft_fixtures" }
 mcrs_minecraft_mob_fixtures = { path = "tools/fixtures/mcrs_minecraft_mob_fixtures" }

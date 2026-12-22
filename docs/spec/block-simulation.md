@@ -92,7 +92,7 @@ that behavior from sections (section 0.2).
 These terms apply to section 12:
 
 - **Fire tick**: a scheduled block tick of type `minecraft:fire` that runs at a position that holds `minecraft:fire` (SIM-SCH-007).
-- **Ignite odds**, **burn odds**: two integers of a block state, 0 or more. The table of SIM-FIRE-008 gives them for each block type. A state with the property `waterlogged` = true has 0 for both.
+- **Ignite odds**, **burn odds**: two integers of a block state, 0 or more. The fields `catch_chance_modifier` and `destroy_chance_modifier` of the corpus component `minecraft:flammable` give them (`block-support.md`, SUP-DATA-006). The table of SIM-FIRE-008 gives the vanilla values for each block type. A state with the property `waterlogged` = true has 0 for both.
 - **Flammable**: a block state with ignite odds above 0.
 - **Next to fuel**: a position with at least one flammable state at its six neighbors.
 - **Sturdy top**: a block state whose support shape covers the full top face of the block. SIM-FIRE-003 gives the support shape.
@@ -2312,7 +2312,7 @@ Provenance: `source_suggested`. The upgrade table is `source_suggested_black_box
     | each hanging sign | its outline shape |
 
     A state has a sturdy top when the face of its support shape on the plane `y = 16` sixteenths covers all of the 16 × 16 face. A shape that ends below that plane has no sturdy top. Thus `soul_sand` and `mud` (collision height 14 sixteenths) have a sturdy top only because of the table.
-  - **Survival of fire.** Fire can survive at P when the block below P has a sturdy top, or when P is next to fuel.
+  - **Survival of fire.** Fire can survive at P when the block below P has a sturdy top, or when P is next to fuel. This test is a code rule of fire, not data of the corpus. Fire has no `minecraft:placement_filter` (`block-support.md`, SUP-FIRE-001 and SUP-CODE-001).
   - **Fire placement state** at P with age `a`:
     1. If the block below P is in the tag `#minecraft:soul_fire_base_blocks`, the state is soul fire.
     2. If not, and the block below P is flammable or has a sturdy top, the state is fire with age `a`. Its five side properties are false.
@@ -2446,9 +2446,11 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 ### SIM-FIRE-008: Ignite odds and burn odds
 
 - **Inputs:** a block state S.
-- **Relevant state:** none.
+- **Relevant state:** the corpus `assets/mcrs/block_definition/`.
 - **Preconditions:** none.
-- **Behavior:** if S has the property `waterlogged` with the value true, both odds are 0. If not, the block type of S gives the odds in the table below. A block type that is not in the table has 0 and 0.
+- **Behavior:** the corpus component `minecraft:flammable` of S gives the odds (`block-support.md`, SUP-DATA-006). Its field `catch_chance_modifier` is the ignite odds, and its field `destroy_chance_modifier` is the burn odds. A state without the component has 0 and 0. The component also holds the field `lava_flammable`, which these rules do not read.
+
+  For the vanilla blocks, the corpus must give these values. If S has the property `waterlogged` with the value true, both odds are 0. If not, the block type of S gives the odds in the table below. A block type that is not in the table has 0 and 0.
 
   In the table, W11 is the list `oak`, `spruce`, `birch`, `jungle`, `acacia`, `cherry`, `dark_oak`, `pale_oak`, `poplar`, `mangrove`, `bamboo`. W10 is W11 without `bamboo`. C16 is the list of the 16 dye colors: `white`, `orange`, `magenta`, `light_blue`, `yellow`, `lime`, `pink`, `gray`, `light_gray`, `cyan`, `purple`, `blue`, `brown`, `green`, `red`, `black`.
 
@@ -2473,13 +2475,16 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 - **Edge cases:**
   - The blocks of the nether woods (`crimson_*`, `warped_*`), `moss_block`, `moss_carpet` and `nether_wart_block` are not in the table. Fire does not spread to them.
   - Fire and soul fire are not in the table.
-  - The odds are data of the code of the game, not of the data pack. A data pack cannot change them.
+  - The odds are data of the code of the game, not of the data pack. A data pack cannot change them. The update tool copies them into the corpus (`block-support.md`, SUP-DATA-006).
+  - The corpus holds the odds of each state after the rule of `waterlogged`. Thus a waterlogged state of a block of the table has 0 in both fields, or no component.
 - **Invariants:** each block type of the table is an entry of the block registry of this game version.
 - **Conformance tests:**
   - Each of the 254 ids names a block of `../../assets/mcrs/block_definition/`.
+  - For each state of the corpus, the component `minecraft:flammable` gives the odds of the table and of the rule of `waterlogged`. For example, `oak_slab` with `waterlogged` false has 5 and 20, and with `waterlogged` true has 0 and 0. Failing twin: the waterlogged state has 5 and 20.
+  - A component with `lava_flammable` and without the two fields of the odds is an error at load. Failing twin: the state gets the Bedrock defaults 5 and 20.
   - Vanilla: experiment E-F6 (section 13).
 
-Provenance: `source_suggested`. The table was compared with the reference by a script, entry for entry (section 13, E-F0). E-F6 confirms two entries: `moss_carpet` is not flammable, and `pale_moss_carpet` burns. Kind: semantic. Confidence: high.
+Provenance: `source_suggested`. The table was compared with the reference by a script, entry for entry (section 13, E-F0). E-F6 confirms two entries: `moss_carpet` is not flammable, and `pale_moss_carpet` burns. The data form of the odds is `design` (SUP-DATA-006). Kind: semantic. Confidence: high.
 
 ### SIM-FIRE-009: Placement side effect of fire and soul fire
 

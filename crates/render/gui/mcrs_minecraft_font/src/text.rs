@@ -5,7 +5,7 @@ use mcrs_minecraft_text::RgbColor;
 use mcrs_minecraft_text_flatten::{GlyphFont, Projection, UnitBudget, flatten};
 
 use crate::font::{Font, Span};
-use crate::font_glyph::Weight;
+use crate::font_glyph::{GlyphStyle, Slant, Weight};
 use crate::language::ClientLanguage;
 use crate::span_events::{Interner, SpanEvents};
 
@@ -57,7 +57,18 @@ fn spans(
         out.push(Span {
             text: run.to_owned(),
             color: style.color.map_or(color, argb),
-            bold: style.bold,
+            style: GlyphStyle {
+                weight: if style.bold {
+                    Weight::Bold
+                } else {
+                    Weight::Regular
+                },
+                slant: if style.italic {
+                    Slant::Italic
+                } else {
+                    Slant::Upright
+                },
+            },
             hover,
             click,
             insertion: style.insertion.map(Box::from),
@@ -94,7 +105,7 @@ pub fn wrap(spans: &[Span], width: i32, style: Wrap, font: &Font, rows: &mut Vec
                 start_row(&mut row, &mut used, rows);
                 continue;
             }
-            let advance = font.advance(c, span.weight());
+            let advance = font.advance(c, span.style.weight);
             if used + advance > width && used > 0.0 {
                 if tooltip && c == ' ' {
                     start_row(&mut row, &mut used, rows);
@@ -113,7 +124,7 @@ pub fn wrap(spans: &[Span], width: i32, style: Wrap, font: &Font, rows: &mut Vec
             match row.last_mut() {
                 Some(last)
                     if last.color == span.color
-                        && last.bold == span.bold
+                        && last.style == span.style
                         && last.hover == span.hover
                         && last.click == span.click
                         && last.insertion == span.insertion =>
@@ -225,5 +236,30 @@ mod tests {
         wrap(&spans, 1000, Wrap::ChatLog, &Font::default(), &mut rows);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].len(), 2);
+    }
+
+    #[test]
+    fn italic_style_propagates_from_text_and_prevents_span_merging() {
+        let mut text = Text::text("a").italic();
+        text.extra.push(Text::text("b"));
+        text.extra.push(Text::text("c").not_italic());
+        let spans = text_spans(&text, &ClientLanguage::default(), 0xFFFF_FFFF);
+        assert_eq!(spans.len(), 3);
+        assert_eq!(spans[0].style.slant, Slant::Italic);
+        assert_eq!(spans[1].style.slant, Slant::Italic);
+        assert_eq!(spans[2].style.slant, Slant::Upright);
+
+        let mut rows = Vec::new();
+        wrap(
+            &[spans[0].clone(), spans[2].clone()],
+            1000,
+            Wrap::Tooltip,
+            &Font::default(),
+            &mut rows,
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].len(), 2);
+        assert_eq!(rows[0][0].style.slant, Slant::Italic);
+        assert_eq!(rows[0][1].style.slant, Slant::Upright);
     }
 }

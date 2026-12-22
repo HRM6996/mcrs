@@ -6,15 +6,16 @@ use mcrs_minecraft_protocol_clientbound::PositionFlags;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundDamageEvent, ClientboundEntityEvent, ClientboundEntityPositionSync,
     ClientboundMoveEntityPos, ClientboundRemoveEntities, ClientboundRotateHead,
-    ClientboundTeleportEntity, ClientboundTickingState, ClientboundTickingStep, PositionPath,
-    VecDelta,
+    ClientboundSetPassengers, ClientboundTeleportEntity, ClientboundTickingState,
+    ClientboundTickingStep, PositionPath, VecDelta,
 };
 use mcrs_minecraft_protocol_field::ByteAngle;
 
 use bevy_ecs::message::Messages;
 use mcrs_minecraft_client_entity::{EntityDamaged, NetworkEntities};
-use mcrs_minecraft_client_session::{JoinedGame, Player};
-use mcrs_minecraft_entity_visual::{ClientEntity, ServerTicking};
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_entity_visual::{ClientEntity, TickRun};
+use mcrs_minecraft_server_ticking::ServerTicking;
 
 use crate::{Client, add_entity};
 
@@ -132,12 +133,56 @@ fn a_frozen_world_ticks_only_its_steps() {
     });
     client.tick();
     assert_eq!(client.inputs(PIG, |inputs| inputs.age.get()), 0);
-    assert_eq!(client.ticking().partial_tick(0.3), 1.0);
+    assert_eq!(client.tick_run(PIG).partial_tick(0.3), 1.0);
     client.receive(ClientboundTickingStep { steps: VarInt(2) });
     client.tick();
     client.tick();
     client.tick();
     assert_eq!(client.inputs(PIG, |inputs| inputs.age.get()), 2);
+}
+
+#[test]
+fn a_frozen_world_ticks_the_players_and_the_vehicles_they_ride() {
+    const PLAYER: i32 = 6;
+    const HORSE: i32 = 7;
+    const BOAT: i32 = 8;
+    let mut client = pig_at(0.0);
+    for (id, kind) in [
+        (PLAYER, EntityType::Player),
+        (HORSE, EntityType::Horse),
+        (BOAT, EntityType::Pig),
+    ] {
+        client.receive(add_entity(id, kind, DVec3::new(0.5, 64.0, 4.0), 0.0, 0.0));
+    }
+    client.receive(ClientboundSetPassengers {
+        vehicle: VarInt(BOAT),
+        passengers: vec![VarInt(HORSE)],
+    });
+    client.receive(ClientboundSetPassengers {
+        vehicle: VarInt(HORSE),
+        passengers: vec![VarInt(PLAYER)],
+    });
+    client.receive(ClientboundTickingState {
+        tick_rate: 20.0,
+        frozen: true,
+    });
+    client.tick();
+    client.tick();
+    let state = |client: &mut Client, id: i32| {
+        (
+            client.inputs(id, |inputs| inputs.age.get()),
+            client.tick_run(id),
+        )
+    };
+    assert_eq!(
+        [PIG, PLAYER, HORSE, BOAT].map(|id| state(&mut client, id)),
+        [
+            (0, TickRun::Stopped),
+            (2, TickRun::Ticks),
+            (2, TickRun::Ticks),
+            (2, TickRun::Ticks),
+        ]
+    );
 }
 
 #[test]
@@ -181,7 +226,7 @@ fn a_hurt_and_a_death_drive_the_timers_and_the_walk() {
 fn a_damage_event_with_the_own_id_damages_the_local_player() {
     const OWN_PLAYER: i32 = 7;
     let mut client = Client::new();
-    let player = client.app.world_mut().spawn(Player).id();
+    let player = client.app.world_mut().spawn(LocalPlayer).id();
     client.join(JoinedGame {
         player_id: OWN_PLAYER,
         dimensions: Vec::new(),

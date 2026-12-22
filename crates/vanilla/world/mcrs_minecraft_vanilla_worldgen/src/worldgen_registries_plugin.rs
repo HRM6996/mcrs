@@ -236,7 +236,7 @@ mod tests {
             element("example:missing")
         );
 
-        let assets = Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets");
+        let assets = std::fs::canonicalize("../../../..").unwrap().join("assets");
         let metadata = std::fs::read(assets.join("mcrs/datapacks/beta/pack.mcmeta")).unwrap();
         let source = WithExtraPack {
             base: DirectoryPacks::new(

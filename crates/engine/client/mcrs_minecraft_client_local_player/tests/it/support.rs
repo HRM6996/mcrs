@@ -1,7 +1,7 @@
 use bevy::app::Plugins;
 use bevy::math::DVec3;
 use mcrs_minecraft_client_local_player::local_player_plugin::LocalPlayerPlugin;
-use mcrs_minecraft_client_player::{ClientPlayerPlugin, FoodLevel, GameModePlugin, player_at};
+use mcrs_minecraft_client_player::{ClientPlayerPlugin, FoodLevel, player_at};
 use mcrs_minecraft_client_session_fixtures::{TestSession, stone_floor};
 use mcrs_minecraft_client_world::client_world_plugin::ClientWorldPlugin;
 use mcrs_minecraft_engine_damage::InitialHealth;
@@ -21,7 +21,6 @@ pub fn session(position: DVec3) -> TestSession {
 pub fn session_with<M>(position: DVec3, extra: impl Plugins<M>) -> TestSession {
     let mut session = TestSession::new(
         (
-            GameModePlugin,
             ClientPlayerPlugin,
             LocalPlayerPlugin,
             ClientWorldPlugin,

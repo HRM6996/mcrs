@@ -1,0 +1,66 @@
+forceload add -16 -16 127 16
+fill -8 100 -8 120 100 8 minecraft:stone
+fill -8 101 -8 120 104 8 minecraft:air
+WAIT 2
+summon minecraft:interaction 4.5 101 0.5 {Tags:["v1"],NoGravity:1b,Rotation:[0f,0f],Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p1"]}]}
+summon minecraft:interaction 8.5 101 0.5 {Tags:["v2"],NoGravity:1b,Rotation:[0f,0f],height:2.0f,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p2"]}]}
+summon minecraft:interaction 12.5 101 0.5 {Tags:["v3"],NoGravity:1b,Rotation:[0f,0f],width:1.0f,height:1.0f,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p3"]}]}
+summon minecraft:pig 16.5 101 0.5 {Tags:["v4"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,Passengers:[{id:"minecraft:piglin",NoAI:1b,NoGravity:1b,Silent:1b,IsBaby:1b,Tags:["p4"]}]}
+summon minecraft:pig 20.5 101 0.5 {Tags:["v5"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,Passengers:[{id:"minecraft:piglin",NoAI:1b,NoGravity:1b,Silent:1b,IsImmuneToZombification:1b,Tags:["p5"]}]}
+summon minecraft:pig 24.5 101 0.5 {Tags:["v6"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Small:1b,Tags:["p6"]}]}
+summon minecraft:armor_stand 28.5 101 0.5 {Tags:["v7"],NoGravity:1b,Rotation:[0f,0f],Small:1b,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p7"]}]}
+summon minecraft:armor_stand 32.5 101 0.5 {Tags:["v8"],NoGravity:1b,Rotation:[0f,0f],Marker:1b,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p8"]}]}
+summon minecraft:armor_stand 36.5 101 0.5 {Tags:["v9"],NoGravity:1b,Rotation:[0f,0f],Small:1b,Marker:1b,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p9"]}]}
+summon minecraft:mannequin 40.5 101 0.5 {Tags:["v10"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,pose:"crouching",Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p10"]}]}
+summon minecraft:mannequin 44.5 101 0.5 {Tags:["v11"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,pose:"swimming",Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p11"]}]}
+summon minecraft:mannequin 48.5 101 0.5 {Tags:["v12"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,pose:"sleeping",Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p12"]}]}
+summon minecraft:pufferfish 52.5 101 0.5 {Tags:["v13"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,PuffState:0,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p13"]}]}
+summon minecraft:shulker 56.5 101 0.5 {Tags:["v14"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p14"]}]}
+summon minecraft:phantom 60.5 101 0.5 {Tags:["v15"],NoGravity:1b,Rotation:[0f,0f],NoAI:1b,size:4,Passengers:[{id:"minecraft:armor_stand",NoGravity:1b,Tags:["p15"]}]}
+WAIT 3
+data get entity @e[tag=v1,limit=1] Pos
+execute as @e[tag=p1,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp1"]}
+data get entity @e[tag=mp1,limit=1] Pos
+data get entity @e[tag=v2,limit=1] Pos
+execute as @e[tag=p2,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp2"]}
+data get entity @e[tag=mp2,limit=1] Pos
+data get entity @e[tag=v3,limit=1] Pos
+execute as @e[tag=p3,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp3"]}
+data get entity @e[tag=mp3,limit=1] Pos
+data get entity @e[tag=v4,limit=1] Pos
+execute as @e[tag=p4,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp4"]}
+data get entity @e[tag=mp4,limit=1] Pos
+data get entity @e[tag=v5,limit=1] Pos
+execute as @e[tag=p5,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp5"]}
+data get entity @e[tag=mp5,limit=1] Pos
+data get entity @e[tag=v6,limit=1] Pos
+execute as @e[tag=p6,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp6"]}
+data get entity @e[tag=mp6,limit=1] Pos
+data get entity @e[tag=v7,limit=1] Pos
+execute as @e[tag=p7,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp7"]}
+data get entity @e[tag=mp7,limit=1] Pos
+data get entity @e[tag=v8,limit=1] Pos
+execute as @e[tag=p8,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp8"]}
+data get entity @e[tag=mp8,limit=1] Pos
+data get entity @e[tag=v9,limit=1] Pos
+execute as @e[tag=p9,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp9"]}
+data get entity @e[tag=mp9,limit=1] Pos
+data get entity @e[tag=v10,limit=1] Pos
+execute as @e[tag=p10,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp10"]}
+data get entity @e[tag=mp10,limit=1] Pos
+data get entity @e[tag=v11,limit=1] Pos
+execute as @e[tag=p11,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp11"]}
+data get entity @e[tag=mp11,limit=1] Pos
+data get entity @e[tag=v12,limit=1] Pos
+execute as @e[tag=p12,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp12"]}
+data get entity @e[tag=mp12,limit=1] Pos
+data get entity @e[tag=v13,limit=1] Pos
+execute as @e[tag=p13,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp13"]}
+data get entity @e[tag=mp13,limit=1] Pos
+data get entity @e[tag=v14,limit=1] Pos
+execute as @e[tag=p14,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp14"]}
+data get entity @e[tag=mp14,limit=1] Pos
+data get entity @e[tag=v15,limit=1] Pos
+execute as @e[tag=p15,limit=1] at @s run summon minecraft:marker ~ ~ ~ {Tags:["mp15"]}
+data get entity @e[tag=mp15,limit=1] Pos
+WAIT 1

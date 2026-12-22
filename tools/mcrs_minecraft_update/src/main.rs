@@ -12,6 +12,7 @@
     expect(clippy::disallowed_macros, reason = "test input is written as JSON")
 )]
 
+use mcrs_minecraft_fixtures::workspace_root;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +27,7 @@ mod blocks;
 mod corpus;
 mod creative_tabs;
 mod definitions;
+mod entity_sizes;
 mod error;
 mod fixtures;
 mod generator;
@@ -43,6 +45,7 @@ usage: mcrs_minecraft_update <version id> [--allow-dirty] [--diff-out <directory
        mcrs_minecraft_update names
        mcrs_minecraft_update creative-tabs
        mcrs_minecraft_update block-entities [--check]
+       mcrs_minecraft_update entity-sizes
        mcrs_minecraft_update reports <version id> --out <directory>
        mcrs_minecraft_update translation <version id>...
        mcrs_minecraft_update translation-remap
@@ -76,7 +79,11 @@ reader and writes assets/mcrs/reports/creative_tabs.json. The update writes it a
 report.
 
 block-entities writes the geometry files and the data files of the static block entities under
-assets/mcrs from the oracle artefacts and the shape table; --check fails when they differ.";
+assets/mcrs from the oracle artefacts and the shape table; --check fails when they differ.
+
+entity-sizes writes the width, height and eye height table of every entity type into
+crates/data/entity/mcrs_minecraft_entity/src/entity_size_table.rs from the fixture entity_types.
+Run it after recapture entity_types.";
 
 const VERSION_FILE: &str = "assets/minecraft/version.json";
 const DESCRIPTOR: &str = "crates/data/registry/mcrs_minecraft_client_jar/src/release.json";
@@ -105,6 +112,7 @@ enum Invocation {
     Names,
     CreativeTabs,
     BlockEntities { check: bool },
+    EntitySizes,
     Reports { id: String, out: PathBuf },
     Translation(Vec<String>),
     TranslationRemap,
@@ -116,9 +124,14 @@ fn main() {
     let result = match command(args).unwrap_or_else(|| usage()) {
         Invocation::Recapture(args) => recapture(&args),
         Invocation::Names => names_report(),
-        Invocation::CreativeTabs => write_creative_tabs(&workspace_root()),
-        Invocation::BlockEntities { check: false } => block_entity_assets::write(&workspace_root()),
-        Invocation::BlockEntities { check: true } => block_entity_assets::check(&workspace_root()),
+        Invocation::CreativeTabs => workspace().and_then(|root| write_creative_tabs(&root)),
+        Invocation::BlockEntities { check: false } => {
+            workspace().and_then(|root| block_entity_assets::write(&root))
+        }
+        Invocation::BlockEntities { check: true } => {
+            workspace().and_then(|root| block_entity_assets::check(&root))
+        }
+        Invocation::EntitySizes => workspace().and_then(|root| entity_sizes::write(&root)),
         Invocation::Reports { id, out } => reports(&id, &out),
         Invocation::Translation(ids) => translation_tables(&ids),
         Invocation::TranslationRemap => translation_remap(),
@@ -128,6 +141,12 @@ fn main() {
         eprintln!("error: {error}");
         std::process::exit(1);
     }
+}
+
+fn workspace() -> Result<PathBuf, UpdateError> {
+    workspace_root().ok_or_else(|| {
+        UpdateError::Invalid("the working directory lies outside the workspace".to_owned())
+    })
 }
 
 fn command(args: Vec<String>) -> Option<Invocation> {
@@ -140,6 +159,7 @@ fn command(args: Vec<String>) -> Option<Invocation> {
             [flag] if flag == "--check" => Some(Invocation::BlockEntities { check: true }),
             _ => None,
         },
+        Some("entity-sizes") => (args.len() == 1).then_some(Invocation::EntitySizes),
         Some("reports") => match &args[1..] {
             [id, flag, out] if flag == "--out" && !id.starts_with('-') => {
                 Some(Invocation::Reports {
@@ -165,7 +185,7 @@ fn recapture_target(args: &[String]) -> Option<Recapture> {
 }
 
 fn recapture(target: &Recapture) -> Result<(), UpdateError> {
-    recapture_in(&workspace_root(), target)
+    recapture_in(&workspace()?, target)
 }
 
 fn recapture_in(root: &Path, target: &Recapture) -> Result<(), UpdateError> {
@@ -196,7 +216,7 @@ fn recapture_in(root: &Path, target: &Recapture) -> Result<(), UpdateError> {
 }
 
 fn reports(id: &str, out: &Path) -> Result<(), UpdateError> {
-    let jar = generator::fetch(&workspace_root(), id)?;
+    let jar = generator::fetch(&workspace()?, id)?;
     jar.generate_reports(out)?;
     println!(
         "{id}: protocol {}, jar SHA-1 {}, reports in {}",
@@ -208,7 +228,7 @@ fn reports(id: &str, out: &Path) -> Result<(), UpdateError> {
 }
 
 fn translation_tables(ids: &[String]) -> Result<(), UpdateError> {
-    let root = workspace_root();
+    let root = workspace()?;
     let mut jars: Vec<(String, generator::ServerJar)> = Vec::new();
     for id in ids {
         let jar = generator::fetch(&root, id)?;
@@ -249,7 +269,7 @@ fn translation_tables(ids: &[String]) -> Result<(), UpdateError> {
 }
 
 fn translation_remap() -> Result<(), UpdateError> {
-    let root = workspace_root();
+    let root = workspace()?;
     let outputs = translation_remap::generate(&root)?;
     for output in outputs {
         let path = root.join(&output.path);
@@ -260,7 +280,7 @@ fn translation_remap() -> Result<(), UpdateError> {
 }
 
 fn names_report() -> Result<(), UpdateError> {
-    let root = workspace_root();
+    let root = workspace()?;
     let descriptor = &RELEASE;
     let download = release::Download {
         url: descriptor.jar.url.to_owned(),
@@ -322,7 +342,7 @@ fn get(url: &str) -> Result<Vec<u8>, UpdateError> {
 
 fn run(options: &Options) -> Result<(), UpdateError> {
     let id = options.id.as_str();
-    let root = workspace_root();
+    let root = workspace()?;
     release::refuse_dirty(&status(&root)?, options.allow_dirty)?;
 
     let manifest = get(release::MANIFEST_URL)?;
@@ -402,10 +422,6 @@ fn generate_keys(root: &Path) -> Result<(), UpdateError> {
 
 fn launcher_dir() -> Result<PathBuf, UpdateError> {
     official_dir().ok_or(UpdateError::NoLauncherDir)
-}
-
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("MCRS_WORKSPACE_ROOT"))
 }
 
 fn with_gradle_output(

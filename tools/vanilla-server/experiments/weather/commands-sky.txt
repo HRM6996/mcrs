@@ -1,0 +1,17 @@
+# Console lines for ../translation-776/run.sh 26.4 with and without DATAPACK=pack-sky. The bot
+# "Bot" joins in the Overworld. With the data pack, the dimension test:sky has the Overworld type.
+weather clear
+JOIN
+WAIT 20
+# 1. The rain starts while test:sky has no player. The bot then moves to test:sky.
+say part 1
+weather rain
+WAIT 2
+execute in test:sky run tp Bot 0 -60 0
+WAIT 3
+# 2. The bot moves back. The clear time is 600 ticks.
+execute in minecraft:overworld run tp Bot 0 -60 0
+WAIT 1
+say part 2
+weather clear 600
+WAIT 40

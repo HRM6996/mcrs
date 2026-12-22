@@ -12,6 +12,6 @@ pub use chunk_map::{ChunkMapPlugin, JoinedTraces};
 pub use debug_displayer::DebugScreenDisplayer;
 pub use debug_entry_fps::{display as display_fps, display_version};
 pub use debug_entry_system_specs::display as display_system_specs;
-pub use debug_overlay_plugin::DebugOverlayPlugin;
+pub use debug_overlay_plugin::{DebugOverlayPlugin, ReloadChunks};
 pub use debug_screen::{DebugScreenPlugin, DebugScreenSet, collecting};
 pub use light_levels::LightLevelsPlugin;

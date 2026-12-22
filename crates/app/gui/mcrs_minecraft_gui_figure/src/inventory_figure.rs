@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_player::LocalMotion;
-use mcrs_minecraft_client_session::{InSession, Player};
+use mcrs_minecraft_client_session::{InSession, LocalPlayer};
 use mcrs_minecraft_engine_entity_visual::host_living_entity;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -45,7 +45,7 @@ impl Plugin for InventoryFigurePlugin {
                                         .or_else(resource_changed::<GuiSize>)
                                         .or_else(
                                             any_match_filter::<(
-                                                With<Player>,
+                                                With<LocalPlayer>,
                                                 Or<(Changed<SyncedData>, Changed<LocalMotion>)>,
                                             )>,
                                         ),
@@ -96,10 +96,10 @@ pub(crate) fn pose_inventory_figure(
     top: Option<Single<&ShowsFigure, With<TopScreen>>>,
     size: Res<GuiSize>,
     pointer: Res<GuiPointer>,
-    player: Query<(&SyncedData, Option<&LocalMotion>), With<Player>>,
+    player: Query<(&SyncedData, Option<&LocalMotion>), With<LocalPlayer>>,
     mut figures: Query<
         (&mut Living, &mut Motion, &mut SyncedData),
-        (With<InventoryFigure>, Without<Player>),
+        (With<InventoryFigure>, Without<LocalPlayer>),
     >,
     mut view: ResMut<FigureView>,
 ) {
@@ -161,7 +161,7 @@ mod tests {
                 framebuffer: UVec2::new(427, 240),
             });
         let world = app.world_mut();
-        world.spawn((Player, SyncedData::default()));
+        world.spawn((LocalPlayer, SyncedData::default()));
         let entry = ScreenEntry {
             replace: ScreenReplace::None,
         };

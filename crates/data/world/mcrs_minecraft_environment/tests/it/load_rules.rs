@@ -3,7 +3,7 @@ use serde_json::json;
 
 use mcrs_minecraft_environment::Timeline;
 use mcrs_minecraft_environment_attribute::{
-    Argument, AttributeValue, ModifierMap, Operation, argb_hex,
+    Argument, AttributeValue, ModifierMap, Operation, PlainValue, argb_hex,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 
@@ -82,7 +82,9 @@ fn a_colour_writes_back_as_the_hex_it_was_read_from() {
         let map: ModifierMap =
             serde_json::from_value(json!({"minecraft:visual/cloud_color": hex})).unwrap();
         let entry = map.get(EnvironmentAttribute::VisualCloudColor).unwrap();
-        let Argument::Value(value @ AttributeValue::Argb(channels)) = &entry.argument else {
+        let Argument::Value(value @ AttributeValue::Plain(PlainValue::Argb(channels))) =
+            &entry.argument
+        else {
             panic!("{hex} is not an ARGB colour");
         };
         assert_eq!(argb_hex(*channels), hex);

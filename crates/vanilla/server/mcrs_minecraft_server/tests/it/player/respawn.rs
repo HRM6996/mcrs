@@ -12,7 +12,7 @@ use mcrs_minecraft_engine_bus::{BlockActionAck, PacketPayload};
 use mcrs_minecraft_engine_columns::ColumnStoreLink;
 use mcrs_minecraft_engine_damage::RespawnRequest;
 use mcrs_minecraft_engine_dimension::GameRules;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Transform};
+use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause, Transform};
 use mcrs_minecraft_engine_player_state::UnloadedClient;
 use mcrs_minecraft_engine_player_state::{PlayerSprinting, ShiftKey, player_network_id};
 use mcrs_minecraft_engine_shared::{PersistedRegistry, PersistedSnapshot, SavedSpawn};
@@ -28,7 +28,6 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundChatCommand, ServerboundClientCommand, ServerboundMovePlayerPos,
     ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundUseItemOn,
 };
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_save::{PlayerDat, RespawnData};
 use mcrs_minecraft_server::{
     VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin, VanillaRespawnPlugin,
@@ -787,10 +786,9 @@ fn dimension_change() -> Vec<PacketPayload> {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     sent_to(session, server.ticks_all(2))
 }

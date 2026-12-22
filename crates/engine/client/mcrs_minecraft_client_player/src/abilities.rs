@@ -7,7 +7,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_clientbound::game_event::GameEventKind;
 
 use crate::local_motion::{Flight, LocalMotion, flight_after_change};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 
 #[must_use]
 pub(crate) fn received(abilities: Abilities, packet: ClientboundPlayerAbilities) -> Abilities {
@@ -23,8 +23,8 @@ pub(crate) fn received(abilities: Abilities, packet: ClientboundPlayerAbilities)
 
 pub(crate) fn on_game_event(
     event: On<Received<ClientboundGameEvent>>,
-    mut abilities: Query<&mut Abilities, With<Player>>,
-    mut motion: Query<&mut LocalMotion, With<Player>>,
+    mut abilities: Query<&mut Abilities, With<LocalPlayer>>,
+    mut motion: Query<&mut LocalMotion, With<LocalPlayer>>,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -53,8 +53,8 @@ pub(crate) fn on_game_event(
 
 pub(crate) fn on_player_abilities(
     event: On<Received<ClientboundPlayerAbilities>>,
-    mut abilities: Query<&mut Abilities, With<Player>>,
-    mut motion: Query<&mut LocalMotion, With<Player>>,
+    mut abilities: Query<&mut Abilities, With<LocalPlayer>>,
+    mut motion: Query<&mut LocalMotion, With<LocalPlayer>>,
 ) {
     let Some(packet) = event.packet() else {
         return;

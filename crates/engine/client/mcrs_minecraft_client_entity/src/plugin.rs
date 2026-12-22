@@ -2,19 +2,25 @@ use bevy_app::{App, FixedUpdate, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_client_column_cache::{ColumnChange, ColumnStore};
 use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
+use mcrs_minecraft_client_player::LocalPlayerTick;
 use mcrs_minecraft_client_session::{SessionSet, session_boundary};
+use mcrs_minecraft_client_world_time::WorldTimePlugin;
+use mcrs_minecraft_engine_entity::Riding;
 use mcrs_minecraft_engine_entity_motion::{Body, BodyRequestPlugin, ViewerMotionPlugin};
 use mcrs_minecraft_engine_entity_motion_state::BodySet;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
-use mcrs_minecraft_engine_entity_visual::{EntityTickPlugin, WorldTicks};
+use mcrs_minecraft_engine_entity_visual::EntityTickPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEditPlugin, AttributeEdits};
-use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion, ServerTicking};
+use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion};
+use mcrs_minecraft_server_ticking::WorldTicks;
 
 use crate::fuse::burn_fuses;
 use crate::network_entities::{NetworkEntities, clear_network_entities};
 use crate::orb_interpolation::step_orb_turns;
+use crate::passengers::{seat_local_player, stop_local_passenger, stop_passengers};
 use crate::receive::{self, EntityDamaged, sync_scale};
+use crate::remembered_vehicle::RememberedVehicle;
 use crate::remove_spent_entities::remove_spent_entities;
 use crate::simulated_step::{ViewerBlocks, stir_changed_blocks, tiles_stirred};
 use crate::tracked_velocity::tick_velocities;
@@ -33,8 +39,12 @@ impl Plugin for ClientEntityPlugin {
         if !app.is_plugin_added::<AttributeEditPlugin>() {
             app.add_plugins(AttributeEditPlugin);
         }
+        if !app.is_plugin_added::<WorldTimePlugin>() {
+            app.add_plugins(WorldTimePlugin);
+        }
         app.add_message::<ConnectionEnded>()
             .init_resource::<NetworkEntities>()
+            .init_resource::<RememberedVehicle>()
             .add_message::<ColumnChange>()
             .add_message::<EntityDamaged>()
             .add_plugins(EntityTickPlugin::<ColumnStore>::default())
@@ -49,6 +59,16 @@ impl Plugin for ClientEntityPlugin {
                     stir_changed_blocks
                         .run_if(on_message::<ColumnChange>.or_else(tiles_stirred))
                         .before(MotionPass),
+                    stop_passengers
+                        .after(tick_velocities)
+                        .run_if(any_with_component::<Riding>),
+                    stop_local_passenger
+                        .before(LocalPlayerTick)
+                        .run_if(any_with_component::<Riding>),
+                    seat_local_player
+                        .after(LocalPlayerTick)
+                        .after(ClientEntityTick)
+                        .run_if(any_with_component::<Riding>),
                     step_orb_turns.after(ClientEntityTick).before(MotionPass),
                     (burn_fuses, remove_spent_entities)
                         .chain()
@@ -79,16 +99,12 @@ impl Plugin for ClientEntityPlugin {
             )
             .add_systems(
                 Update,
-                (clear_network_entities, reset_server_ticking)
+                clear_network_entities
                     .in_set(SessionSet::Clear)
                     .run_if(session_boundary),
             );
         receive::add_observers(app);
     }
-}
-
-fn reset_server_ticking(mut ticking: ResMut<ServerTicking>) {
-    ticking.set_if_neq(ServerTicking::default());
 }
 
 fn project_simulated_positions(mut entities: Populated<(&Body, &mut Motion), Changed<Body>>) {

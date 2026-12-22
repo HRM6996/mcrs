@@ -16,7 +16,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChangeGameMode;
 
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_player::PermissionLevel;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
@@ -28,7 +28,10 @@ use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChord, DebugChordPlugin, DebugChordSystems};
+use mcrs_minecraft_gui_scene::{
+    DEBUG_MODIFIER, DebugChord, DebugChordKeys, DebugChordPlugin, DebugChordPressed,
+    DebugChordSystems,
+};
 use mcrs_minecraft_gui_screen::Backdrop;
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::ScreenStack;
@@ -37,6 +40,7 @@ use mcrs_minecraft_gui_screen::close_top_screen;
 use mcrs_minecraft_gui_screen::despawn_without_entry;
 
 const SWITCH: KeyCode = KeyCode::F4;
+const SPECTATE: KeyCode = KeyCode::KeyN;
 const SWITCH_KEY_NAME: &str = "key.keyboard.f4";
 
 const ICONS: [GameMode; 4] = [
@@ -88,6 +92,14 @@ pub fn mode_to_send(
     (selected != mode.0 && *permission? >= PermissionLevel::GAMEMASTERS).then_some(selected)
 }
 
+fn spectate_target(current: GameMode, previous: Option<GameMode>) -> GameMode {
+    if current == GameMode::Spectator {
+        previous.unwrap_or(GameMode::Creative)
+    } else {
+        GameMode::Spectator
+    }
+}
+
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[require(
     ScreenEntry,
@@ -103,15 +115,20 @@ impl Plugin for GameModeSwitcherPlugin {
         if !app.is_plugin_added::<DebugChordPlugin>() {
             app.add_plugins(DebugChordPlugin);
         }
+        let mut keys = app.world_mut().get_resource_or_init::<DebugChordKeys>();
+        keys.register(SWITCH);
+        keys.register(SPECTATE);
         app.add_message::<DebugFeedback>()
             .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)
             .add_systems(
                 Update,
-                switch_game_mode
+                (
+                    switch_game_mode.before(close_top_screen),
+                    cycle_spectator.run_if(on_message::<DebugChordPressed>),
+                )
                     .after(ClientNetworkSystems::Receive)
                     .before(ClientNetworkSystems::Flush)
-                    .before(close_top_screen)
                     .in_set(DebugChordSystems::Handle),
             )
             .add_systems(
@@ -145,7 +162,7 @@ fn switch_game_mode(
             Option<(&PlayerGameMode, &PreviousGameMode)>,
             Option<&PermissionLevel>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     mut switchers: Query<(Entity, &mut GameModeSwitcher)>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
@@ -185,6 +202,45 @@ fn switch_game_mode(
         }
         None => {
             feedback.write(DebugFeedback("debug.gamemodes.error"));
+        }
+    }
+}
+
+fn cycle_spectator(
+    mut chord: DebugChord,
+    player: Query<
+        (
+            Option<&PlayerGameMode>,
+            Option<&PreviousGameMode>,
+            Option<&PermissionLevel>,
+        ),
+        With<LocalPlayer>,
+    >,
+    mut connection: Option<Single<&mut ClientConnection>>,
+    mut feedback: MessageWriter<DebugFeedback>,
+) {
+    let presses = chord.presses(SPECTATE);
+    let target = player
+        .single()
+        .ok()
+        .filter(|(_, _, permission)| {
+            permission.is_some_and(|permission| *permission >= PermissionLevel::GAMEMASTERS)
+        })
+        .map(|(current, previous, _)| {
+            spectate_target(
+                current.map_or(GameMode::Survival, |current| current.0),
+                previous.and_then(|previous| previous.0),
+            )
+        });
+    for _ in 0..presses {
+        match (target, connection.as_deref_mut()) {
+            (Some(mode), Some(connection)) => {
+                connection.write_packet(&ServerboundChangeGameMode { mode });
+            }
+            (Some(_), None) => {}
+            (None, _) => {
+                feedback.write(DebugFeedback("debug.creative_spectator.error"));
+            }
         }
     }
 }
@@ -304,7 +360,7 @@ mod tests {
         .init_resource::<GuiSize>()
         .init_resource::<Time<Real>>();
         app.world_mut().spawn((
-            Player,
+            LocalPlayer,
             PlayerGameMode(GameMode::Survival),
             PreviousGameMode(None),
             PermissionLevel(permission),

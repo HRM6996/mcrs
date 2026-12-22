@@ -312,7 +312,9 @@ The pass selects calls by the crate of the callee.
 - A project run condition is an event condition when its function has the attribute
   `#[cfg_attr(mcrs_lint, mcrs::event_condition)]`. Mark a function only when it returns `true`
   on a change, on an event or on pending work that the gated system consumes. Do not mark a
-  condition that is `true` on every frame for a long time.
+  condition that is `true` on every frame for a long time. Do not mark a condition on pending
+  messages of a type that a producer writes on most ticks. If such a system holds rare work that
+  allocates, move the rare work to its own system behind a message of its own.
 - The facts file of a crate lists its marked functions, so a system in another crate that uses
   the condition is also an event system.
 - A marked function must return `bool`. The lint `invalid_event_condition` is an error when it

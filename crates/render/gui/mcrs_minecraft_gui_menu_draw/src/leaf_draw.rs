@@ -5,7 +5,7 @@ use mcrs_minecraft_widget_kernel::checkbox_label_origin;
 
 use crate::edit_box_draw::draw_edit_box;
 use crate::tab_bar_draw::draw_tab_bar;
-use mcrs_minecraft_font::{Font, Weight};
+use mcrs_minecraft_font::{Font, GlyphStyle, Weight};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_atlas::GuiSpriteId;
 use mcrs_minecraft_gui_menu::Menu;
@@ -160,7 +160,7 @@ fn draw_caption(widget: &Widget, now_ms: u64, font: &Font, out: &mut impl QuadSi
                     at.as_vec2(),
                     text,
                     color,
-                    Weight::Regular,
+                    GlyphStyle::default(),
                     Shadow::Drawn,
                     out,
                 );
@@ -175,7 +175,7 @@ fn draw_caption(widget: &Widget, now_ms: u64, font: &Font, out: &mut impl QuadSi
                         origin.ivec2().as_vec2(),
                         text,
                         color,
-                        Weight::Regular,
+                        GlyphStyle::default(),
                         Shadow::Drawn,
                         out,
                     );
@@ -202,7 +202,7 @@ fn draw_caption(widget: &Widget, now_ms: u64, font: &Font, out: &mut impl QuadSi
                         origin.as_vec2(),
                         start,
                         color,
-                        Weight::Regular,
+                        GlyphStyle::default(),
                         Shadow::Drawn,
                         out,
                     );
@@ -211,7 +211,7 @@ fn draw_caption(widget: &Widget, now_ms: u64, font: &Font, out: &mut impl QuadSi
                         Vec2::new(x, origin.y as f32),
                         ELLIPSIS,
                         color,
-                        Weight::Regular,
+                        GlyphStyle::default(),
                         Shadow::Drawn,
                         out,
                     );
@@ -222,7 +222,7 @@ fn draw_caption(widget: &Widget, now_ms: u64, font: &Font, out: &mut impl QuadSi
                         origin.as_vec2(),
                         caption,
                         color,
-                        Weight::Regular,
+                        GlyphStyle::default(),
                         Shadow::Drawn,
                         out,
                     );

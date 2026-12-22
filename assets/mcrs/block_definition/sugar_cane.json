@@ -50,6 +50,93 @@
       },
       "minecraft:destructible_by_mining": true,
       "minecraft:loot": "minecraft:blocks/sugar_cane",
+      "minecraft:placement_filter": {
+        "predicate": {
+          "type": "minecraft:any_of",
+          "predicates": [
+            {
+              "type": "minecraft:matching_blocks",
+              "offset": [0, -1, 0],
+              "blocks": "minecraft:sugar_cane"
+            },
+            {
+              "type": "minecraft:all_of",
+              "predicates": [
+                {
+                  "type": "minecraft:matching_block_tag",
+                  "offset": [0, -1, 0],
+                  "tag": "minecraft:supports_sugar_cane"
+                },
+                {
+                  "type": "minecraft:any_of",
+                  "predicates": [
+                    {
+                      "type": "minecraft:any_of",
+                      "predicates": [
+                        {
+                          "type": "minecraft:matching_block_tag",
+                          "offset": [0, -1, -1],
+                          "tag": "minecraft:supports_sugar_cane_adjacently"
+                        },
+                        {
+                          "type": "minecraft:matching_fluids",
+                          "offset": [0, -1, -1],
+                          "fluids": "#minecraft:supports_sugar_cane_adjacently"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "minecraft:any_of",
+                      "predicates": [
+                        {
+                          "type": "minecraft:matching_block_tag",
+                          "offset": [1, -1, 0],
+                          "tag": "minecraft:supports_sugar_cane_adjacently"
+                        },
+                        {
+                          "type": "minecraft:matching_fluids",
+                          "offset": [1, -1, 0],
+                          "fluids": "#minecraft:supports_sugar_cane_adjacently"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "minecraft:any_of",
+                      "predicates": [
+                        {
+                          "type": "minecraft:matching_block_tag",
+                          "offset": [0, -1, 1],
+                          "tag": "minecraft:supports_sugar_cane_adjacently"
+                        },
+                        {
+                          "type": "minecraft:matching_fluids",
+                          "offset": [0, -1, 1],
+                          "fluids": "#minecraft:supports_sugar_cane_adjacently"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "minecraft:any_of",
+                      "predicates": [
+                        {
+                          "type": "minecraft:matching_block_tag",
+                          "offset": [-1, -1, 0],
+                          "tag": "minecraft:supports_sugar_cane_adjacently"
+                        },
+                        {
+                          "type": "minecraft:matching_fluids",
+                          "offset": [-1, -1, 0],
+                          "fluids": "#minecraft:supports_sugar_cane_adjacently"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
       "mcrs:use_shape_for_light_occlusion": false,
       "mcrs:occlusion_shape": [],
       "mcrs:emissive_rendering": false,

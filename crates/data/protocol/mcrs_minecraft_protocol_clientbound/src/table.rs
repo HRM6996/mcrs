@@ -17,6 +17,7 @@ mcrs_minecraft_protocol::extend_packet_table! {
         "container_set_data" => ClientboundContainerSetData,
         "container_set_slot" => ClientboundContainerSetSlot,
         "custom_chat_completions" => ClientboundCustomChatCompletions<'a>,
+        "custom_payload" => ClientboundCustomPayload<'a>,
         "damage_event" => ClientboundDamageEvent,
         "disguised_chat" => ClientboundDisguisedChat<'a>,
         "entity_event" => ClientboundEntityEvent,
@@ -47,6 +48,7 @@ mcrs_minecraft_protocol::extend_packet_table! {
         "recipe_book_remove" => ClientboundRecipeBookRemove,
         "recipe_book_settings" => ClientboundRecipeBookSettings,
         "remove_entities" => ClientboundRemoveEntities,
+        "remove_mob_effect" => ClientboundRemoveMobEffect,
         "respawn" => ClientboundRespawn,
         "rotate_head" => ClientboundRotateHead,
         "section_blocks_update" => ClientboundSectionBlocksUpdate<'a>,
@@ -71,6 +73,7 @@ mcrs_minecraft_protocol::extend_packet_table! {
         "ticking_step" => ClientboundTickingStep,
         "update_advancements" => ClientboundUpdateAdvancements,
         "update_attributes" => ClientboundUpdateAttributes<'a>,
+        "update_mob_effect" => ClientboundUpdateMobEffect,
         "update_recipes" => ClientboundUpdateRecipes,
         "update_tags" => ClientboundUpdateTags<'a>,
     }

@@ -3,7 +3,7 @@ use std::io::Write;
 use bevy::color::{ColorToPacked, Hsva, Srgba};
 use bevy::math::{IRect, IVec2, Vec2};
 
-use mcrs_minecraft_font::{Font, Weight};
+use mcrs_minecraft_font::{Font, GlyphStyle};
 
 use mcrs_minecraft_gui_primitives::{Shadow, draw_str};
 use mcrs_minecraft_gui_scene::GuiQuad;
@@ -72,7 +72,7 @@ impl Decorated {
             Vec2::new(x as f32, (origin.y + 6 + 3) as f32),
             text,
             color,
-            Weight::Regular,
+            GlyphStyle::default(),
             Shadow::Drawn,
             out,
         );
@@ -83,7 +83,6 @@ impl Decorated {
 mod tests {
     use super::*;
     use bevy::math::Vec2;
-    use mcrs_minecraft_font::Weight;
     use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_font;
 
     #[test]
@@ -159,28 +158,28 @@ mod tests {
                     glyph: '6',
                     image: corpus_font().glyph('6').image.unwrap(),
                     color: 0xFF3F_3F3F,
-                    weight: Weight::Regular,
+                    style: GlyphStyle::default(),
                 },
                 GuiQuad::Glyph {
                     pen: Vec2::new(5.0, 9.0),
                     glyph: '6',
                     image: corpus_font().glyph('6').image.unwrap(),
                     color: WHITE,
-                    weight: Weight::Regular,
+                    style: GlyphStyle::default(),
                 },
                 GuiQuad::Glyph {
                     pen: Vec2::new(12.0, 10.0),
                     glyph: '4',
                     image: corpus_font().glyph('4').image.unwrap(),
                     color: 0xFF3F_3F3F,
-                    weight: Weight::Regular,
+                    style: GlyphStyle::default(),
                 },
                 GuiQuad::Glyph {
                     pen: Vec2::new(11.0, 9.0),
                     glyph: '4',
                     image: corpus_font().glyph('4').image.unwrap(),
                     color: WHITE,
-                    weight: Weight::Regular,
+                    style: GlyphStyle::default(),
                 },
             ]
         );

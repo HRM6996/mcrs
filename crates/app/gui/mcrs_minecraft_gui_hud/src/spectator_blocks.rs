@@ -182,23 +182,24 @@ mod tests {
     use mcrs_minecraft_block_key::block_keys::Block;
 
     use super::*;
-
-    const CORPUS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets/mcrs/block_definition");
-
     fn definitions() -> BlockDefinitions {
         let names: Vec<&str> = Block::ALL
             .iter()
             .map(|block| block.as_static_str())
             .collect();
-        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(CORPUS)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "json")
-            })
-            .map(|path| (path.display().to_string(), std::fs::read(&path).unwrap()))
-            .collect();
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(
+            std::fs::canonicalize("../../../..")
+                .unwrap()
+                .join("assets/mcrs/block_definition"),
+        )
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .map(|path| (path.display().to_string(), std::fs::read(&path).unwrap()))
+        .collect();
         files.sort();
         build_block_definitions(&names, files).unwrap().0
     }

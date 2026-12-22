@@ -4,7 +4,9 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_session::JoinedGame;
+use mcrs_minecraft_client_player::LocalMotion;
+use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer};
+use mcrs_minecraft_engine_entity::{Transform, Velocity};
 use mcrs_minecraft_engine_entity_motion::{Body, OrbTarget, PendingBodies};
 use mcrs_minecraft_engine_entity_motion_state::{BodyRequest, BodyTeleport, BodyWrite};
 use mcrs_minecraft_engine_entity_visual::{SNAP_DISTANCE, in_ticking_area};
@@ -15,7 +17,7 @@ use mcrs_minecraft_entity_visual::{
 };
 use mcrs_minecraft_motion_state::BodyState;
 use mcrs_minecraft_motion_state::OrientationState;
-use mcrs_minecraft_player_motion_state::{Relative, Teleport, apply_teleport};
+use mcrs_minecraft_player_motion_state::{Relative, apply_teleport};
 use mcrs_minecraft_protocol_clientbound::PositionFlag;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntityMotion, ClientboundEntityPositionSync, ClientboundMoveEntityPos,
@@ -25,6 +27,8 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
 use mcrs_minecraft_protocol_field::position_delta;
 
 use crate::network_entities::NetworkEntities;
+use crate::passengers::{teleport_local_player, teleport_of};
+use crate::remembered_vehicle::RememberedVehicle;
 use crate::tracked_velocity::TrackedVelocity;
 
 pub(crate) fn add_observers(app: &mut bevy_app::App) {
@@ -183,6 +187,8 @@ fn on_position_sync(
 fn on_teleport_entity(
     event: On<Received<ClientboundTeleportEntity>>,
     entities: Res<NetworkEntities>,
+    remembered: Res<RememberedVehicle>,
+    mut local_player: Query<(&mut Transform, &mut Velocity, &mut LocalMotion), With<LocalPlayer>>,
     mut query: Query<MovedEntity>,
     mut bodies: BodyRequests,
 ) {
@@ -190,6 +196,9 @@ fn on_teleport_entity(
         return;
     };
     let Some(entity) = entities.get(packet.entity_id.0) else {
+        if remembered.is(packet.entity_id.0) {
+            teleport_local_player(&packet, local_player.reborrow());
+        }
         return;
     };
     let Ok(mut moved) = query.get_mut(entity) else {
@@ -204,13 +213,7 @@ fn on_teleport_entity(
     };
     let rotation = OrientationState::facing(reference.yaw, reference.pitch);
     let mut orientation = rotation;
-    let teleport = Teleport {
-        position: packet.position,
-        velocity: packet.velocity,
-        yaw: packet.look.yaw,
-        pitch: packet.look.pitch,
-        relative: Relative::from_bits_truncate(packet.relatives.bits()),
-    };
+    let teleport = teleport_of(&packet);
     apply_teleport(&mut body, &mut orientation, &teleport);
     let request = BodyTeleport { teleport, rotation };
     let position = body.position;

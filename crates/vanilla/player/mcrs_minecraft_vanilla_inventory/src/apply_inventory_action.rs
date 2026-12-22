@@ -17,6 +17,9 @@ pub(crate) fn apply_inventory_action(action: On<PlayerInventoryAction>, mut comm
         InventoryActionKind::CreativeSet { slot, stack } => {
             player.creative_set(*slot, stack.clone());
         }
+        InventoryActionKind::SetSlot { slot, stack } => {
+            player.set_slot(*slot, stack.clone());
+        }
         InventoryActionKind::CreativeDrop(stack) => {
             player.creative_drop(stack.clone());
         }

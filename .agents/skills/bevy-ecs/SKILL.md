@@ -64,6 +64,32 @@ Run it on every field, component, resource, cache or event, in order.
   per-recipient work is only what differs.
 - **D6. Extract by re-insert.** Keep a version beside the value and copy on a
   version change. A sub-app never advances its own copy of global state.
+- **D7. The time of the last event as the start of a state.** A clock that
+  restarts on each change event of a resource moves when an unrelated field
+  changes. Store the start of the state as `Option<moment>`: set it when the
+  state begins, keep it while the state holds, clear it when the state ends.
+- **D8. A writer that hides its change from one reader.** Do not use
+  `bypass_change_detection` and a later `set_changed` to spare one reader a
+  run. Write through `set_if_neq`, or narrow the condition of that reader.
+- **D9. A condition that repeats the condition of a set.** A `run_if` that
+  calls the same predicate as an existing set is a missing `in_set`. Put the
+  set inside that set with `configure_sets`. Do this only when the input of
+  the predicate cannot change between the first and the last system of the
+  set in one schedule run, by a system of the set or by a system outside it
+  that runs between them. Bevy evaluates the condition of a set once per
+  run, before the first system of the set. Otherwise keep a separate
+  `run_if` on each system.
+- **D10. A decision for one tick that is computed twice.** Store the decision
+  once. One system writes it at the start of the tick, and every reader reads
+  the stored value. A type does not also offer a method that computes the
+  decision again from its inputs. A reader in another crate joins the gate
+  through a `SystemSet` that the lowest crate with the decision type defines.
+  It does not write its own run condition.
+- **D11. A fact from a packet that two crates decide.** One observer decides
+  a fact that a packet sets on the client, such as the current dimension, and
+  writes one component. Other crates react to that component through
+  `On<Insert<_>>`, `Discard` or `Changed`. They do not read the packet again
+  to decide the same fact.
 
 ## Dimension sub-apps
 

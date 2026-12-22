@@ -49,7 +49,7 @@ fn try_place<W: WorldGenVolume>(cfg: &CompiledBlockPile, site: &mut Site<'_, W>,
     let may_place = if cfg.dirt_path.contains(below.0 as usize) {
         site.rng.next_bool()
     } else {
-        site.states.sturdy_up.contains(below.0 as usize)
+        site.states.support_up.contains(below.0 as usize)
     };
     if !may_place {
         return;
@@ -82,7 +82,7 @@ mod tests {
 
     fn ground(state: VoxelId) -> BoxRegion {
         let mut volume = BoxRegion::arena();
-        volume.world.sturdy_up = mask_of([DIRT, PATH]);
+        volume.world.support_up = mask_of([DIRT]);
         for x in -8..=8 {
             for z in -8..=8 {
                 volume.seed(BlockPos::new(x, AT.y - 1, z), state);

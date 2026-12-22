@@ -8,6 +8,8 @@ mod local_server;
 mod local_world;
 #[cfg(feature = "singleplayer")]
 mod menus;
+#[cfg(not(target_family = "wasm"))]
+mod offscreen;
 mod session;
 mod sky;
 #[cfg(feature = "singleplayer")]

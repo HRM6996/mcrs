@@ -10,7 +10,7 @@ use mcrs_minecraft_container_click::{Click, ClickKind, Clicked};
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_dimension::WorldSave;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Transform};
+use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause, Transform};
 use mcrs_minecraft_engine_item::{Dropped, ItemCommandsExt};
 use mcrs_minecraft_engine_registries::install_item_table;
 use mcrs_minecraft_engine_shared::{InboundPlayerDespawn, PersistedRegistry, PersistedSnapshot};
@@ -32,7 +32,6 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundSetCarriedItem, ServerboundSetCreativeModeSlot,
 };
 use mcrs_minecraft_registry_fixtures::test_item_table;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_save::{PlayerDat, read_player_dat};
 use mcrs_minecraft_server::{
     VanillaEntityPhysicsPlugin, VanillaItemEntityPlugin, VanillaItemPlugin,
@@ -382,8 +381,9 @@ fn inv_cls_003_a_dimension_change_throws_the_cursor_that_finds_no_room() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(ResourceLocationBuf::read(THE_END.0).unwrap()),
+            to: THE_END.0.parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     server.ticks_all(3);
 

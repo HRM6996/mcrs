@@ -55,7 +55,10 @@ Fixtures and developer tools live in `tools/`, outside the layers.
   (`query.iter()`) straight in. A crate without Bevy holds no copy of ECS data:
   no table, roster or snapshot that exists so that a kernel avoids a query. A
   `bevy` feature on a crate below layer 5 adds derives, at most one resource
-  and one message, is off by default and adds no system.
+  and one message, is off by default and adds no system. One exception: a
+  crate that owns a tick decision may add one plugin that configures the set
+  of that decision with its run condition. Crates of every layer then join
+  that set, and the gate exists once.
 - Bevy is a feature below layer 5, never a requirement; tokio likewise below
   layer 3.
 - Headless is first-class. The client is network, world state and input;
@@ -65,6 +68,9 @@ Fixtures and developer tools live in `tools/`, outside the layers.
   Configuration comes through the plugin.
 - Library code never panics (clippy denies the panicking calls); input a caller
   can get wrong returns `Option` or `Result`.
+- Validate external input once, at the point where it enters: a packet field, a
+  file or a command argument. Code after that point trusts the value and does
+  not check it again.
 - A `pub` item in layers 1–5 is a commitment to users. Keep the rest
   `pub(crate)`, and give errors that cross a public boundary a type a caller can
   match on.
@@ -150,6 +156,11 @@ materialization one owner. See the skill `bevy-ecs`.
   adds only what the server has no use for: prediction state, last-sent values,
   interface state. A system that copies a client type into a shared component is
   a defect. `mcrs_minecraft_inventory_client` follows this rule with `Slots`.
+- A component that wraps a type of a lower crate shows that the lower crate
+  lacks its `bevy` feature. Add the derive behind that feature instead.
+- Do not order a system against a set that the enclosing sets already order.
+- The local player keeps one entity across respawns. State that lasts one life
+  resets in an observer of `LocalPlayerSpawned`, never of a packet.
 - A dimension is one world. Gameplay state lives on the entities and chunks of
   that world, never in global shared mutable state, so that a later split into
   shards stays possible. What crosses between the main app
@@ -212,6 +223,9 @@ around a rule with an equivalent in disguise.
 - Never disable a check. Never add an exception or an `#[allow]` on your own.
 - When a rule and a correct design conflict, say so to the owner; do not work
   around the rule.
+- A kernel takes the derived value that it needs, such as a strength or a ramp.
+  It does not take a copy of a type of another crate. A value that modifies one
+  value travels inside the type of that value.
 
 ## Rust style and comments
 
@@ -234,7 +248,7 @@ See the skill `rust-style`.
 - One way to do one thing. A migration ends with the old path deleted, in the PR
   that moves its last caller. A re-export of the old path is not a deletion.
 - Before you write a helper, a value type or a test fixture, read `docs/crates.md`
-  and search the workspace for it. Use the one that exists. When the canonical
+  and search the workspace for it, `tests/` and `tools/fixtures/` included. Use the one that exists. When the canonical
   crate lacks it, add it there, never a local copy. Delete a duplicate that you
   find in code you touch in the same change.
 - Commit messages are plain, domain-focused Conventional Commits. No task name
@@ -256,6 +270,12 @@ Do not write tests by default.
   re-implements the formula under test, or repeats another test. A system under
   test is the production system.
 - **Cases that differ only in data are one test over a table.**
+- **A test compares whole values.** A type that a test compares derives
+  `PartialEq`; do not map it to a tuple or compare discriminants.
+  When some fields can change in the test and others must not, move the fields
+  that must not change into their own type and compare that type.
+- **A test about game data reads the shipped data** through the fixtures, not
+  through a literal that states every field.
 - **Share expensive fixtures** through a `LazyLock`.
 
 ## Agents and context

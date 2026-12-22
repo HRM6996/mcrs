@@ -67,7 +67,7 @@ struct Decoded {
 pub(crate) fn read_json(protocol: i32, file: &str) -> BTreeMap<String, Vec<String>> {
     let path = format!(
         "{}/assets/mcrs/protocol_translation/{protocol}/{file}",
-        env!("MCRS_WORKSPACE_ROOT")
+        std::fs::canonicalize("../../../..").unwrap().display()
     );
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
@@ -75,7 +75,7 @@ pub(crate) fn read_json(protocol: i32, file: &str) -> BTreeMap<String, Vec<Strin
 pub(crate) fn capture(protocol: i32) -> Vec<u8> {
     let path = format!(
         "{}/tests/fixtures/{protocol}-items.cap",
-        env!("CARGO_MANIFEST_DIR")
+        std::path::Path::new(".").display()
     );
     std::fs::read(path).unwrap()
 }

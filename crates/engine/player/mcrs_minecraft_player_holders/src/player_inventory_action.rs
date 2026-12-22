@@ -21,6 +21,10 @@ pub enum InventoryActionKind {
         slot: SlotRef,
         stack: Option<ItemStack>,
     },
+    SetSlot {
+        slot: SlotRef,
+        stack: Option<ItemStack>,
+    },
     CreativeDrop(ItemStack),
     PickItem(ItemStack),
 }

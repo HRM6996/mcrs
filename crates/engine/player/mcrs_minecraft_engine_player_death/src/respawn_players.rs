@@ -9,15 +9,17 @@ use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
 use mcrs_minecraft_engine_damage::{Health, HealthRequest, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_dimension::RunningDimensions;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
+use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause, Player};
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player::HiddenPlayer;
 use mcrs_minecraft_engine_player_state::{
-    Arrival, KeptPlayerData, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, ShiftKey,
-    UnloadedClient, respawn_packet,
+    Arrival, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, ShiftKey, UnloadedClient,
+    respawn_packet,
 };
 use mcrs_minecraft_engine_session::Owner;
+use mcrs_minecraft_engine_shared::PlayerEnteredWorld;
 use mcrs_minecraft_game_mode::PlayerGameMode;
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 
 use crate::send_health::SentHealth;
 
@@ -53,6 +55,7 @@ pub(crate) fn respawn_players(
     mut changes: MessageWriter<ChangeDimensionRequest>,
     mut health: MessageWriter<HealthRequest>,
     mut placements: MessageWriter<PlayerRequest>,
+    mut entered: MessageWriter<PlayerEnteredWorld>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -110,6 +113,7 @@ pub(crate) fn respawn_players(
                 player,
                 to: dimension.key.clone(),
                 transform: request.transform,
+                cause: DimensionChangeCause::Respawn,
             });
             continue;
         }
@@ -119,7 +123,7 @@ pub(crate) fn respawn_players(
                 dimension.dimension_type,
                 dimension.key.clone(),
                 game_mode.0,
-                KeptPlayerData::Nothing,
+                KeptPlayerData::new(),
             ),
         ));
         placements.write(PlayerRequest::place(
@@ -129,6 +133,7 @@ pub(crate) fn respawn_players(
                 ..Arrival::absolute(request.transform)
             },
         ));
+        entered.write(PlayerEnteredWorld { player });
         let mut player = commands.entity(player);
         player.remove::<SentHealth>();
         if hidden {

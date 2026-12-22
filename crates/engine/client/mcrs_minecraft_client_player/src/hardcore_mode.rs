@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
+use mcrs_minecraft_client_session::JoinSettings;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HardcoreMode {
@@ -10,7 +10,11 @@ pub enum HardcoreMode {
 
 impl HardcoreMode {
     #[must_use]
-    pub fn from_login(login: &ClientboundLogin) -> Self {
-        if login.hardcore { Self::On } else { Self::Off }
+    pub(crate) fn from_settings(settings: &JoinSettings) -> Self {
+        if settings.hardcore {
+            Self::On
+        } else {
+            Self::Off
+        }
     }
 }

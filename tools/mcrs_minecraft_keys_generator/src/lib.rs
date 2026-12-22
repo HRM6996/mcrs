@@ -1,5 +1,6 @@
 mod constant_name;
 mod crate_dirs;
+pub mod environment_attributes;
 mod error;
 pub mod game_rules;
 mod item_shapes;

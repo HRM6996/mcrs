@@ -34,11 +34,11 @@ fn a_slot_from_the_server_goes_back_once() {
         mut server,
         connection,
     } = joined(session.app).unwrap();
-    receive(&mut app, connection, login(GameMode::Survival).unwrap()).unwrap();
+    receive(&mut app, connection, &login(GameMode::Survival).unwrap()).unwrap();
     receive(
         &mut app,
         connection,
-        ClientboundSetHeldSlot { slot: VarInt(4) },
+        &ClientboundSetHeldSlot { slot: VarInt(4) },
     )
     .unwrap();
     app.world_mut().run_schedule(RunFixedMainLoop);

@@ -283,8 +283,8 @@ pub(crate) fn write_camera(
             shade_table: face_shade::shader_index(shade.0),
             render_distance: u32::from(render_distance.0),
             fog_color: fog.color,
-            fog_environmental: [fog.environmental.start, fog.environmental.end],
-            fog_render_distance: [fog.render_distance.start, fog.render_distance.end],
+            fog_environmental: fog.environmental.to_array(),
+            fog_render_distance: fog.render_distance.to_array(),
             ..default()
         }),
     );

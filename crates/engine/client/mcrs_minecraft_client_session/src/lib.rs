@@ -1,10 +1,9 @@
 #[cfg(not(target_family = "wasm"))]
 mod asset_source;
-mod clock_sync;
 mod collision_tables;
+mod custom_payload;
 mod game_packets;
 mod joined_game;
-mod local_world_pause;
 mod player;
 mod player_view;
 mod pong;
@@ -15,12 +14,11 @@ mod session;
 
 #[cfg(not(target_family = "wasm"))]
 pub use asset_source::asset_source;
-pub use clock_sync::ClientGameTime;
 pub use collision_tables::ClientPhysicsTables;
+pub use custom_payload::{CustomPayload, CustomPayloadAppExt, CustomPayloadChannel};
 pub use game_packets::GAME_CLIENTBOUND;
-pub use joined_game::{CurrentDimension, JoinedGame};
-pub use local_world_pause::{LocalWorldPause, world_ticks_run};
-pub use player::{Player, look_direction};
+pub use joined_game::{CurrentDimension, JoinSettings, JoinedGame, JoinedGamePlugin};
+pub use player::{LocalPlayer, LocalPlayerSpawned, PlayerSpawn, look_direction};
 pub use player_view::{
     ChunkCacheCenter, ChunkCacheRadius, PendingTeleports, PlayerViewPlugin, RequestedViewDistance,
     ServerTeleport,

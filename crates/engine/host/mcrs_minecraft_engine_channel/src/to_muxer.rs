@@ -74,6 +74,7 @@ pub struct Destination {
     pub label: Entity,
     pub key: ResourceKeyBuf<DimensionKey>,
     pub dimension_type: Id<DimensionType>,
+    pub has_weather: bool,
 }
 
 #[derive(Message, Clone, Debug)]

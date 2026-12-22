@@ -1,5 +1,6 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Res;
+use mcrs_minecraft_server_ticking::ServerTicking;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PaceEdit {
@@ -14,11 +15,8 @@ pub enum PaceEdit {
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct TickState {
-    pub(crate) rate: f32,
-    pub(crate) frozen: bool,
+    pub(crate) ticking: ServerTicking,
     pub(crate) sprint: Option<SprintEnd>,
-    pub(crate) steps: u64,
-    pub(crate) runs_normally: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +27,8 @@ pub(crate) struct SprintEnd {
 impl TickState {
     pub(crate) fn new(rate: f32) -> Self {
         Self {
-            rate,
-            frozen: false,
+            ticking: ServerTicking::new(rate),
             sprint: None,
-            steps: 0,
-            runs_normally: true,
         }
     }
 
@@ -41,47 +36,47 @@ impl TickState {
         match edit {
             PaceEdit::StartSprint { .. } => {
                 self.sprint = Some(SprintEnd {
-                    frozen: self.frozen,
+                    frozen: self.ticking.frozen,
                 });
-                self.frozen = false;
+                self.ticking.frozen = false;
             }
             PaceEdit::StopSprint => self.stop_sprint(),
-            PaceEdit::TickRate { rate } => self.rate = rate,
+            PaceEdit::TickRate { rate } => self.ticking.tick_rate = rate,
             PaceEdit::Freeze => {
                 self.stop_sprint();
-                self.steps = 0;
-                self.frozen = true;
+                self.ticking.steps = 0;
+                self.ticking.frozen = true;
             }
             PaceEdit::Unfreeze => {
-                self.frozen = false;
+                self.ticking.frozen = false;
                 if let Some(end) = &mut self.sprint {
                     end.frozen = false;
                 }
             }
-            PaceEdit::Step { ticks } => self.steps = ticks,
-            PaceEdit::StopStep => self.steps = 0,
+            PaceEdit::Step { ticks } => self.ticking.steps = ticks,
+            PaceEdit::StopStep => self.ticking.steps = 0,
         }
     }
 
     fn stop_sprint(&mut self) {
         if let Some(end) = self.sprint.take() {
-            self.frozen = end.frozen;
+            self.ticking.frozen = end.frozen;
         }
     }
 
     #[must_use]
     pub fn rate(self) -> f32 {
-        self.rate
+        self.ticking.tick_rate
     }
 
     #[must_use]
     pub fn target_nanos(self) -> u64 {
-        (1.0e9 / f64::from(self.rate)) as u64
+        (1.0e9 / f64::from(self.ticking.tick_rate)) as u64
     }
 
     #[must_use]
     pub fn is_frozen(self) -> bool {
-        self.frozen
+        self.ticking.frozen
     }
 
     #[must_use]
@@ -91,16 +86,16 @@ impl TickState {
 
     #[must_use]
     pub fn steps(self) -> u64 {
-        self.steps
+        self.ticking.steps
     }
 
     #[must_use]
     pub fn runs_normally(self) -> bool {
-        self.runs_normally
+        self.ticking.runs()
     }
 }
 
 #[must_use]
 pub fn tick_runs_normally(state: Option<Res<TickState>>) -> bool {
-    state.is_none_or(|state| state.runs_normally)
+    state.is_none_or(|state| state.ticking.runs())
 }

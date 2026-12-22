@@ -11,41 +11,26 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 use wesl::CompileOptions;
 use wesl::syntax::{ModulePath, PathOrigin};
 
+const DIRECTORIES: [&str; 5] = [
+    "src",
+    "../../../../crates/render/world/mcrs_minecraft_render_layout/src",
+    "../../../../crates/render/world/mcrs_minecraft_render_frame/src",
+    "../../../../crates/render/world/mcrs_minecraft_render_format/src",
+    "../../../../crates/render/shader/mcrs_minecraft_light_render/src",
+];
+
 pub(crate) fn packages() -> [ShaderPackage<'static>; 5] {
-    [
-        ShaderPackage {
-            name: "mcrs_minecraft_render",
-            directory: Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
-        },
-        ShaderPackage {
-            name: "mcrs_minecraft_render_layout",
-            directory: Path::new(concat!(
-                env!("MCRS_WORKSPACE_ROOT"),
-                "/crates/render/world/mcrs_minecraft_render_layout/src"
-            )),
-        },
-        ShaderPackage {
-            name: "mcrs_minecraft_render_frame",
-            directory: Path::new(concat!(
-                env!("MCRS_WORKSPACE_ROOT"),
-                "/crates/render/world/mcrs_minecraft_render_frame/src"
-            )),
-        },
-        ShaderPackage {
-            name: "mcrs_minecraft_render_format",
-            directory: Path::new(concat!(
-                env!("MCRS_WORKSPACE_ROOT"),
-                "/crates/render/world/mcrs_minecraft_render_format/src"
-            )),
-        },
-        ShaderPackage {
-            name: "mcrs_minecraft_light_render",
-            directory: Path::new(concat!(
-                env!("MCRS_WORKSPACE_ROOT"),
-                "/crates/render/shader/mcrs_minecraft_light_render/src"
-            )),
-        },
-    ]
+    let names = [
+        "mcrs_minecraft_render",
+        "mcrs_minecraft_render_layout",
+        "mcrs_minecraft_render_frame",
+        "mcrs_minecraft_render_format",
+        "mcrs_minecraft_light_render",
+    ];
+    std::array::from_fn(|index| ShaderPackage {
+        name: names[index],
+        directory: Path::new(DIRECTORIES[index]),
+    })
 }
 
 pub(crate) fn wgsl(shader: &str, defs: Vec<ShaderDefVal>) -> String {

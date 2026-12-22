@@ -12,7 +12,9 @@ use bevy_ecs::world::Mut;
 use bevy_ecs::world::World;
 use mcrs_minecraft_dimension_key::dimension_keys::THE_NETHER;
 use mcrs_minecraft_enchantment::EnchantmentLevel;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
+use mcrs_minecraft_engine_entity::{
+    ChangeDimensionRequest, DimensionChangeCause, Player, Transform,
+};
 use mcrs_minecraft_engine_item::Dropped;
 use mcrs_minecraft_engine_item::ItemCommandsExt;
 use mcrs_minecraft_engine_item::ItemPlugin;
@@ -157,6 +159,7 @@ pub fn depart(world: &mut World, player: Entity, cause: CaptureCause) {
                 player,
                 to: ResourceKeyBuf::from(THE_NETHER),
                 transform: Transform::IDENTITY,
+                cause: DimensionChangeCause::Travel,
             });
             world.run_schedule(Last);
         }

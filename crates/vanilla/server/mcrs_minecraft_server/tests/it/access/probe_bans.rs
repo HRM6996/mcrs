@@ -1,5 +1,5 @@
 use crate::connection::client_join::StopOnDrop;
-use crate::connection::configuration_registries::ASSETS;
+use crate::connection::configuration_registries::assets;
 use bevy_app::{App, AppExit, PluginGroup, Update};
 use bevy_ecs::message::MessageWriter;
 use mcrs_minecraft_engine_access::BanList;
@@ -14,13 +14,10 @@ use mcrs_minecraft_vanilla_light::LightingPlugin;
 use mcrs_minecraft_vanilla_worldgen::WorldGenPlugin;
 use std::fmt::Write;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-
-const PROBE: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/tools/mcrs_minecraft_probe");
-
 const QUIET: Duration = Duration::from_millis(250);
 
 struct EmbeddedHost {
@@ -118,7 +115,9 @@ fn differences(
 
 #[test]
 fn the_ban_scenario_on_the_embedded_server_matches_the_vanilla_trace() {
-    let probe = Path::new(PROBE);
+    let probe = std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("tools/mcrs_minecraft_probe");
     let scenario: Scenario =
         serde_json::from_slice(&fs::read(probe.join("scenarios/bans.json")).unwrap()).unwrap();
     let vanilla: Trace =
@@ -136,7 +135,7 @@ fn the_ban_scenario_on_the_embedded_server_matches_the_vanilla_trace() {
     .unwrap();
 
     let mut plugins = MinecraftServerPlugins::embedded();
-    plugins.core.asset_path = Some(ASSETS.to_owned());
+    plugins.core.asset_path = Some(assets().display().to_string());
     plugins.network.announce_on_lan = false;
     plugins.worlds.ops = OpList::new(
         scenario

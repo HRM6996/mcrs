@@ -19,13 +19,15 @@ use mcrs_minecraft_block_entity::{ContainerData, GeneratedBlockEntity};
 use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionBundle};
 use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, InDimension, WorldSave};
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player, Transform};
+use mcrs_minecraft_engine_entity::{
+    ChangeDimensionRequest, DimensionChangeCause, Player, Transform,
+};
 use mcrs_minecraft_engine_login::ShutdownRequest;
 use mcrs_minecraft_engine_login::configuration::initial_player_spawn;
 use mcrs_minecraft_engine_player_flow::UnreadablePlayerDat;
 use mcrs_minecraft_engine_registries::install_item_table;
 use mcrs_minecraft_engine_section::{BlockEntity, BlockEntityPos, SectionIndex, SectionStage};
-use mcrs_minecraft_engine_session::{PlayerSession, PlayerSessionCounter};
+use mcrs_minecraft_engine_session::{PlayerSession, PlayerSessionCounter, SessionAnchors};
 use mcrs_minecraft_engine_shared::{
     CaptureCause, GameProfile, InboundPlayerDespawn, PersistScope, PersistedAppExt, PersistedError,
     PersistedRegistry, PersistedSnapshot,
@@ -37,7 +39,7 @@ use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_region_disk::{RegionDisk, region_dir};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceLocationBuf;
 use mcrs_minecraft_save::{
     PlayerDat, WorldGenSettings, write_player_dat, write_world_gen_settings,
 };
@@ -367,10 +369,9 @@ fn an_inventory_crosses_a_dimension_change() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     server.ticks_all(3);
 
@@ -439,10 +440,9 @@ fn a_dimension_change_and_a_leave_capture_the_player_with_their_cause() {
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     server.ticks_all(3);
     assert!(server.player_in(end, anchor).is_some());
@@ -515,6 +515,7 @@ fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dim
     app.register_persisted::<Score>(SCORE_KEYS, PersistScope::Persisted)
         .insert_resource(WorldSave(save_dir.clone()))
         .insert_resource(dimension_list_with_extra())
+        .init_resource::<SessionAnchors>()
         .add_systems(Update, initial_player_spawn());
     let mut server = PlayServer::start_in(
         app,
@@ -542,10 +543,9 @@ fn a_component_registered_on_the_host_comes_from_the_player_file_and_crosses_dim
         .resource_mut::<Messages<ChangeDimensionRequest>>()
         .write(ChangeDimensionRequest {
             player,
-            to: ResourceKeyBuf::from_location(
-                ResourceLocationBuf::read("minecraft:the_end").unwrap(),
-            ),
+            to: "minecraft:the_end".parse().unwrap(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
     server.ticks_all(3);
 
@@ -589,7 +589,7 @@ fn a_dimension_plugin_does_not_change_the_codecs_of_the_host() {
 const SEED: i64 = 4;
 
 fn overworld_disk(app: &App, save_dir: &std::path::Path) -> RegionDisk {
-    let key = ResourceKeyBuf::from_location(ResourceLocationBuf::read(OVERWORLD).unwrap());
+    let key = OVERWORLD.parse().unwrap();
     RegionDisk::new(
         region_dir(save_dir, &key).unwrap(),
         app.world().resource::<Blocks>().clone(),

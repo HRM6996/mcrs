@@ -6,6 +6,7 @@ mod game_profile;
 mod inbound;
 mod ops;
 mod persisted_registry;
+mod player_entered_world;
 mod replicated;
 mod server_edit;
 mod spawn_position;
@@ -25,7 +26,10 @@ pub use persisted_registry::{
     CaptureCause, PersistScope, PersistedAppExt, PersistedError, PersistedForm, PersistedRegistry,
     PersistedSnapshot,
 };
+pub use player_entered_world::PlayerEnteredWorld;
 pub use replicated::{Replicated, Visibility};
-pub use server_edit::{ServerEdit, Weather, apply_edit, ticking_state, ticking_step};
+pub use server_edit::{
+    ServerEdit, Weather, apply_edit, ticking_state, ticking_step, weather_packets,
+};
 pub use spawn_position::{SavedSpawn, SpawnOverride};
 pub use tile_events::TileEvents;

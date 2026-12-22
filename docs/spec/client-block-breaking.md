@@ -590,7 +590,8 @@ more than 1, add the attribute `minecraft:mining_efficiency`. Then apply in this
    effects, `a` is the larger amplifier.
 2. Mining Fatigue with the amplifier `a`: multiply by `0.3^(a + 1)`.
 3. Multiply by the attribute `minecraft:block_break_speed`.
-4. When the eyes are in water: multiply by the attribute `minecraft:submerged_mining_speed`.
+4. When the eyes are in water (`block-breaking.md`, BRK-PRG-004): multiply by the attribute
+   `minecraft:submerged_mining_speed`.
 5. When the player is not on the ground: divide by 5.
 
 The client adds the progress in 32-bit floating point. Section "Not in this document" lists the

@@ -19,9 +19,6 @@ use mcrs_minecraft_save::{
 use mcrs_minecraft_world_preset::dimension::Dimensions;
 use mcrs_minecraft_world_preset::world_preset::WorldPreset;
 use std::path::Path;
-
-const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets");
-
 fn started(worlds: DimensionWorldsPlugin) -> App {
     started_in(App::new(), worlds)
 }
@@ -30,7 +27,13 @@ fn started_in(mut app: App, worlds: DimensionWorldsPlugin) -> App {
     app.add_plugins((
         ServerCorePlugin {
             owns_task_pools: false,
-            asset_path: Some(ASSETS.to_owned()),
+            asset_path: Some(
+                std::fs::canonicalize("../../../..")
+                    .unwrap()
+                    .join("assets")
+                    .display()
+                    .to_string(),
+            ),
             data_pack: DataPack::Directory(
                 mcrs_minecraft_client_jar::vanilla_dir()
                     .expect("the vanilla data pack is installed")

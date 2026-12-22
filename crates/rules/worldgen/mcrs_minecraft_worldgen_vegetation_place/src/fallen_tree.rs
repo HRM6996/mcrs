@@ -152,7 +152,6 @@ mod tests {
     use mcrs_minecraft_worldgen_feature::placer::mask_of;
     use mcrs_minecraft_worldgen_tree_place::decorator::NoMoss;
     use mcrs_minecraft_worldgen_tree_place::tree_tables::LeafDistances;
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     use mcrs_minecraft_chunk::VoxelId;
@@ -190,7 +189,6 @@ mod tests {
                 states,
                 palette: palette(),
                 leaf_distance: LeafDistances::default(),
-                survive: HashMap::default(),
             }),
         };
 

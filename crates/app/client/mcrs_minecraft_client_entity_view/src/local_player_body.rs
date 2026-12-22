@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_player::{LocalPlayerBody, LocalPlayerTick, PreviousPosition};
-use mcrs_minecraft_client_session::{InSession, Player};
+use mcrs_minecraft_client_session::{InSession, LocalPlayer};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::{CameraEntity, CameraMode, host_living_entity};
 use mcrs_minecraft_engine_packet_events::Received;
@@ -68,8 +68,8 @@ fn views_of(mode: CameraMode, data: &SyncedData, game_mode: GameMode) -> EntityV
 }
 
 fn feed_local_player_tick(
-    player: Single<(&PhysicsTransform, &PreviousPosition), With<Player>>,
-    body: Single<(&mut Motion, &mut Living), (With<LocalPlayerBody>, Without<Player>)>,
+    player: Single<(&PhysicsTransform, &PreviousPosition), With<LocalPlayer>>,
+    body: Single<(&mut Motion, &mut Living), (With<LocalPlayerBody>, Without<LocalPlayer>)>,
 ) {
     let (transform, previous) = player.into_inner();
     let (mut motion, mut living) = body.into_inner();
@@ -96,11 +96,11 @@ fn place_local_player_body(
             &SyncedData,
             Option<&PlayerGameMode>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     body: Single<
         (&mut Motion, &mut SyncedData, &mut EntityViews),
-        (With<LocalPlayerBody>, Without<Player>),
+        (With<LocalPlayerBody>, Without<LocalPlayer>),
     >,
 ) {
     let (transform, previous, source, game_mode) = player.into_inner();
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn the_body_walks_with_the_player_and_its_yaw_lags_behind_the_head() {
         let (mut app, player, body) = app_with_body();
-        let walk_speed = |app: &App| app.world().get::<Living>(body).unwrap().walk.speed;
+        let walk_speed = |app: &App| app.world().get::<Living>(body).unwrap().walk.speed.current;
         app.world_mut().run_schedule(FixedUpdate);
         assert_eq!(walk_speed(&app), 0.0);
         let mut from = DVec3::new(10.0, 64.0, -3.0);
@@ -207,7 +207,7 @@ mod tests {
             app.world_mut().run_schedule(FixedUpdate);
         }
         let living = app.world().get::<Living>(body).unwrap();
-        assert!(living.walk.speed > 0.0);
+        assert!(living.walk.speed.current > 0.0);
         assert!(living.walk.position > 0.0);
         assert!((living.body_yaw - 90.0).abs() <= 50.0);
         assert_eq!(living.head_yaw, 90.0);

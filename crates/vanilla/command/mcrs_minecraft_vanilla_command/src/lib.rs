@@ -3,6 +3,7 @@
 mod attribute;
 mod damage;
 mod data;
+mod effect;
 mod entity_view;
 mod environment_attribute;
 mod execute;

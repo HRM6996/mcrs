@@ -14,6 +14,7 @@ use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_motion_state::MotionAttributes;
 use mcrs_minecraft_player_motion_state::PlayerState;
 use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundPlayerAbilities, ClientboundRespawn, ClientboundUpdateAttributes,
 };
@@ -44,7 +45,7 @@ fn a_held_sprint_key_sprints_again_after_a_respawn_and_a_login() {
     session
         .receive(ClientboundRespawn {
             player_spawn_info: spawn_info(GameMode::Survival).unwrap(),
-            data_to_keep: 0,
+            data_to_keep: KeptPlayerData::new(),
         })
         .unwrap();
     session.insert(PlayerLoad::Loaded);
@@ -202,7 +203,7 @@ fn cases() -> Option<[Case; 6]> {
             entries: vec![movement_speed(0.2, false)],
             respawn: Some(ClientboundRespawn {
                 player_spawn_info: spawn_info(GameMode::Survival).ok()?,
-                data_to_keep: 0,
+                data_to_keep: KeptPlayerData::new(),
             }),
             walking_speed: 0.2,
             sprint_speed: with_sprint(0.2),

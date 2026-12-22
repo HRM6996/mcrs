@@ -23,7 +23,7 @@ struct Decoded {
 fn capture(protocol: i32) -> Vec<u8> {
     let path = format!(
         "{}/tests/fixtures/{protocol}.cap",
-        env!("CARGO_MANIFEST_DIR")
+        std::path::Path::new(".").display()
     );
     std::fs::read(path).unwrap()
 }

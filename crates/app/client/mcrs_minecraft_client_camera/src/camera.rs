@@ -1,4 +1,8 @@
 use crate::camera_distance::{self, NEAR_PLANE, ThirdPerson, View, VisualShapes};
+use crate::medium::{self, NearPlaneFrame};
+use crate::underwater_vision::{
+    EyeInWater, UnderwaterVisionTicks, reset_ticks_on, tick_underwater_vision,
+};
 use bevy::camera::CameraUpdateSystems;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::input::common_conditions::input_just_pressed;
@@ -7,19 +11,21 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::Msaa;
 use mcrs_minecraft_block::definition::Blocks;
+use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_options::{ClientOptions, VIEW_DISTANCE_DEFAULT};
 use mcrs_minecraft_client_player::{
     LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition, Sprint, eye_height,
 };
 use mcrs_minecraft_client_session::{
-    ChunkCacheRadius, Player, RequestedViewDistance, look_direction,
+    ChunkCacheRadius, LocalPlayer, RequestedViewDistance, look_direction,
 };
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_entity_visual::{Living, SyncedData};
+use mcrs_minecraft_fog::CameraMedium;
 use mcrs_minecraft_game_mode::Abilities;
-use mcrs_minecraft_numeric::lerp;
+use mcrs_minecraft_numeric::{Ticked, lerp};
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_terrain::RenderDistance;
 
@@ -32,6 +38,7 @@ const FLYING_MODIFIER: f32 = 1.1;
 const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 1.5;
 const DEATH_ZOOM_TICKS: f32 = 20.0;
+const FLUID_ZOOM: f32 = 6.0 / 7.0;
 const BLOCKS_PER_CHUNK_OF_RENDER_DISTANCE: f32 = 64.0;
 const CLOUD_RANGE: u8 = 128;
 const BLOCKS_PER_CHUNK_OF_CLOUD_RANGE: f32 = 16.0;
@@ -53,7 +60,10 @@ impl Plugin for CameraPlugin {
             .init_resource::<CameraMode>()
             .init_resource::<PerspectivePresses>()
             .insert_resource(RenderDistance(VIEW_DISTANCE_DEFAULT))
-            .register_required_components::<Player, Transform>()
+            .register_required_components::<LocalPlayer, Transform>()
+            .register_required_components::<LocalPlayer, UnderwaterVisionTicks>()
+            .register_required_components::<LocalPlayer, EyeInWater>()
+            .add_observer(reset_ticks_on)
             .add_systems(Startup, spawn_camera)
             .add_systems(
                 Update,
@@ -71,6 +81,8 @@ impl Plugin for CameraPlugin {
                 (
                     apply_perspective_presses.run_if(presses_counted),
                     tick_camera,
+                    tick_underwater_vision
+                        .run_if(resource_exists::<ColumnStore>.and_then(resource_exists::<Blocks>)),
                 )
                     .chain()
                     .before(LocalPlayerTick),
@@ -81,6 +93,11 @@ impl Plugin for CameraPlugin {
                     camera_distance::index_visual_shapes
                         .run_if(resource_exists_and_changed::<Blocks>),
                     place_camera,
+                    detect_camera_medium.run_if(
+                        resource_exists::<ColumnStore>
+                            .and_then(resource_exists::<Blocks>)
+                            .and_then(resource_exists::<CameraOrigin>),
+                    ),
                     project_render_distance.run_if(
                         resource_exists_and_changed::<RequestedViewDistance>
                             .or_else(any_match_filter::<Changed<ChunkCacheRadius>>),
@@ -95,6 +112,7 @@ impl Plugin for CameraPlugin {
 }
 
 #[derive(Component, Debug, Clone, Copy, Default)]
+#[require(CameraMedium)]
 pub struct PlayerCamera;
 
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
@@ -113,46 +131,21 @@ impl Default for FovOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Smoothed {
-    current: f32,
-    previous: f32,
-}
-
-impl Smoothed {
-    fn settled(value: f32) -> Self {
-        Self {
-            current: value,
-            previous: value,
-        }
-    }
-
-    fn approach(&mut self, target: f32) {
-        self.previous = self.current;
-        self.current += (target - self.current) * 0.5;
-    }
-
-    fn clamp(&mut self, min: f32, max: f32) {
-        self.current = self.current.clamp(min, max);
-    }
-
-    #[must_use]
-    fn at(self, partial_tick: f32) -> f32 {
-        self.previous + (self.current - self.previous) * partial_tick
-    }
+fn approach(value: &mut Ticked<f32>, target: f32) {
+    value.advance(value.current + (target - value.current) * 0.5);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ViewFilters {
-    eye: Smoothed,
-    zoom: Smoothed,
+    eye: Ticked<f32>,
+    zoom: Ticked<f32>,
 }
 
 impl ViewFilters {
     fn tick(&mut self, eye_height: f32, target_zoom: f32) {
-        self.eye.approach(eye_height);
-        self.zoom.approach(target_zoom);
-        self.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        approach(&mut self.eye, eye_height);
+        approach(&mut self.zoom, target_zoom);
+        self.zoom.current = self.zoom.current.clamp(MIN_ZOOM, MAX_ZOOM);
     }
 }
 
@@ -162,8 +155,8 @@ struct CameraFilters(Option<ViewFilters>);
 impl CameraFilters {
     fn get_or_settle(&mut self, eye_height: f32, target_zoom: f32) -> &mut ViewFilters {
         self.0.get_or_insert(ViewFilters {
-            eye: Smoothed::settled(eye_height),
-            zoom: Smoothed::settled(target_zoom),
+            eye: Ticked::new(eye_height),
+            zoom: Ticked::new(target_zoom),
         })
     }
 }
@@ -198,9 +191,10 @@ fn target_zoom(motion: Motion, walking_speed: f32, effect_scale: f32) -> f32 {
 #[must_use]
 fn field_of_view(
     options: FovOptions,
-    zoom: Smoothed,
+    zoom: Ticked<f32>,
     partial_tick: f32,
     death_time: Option<u32>,
+    previous_medium: CameraMedium,
 ) -> f32 {
     let mut fov = f32::from(options.fov) * zoom.at(partial_tick);
     if let Some(death_time) = death_time {
@@ -208,6 +202,9 @@ fn field_of_view(
         let ticks = (f32::from(elapsed) + partial_tick).min(DEATH_ZOOM_TICKS);
         let zoom_out = (1.0 - 500.0 / (ticks + 500.0)) * 2.0 + 1.0;
         fov /= lerp(options.effect_scale, 1.0, zoom_out);
+    }
+    if matches!(previous_medium, CameraMedium::Water | CameraMedium::Lava) {
+        fov *= lerp(options.effect_scale, 1.0, FLUID_ZOOM);
     }
     fov
 }
@@ -330,7 +327,7 @@ fn apply_perspective_presses(
 
 fn tick_camera(
     options: Res<FovOptions>,
-    player: Single<(Option<&LocalMotion>, Option<&Abilities>, &Sprint), With<Player>>,
+    player: Single<(Option<&LocalMotion>, Option<&Abilities>, &Sprint), With<LocalPlayer>>,
     mut filters: Single<&mut CameraFilters, With<PlayerCamera>>,
 ) {
     let (motion, abilities, sprint) = *player;
@@ -356,19 +353,24 @@ fn place_camera(
             Option<&Attributes>,
             &mut Transform,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     third_person: ThirdPerson,
     body: Query<(&Living, &SyncedData), With<LocalPlayerBody>>,
     camera: Single<
-        (&mut CameraFilters, &mut Transform, &mut Projection),
-        (With<PlayerCamera>, Without<Player>),
+        (
+            &mut CameraFilters,
+            &mut Transform,
+            &mut Projection,
+            &CameraMedium,
+        ),
+        (With<PlayerCamera>, Without<LocalPlayer>),
     >,
     origin: Option<ResMut<CameraOrigin>>,
 ) {
     let (current, previous, motion, abilities, sprint, instances, mut body_transform) =
         player.into_inner();
-    let (mut filters, mut camera, mut projection) = camera.into_inner();
+    let (mut filters, mut camera, mut projection, &previous_medium) = camera.into_inner();
     let flight = Motion {
         flying: flies(motion),
         sprinting: sprint.active,
@@ -381,7 +383,13 @@ fn place_camera(
 
     let frame_position = previous.lerp(current.translation, time.overstep_fraction_f64());
     let eye = frame_position + DVec3::Y * f64::from(filters.eye.at(partial_tick));
-    let fov_degrees = field_of_view(*options, filters.zoom, partial_tick, death_time(&body));
+    let fov_degrees = field_of_view(
+        *options,
+        filters.zoom,
+        partial_tick,
+        death_time(&body),
+        previous_medium,
+    );
     let mode = third_person.mode();
     let (yaw, pitch) =
         camera_distance::view_angles(mode, current.rotation.yaw(), current.rotation.pitch());
@@ -421,6 +429,31 @@ fn place_camera(
     }
 }
 
+fn detect_camera_medium(
+    options: Res<FovOptions>,
+    blocks: Res<Blocks>,
+    store: Res<ColumnStore>,
+    origin: Res<CameraOrigin>,
+    camera: Single<(&Transform, &Projection, &mut CameraMedium), With<PlayerCamera>>,
+) {
+    let (transform, projection, mut medium) = camera.into_inner();
+    let aspect_ratio = match projection {
+        Projection::Perspective(perspective) => perspective.aspect_ratio,
+        _ => 1.0,
+    };
+    let rotation = transform.rotation.as_dquat();
+    let frame = NearPlaneFrame {
+        position: origin.eye(),
+        forward: rotation * DVec3::NEG_Z,
+        up: rotation * DVec3::Y,
+        left: rotation * DVec3::NEG_X,
+        option_fov_degrees: options.fov,
+        aspect_ratio,
+    };
+    let detected = medium::detect_medium(&blocks, frame, |pos| store.block_or_air(pos));
+    medium.set_if_neq(detected);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,15 +477,15 @@ mod tests {
         assert!((start - 1.1).abs() < 1e-6, "flying alone is {start}");
         let target = target_zoom(sprinting, walking_speed, options.effect_scale);
         let mut filters = ViewFilters {
-            eye: Smoothed::settled(eye_height(None)),
-            zoom: Smoothed::settled(start),
+            eye: Ticked::new(eye_height(None)),
+            zoom: Ticked::new(start),
         };
         for expected in [82.775, 85.6625, 87.10625, 87.828125, 88.18906] {
             filters.tick(eye_height(None), target);
             let fov = f32::from(options.fov) * filters.zoom.current;
             assert!((fov - expected).abs() < 1e-4, "{fov} != {expected}");
         }
-        let between = field_of_view(options, filters.zoom, 0.25, None);
+        let between = field_of_view(options, filters.zoom, 0.25, None, CameraMedium::Air);
         assert!(
             (between - 87.918_36).abs() < 1e-3,
             "a quarter of the way from 87.828125 to 88.18906 is {between}"
@@ -461,16 +494,19 @@ mod tests {
 
     #[test]
     fn dying_narrows_the_field_of_view_by_the_effect_scale() {
-        let zoom = Smoothed::settled(1.0);
+        let zoom = Ticked::new(1.0);
         let cases = [(1.0, 65.0), (0.5, 67.4), (0.0, 70.0)];
         for (effect_scale, expected) in cases {
             let options = FovOptions {
                 fov: 70,
                 effect_scale,
             };
-            let fov = field_of_view(options, zoom, 0.0, Some(20));
+            let fov = field_of_view(options, zoom, 0.0, Some(20), CameraMedium::Air);
             assert!((fov - expected).abs() < 0.1, "{effect_scale}: {fov}");
-            assert_eq!(field_of_view(options, zoom, 0.0, None), 70.0);
+            assert_eq!(
+                field_of_view(options, zoom, 0.0, None, CameraMedium::Air),
+                70.0
+            );
         }
     }
 
@@ -480,9 +516,9 @@ mod tests {
         let standing = eye_height(Some(&LocalMotion(state)));
         state.pose = Pose::Crouching;
         let crouching = eye_height(Some(&LocalMotion(state)));
-        let mut eye = Smoothed::settled(standing);
+        let mut eye = Ticked::new(standing);
         for expected in [0.175, 0.0875, 0.04375] {
-            eye.approach(crouching);
+            approach(&mut eye, crouching);
             let step = eye.previous - eye.current;
             assert!((step - expected).abs() < 1e-5, "{step} != {expected}");
         }

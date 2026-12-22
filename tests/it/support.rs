@@ -74,7 +74,7 @@ pub fn joining_client(server: SocketAddr, view_distance: u8) -> App {
 }
 
 fn add_client_registries(client: &mut App) {
-    let assets = concat!(env!("CARGO_MANIFEST_DIR"), "/assets").to_owned();
+    let assets = std::path::Path::new("assets").display().to_string();
     client
         .add_plugins(TaskPoolPlugin::default())
         .register_asset_source(

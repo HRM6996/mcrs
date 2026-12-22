@@ -252,7 +252,7 @@ mod tests {
         "crates/rules/worldgen/mcrs_minecraft_worldgen_generator/tests/fixtures";
 
     fn repository() -> PathBuf {
-        PathBuf::from(env!("MCRS_WORKSPACE_ROOT"))
+        PathBuf::from("../..")
     }
 
     fn root_for(fixture: &Entry) -> PathBuf {

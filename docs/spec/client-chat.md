@@ -163,6 +163,10 @@ opens.
      input as the draft.
 - **Postconditions:** the client keeps at most one draft. The draft remembers if it is a
   command input.
+- **Edge cases:** a disconnect and a new configuration phase close the screen for another
+  reason (step 5). The client keeps the draft, and the chat screen on the next server opens
+  with it. A disconnect removes the sent chat text from the history (CHAT-HIST-001), but it
+  does not discard the draft.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: type `abc`,
 press Escape, and press `T`. The input is empty. Turn on "Save Unsent Chats" and do it again.

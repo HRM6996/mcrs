@@ -6,10 +6,11 @@ use bevy_math::IVec2;
 use crate::event_index::EventIndex;
 use crate::font_definition::{BitmapPage, FontOptions, Kind, Loading, Source};
 use crate::font_error::FontError;
-use crate::font_glyph::{Glyph, ImageSource, MISSING, Weight};
+use crate::font_glyph::{Glyph, GlyphStyle, ImageSource, MISSING, Slant, Weight};
 use crate::font_notice::FontNotice;
 use crate::font_unihex::{CELL_BYTES, InflatedFile};
 use mcrs_minecraft_resource_pack::PackFiles;
+use mcrs_minecraft_text::FormatCode;
 
 const DEFAULT_FONT: &str = "minecraft:default";
 
@@ -99,7 +100,11 @@ impl Font {
     pub fn exact_width(&self, spans: &[Span]) -> f32 {
         spans
             .iter()
-            .flat_map(|span| span.text.chars().map(|ch| self.advance(ch, span.weight())))
+            .flat_map(|span| {
+                span.text
+                    .chars()
+                    .map(|ch| self.advance(ch, span.style.weight))
+            })
             .sum()
     }
 
@@ -108,8 +113,8 @@ impl Font {
     }
 
     pub fn exact_str_width(&self, text: &str) -> f32 {
-        styled(text, Weight::Regular)
-            .map(|(ch, weight)| self.advance(ch, weight))
+        styled(text, GlyphStyle::default())
+            .map(|(ch, style)| self.advance(ch, style.weight))
             .sum()
     }
 
@@ -118,41 +123,29 @@ impl Font {
     }
 }
 
-pub fn styled(text: &str, weight: Weight) -> impl Iterator<Item = (char, Weight)> + '_ {
-    let mut bold = weight == Weight::Bold;
+pub fn styled(text: &str, base: GlyphStyle) -> impl Iterator<Item = (char, GlyphStyle)> + '_ {
+    let mut style = base;
     let mut chars = text.chars().peekable();
     std::iter::from_fn(move || {
         loop {
             let ch = chars.next()?;
             if ch == '§'
-                && let Some(style) = chars.peek().copied().and_then(formatting)
+                && let Some(code) = chars.peek().copied().and_then(FormatCode::from_char)
             {
                 chars.next();
-                bold = match style {
-                    Format::Bold => true,
-                    Format::Reset => false,
-                    Format::Keep => bold,
-                };
+                match code {
+                    FormatCode::Bold => style.weight = Weight::Bold,
+                    FormatCode::Italic => style.slant = Slant::Italic,
+                    FormatCode::Color(_) => style = GlyphStyle::default(),
+                    FormatCode::Reset => style = base,
+                    FormatCode::Obfuscated | FormatCode::Strikethrough | FormatCode::Underlined => {
+                    }
+                }
                 continue;
             }
-            return Some((ch, if bold { Weight::Bold } else { Weight::Regular }));
+            return Some((ch, style));
         }
     })
-}
-
-enum Format {
-    Bold,
-    Reset,
-    Keep,
-}
-
-fn formatting(code: char) -> Option<Format> {
-    match code.to_ascii_lowercase() {
-        'l' => Some(Format::Bold),
-        '0'..='9' | 'a'..='f' | 'r' => Some(Format::Reset),
-        'k' | 'm' | 'n' | 'o' => Some(Format::Keep),
-        _ => None,
-    }
 }
 
 pub type ClickEvent = mcrs_minecraft_text::ClickEvent<
@@ -167,34 +160,32 @@ pub type Hover = mcrs_minecraft_text::HoverEvent<
 pub struct Span {
     pub text: String,
     pub color: u32,
-    pub bold: bool,
+    pub style: GlyphStyle,
     pub hover: Option<EventIndex>,
     pub click: Option<EventIndex>,
     pub insertion: Option<Box<str>>,
 }
 
 impl Span {
-    pub fn weight(&self) -> Weight {
-        if self.bold {
-            Weight::Bold
-        } else {
-            Weight::Regular
-        }
-    }
-
     pub fn new(text: impl Into<String>, color: u32) -> Self {
         Self {
             text: text.into(),
             color,
-            bold: false,
+            style: GlyphStyle::default(),
             hover: None,
             click: None,
             insertion: None,
         }
     }
 
-    pub fn bold(self) -> Self {
-        Self { bold: true, ..self }
+    pub fn bold(mut self) -> Self {
+        self.style.weight = Weight::Bold;
+        self
+    }
+
+    pub fn italic(mut self) -> Self {
+        self.style.slant = Slant::Italic;
+        self
     }
 }
 
@@ -210,7 +201,7 @@ pub fn span_at<'s>(
     let mut x = origin.x as f32;
     for span in spans {
         for ch in span.text.chars() {
-            let right = x + font.advance(ch, span.weight());
+            let right = x + font.advance(ch, span.style.weight);
             if x <= point.x as f32 && (point.x as f32) < right {
                 return Some(span);
             }
@@ -233,3 +224,48 @@ impl fmt::Display for FontLoadFailure {
 }
 
 impl Error for FontLoadFailure {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn styled_tracks_italic_with_bold_colour_and_reset_codes() {
+        let style = |weight, slant| GlyphStyle { weight, slant };
+        let upright = GlyphStyle::default();
+        let italic = style(Weight::Regular, Slant::Italic);
+        let cases: [(GlyphStyle, &str, &[(char, GlyphStyle)]); 2] = [
+            (
+                upright,
+                "§oA§lB§nC§cD§OE§rF",
+                &[
+                    ('A', italic),
+                    ('B', style(Weight::Bold, Slant::Italic)),
+                    ('C', style(Weight::Bold, Slant::Italic)),
+                    ('D', upright),
+                    ('E', italic),
+                    ('F', upright),
+                ],
+            ),
+            (
+                italic,
+                "A§lB§cC§rD",
+                &[
+                    ('A', italic),
+                    ('B', style(Weight::Bold, Slant::Italic)),
+                    ('C', upright),
+                    ('D', italic),
+                ],
+            ),
+        ];
+        for (base, text, expected) in cases {
+            let parsed: Vec<_> = styled(text, base).collect();
+            assert_eq!(parsed, expected, "{text}");
+        }
+        let font = Font::default();
+        assert_eq!(
+            font.exact_str_width("§oHello"),
+            font.exact_str_width("Hello")
+        );
+    }
+}
