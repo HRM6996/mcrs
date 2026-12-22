@@ -13,8 +13,7 @@ use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_block::{
-    BlockSimulationSet, PendingBlocks, UseItemOnRequest, UseItemOnState, block_state, eye_position,
-    in_reach, reach,
+    BlockSimulationSet, PendingBlocks, UseItemOnRequest, UseItemOnState, UseRefusal, block_state,
 };
 use mcrs_minecraft_engine_block_update::{
     BlockPlaceRequest, BlockSetRequest, BlockWriteOutcome, WriteAnswerSet, WriteIds,
@@ -26,8 +25,6 @@ use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_item::{
     HolderCommandsExt, StackCommandsExt, Stacks, capacity, spawn_stack,
 };
-use mcrs_minecraft_engine_mob_attributes::Attributes;
-use mcrs_minecraft_engine_player_state::TeleportSync;
 use mcrs_minecraft_engine_player_state::{PlayerBody, ShiftKey};
 use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSource};
 use mcrs_minecraft_engine_section::WorldView;
@@ -93,8 +90,6 @@ const OPERATOR_BLOCKS: [Block; 7] = [
     Block::TestInstanceBlock,
 ];
 const OPERATOR_LEVEL: u8 = 2;
-const LOWEST_CURSOR: f32 = -0.5;
-const HIGHEST_CURSOR: f32 = 1.5;
 
 type PlacerItem<'a> = (
     &'a Owner,
@@ -105,7 +100,6 @@ type PlacerItem<'a> = (
     &'a Transform,
     Option<&'a ShiftKey>,
     Option<&'a PlayerOpLevel>,
-    Option<&'a TeleportSync>,
     Option<&'a Slots>,
     Option<&'a Selected>,
 );
@@ -165,50 +159,30 @@ fn request_placement(
         return;
     };
     let request = requested.event();
-    if request.sequence.0 < 0 {
+    let state = request.state();
+    if state == UseItemOnState::Refused(UseRefusal::Invalid) {
         return;
     }
-    let Ok((
-        owner,
-        uuid,
-        mode,
-        body,
-        dimension,
-        transform,
-        shift,
-        op_level,
-        teleport,
-        slots,
-        selected,
-    )) = placers.get(request.entity)
+    let Ok((owner, uuid, mode, body, dimension, transform, shift, op_level, slots, selected)) =
+        placers.get(request.entity)
     else {
         return;
     };
     let session = owner.0;
     let clicked = request.block_pos;
     let dimensions = body.dimensions();
-    let eye = eye_position(transform.translation, dimensions);
-    let limit = reach(body.attributes.map(Attributes::instances));
-    if !limit.is_some_and(|limit| in_reach(eye, clicked, limit))
-        || !cursor_in_range(request.cursor.to_array())
-    {
-        return;
-    }
     let Some(view) = world.get(dimension.0) else {
         return;
     };
     let bounds = view.bounds();
     let heights = (bounds.min.y, bounds.max.y);
-    let is_claimed = request.state() == UseItemOnState::Claimed;
-    if !(heights.0..=heights.1).contains(&clicked.y) {
-        if !is_claimed {
-            let side = if clicked.y > heights.1 {
-                Direction::Up
-            } else {
-                Direction::Down
-            };
-            packets.write_batch(height_message(session, side, heights));
-        }
+    if state == UseItemOnState::Refused(UseRefusal::Height) {
+        let side = if clicked.y > heights.1 {
+            Direction::Up
+        } else {
+            Direction::Down
+        };
+        packets.write_batch(height_message(session, side, heights));
         return;
     }
     let void_air = definitions.default_state_of(Block::VoidAir.id());
@@ -228,7 +202,6 @@ fn request_placement(
         Some((stack, item))
     });
     let holds_block = held.is_some();
-    let teleporting = teleport.is_some_and(|teleport| teleport.pending().is_some());
     let placer = Placer {
         mode: mode.0,
         op_level: op_level.map_or(0, |level| level.clamped()),
@@ -251,7 +224,7 @@ fn request_placement(
         can_place_on && placer.allows(block)
     };
     let accepted = held
-        .filter(|&(stack, ref item)| !is_claimed && !teleporting && passes(stack, item.block))
+        .filter(|&(stack, ref item)| state == UseItemOnState::Open && passes(stack, item.block))
         .zip(slot);
     let taken = accepted.map(|((stack, item), slot)| {
         let consumes = mode.0 != GameMode::Creative;
@@ -295,7 +268,7 @@ fn request_placement(
         adjacent,
         heights,
         void_air,
-        limit_message: !is_claimed
+        limit_message: state != UseItemOnState::Claimed
             && (holds_block || ignites)
             && at_limit(request.face, clicked.y, heights),
         taken,
@@ -491,12 +464,6 @@ fn at_limit(face: Direction, y: i32, (lowest, highest): (i32, i32)) -> bool {
         Direction::Down => y <= lowest,
         _ => false,
     }
-}
-
-fn cursor_in_range(cursor: [f32; 3]) -> bool {
-    cursor
-        .iter()
-        .all(|value| (LOWEST_CURSOR..=HIGHEST_CURSOR).contains(value))
 }
 
 struct BlockItem {

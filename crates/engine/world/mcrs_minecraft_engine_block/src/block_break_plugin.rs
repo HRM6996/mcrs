@@ -3,9 +3,10 @@ use crate::block_break::{
     BlockActionRequest, break_requested_block, handle_player_action, send_acks,
 };
 use crate::break_session::BreakSession;
+use crate::check_uses::handle_use_item_on;
 use crate::diggers::Diggers;
 use crate::pending_writes::PendingWritesPlugin;
-use crate::use_item_on_request::{UseItemOnRequest, handle_use_item_on};
+use crate::use_item_on_request::UseItemOnRequest;
 use bevy_app::{App, FixedPostUpdate, FixedUpdate, Plugin};
 use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};

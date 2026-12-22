@@ -524,6 +524,21 @@ fn a_claim_stops_only_the_claimed_click() {
 }
 
 #[test]
+fn a_click_out_of_reach_cannot_be_claimed() {
+    let (mut server, placer, ground) = placer_in(claiming_app(), on_the_ground);
+    let far = ground + IVec3::new(0, 0, 1000);
+
+    server.queue(placer.anchor, &use_on(far, Direction::Up, 1));
+    let answer = send(&mut server, &placer, &use_on(ground, Direction::Up, 2));
+
+    assert_eq!(
+        answer.watcher,
+        Vec::<String>::new(),
+        "the claim goes to the second click"
+    );
+}
+
+#[test]
 fn a_claimed_click_at_the_height_limit_gets_the_refresh_and_no_message() {
     let top = |config: &DimensionTypeConfig| {
         BlockPos::new(10, config.min_y + config.height as i32 - 1, 8)
