@@ -99,7 +99,7 @@ impl EntityTypeData {
         ..sized(EntityType::ZombifiedPiglin)
     };
 
-    pub const WARDEN: Self = Self {
+    const WARDEN: Self = Self {
         tracking_range: 16,
         fire_immune: true,
         ..sized(EntityType::Warden)
