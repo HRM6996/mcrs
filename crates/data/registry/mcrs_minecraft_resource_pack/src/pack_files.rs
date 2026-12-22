@@ -6,6 +6,7 @@ use mcrs_minecraft_datapack::{
 };
 
 use crate::pack_error::PackError;
+use crate::rgba_image::RgbaImage;
 
 const PACK_METADATA: &str = "pack.mcmeta";
 const TEXTURE_METADATA: &str = ".mcmeta";
@@ -36,9 +37,16 @@ pub struct StackedFiles {
     pub diagnostics: Vec<PackDiagnostic>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DataPack<'a> {
+    pub index: PackIndex,
+    pub id: &'a str,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackFiles {
     files: BTreeMap<String, Vec<StackFile>>,
+    hidden: BTreeMap<String, PackIndex>,
     packs: Vec<String>,
     deprecated_language: Option<Vec<u8>>,
 }
@@ -87,10 +95,10 @@ impl PackFiles {
             StackMode::Normal,
         );
         diagnostics.extend(selected.diagnostics);
-        let (visible, hidden) = selected.stack.files(&mut contents);
-        diagnostics.extend(hidden);
+        let listing = selected.stack.files(&mut contents);
+        diagnostics.extend(listing.diagnostics);
         let mut files: BTreeMap<String, Vec<StackFile>> = BTreeMap::new();
-        for file in visible {
+        for file in listing.visible {
             if let PackContent::Bytes(bytes) = file.content {
                 files
                     .entry(format!("{}/{}", file.namespace, file.relative))
@@ -101,10 +109,19 @@ impl PackFiles {
                     });
             }
         }
+        let mut hidden: BTreeMap<String, PackIndex> = BTreeMap::new();
+        for file in listing.hidden {
+            let path = format!("{}/{}", file.namespace, file.relative);
+            if !files.contains_key(&path) {
+                let by = hidden.entry(path).or_insert(file.by);
+                *by = file.by.max(*by);
+            }
+        }
         let packs = selected.stack.packs().iter();
         StackedFiles {
             files: Self {
                 files,
+                hidden,
                 packs: packs.map(|pack| pack.id().to_owned()).collect(),
                 deprecated_language,
             },
@@ -145,9 +162,7 @@ impl PackFiles {
     }
 
     pub fn read(&self, path: &str) -> Result<&[u8], PackError> {
-        self.get(path).ok_or_else(|| PackError::Missing {
-            path: path.to_owned(),
-        })
+        self.winning(path).map(|file| file.bytes.as_slice())
     }
 
     #[must_use]
@@ -157,9 +172,51 @@ impl PackFiles {
 
     #[must_use]
     pub fn pack_id(&self, file: &StackFile) -> &str {
+        self.id(file.pack)
+    }
+
+    fn id(&self, pack: PackIndex) -> &str {
         self.packs
-            .get(file.pack.index())
+            .get(pack.index())
             .map_or(VANILLA_PACK, String::as_str)
+    }
+
+    #[must_use]
+    pub fn data_pack(&self, path: &str) -> Option<DataPack<'_>> {
+        let winning = self.stack(path).last().map(|file| file.pack);
+        let index = winning.or_else(|| self.hidden.get(path).copied())?;
+        Some(DataPack {
+            index,
+            id: self.id(index),
+        })
+    }
+
+    pub fn image(&self, path: &str) -> Result<RgbaImage, PackError> {
+        let file = self.winning(path)?;
+        RgbaImage::decode_png(&file.bytes).map_err(|error| PackError::Image {
+            path: path.to_owned(),
+            pack: self.pack_id(file).to_owned(),
+            error,
+        })
+    }
+
+    pub fn image_within(&self, path: &str, limit: u32) -> Result<RgbaImage, PackError> {
+        let image = self.image(path)?;
+        if image.width.max(image.height) <= limit {
+            return Ok(image);
+        }
+        Err(PackError::ImageTooLarge {
+            path: path.to_owned(),
+            pack: self.pack_id(self.winning(path)?).to_owned(),
+            size: (image.width, image.height),
+            limit,
+        })
+    }
+
+    fn winning(&self, path: &str) -> Result<&StackFile, PackError> {
+        self.stack(path).last().ok_or_else(|| PackError::Missing {
+            path: path.to_owned(),
+        })
     }
 
     #[must_use]

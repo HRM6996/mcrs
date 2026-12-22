@@ -5658,6 +5658,7 @@ dependencies = [
  "mcrs_minecraft_resource_set",
  "mcrs_minecraft_volume",
  "mcrs_voxel",
+ "png",
  "serde",
  "serde_json",
 ]

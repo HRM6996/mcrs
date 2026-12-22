@@ -4,9 +4,11 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
+use bevy::render::renderer::RenderDevice;
 use bevy::render::{Extract, ExtractSchedule, MainWorld, RenderApp};
 use bevy::transform::TransformSystems;
 use core::mem;
+use core::num::NonZero;
 use core::time::Duration;
 use mcrs_minecraft_client_session::{CurrentDimension, SessionSet, session_boundary};
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -37,9 +39,8 @@ use mcrs_minecraft_render::sky::{ExtractedSky, SkyDrawsOnly, SkyEffects, SkyRend
 use mcrs_minecraft_render_frame::CameraOrigin;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
-use mcrs_minecraft_resource_pack::RgbaImage;
+use mcrs_minecraft_resource_pack::{PackError, PackFiles, RgbaImage, common_side};
 use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 const SUN: &str = "minecraft/textures/environment/celestial/sun.png";
 
@@ -52,12 +53,17 @@ fn celestial_paths() -> impl Iterator<Item = String> {
     }))
 }
 
-const CLOUD_LAYERS: [&str; 1] = ["minecraft/textures/environment/clouds.png"];
+const CLOUDS: &str = "minecraft/textures/environment/clouds.png";
+
+const MAX_CELESTIAL_SIDE: u32 = 1024;
+
+const LEAST_TEXTURE_SIDE: u32 = 2048;
 
 #[derive(Resource)]
 pub struct SkyTextures {
     pub celestials: Handle<Image>,
     pub clouds: Handle<Image>,
+    pub cloud_width: Option<NonZero<u32>>,
 }
 
 pub struct SkyPlugin;
@@ -126,7 +132,7 @@ const CLOUD_BLOCKS_PER_TICK: f64 = 0.030000001;
 
 const BLOCK_LIGHT_FACTOR: f32 = 1.4;
 
-const CLOUD_DRIFT_SPAN: f64 = 4096.0 * 12.0;
+const CLOUD_CELL_BLOCKS: f64 = 12.0;
 
 #[derive(Resource)]
 pub struct SkyEnvironment {
@@ -159,13 +165,14 @@ impl SkyEnvironment {
         self.key
     }
 
-    fn drift(&self, clocks: &WorldClocks) -> f32 {
+    fn drift(&self, clocks: &WorldClocks, cloud_width: NonZero<u32>) -> f32 {
         cloud_drift(
             self.clock
                 .and_then(|clock| clocks.get(clock))
                 .map_or(0.0, |state| {
                     state.total_ticks as f64 + f64::from(state.partial_tick)
                 }),
+            cloud_width,
         )
     }
 
@@ -450,6 +457,7 @@ fn evaluate_sky(
     mut frame: ResMut<SkyFrame>,
     clear: ResMut<ClearColor>,
     mut world_fog: ResMut<WorldFog>,
+    textures: Option<Res<SkyTextures>>,
     mut history: Local<TickHistory>,
 ) {
     let (tick, partial) = frame_clocks
@@ -479,7 +487,9 @@ fn evaluate_sky(
         medium: viewer.medium(),
         weather,
         fog,
-        drift: environment.drift(&frame_clocks.clocks),
+        drift: textures
+            .and_then(|textures| textures.cloud_width)
+            .map_or(0.0, |width| environment.drift(&frame_clocks.clocks, width)),
     };
     let mut effects = environment.key.effects;
     if fog.sky == SkyDraw::Hidden {
@@ -530,7 +540,7 @@ fn extract_sky(
     if let Some(only) = only.as_ref() {
         effects &= only.0;
     }
-    if **clouds == Clouds::Off {
+    if **clouds == Clouds::Off || textures.cloud_width.is_none() {
         effects.remove(SkyEffects::CLOUDS);
     }
     let sky = ExtractedSky {
@@ -545,8 +555,9 @@ fn extract_sky(
     }
 }
 
-fn cloud_drift(ticks: f64) -> f32 {
-    (ticks * CLOUD_BLOCKS_PER_TICK).rem_euclid(CLOUD_DRIFT_SPAN) as f32
+fn cloud_drift(ticks: f64, cloud_width: NonZero<u32>) -> f32 {
+    let span = f64::from(cloud_width.get()) * CLOUD_CELL_BLOCKS;
+    (ticks * CLOUD_BLOCKS_PER_TICK).rem_euclid(span) as f32
 }
 
 fn rgb([red, green, blue, _]: [f32; 4]) -> Vec3 {
@@ -567,77 +578,97 @@ fn alpha([_, _, _, alpha]: [f32; 4]) -> f32 {
 
 fn load_sky_textures(
     pack: Res<ActiveResourceSet>,
+    device: Option<Res<RenderDevice>>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
 ) {
-    match assemble(&pack) {
-        Ok((celestials, clouds)) => {
-            log_array("celestials", &celestials);
-            log_array("clouds", &clouds);
-            commands.insert_resource(SkyTextures {
-                celestials: images.add(celestials),
-                clouds: images.add(clouds),
-            });
+    let limit = device.map_or(LEAST_TEXTURE_SIDE, |device| {
+        device.limits().max_texture_dimension_2d
+    });
+    let LoadedCelestials {
+        image: celestials,
+        errors,
+    } = load_celestials(pack.files(), limit);
+    for error in errors {
+        warn!("a celestial body shows the missing texture: {error}");
+    }
+    let clouds = load_clouds(pack.files(), limit).unwrap_or_else(|error| {
+        error!("the sky has no clouds: {error}");
+        CloudField {
+            image: sky_image((1, 1), 1, vec![0; 4]),
+            width: None,
         }
-        Err(reason) => error!("{reason}"),
-    }
+    });
+    log_array("celestials", &celestials);
+    log_array("clouds", &clouds.image);
+    commands.insert_resource(SkyTextures {
+        celestials: images.add(celestials),
+        clouds: images.add(clouds.image),
+        cloud_width: clouds.width,
+    });
 }
 
-fn assemble(pack: &ResourceSet) -> Result<(Image, Image), String> {
-    let celestials = array(pack, &celestial_paths().collect::<Vec<_>>())?;
-    let clouds = array(pack, &CLOUD_LAYERS)?;
-    let side = clouds.width();
-    if !side.is_power_of_two() {
-        return Err(format!(
-            "the cloud field is {side}x{side}, and the march can only wrap a power of two"
-        ));
-    }
-    Ok((celestials, clouds))
+struct LoadedCelestials {
+    image: Image,
+    errors: Vec<PackError>,
 }
 
-fn array(pack: &ResourceSet, paths: &[impl AsRef<str>]) -> Result<Image, String> {
-    let mut side = 0;
-    let mut pixels = Vec::new();
-    for path in paths {
-        let path = path.as_ref();
-        let bytes = pack.read(path).map_err(|error| error.to_string())?;
-        let RgbaImage {
-            rgba,
+fn load_celestials(files: &PackFiles, limit: u32) -> LoadedCelestials {
+    let mut errors = Vec::new();
+    let layers: Vec<RgbaImage> = celestial_paths()
+        .map(|path| {
+            files.image_within(&path, limit).unwrap_or_else(|error| {
+                errors.push(error);
+                RgbaImage::missing()
+            })
+        })
+        .collect();
+    let limit = limit.min(MAX_CELESTIAL_SIDE);
+    let sides = layers.iter().flat_map(|layer| [layer.width, layer.height]);
+    let side = common_side(sides, limit).min(limit);
+    let pixels = layers
+        .iter()
+        .flat_map(|layer| layer.resized(side, side).rgba)
+        .collect();
+    let mut image = sky_image((side, side), layers.len() as u32, pixels);
+    image.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
+    LoadedCelestials { image, errors }
+}
+
+struct CloudField {
+    image: Image,
+    width: Option<NonZero<u32>>,
+}
+
+fn load_clouds(files: &PackFiles, limit: u32) -> Result<CloudField, PackError> {
+    let RgbaImage {
+        rgba,
+        width,
+        height,
+    } = files.image_within(CLOUDS, limit)?;
+    Ok(CloudField {
+        image: sky_image((width, height), 1, rgba),
+        width: NonZero::new(width),
+    })
+}
+
+fn sky_image((width, height): (u32, u32), layers: u32, pixels: Vec<u8>) -> Image {
+    let mut image = Image::new(
+        Extent3d {
             width,
             height,
-        } = RgbaImage::decode_png(bytes)
-            .map_err(|error| format!("cannot decode {path}: {error}"))?;
-        if width != height {
-            return Err(format!("{path} is {width}x{height}, not square"));
-        }
-        if side != 0 && width != side {
-            return Err(format!(
-                "{path} is {width}x{width} where the layers before it were {side}x{side}"
-            ));
-        }
-        side = width;
-        pixels.extend_from_slice(&rgba);
-    }
-
-    let mut array = Image::new(
-        Extent3d {
-            width: side,
-            height: side,
-            depth_or_array_layers: paths.len() as u32,
+            depth_or_array_layers: layers,
         },
         TextureDimension::D2,
         pixels,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
-    array.sampler = ImageSampler::nearest();
-    if paths.len() > 1 {
-        array.texture_view_descriptor = Some(TextureViewDescriptor {
-            dimension: Some(TextureViewDimension::D2Array),
-            ..default()
-        });
-    }
-    Ok(array)
+    image.sampler = ImageSampler::nearest();
+    image
 }
 
 fn log_array(name: &str, image: &Image) {
@@ -661,7 +692,7 @@ mod tests {
 
         #[test]
         fn every_layer_path_names_a_file_in_the_corpus() {
-            for path in celestial_paths().chain(CLOUD_LAYERS.iter().map(|p| (*p).to_owned())) {
+            for path in celestial_paths().chain([CLOUDS.to_owned()]) {
                 assert!(
                     mcrs_minecraft_resource_set::resource_set::ResourceSet::corpus()
                         .unwrap()
@@ -670,6 +701,100 @@ mod tests {
                     "{path} is missing"
                 );
             }
+        }
+    }
+
+    fn encoded(width: u32, height: u32) -> Vec<u8> {
+        let mut encoded = Vec::new();
+        let mut encoder = png::Encoder::new(&mut encoded, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&pixels(width, height))
+            .unwrap();
+        encoded
+    }
+
+    fn pixels(width: u32, height: u32) -> Vec<u8> {
+        (0..height)
+            .flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, 7, 255]))
+            .collect()
+    }
+
+    #[test]
+    fn a_defective_sky_image_changes_only_its_own_element() {
+        const LIMIT: u32 = 64;
+        let image = |width, height| RgbaImage {
+            rgba: pixels(width, height),
+            width,
+            height,
+        };
+        let good = Some(encoded(32, 32));
+        let cases = [
+            ("whole", good.clone(), image(32, 32), 32, 0),
+            (
+                "broken",
+                Some(b"broken".to_vec()),
+                RgbaImage::missing(),
+                32,
+                1,
+            ),
+            ("absent", None, RgbaImage::missing(), 32, 1),
+            ("not square", Some(encoded(16, 8)), image(16, 8), 32, 0),
+            ("another size", Some(encoded(64, 64)), image(64, 64), 64, 0),
+            (
+                "no whole multiple",
+                Some(encoded(48, 48)),
+                image(48, 48),
+                48,
+                0,
+            ),
+            (
+                "too large",
+                Some(encoded(65, 8)),
+                RgbaImage::missing(),
+                32,
+                1,
+            ),
+        ];
+        let paths: Vec<String> = celestial_paths().collect();
+        for (at, path) in paths.iter().enumerate().take(2) {
+            for (name, file, shown, side, reports) in cases.clone() {
+                let mut files = PackFiles::default();
+                for other in paths.iter().filter(|other| *other != path) {
+                    files.add_file(other, encoded(32, 32)).unwrap();
+                }
+                if let Some(file) = file {
+                    files.add_file(path, file).unwrap();
+                }
+                let LoadedCelestials { image: sky, errors } = load_celestials(&files, LIMIT);
+                let expected: Vec<u8> = (0..paths.len())
+                    .flat_map(|layer| {
+                        let source = if layer == at { &shown } else { &image(32, 32) };
+                        source.resized(side, side).rgba
+                    })
+                    .collect();
+                assert_eq!((sky.width(), sky.height()), (side, side), "{name}");
+                assert_eq!(sky.data, Some(expected), "{name} {path}");
+                assert_eq!(errors.len(), reports, "{name}");
+            }
+        }
+
+        let clouds = |file: Option<Vec<u8>>| {
+            let mut files = PackFiles::default();
+            if let Some(file) = file {
+                files.add_file(CLOUDS, file).unwrap();
+            }
+            let field = load_clouds(&files, LIMIT).ok()?;
+            Some((field.width?.get(), field.image.height(), field.image.data?))
+        };
+        assert_eq!(
+            clouds(Some(encoded(50, 30))),
+            Some((50, 30, pixels(50, 30)))
+        );
+        for defective in [None, Some(b"broken".to_vec()), Some(encoded(65, 8))] {
+            assert_eq!(clouds(defective), None);
         }
     }
 }
@@ -681,6 +806,8 @@ mod sky_regression {
 
     use super::*;
     use crate::sky_state::test_dimension;
+
+    const FIELD: NonZero<u32> = NonZero::new(256).unwrap();
 
     fn overworld() -> SkyEnvironment {
         let (attributes, file) = test_dimension("minecraft:overworld");
@@ -724,7 +851,7 @@ mod sky_regression {
                 render_distance: 12,
                 ..environment.fog_inputs(&values, weather)
             }),
-            drift: cloud_drift(ticks as f64),
+            drift: cloud_drift(ticks as f64, FIELD),
         };
         environment.uniform(&values, &view)
     }
@@ -792,20 +919,17 @@ mod sky_regression {
     }
 
     #[test]
-    fn the_clouds_drift_with_the_clock_and_wrap_inside_the_widest_field() {
-        assert_eq!(cloud_drift(0.0), 0.0);
-        assert!(
-            (cloud_drift(6000.0) - 180.0).abs() < 1e-3,
-            "{}",
-            cloud_drift(6000.0)
-        );
-        let span = 4096.0 * 12.0;
-        let a_lot = 1_000_000_000.0;
-        assert!(cloud_drift(a_lot) < span as f32);
-        assert_eq!(
-            cloud_drift(a_lot),
-            cloud_drift(a_lot + span / CLOUD_BLOCKS_PER_TICK)
-        );
+    fn the_clouds_drift_with_the_clock_and_wrap_at_the_width_of_the_field() {
+        for width in [256, 100, 4096] {
+            let drift = |ticks: f64| cloud_drift(ticks, NonZero::new(width).unwrap());
+            assert_eq!(drift(0.0), 0.0);
+            assert!((drift(6000.0) - 180.0).abs() < 1e-3, "{}", drift(6000.0));
+            let span = f64::from(width) * 12.0;
+            let a_lot = 1_000_000_000.0;
+            assert!(drift(a_lot) < span as f32);
+            let next = drift(a_lot + span / CLOUD_BLOCKS_PER_TICK);
+            assert!((drift(a_lot) - next).abs() < 1e-3, "{width}");
+        }
     }
 
     #[test]
@@ -829,9 +953,12 @@ mod sky_regression {
         );
 
         let mut environment = overworld();
-        assert_eq!(environment.drift(&clocks), 0.0);
+        assert_eq!(environment.drift(&clocks, FIELD), 0.0);
 
         environment.clock = Some(overworld_clock);
-        assert_eq!(environment.drift(&clocks), cloud_drift(6000.0));
+        assert_eq!(
+            environment.drift(&clocks, FIELD),
+            cloud_drift(6000.0, FIELD)
+        );
     }
 }

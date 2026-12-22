@@ -87,9 +87,14 @@ pub fn load(
     mut files: PackFiles,
 ) -> Result<(Registries, Diagnostics), Diagnostics> {
     let mut diagnostics = Diagnostics::default();
-    let (visible, ignored) = stack.files(&mut files);
-    diagnostics.extend(ignored.into_iter().map(Diagnostic::Pack));
-    let routed = route(builder.declarations(), stack, visible, &mut diagnostics);
+    let listing = stack.files(&mut files);
+    diagnostics.extend(listing.diagnostics.into_iter().map(Diagnostic::Pack));
+    let routed = route(
+        builder.declarations(),
+        stack,
+        listing.visible,
+        &mut diagnostics,
+    );
     let loader = Loader {
         stack,
         routed,

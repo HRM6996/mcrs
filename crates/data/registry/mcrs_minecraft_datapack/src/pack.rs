@@ -178,6 +178,18 @@ pub enum PackContent<'f> {
     Value(Typed),
 }
 
+pub struct PackListing<'f> {
+    pub visible: Vec<PackFile<'f>>,
+    pub hidden: Vec<HiddenFile<'f>>,
+    pub diagnostics: Vec<PackDiagnostic>,
+}
+
+pub struct HiddenFile<'f> {
+    pub namespace: &'f str,
+    pub relative: &'f str,
+    pub by: PackIndex,
+}
+
 pub struct PackFile<'f> {
     pub pack: PackIndex,
     pub namespace: &'f str,
@@ -203,7 +215,7 @@ impl PackStack {
         &self.enabled_features
     }
 
-    pub fn files<'f>(&self, files: &'f mut PackFiles) -> (Vec<PackFile<'f>>, Vec<PackDiagnostic>) {
+    pub fn files<'f>(&self, files: &'f mut PackFiles) -> PackListing<'f> {
         let mut by_pack: HashMap<&str, &'f mut BTreeMap<String, Content>> = files
             .packs
             .iter_mut()
@@ -265,17 +277,14 @@ impl PackStack {
         self.filtered(out)
     }
 
-    fn filtered<'f>(&self, files: Vec<PackFile<'f>>) -> (Vec<PackFile<'f>>, Vec<PackDiagnostic>) {
-        let mut hidden = vec![false; files.len()];
+    fn filtered<'f>(&self, files: Vec<PackFile<'f>>) -> PackListing<'f> {
+        let mut hidden_by = vec![None; files.len()];
         let mut diagnostics = Vec::new();
-        for (above, pack) in self.packs.iter().enumerate() {
+        for (above, pack) in (0..=u16::MAX).map(PackIndex).zip(&self.packs) {
             let Some(filter) = &pack.filter else {
                 continue;
             };
-            let below = files
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| f.pack.index() < above);
+            let below = files.iter().enumerate().filter(|(_, f)| f.pack < above);
             let hides: Result<Vec<usize>, PatternError> = below
                 .filter_map(
                     |(at, file)| match filter.hides(file.namespace, file.relative) {
@@ -288,8 +297,8 @@ impl PackStack {
             match hides {
                 Ok(hides) => {
                     for at in hides {
-                        if let Some(flag) = hidden.get_mut(at) {
-                            *flag = true;
+                        if let Some(by) = hidden_by.get_mut(at) {
+                            *by = Some(above);
                         }
                     }
                 }
@@ -299,8 +308,22 @@ impl PackStack {
                 }),
             }
         }
-        let visible = files.into_iter().zip(hidden).filter(|(_, hidden)| !hidden);
-        (visible.map(|(file, _)| file).collect(), diagnostics)
+        let mut listing = PackListing {
+            visible: Vec::with_capacity(files.len()),
+            hidden: Vec::new(),
+            diagnostics,
+        };
+        for (file, by) in files.into_iter().zip(hidden_by) {
+            match by {
+                None => listing.visible.push(file),
+                Some(by) => listing.hidden.push(HiddenFile {
+                    namespace: file.namespace,
+                    relative: file.relative,
+                    by,
+                }),
+            }
+        }
+        listing
     }
 }
 

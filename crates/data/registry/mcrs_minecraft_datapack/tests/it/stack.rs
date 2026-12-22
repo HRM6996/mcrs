@@ -957,8 +957,9 @@ fn a_resource_pack_stack_reads_the_assets_root_and_the_resource_format() {
         ] {
             files.insert(pack, path, Vec::new());
         }
-        let (visible, _) = stack.files(&mut files);
-        let visible: Vec<String> = visible
+        let listing = stack.files(&mut files);
+        let visible: Vec<String> = listing
+            .visible
             .iter()
             .map(|file| {
                 let pack = stack.get(file.pack).map_or("", |pack| pack.id());
