@@ -98,7 +98,7 @@ fn cbk_srv_003_wooden_pickaxe_tag_speeds_survival_stone_break() {
     *app.world_mut().resource_mut::<AttackInput>() = AttackInput {
         presses: 1,
         down: true,
-        screen_open: false,
+        ..AttackInput::default()
     };
     app.world_mut().run_schedule(FixedUpdate);
 
@@ -107,7 +107,7 @@ fn cbk_srv_003_wooden_pickaxe_tag_speeds_survival_stone_break() {
         *app.world_mut().resource_mut::<AttackInput>() = AttackInput {
             presses: 0,
             down: true,
-            screen_open: false,
+            ..AttackInput::default()
         };
         app.world_mut().run_schedule(FixedUpdate);
         let state = app.world().resource::<ColumnStore>().block(TARGET).ok();
@@ -133,14 +133,14 @@ fn cbk_srv_003_wooden_pickaxe_tag_speeds_survival_stone_break() {
     *bare_app.world_mut().resource_mut::<AttackInput>() = AttackInput {
         presses: 1,
         down: true,
-        screen_open: false,
+        ..AttackInput::default()
     };
     bare_app.world_mut().run_schedule(FixedUpdate);
     for _ in 1..23 {
         *bare_app.world_mut().resource_mut::<AttackInput>() = AttackInput {
             presses: 0,
             down: true,
-            screen_open: false,
+            ..AttackInput::default()
         };
         bare_app.world_mut().run_schedule(FixedUpdate);
     }
@@ -161,14 +161,14 @@ fn cbk_srv_006_position_aborts_survival_break() {
     *app.world_mut().resource_mut::<AttackInput>() = AttackInput {
         presses: 1,
         down: true,
-        screen_open: false,
+        ..AttackInput::default()
     };
     app.world_mut().run_schedule(FixedUpdate);
     for _ in 0..15 {
         *app.world_mut().resource_mut::<AttackInput>() = AttackInput {
             presses: 0,
             down: true,
-            screen_open: false,
+            ..AttackInput::default()
         };
         app.world_mut().run_schedule(FixedUpdate);
     }
@@ -188,7 +188,6 @@ fn cbk_srv_006_position_aborts_survival_break() {
         },
     )
     .expect("player position packet delivers");
-    *app.world_mut().resource_mut::<AttackInput>() = AttackInput::default();
     app.world_mut().run_schedule(FixedUpdate);
     app.update();
     assert_eq!(
@@ -196,6 +195,7 @@ fn cbk_srv_006_position_aborts_survival_break() {
         [
             PlayerAction::StartDestroyBlock,
             PlayerAction::AbortDestroyBlock,
+            PlayerAction::StartDestroyBlock,
         ]
     );
 }

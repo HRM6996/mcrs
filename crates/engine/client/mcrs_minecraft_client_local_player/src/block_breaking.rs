@@ -663,7 +663,7 @@ fn attack(
     registries: Option<Res<CurrentRegistries>>,
     targets: Query<Targets, Pickable>,
 ) {
-    let input = if input.presses != 0 {
+    let input = if input.presses != 0 || input.screen_opened {
         input.take()
     } else {
         *input
@@ -838,7 +838,7 @@ mod tests {
         AttackInput {
             presses: 1,
             down: true,
-            screen_open: false,
+            ..AttackInput::default()
         }
     }
 

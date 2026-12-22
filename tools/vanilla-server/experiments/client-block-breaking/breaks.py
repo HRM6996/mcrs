@@ -55,13 +55,18 @@ def level_event(body):
     return f"type {struct.unpack_from('>i', body)[0]} at {where} data {struct.unpack_from('>i', body, pos)[0]}"
 
 
+def chat_command(body):
+    length, pos = varint(body, 0)
+    return body[pos : pos + length].decode()
+
+
 REPORTS = {
     "player_action": player_action,
     "block_update": block_update,
     "block_destruction": block_destruction,
     "level_event": level_event,
     "block_changed_ack": lambda body: f"sequence {varint(body, 0)[0]}",
-    "chat_command": lambda body: body[1:].decode(),
+    "chat_command": chat_command,
 }
 
 
