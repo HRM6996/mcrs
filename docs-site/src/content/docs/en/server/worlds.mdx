@@ -25,7 +25,7 @@ sources:
   - crates/engine/host/mcrs_minecraft_engine_login/src/configuration.rs
   - crates/engine/host/mcrs_minecraft_engine_cells/src/join.rs
   - crates/engine/player/mcrs_minecraft_engine_player_flow/src/consume_inbound_player_spawn.rs
-  - crates/vanilla/player/mcrs_minecraft_vanilla_respawn/src/place_held_joins.rs
+  - crates/vanilla/player/mcrs_minecraft_vanilla_respawn/src/prepare_joins.rs
   - crates/vanilla/player/mcrs_minecraft_vanilla_respawn/src/spawn_site.rs
   - tests/it/shutdown.rs
   - assets/minecraft/version.json
@@ -110,6 +110,8 @@ World generation matches vanilla in parity tests on the reference seeds. [Parity
 ## Where a player joins
 
 A player without a saved position is placed by the spawn rules. When the join needs a surface search in a generated world, it waits for heightmaps from every column in the search square before choosing the position.[^1106]
+
+The server finds the position and loads the columns around it while the client still shows "Joining world". The player enters when these columns are loaded and lit. `MCRS_JOIN_DISTANCE` sets how many columns on each side of the player the server waits for: the default `3` gives the 7 by 7 square of vanilla, and `0` waits for the column of the player only. An embedded server sets the same value through the `join_distance` field of `VanillaRespawnPlugin`.
 
 `MCRS_SPAWN` sets a join position as `x,y,z` in blocks. It overrides both the saved player position and the level spawn, and the player joins the first dimension of the level, normally the overworld, even if the player file names another dimension. The rotation still comes from the player file, or from the level spawn when the file has none. The player starts flying when the saved game mode permits flight, falling back to the default mode when the file has no game mode. An embedded server sets the same override through the `spawn` field of `DimensionWorldsPlugin`.[^1089]
 

@@ -89,7 +89,7 @@ The group exposes these members separately:
 
 | Member | What disabling it removes | Replacement |
 |---|---|---|
-| `VanillaRespawnPlugin` | the client's respawn command becoming a world-spawn request | write `RespawnRequest` in the player's dimension |
+| `VanillaRespawnPlugin` | the wait for the spawn columns before a join, and the client's respawn command becoming a world-spawn request | write `RespawnRequest` in the player's dimension |
 | `VanillaDeathDropsPlugin` | vanilla inventory, cursor and crafting-grid drops on death | read `Died` and choose your own drop policy |
 | `VanillaDeathMessagesPlugin` | vanilla death text and its chat broadcast | write `DeathMessage` in `PlayerDeathSet::Describe`; broadcast your text separately if needed |
 | `VanillaSwingPlugin` | punch and piercing-weapon stab inputs | write `SwingPlayer`; accepted placements and hand drops have their own producers |

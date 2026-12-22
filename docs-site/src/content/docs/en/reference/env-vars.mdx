@@ -52,7 +52,7 @@ import Status from '~/components/Status.astro';
 
 import { Aside } from '@astrojs/starlight/components';
 
-This page lists the `MCRS_*` environment variables that the server, developer tools, tests, benchmarks and build read, with their defaults. The server reads 16 of them. The variables of the client are on [Client variables](/docs/en/client/env-vars/).
+This page lists the `MCRS_*` environment variables that the server, developer tools, tests, benchmarks and build read, with their defaults. The server reads 17 of them. The variables of the client are on [Client variables](/docs/en/client/env-vars/).
 
 Public client plugin fields, including `ClientRegistriesPlugin.defer_definitions`, are described under [Library configuration](/docs/en/client/env-vars/#library-configuration).
 
@@ -80,6 +80,7 @@ A variable that is on or off accepts `on`, `1`, `true` or `yes` for on, and `off
 | `MCRS_PROXY_UPSTREAMS` | empty | Exact IP addresses of trusted proxies, separated by commas. A connection from one of them must start with a PROXY protocol header, version 1 or 2, and the server takes the client address from that header. Leave the variable unset to turn the feature off. An empty value stops the server. |
 | `MCRS_LOCAL_PACKS` | none | Comma-separated names of extra local data pack folders; see [Add and check data packs](/docs/en/server/data-packs/) for selection, precedence and validation. |
 | `MCRS_SPAWN` | none | Join position as `x,y,z` in blocks, also read by the integrated server; see [join-position rules](/docs/en/server/worlds/#where-a-player-joins). |
+| `MCRS_JOIN_DISTANCE` | `3` | How many columns around the player are loaded and lit before the player enters, from 0 to 32. A smaller value lets the player in sooner. See [join-position rules](/docs/en/server/worlds/#where-a-player-joins). |
 
 <Aside type="caution" title="No authentication">
 The server has no online mode yet.[^82] It listens on `0.0.0.0:25565`, and anyone who connects can use any player name. Do not open the port to the internet.
