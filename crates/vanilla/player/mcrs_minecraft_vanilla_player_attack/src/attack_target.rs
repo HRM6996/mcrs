@@ -122,7 +122,10 @@ pub(crate) struct Targets<'w, 's> {
 
 impl Targets<'_, '_> {
     pub(crate) fn with_id(&self, id: i32) -> Option<Target> {
-        let entity = self.ids.as_deref()?.get(id)?;
+        self.of_entity(self.ids.as_deref()?.get(id)?)
+    }
+
+    fn of_entity(&self, entity: Entity) -> Option<Target> {
         match self.players.get(entity) {
             Ok(player) => Some(player.target()),
             Err(_) => self.bodies.get(entity).ok()?.target(),
@@ -130,24 +133,16 @@ impl Targets<'_, '_> {
     }
 
     pub(crate) fn living_in(&self, area: Aabb, mut each: impl FnMut(Target)) {
-        let mut visit = |target: Target| {
-            if target.living && target.bounds.intersects(&area) {
-                each(target);
-            }
-        };
-        self.players
-            .iter()
-            .for_each(|player| visit(player.target()));
         let (Some(ids), Some(grid)) = (self.ids.as_deref(), self.grid.as_deref()) else {
             return;
         };
         grid.rows_in(area.inflate(DVec3::splat(STALE_ROW_MARGIN)), |row| {
             let target = ids
                 .get(wire_id(row.id).0)
-                .and_then(|entity| self.bodies.get(entity).ok())
-                .and_then(|body| body.target());
+                .and_then(|entity| self.of_entity(entity))
+                .filter(|target| target.living && target.bounds.intersects(&area));
             if let Some(target) = target {
-                visit(target);
+                each(target);
             }
         });
     }

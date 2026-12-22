@@ -1,3 +1,4 @@
+use bevy_ecs::query::Or;
 use bevy_ecs::query::With;
 use bevy_ecs::system::Local;
 use bevy_ecs::system::Query;
@@ -11,12 +12,17 @@ use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_body_grid::TileRows;
 use mcrs_minecraft_body_grid::grid_row;
+use mcrs_minecraft_collision_query::{GridFlags, GridRow, PushTargets, TeamSlot};
 use mcrs_minecraft_engine_damage::Dying;
+use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_entity_motion_state::MotionId;
 use mcrs_minecraft_engine_entity_motion_state::StepOutcome;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
-use mcrs_minecraft_entity_key::EntityUuid;
+use mcrs_minecraft_engine_player_state::{PlayerBody, player_network_id};
+use mcrs_minecraft_engine_session::Owner;
+use mcrs_minecraft_entity_key::{EntityId, EntityUuid};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
+use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 
 use crate::Body;
 use crate::Gait;
@@ -25,7 +31,24 @@ use crate::motion_row::motion_row;
 
 const BATCHES_PER_THREAD: usize = 4;
 
-type Bodies = (With<Body>, With<Gait>, With<EntityType>, With<MotionId>);
+type Bodies = Or<(
+    (With<Body>, With<Gait>, With<EntityType>, With<MotionId>),
+    (With<Player>, With<Owner>),
+)>;
+
+type GridPlayers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static EntityUuid,
+        &'static Owner,
+        &'static Transform,
+        &'static PlayerGameMode,
+        PlayerBody,
+        Option<&'static Dying>,
+    ),
+    With<Player>,
+>;
 
 #[derive(Default)]
 pub(crate) struct RebuildParts {
@@ -51,6 +74,7 @@ pub(crate) fn rebuild_body_grid(
         ),
         With<Gait>,
     >,
+    players: GridPlayers,
     mut buffers: Local<RebuildParts>,
 ) {
     let RebuildParts { gathered, parts } = &mut *buffers;
@@ -73,6 +97,31 @@ pub(crate) fn rebuild_body_grid(
                 id.0,
                 flags,
             );
+            located.stage(part, row);
+        },
+    );
+    players.par_iter().for_each_init(
+        || gathering.borrow_local_mut(),
+        |part, (key, &Owner(session), transform, mode, body, dying)| {
+            let mode = if mode.0 == GameMode::Spectator {
+                GridFlags::SPECTATOR
+            } else {
+                GridFlags::empty()
+            };
+            let id = EntityId(u64::from(player_network_id(session).cast_unsigned()));
+            let dimensions = body.dimensions();
+            let row = GridRow {
+                position: transform.translation,
+                previous: transform.translation,
+                half_width: dimensions.width / 2.0,
+                height: dimensions.height,
+                key: *key,
+                id,
+                root_vehicle: id,
+                team: TeamSlot::default(),
+                flags: GridFlags::PLAYER | mode | living_flags(liveness(dying)),
+                push_targets: PushTargets::None,
+            };
             located.stage(part, row);
         },
     );

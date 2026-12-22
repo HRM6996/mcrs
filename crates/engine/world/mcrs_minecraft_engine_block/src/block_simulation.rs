@@ -51,7 +51,6 @@ use mcrs_minecraft_volume_paletted::PalettedSection;
 use mcrs_voxel::{BlockPos, ColumnPos, SectionPos};
 
 use crate::block_update::{BroadcastMarks, remove_replaced_block_entities};
-use crate::blockers::{Blockers, PlayerBodies};
 use crate::cell_volume::CellVolume;
 use crate::pending_writes::PendingWritesPlugin;
 use crate::random_tick_speed::RandomTickSpeed;
@@ -149,6 +148,7 @@ where
         app.add_message::<BlockWriteOutcome>();
         app.add_message::<BlockPlaceRequest>();
         app.init_resource::<WriteIds>();
+        app.init_resource::<BodyGrid>();
         app.configure_sets(
             FixedUpdate,
             (WriteAnswerSet::Fill, WriteAnswerSet::Placement).chain(),
@@ -328,8 +328,7 @@ fn run_block_simulation<B, D>(
     mut place_requests: MessageReader<BlockPlaceRequest>,
     mut blocks: WorldViewMut,
     mut placed: MessageWriter<BlockPlaced>,
-    players: PlayerBodies,
-    mobs: Option<Res<BodyGrid>>,
+    bodies: Res<BodyGrid>,
     dims: Query<
         (
             Entity,
@@ -454,10 +453,6 @@ fn run_block_simulation<B, D>(
 
     let facts = WorldFacts::new(definitions);
     let config = kernel.config.0;
-    let blockers = Blockers {
-        players: &players,
-        mobs: mobs.as_deref(),
-    };
     let env = Env {
         partition,
         facts: &facts,
@@ -523,7 +518,7 @@ fn run_block_simulation<B, D>(
         let input = PhaseInput {
             inbound: messages,
             places: place_writes,
-            bodies: &blockers,
+            bodies: &*bodies,
         };
         let at = StepAt { now, phase };
         if let Err(error) = mcrs_minecraft_simulation::step(
