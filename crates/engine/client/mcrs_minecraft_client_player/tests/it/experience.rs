@@ -1,6 +1,6 @@
 use bevy::math::DVec3;
-use mcrs_minecraft_client_player::Experience;
 use mcrs_minecraft_engine_packet_events::Received;
+use mcrs_minecraft_experience::Experience;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_protocol::{ConnectionState, Encode, Packet, VarInt};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
@@ -33,29 +33,31 @@ fn current(session: &TestSession) -> Experience {
 }
 
 #[test]
-fn set_experience_updates_the_local_player_without_recomputing_fields() {
+fn set_experience_stores_the_level_and_total_and_normalizes_the_progress() {
     let mut session = session(DVec3::ZERO);
     assert_eq!(current(&session), Experience::default());
 
-    receive(&mut session, set_experience(0.625, 12, 999));
-    assert_eq!(
-        current(&session),
-        Experience {
-            progress: 0.625,
-            level: 12,
-            total: 999,
-        }
-    );
-
-    receive(&mut session, set_experience(0.25, -3, 0));
-    assert_eq!(
-        current(&session),
-        Experience {
-            progress: 0.25,
-            level: -3,
-            total: 0,
-        }
-    );
+    let cases = [
+        (0.625, 12, 999, 0.625),
+        (0.25, -3, 0, 0.25),
+        (f32::NAN, 1, 7, 0.0),
+        (f32::NEG_INFINITY, 1, 7, 0.0),
+        (-0.5, 1, 7, 0.0),
+        (1.5, 1, 7, 1.0),
+        (f32::INFINITY, 1, 7, 1.0),
+    ];
+    for (received, level, total, progress) in cases {
+        receive(&mut session, set_experience(received, level, total));
+        assert_eq!(
+            current(&session),
+            Experience {
+                progress,
+                level,
+                total,
+            },
+            "{received}"
+        );
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

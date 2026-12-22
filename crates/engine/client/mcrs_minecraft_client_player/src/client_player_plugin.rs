@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::experience::{self, Experience};
+use crate::experience;
 use crate::game_mode::GameModePlugin;
 use crate::health_packets::{self, HealthPackets};
 use crate::joined_game_packets;
@@ -12,6 +12,7 @@ use mcrs_minecraft_client_connection::{ClientNetworkSystems, ConnectionEnded};
 use mcrs_minecraft_client_session::{JoinedGamePlugin, LocalPlayer, SessionSet, session_boundary};
 use mcrs_minecraft_engine_damage::{DamageSet, HealthRequestPlugin, HurtTimerCountPlugin};
 use mcrs_minecraft_engine_mob_attributes::AttributeEditPlugin;
+use mcrs_minecraft_experience::Experience;
 
 pub struct ClientPlayerPlugin;
 

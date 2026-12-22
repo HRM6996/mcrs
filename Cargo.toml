@@ -203,6 +203,7 @@ mcrs_minecraft_core = { path = "crates/wire/core/mcrs_minecraft_core", default-f
 mcrs_minecraft_voxel_shape = { path = "crates/wire/core/mcrs_minecraft_voxel_shape" }
 mcrs_minecraft_codec = { path = "crates/wire/core/mcrs_minecraft_codec" }
 mcrs_minecraft_resource_id = { path = "crates/base/vocab/mcrs_minecraft_resource_id" }
+mcrs_minecraft_experience = { path = "crates/rules/entity/mcrs_minecraft_experience" }
 mcrs_minecraft_attack_cooldown = { path = "crates/rules/entity/mcrs_minecraft_attack_cooldown" }
 mcrs_minecraft_damage = { path = "crates/rules/entity/mcrs_minecraft_damage" }
 mcrs_minecraft_numeric = { path = "crates/base/math/mcrs_minecraft_numeric", default-features = false }

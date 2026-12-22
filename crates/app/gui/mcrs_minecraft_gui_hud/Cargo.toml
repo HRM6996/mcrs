@@ -43,6 +43,7 @@ mcrs_minecraft_engine_entity_visual.workspace = true
 mcrs_minecraft_entity_visual = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_collision_shape.workspace = true
 mcrs_minecraft_player_holders.workspace = true
+mcrs_minecraft_experience = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_game_mode = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_inventory_menu = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_item = { workspace = true, features = ["bevy"] }
@@ -57,7 +58,6 @@ mcrs_minecraft_gui_item_icon.workspace = true
 mcrs_minecraft_gui_primitives.workspace = true
 mcrs_minecraft_gui_scene.workspace = true
 mcrs_minecraft_gui_screen.workspace = true
-mcrs_minecraft_gui_session.workspace = true
 mcrs_minecraft_gui_slots.workspace = true
 mcrs_minecraft_gui_menu.workspace = true
 mcrs_minecraft_gui_menu_draw.workspace = true

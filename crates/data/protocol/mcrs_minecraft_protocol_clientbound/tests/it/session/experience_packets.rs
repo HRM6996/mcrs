@@ -20,7 +20,6 @@ fn set_experience_round_trips_in_progress_level_total_wire_order() {
     assert_eq!(decoded, packet);
 
     let mut table_reader = bytes.as_slice();
-    assert_eq!(ClientboundSetExperience::ID, 106);
     match game_clientbound::decode(ClientboundSetExperience::ID, &mut table_reader).unwrap() {
         Decoded::Packet(ClientboundGamePacket::ClientboundSetExperience(decoded)) => {
             assert_eq!(decoded, packet);

@@ -29,7 +29,7 @@ use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::WHITE;
 use mcrs_minecraft_gui_scene::gui_clock;
 use mcrs_minecraft_gui_scene::layer_stale;
-use mcrs_minecraft_gui_session::LevelLoadingScreen;
+use mcrs_minecraft_gui_screen::HidesHud;
 use mcrs_minecraft_gui_slots::redraws_on;
 
 const INPUT_FILL: u32 = 0x8000_0000;
@@ -275,7 +275,7 @@ pub(crate) fn draw(
     (chat, lines): (Res<Chat>, Res<crate::chat_input::ChatLines>),
     tick: Res<GuiTick>,
     input: Option<Single<&ChatScreen>>,
-    level_loading: Query<(), With<LevelLoadingScreen>>,
+    hides_hud: Query<(), With<HidesHud>>,
     (language, atlas, font): (
         Option<Res<ClientLanguage>>,
         Option<Res<GuiAtlasLayout>>,
@@ -292,7 +292,7 @@ pub(crate) fn draw(
     let (layer, tooltip) = &mut *layer;
     let mut out = layer.redraw();
     tooltip.clear();
-    if !level_loading.is_empty() {
+    if !hides_hud.is_empty() {
         return;
     }
     let (Some(atlas), Some(font), Some(language)) = (atlas, font, language) else {
@@ -386,7 +386,7 @@ fn chat_fading(
 }
 
 #[derive(Component, Default)]
-#[require(GuiLayer = GuiLayer::new(GuiBand::Hud, 2), Tooltip)]
+#[require(GuiLayer = GuiLayer::new(GuiBand::Hud, 3), Tooltip)]
 pub struct ChatLayer;
 
 pub struct ChatDrawPlugin;
@@ -398,7 +398,7 @@ impl Plugin for ChatDrawPlugin {
             PostUpdate,
             draw.in_set(GuiPhase::Draw).run_if(
                 layer_stale::<ChatLayer>()
-                    .or_else(redraws_on::<(LevelLoadingScreen, ChatScreen)>)
+                    .or_else(redraws_on::<(HidesHud, ChatScreen)>)
                     .or_else(resource_changed::<Chat>)
                     .or_else(resource_changed::<crate::chat_input::ChatLines>)
                     .or_else(resource_changed::<GuiPointer>)
@@ -502,7 +502,7 @@ mod tests {
         use mcrs_minecraft_item::Text;
 
         #[test]
-        fn the_closed_chat_hides_under_the_level_loading_screen_chb_hud_003() {
+        fn the_closed_chat_hides_under_a_screen_that_hides_the_hud_chb_hud_003() {
             use mcrs_minecraft_gui_primitives::gui_test_assets::{self, ATLAS};
 
             let mut chat = Chat::default();
@@ -542,10 +542,10 @@ mod tests {
                 !layer.single(app.world()).unwrap().quads().is_empty()
             };
             let open = |world: &mut World| {
-                world.spawn(LevelLoadingScreen);
+                world.spawn(HidesHud);
             };
             let close = |world: &mut World| {
-                let mut screens = world.query_filtered::<Entity, With<LevelLoadingScreen>>();
+                let mut screens = world.query_filtered::<Entity, With<HidesHud>>();
                 let screen = screens.single(world).unwrap();
                 world.despawn(screen);
             };

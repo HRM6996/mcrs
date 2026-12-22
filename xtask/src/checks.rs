@@ -37,7 +37,7 @@ const WASM32_PACKAGES: [&str; 18] = [
     "mcrs_minecraft_biome_file",
 ];
 
-const NO_STD_PACKAGES: [&str; 37] = [
+const NO_STD_PACKAGES: [&str; 38] = [
     "mcrs_command",
     "mcrs_command_graph",
     "mcrs_command_reader",
@@ -56,6 +56,7 @@ const NO_STD_PACKAGES: [&str; 37] = [
     "mcrs_minecraft_attack_cooldown",
     "mcrs_minecraft_damage",
     "mcrs_minecraft_entity_key",
+    "mcrs_minecraft_experience",
     "mcrs_minecraft_fog",
     "mcrs_minecraft_goals",
     "mcrs_minecraft_inventory_click",

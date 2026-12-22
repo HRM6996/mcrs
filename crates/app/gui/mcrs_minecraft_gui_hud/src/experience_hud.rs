@@ -2,8 +2,8 @@ use core::fmt::Write as _;
 
 use bevy::math::{IRect, IVec2};
 use bevy::prelude::*;
-use mcrs_minecraft_client_player::Experience;
 use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_experience::{Experience, points_for_level};
 use mcrs_minecraft_font::{ClientLanguage, Font, GlyphStyle, Span};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_atlas::{StitchRequest, StitchRequests};
@@ -11,7 +11,7 @@ use mcrs_minecraft_gui_primitives::{Shadow, draw_str, draw_text};
 use mcrs_minecraft_gui_scene::{
     GuiBand, GuiLayer, GuiPhase, GuiQuad, GuiSize, QuadSink, layer_stale, sprite,
 };
-use mcrs_minecraft_gui_session::LevelLoadingScreen;
+use mcrs_minecraft_gui_screen::HidesHud;
 use mcrs_minecraft_gui_slots::redraws_on;
 use mcrs_minecraft_resource::ResourceLocation;
 
@@ -51,14 +51,7 @@ impl Plugin for ExperienceHudPlugin {
                     layer_stale::<ExperienceLayer>()
                         .or_else(resource_exists_and_changed::<HudVisibility>)
                         .or_else(resource_exists_and_changed::<ClientLanguage>)
-                        .or_else(
-                            redraws_on::<(
-                                LocalPlayer,
-                                Experience,
-                                PlayerGameMode,
-                                LevelLoadingScreen,
-                            )>,
-                        )
+                        .or_else(redraws_on::<(LocalPlayer, Experience, PlayerGameMode, HidesHud)>)
                         .or_else(any_component_removed::<LocalPlayer>),
                 )
                 .in_set(GuiPhase::Draw),
@@ -67,27 +60,11 @@ impl Plugin for ExperienceHudPlugin {
 }
 
 #[derive(Component, Default)]
-#[require(GuiLayer = GuiLayer::new(GuiBand::Hud, 0))]
+#[require(GuiLayer = GuiLayer::new(GuiBand::Hud, 1))]
 struct ExperienceLayer;
 
-const fn points_for_level(level: i32) -> i32 {
-    if level >= 30 {
-        level.saturating_mul(9).saturating_sub(158)
-    } else if level >= 15 {
-        level.saturating_mul(5).saturating_sub(38)
-    } else {
-        level.saturating_mul(2).saturating_add(7)
-    }
-}
-
 fn fill_width(progress: f32) -> i32 {
-    if progress.is_nan() || progress <= 0.0 {
-        0
-    } else if progress >= 1.0 {
-        BAR_WIDTH
-    } else {
-        ((progress * BAR_FILL_SCALE) as i32).clamp(0, BAR_WIDTH)
-    }
+    ((progress * BAR_FILL_SCALE) as i32).min(BAR_WIDTH)
 }
 
 const fn bar_visible(level: i32) -> bool {
@@ -107,17 +84,14 @@ fn experience_stitch_requests() -> impl Iterator<Item = StitchRequest> {
 
 fn draw_experience_hud(
     player: Query<(&PlayerGameMode, &Experience), With<LocalPlayer>>,
-    (hud, level_loading): (
-        Option<Res<HudVisibility>>,
-        Query<(), With<LevelLoadingScreen>>,
-    ),
+    (hud, hides_hud): (Option<Res<HudVisibility>>, Query<(), With<HidesHud>>),
     (font, language, size): (Option<Res<Font>>, Option<Res<ClientLanguage>>, Res<GuiSize>),
     mut digits: Local<String>,
     mut colors: Local<Vec<u32>>,
     mut layer: Single<&mut GuiLayer, With<ExperienceLayer>>,
 ) {
     let mut out = layer.redraw();
-    if hud_hidden(hud.as_deref()) || !level_loading.is_empty() {
+    if hud_hidden(hud.as_deref()) || !hides_hud.is_empty() {
         return;
     }
     let Ok((mode, experience)) = player.single() else {
@@ -245,7 +219,6 @@ fn draw_outlined_spans(
 mod tests {
     use super::*;
     use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_font;
-    use mcrs_minecraft_gui_screen::HidesHud;
 
     fn gui_size(width: i32, height: i32) -> GuiSize {
         GuiSize {
@@ -306,7 +279,6 @@ mod tests {
             (480, 270, 6.0 / 7.0, clipped_progress(149, 241, 305)),
             (479, 270, 182.0 / 183.0, clipped_progress(148, 241, 330)),
             (479, 270, 1.0, clipped_progress(148, 241, 330)),
-            (480, 270, f32::NAN, vec![bg(149, 241)]),
         ];
         for (width, height, progress, expected) in cases {
             let mut app = hud_app(
@@ -340,48 +312,53 @@ mod tests {
         );
         app.update();
 
-        let passes: Vec<(f32, f32, u32)> = layer_quads(&mut app)
-            .into_iter()
-            .filter_map(|quad| match quad {
-                GuiQuad::Glyph {
-                    pen,
-                    glyph: '1',
-                    color,
-                    ..
-                } => Some((pen.x, pen.y, color)),
-                _ => None,
-            })
-            .collect();
+        let font = corpus_font();
+        let glyph = |x, y, glyph, color| GuiQuad::Glyph {
+            pen: Vec2::new(x, y),
+            glyph,
+            image: font.glyph(glyph).image.unwrap(),
+            color,
+            style: GlyphStyle::default(),
+        };
         assert_eq!(
-            passes,
+            layer_quads(&mut app),
             [
-                (235.0, 235.0, 0xFF00_0000),
-                (233.0, 235.0, 0xFF00_0000),
-                (234.0, 236.0, 0xFF00_0000),
-                (234.0, 234.0, 0xFF00_0000),
-                (234.0, 235.0, 0xFF80_FF20),
+                sprite(
+                    IVec2::new(149, 241),
+                    IVec2::new(182, 5),
+                    "hud/experience_bar_background",
+                ),
+                glyph(235.0, 235.0, '1', 0xFF00_0000),
+                glyph(241.0, 235.0, '2', 0xFF00_0000),
+                glyph(233.0, 235.0, '1', 0xFF00_0000),
+                glyph(239.0, 235.0, '2', 0xFF00_0000),
+                glyph(234.0, 236.0, '1', 0xFF00_0000),
+                glyph(240.0, 236.0, '2', 0xFF00_0000),
+                glyph(234.0, 234.0, '1', 0xFF00_0000),
+                glyph(240.0, 234.0, '2', 0xFF00_0000),
+                glyph(234.0, 235.0, '1', 0xFF80_FF20),
+                glyph(240.0, 235.0, '2', 0xFF80_FF20),
             ]
         );
     }
 
     #[test]
-    fn visibility_follows_game_mode_level_f1_loading_and_keeps_open_screens() {
+    fn visibility_follows_game_mode_level_f1_and_a_screen_that_hides_the_hud() {
         use GameMode::{Adventure, Creative, Spectator, Survival};
         use HudVisibility::{Hidden, Shown};
         let size = gui_size(480, 270);
         let cases = [
-            (Survival, 5, Shown, false, false, true, true),
-            (Adventure, 5, Shown, false, false, true, true),
-            (Survival, 5, Shown, false, true, true, true),
-            (Creative, 5, Shown, false, false, false, false),
-            (Spectator, 5, Shown, false, false, false, false),
-            (Survival, 5, Hidden, false, false, false, false),
-            (Survival, 5, Shown, true, false, false, false),
-            (Survival, -4, Shown, false, false, false, false),
-            (Survival, -3, Shown, false, false, true, false),
-            (Survival, 0, Shown, false, false, true, false),
+            (Survival, 5, Shown, false, true, true),
+            (Adventure, 5, Shown, false, true, true),
+            (Creative, 5, Shown, false, false, false),
+            (Spectator, 5, Shown, false, false, false),
+            (Survival, 5, Hidden, false, false, false),
+            (Survival, 5, Shown, true, false, false),
+            (Survival, -4, Shown, false, false, false),
+            (Survival, -3, Shown, false, true, false),
+            (Survival, 0, Shown, false, true, false),
         ];
-        for (mode, level, hud, loading, hides_hud, want_bar, want_text) in cases {
+        for (mode, level, hud, hides_hud, want_bar, want_text) in cases {
             let mut app = hud_app(
                 size,
                 mode,
@@ -392,9 +369,6 @@ mod tests {
                 },
             );
             app.insert_resource(hud);
-            if loading {
-                app.world_mut().spawn(LevelLoadingScreen);
-            }
             if hides_hud {
                 app.world_mut().spawn(HidesHud);
             }
@@ -416,7 +390,7 @@ mod tests {
             assert_eq!(
                 (has_bar, has_text),
                 (want_bar, want_text),
-                "{mode:?} level={level} {hud:?} loading={loading} hides_hud={hides_hud}"
+                "{mode:?} level={level} {hud:?} hides_hud={hides_hud}"
             );
         }
     }

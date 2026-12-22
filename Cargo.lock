@@ -5473,6 +5473,7 @@ dependencies = [
  "mcrs_minecraft_entity_data_key",
  "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_entity_visual",
+ "mcrs_minecraft_experience",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_inventory_file",
  "mcrs_minecraft_item",
@@ -7954,6 +7955,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcrs_minecraft_experience"
+version = "0.5.8"
+dependencies = [
+ "bevy_ecs",
+]
+
+[[package]]
 name = "mcrs_minecraft_falling_block"
 version = "0.5.8"
 dependencies = [
@@ -8335,6 +8343,7 @@ dependencies = [
  "mcrs_minecraft_entity_attribute",
  "mcrs_minecraft_entity_type_key",
  "mcrs_minecraft_entity_visual",
+ "mcrs_minecraft_experience",
  "mcrs_minecraft_font",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_gui_atlas",
@@ -8347,7 +8356,6 @@ dependencies = [
  "mcrs_minecraft_gui_primitives",
  "mcrs_minecraft_gui_scene",
  "mcrs_minecraft_gui_screen",
- "mcrs_minecraft_gui_session",
  "mcrs_minecraft_gui_slots",
  "mcrs_minecraft_inventory_file",
  "mcrs_minecraft_inventory_menu",
