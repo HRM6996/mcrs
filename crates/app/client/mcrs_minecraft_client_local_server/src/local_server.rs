@@ -222,7 +222,10 @@ fn open_local_world(
 }
 
 fn server_plugins(settings: &LocalServerPlugin) -> MinecraftServerPlugins {
-    let defaults = MinecraftServerPlugins::default();
+    let mut defaults = MinecraftServerPlugins::default();
+    if let Some(join_distance) = settings.settings.join_distance {
+        defaults.respawn.join_distance = join_distance;
+    }
     MinecraftServerPlugins {
         core: ServerCorePlugin {
             owns_task_pools: false,
