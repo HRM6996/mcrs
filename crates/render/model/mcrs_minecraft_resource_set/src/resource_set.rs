@@ -121,6 +121,15 @@ impl ResourceSet {
         Ok(set)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn stacked(files: PackFiles) -> Self {
+        Self {
+            files,
+            block_entity_models: BlockEntityModels::default(),
+        }
+    }
+
     pub fn add_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), PackError> {
         self.files.add_file(path, bytes)
     }
@@ -251,10 +260,9 @@ fn is_overlay_resource(path: &str) -> bool {
 }
 
 fn supplies_resources(files: &[(String, Vec<u8>)]) -> bool {
-    let can_overlay = files.iter().any(|(path, _)| path == PACK_METADATA);
     files
         .iter()
-        .any(|(path, _)| is_pack_resource(path) || (can_overlay && is_overlay_resource(path)))
+        .any(|(path, _)| path == PACK_METADATA || is_pack_resource(path))
 }
 
 async fn read_tree(
@@ -333,6 +341,15 @@ mod tests {
             }
         };
 
+        let major = mcrs_minecraft_core::VERSION.pack_version.resource_major;
+        let filter = Dir::default();
+        filter.insert_asset_text(
+            Path::new(PACK_METADATA),
+            &format!(
+                r#"{{"pack":{{"description":"x","min_format":{major},"max_format":{major}}},"filter":{{"block":[{{"path":"no"}}]}}}}"#
+            ),
+        );
+
         let StackedPacks {
             stacked,
             empty_packs,
@@ -342,6 +359,10 @@ mod tests {
                 pack("above", "assets"),
                 pack("no root", ""),
                 pack("too deep", "b/assets"),
+                ResourcePack {
+                    id: "filter".to_owned(),
+                    root: filter,
+                },
             ],
         ))
         .unwrap();
