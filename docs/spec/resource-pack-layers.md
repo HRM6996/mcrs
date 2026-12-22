@@ -704,12 +704,12 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
      that have space do not change. The missing texture always has space.
   7. For items 1, 2, 5 and 6, the client reports the name of the sprite and the reason. The load
      continues, and each pack stays active.
-- **Postconditions:** two loads of the same packs on the same device leave the same sprites
-  without space.
+- **Edge cases:** which sprites have no space is unspecified. It can depend on the order in which
+  the client uses the textures.
 - **Example:** an animation with the times 2, 6 and 2 has the length 10 / 2 = 5. An animation with
   the times 1 and 4000 has the length 4001, so its sprite shows the missing texture.
 
-Provenance: `source_suggested` for items 1 to 4; `design` for items 5 to 7 and the postcondition.
+Provenance: `source_suggested` for items 1 to 4; `design` for items 5 to 7 and the edge case.
 Kind: semantic for items 1 to 4, deviation for items 5 and 6 (RPL-DEV-006). Confidence: medium.
 
 ### RPL-TEX-004: No pack changes the missing texture
