@@ -6,7 +6,7 @@ use bevy_ecs::system::{Populated, Res, ResMut};
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block::eyes_submerged;
-use mcrs_minecraft_damage::{Air, AirStep, Breath, DamageSource, Hit};
+use mcrs_minecraft_damage::{Air, AirStep, Breath, DamageSource, Hit, Lungs};
 use mcrs_minecraft_engine_block::eye_position;
 use mcrs_minecraft_engine_damage::{Dying, HitTarget, PendingHits};
 use mcrs_minecraft_engine_dimension::InDimension;
@@ -42,17 +42,29 @@ pub(crate) struct Breather {
 }
 
 impl BreatherItem<'_, '_> {
-    fn breath_under_water(&self, player_breathes_water: bool) -> Breath {
-        Breath::under_water(
-            |kind| {
-                self.effects
-                    .is_some_and(|effects| effects.get(kind).is_some())
-            },
-            player_breathes_water || Abilities::new(self.mode.0).invulnerable,
-            self.attributes
+    fn lungs(&self, player_breathes_water: bool) -> Lungs {
+        Lungs {
+            breathes_water: self.effects.is_some_and(ActiveEffects::breathes_water),
+            holds_breath: self.effects.is_some_and(ActiveEffects::holds_breath),
+            cannot_drown: player_breathes_water || Abilities::new(self.mode.0).invulnerable,
+            oxygen_bonus: self
+                .attributes
                 .and_then(|attributes| attributes.instances().value(Attribute::OxygenBonus))
                 .unwrap_or(0.0),
-        )
+        }
+    }
+
+    fn submerged(&self, blocks: &Blocks, world: &WorldView) -> bool {
+        let Some(view) = world.get(self.dimension.0) else {
+            return false;
+        };
+        let body = self.body.dimensions();
+        let eye = eye_position(self.transform.translation, body);
+        eyes_submerged(blocks, eye, body.width, |pos| match view.block(pos) {
+            Ok(state) => Some(state),
+            Err(Unavailable::Outside) => Some(BlockStateId::AIR),
+            Err(Unavailable::Unloaded | Unavailable::Foreign) => None,
+        })
     }
 }
 
@@ -67,24 +79,11 @@ pub(crate) fn tick_player_air(
 ) {
     let tick = birth_tick(clock.as_deref());
     for mut player in &mut players {
-        let under_water = player.breath_under_water(types.player_breathes_water);
-        let breath = if under_water == Breath::Refill {
+        let under_water = player.lungs(types.player_breathes_water).under_water();
+        let breath = if under_water == Breath::Refill || !player.submerged(&blocks, &world) {
             Breath::Refill
         } else {
-            let Some(view) = world.get(player.dimension.0) else {
-                continue;
-            };
-            let eye = eye_position(player.transform.translation, player.body.dimensions());
-            let submerged = eyes_submerged(&blocks, eye, |pos| match view.block(pos) {
-                Ok(state) => Some(state),
-                Err(Unavailable::Outside) => Some(BlockStateId::AIR),
-                Err(Unavailable::Unloaded | Unavailable::Foreign) => None,
-            });
-            match submerged {
-                Some(true) => under_water,
-                Some(false) => Breath::Refill,
-                None => continue,
-            }
+            under_water
         };
         let mut air = *player.air;
         let step = air.breathe(breath, &KeyedStream::new(player.uuid, tick));

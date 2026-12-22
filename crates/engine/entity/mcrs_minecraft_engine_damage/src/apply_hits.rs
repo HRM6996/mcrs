@@ -29,7 +29,7 @@ use mcrs_minecraft_game_mode::{Abilities, PlayerGameMode};
 use crate::Damaged;
 use crate::Died;
 use crate::PendingHits;
-use crate::bake_damage_types::ImmunityTable;
+use crate::bake_damage_types::{ImmunityTable, switched_off};
 use crate::health::{HealthParts, HealthSnapshot, follow_health};
 use crate::health::{TimerList, TimerWork};
 use crate::pending_hits::CommandHits;
@@ -76,7 +76,7 @@ impl Defences<'_, '_> {
         if entity_type == Some(&EntityType::Player)
             && let Some(rules) = &self.rules
         {
-            immune = immune.union(DamageTags::switched_off(|rule| rules.is_on(rule)));
+            immune = immune.union(switched_off(rules));
         }
         let mut gate = HitGate::new(immune);
         gate.ability_invulnerable = mode.is_some_and(|mode| Abilities::new(mode.0).invulnerable);

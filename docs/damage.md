@@ -15,7 +15,7 @@ migration.
 | `HurtTimers` on a living entity | authoritative truth: `last_damage`, `damage_cooldown`, `hurt_time` | the damage plugin: `apply_hits`, `apply_health_requests`, `spawn_health`, the three count systems of `HurtTimerCountPlugin` |
 | `Dying` on a living entity in the dying state | authoritative truth: `death_time` and a `DyingCause` (`Death` or `NoHealth`) | the damage plugin: it inserts and removes the component with the health; the count systems advance `death_time` |
 | `HitRecord` on a living entity | authoritative truth: the last accepted hit and the strike count | the damage plugin: `apply_hits`, `apply_health_requests`, `spawn_health` |
-| `Air` on a living entity | authoritative truth: the air supply in ticks | the damage plugin gives it and resets it with the health; the air step of a feature calls `Air::breathe` |
+| `Air` on a player | authoritative truth: the air supply in ticks. An entity that is not a player has no air step yet, so it has no `Air` | the damage plugin gives it to each `Player` and resets it with the health; the air step of a feature calls `Air::breathe`; the client writes the value of the server through `HealthRequest::set_air` |
 | maximum health | derived from the attribute `max_health` on each read | none |
 | "has health", "is dying", "died" | derived: `Health::has_health`, `Has<Dying>`, `Dying::died` | none |
 | `Defence` of a hit | derived at each hit: armor and toughness from the attributes of the target; no stored component | none: the `SystemParam` `Defences` builds it when `hurt` asks for it; cost: one read of the attributes for each hit that passes the gate |
@@ -26,7 +26,7 @@ migration.
 | `RespawnRequest` | temporal fact (message, a request) | a client packet handler, a minigame or a bot |
 | health bar, death screen, hurt animation | derived on the client from `Health`, `Dying` and the damage event packet | rendering plugins |
 
-A player and a mob carry the same five components. No second model of a living entity exists.
+A player and a mob carry the same four components, and a player also has `Air`. No second model of a living entity exists.
 The damage plugin is the one owner of these components. Each other crate reads them, and changes
 them only through a hit or a `HealthRequest`. `Air` has one exception: the air step of a feature
 changes it through `Air::breathe`, the only method that changes it. `Living` in
@@ -184,8 +184,11 @@ The pass chain:
    holds it, and the caller of the push function gives it (RFD 58, section "The write queue"). A
    consumer in more than one report set reads through one `MessageCursor` of its crate.
 
-`PacketFilter` and `Filter` take a mutable queue, not an observer: the order is stable, each chain
-gives one batch, and no dispatch runs for each hit.
+Each apply point of `PendingHits` in the tick has its own filter set: `PacketFilter`, `Filter` and
+`PlayerFilter`. The own hits of the base entity tick of a player, for example the drowning hit, go
+only through `PlayerFilter`. A system that must see each hit is in all three sets. The filter sets take
+a mutable queue, not an observer: the order is stable, each set gives one batch, and no dispatch runs
+for each hit.
 
 The attack writes the sweep hits of ATK-SWP-002 together with its primary hit, and `PacketFilter`
 sees them as other requests. `PendingHits::push` returns the `HitKey` of the hit.

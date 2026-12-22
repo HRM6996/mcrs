@@ -58,6 +58,7 @@ use mcrs_minecraft_body_grid::BodyGrid;
 use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, PacketPayload};
 use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_columns::{ColumnSaveSet, ScheduledTicks, StoredColumnLandSet};
+use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,6 +189,7 @@ where
             BlockSimulationSet
                 .in_set(TickSet::WorldWrite)
                 .after(StoredColumnLandSet)
+                .before(DamageSet::Collect)
                 .before(ColumnSaveSet),
         );
         app.add_systems(

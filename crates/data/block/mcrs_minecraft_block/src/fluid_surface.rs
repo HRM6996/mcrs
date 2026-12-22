@@ -6,6 +6,7 @@ use mcrs_minecraft_core::Direction;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 const FLUID_BOX_INSET: f64 = 0.001;
+const LOADED_MARGIN: f64 = 1.0;
 
 #[must_use]
 pub fn fluid_height(defs: &BlockDefinitions, fluid: FluidState, above: BlockStateId) -> f64 {
@@ -61,11 +62,32 @@ pub fn eyes_in_water(
 pub fn eyes_submerged(
     defs: &BlockDefinitions,
     eye: DVec3,
+    body_width: f32,
     read: impl Fn(BlockPos) -> Option<BlockStateId>,
-) -> Option<bool> {
-    let at_eye = read(BlockPos::from(eye))?;
+) -> bool {
+    let Some(at_eye) = read(BlockPos::from(eye)) else {
+        return false;
+    };
     let in_bubble_column = defs.block_index(at_eye) == Some(Block::BubbleColumn.id());
-    Some(!in_bubble_column && water_covers(defs, eye, at_eye, &read))
+    !in_bubble_column
+        && water_covers(defs, eye, at_eye, &read)
+        && surroundings_loaded(eye, body_width, &read)
+}
+
+fn surroundings_loaded(
+    eye: DVec3,
+    body_width: f32,
+    read: &impl Fn(BlockPos) -> Option<BlockStateId>,
+) -> bool {
+    let reach = f64::from(body_width) / 2.0 - FLUID_BOX_INSET + LOADED_MARGIN;
+    [
+        (-reach, -reach),
+        (-reach, reach),
+        (reach, -reach),
+        (reach, reach),
+    ]
+    .into_iter()
+    .all(|(x, z)| read(BlockPos::from(eye + DVec3::new(x, 0.0, z))).is_some())
 }
 
 fn water_covers(

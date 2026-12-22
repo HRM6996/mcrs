@@ -59,8 +59,8 @@ Each statement is a read of the code unless it says otherwise.
 - No crate has a passenger or a vehicle relation.
 - No code stores a velocity of a player on the server. The own client of a player owns that
   velocity.
-- The hits have a plugin point: the sets `DamageSet::PacketFilter` and `DamageSet::Filter`, where
-  a system can change or remove a hit.
+- The hits have a plugin point: the sets `DamageSet::PacketFilter`, `DamageSet::Filter` and
+  `DamageSet::PlayerFilter`, where a system can change or remove a hit.
 - Measurement: the tick of 50,000 walkers and 50,000 items takes 3.64 ms (3.58 to 3.70) on 16
   threads of an Apple M4 Max. Half of the walkers have a `Steering`. Command:
   `CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER= cargo bench -p mcrs_minecraft_engine_physics --bench
@@ -167,7 +167,7 @@ temporal fact. A command is truth with one source.
 | `BodyGrid` (resource) | `mcrs_minecraft_body_grid` | the rebuild | materialized derived |
 | `Health`, `HurtTimers`, `Dying` | `mcrs_minecraft_engine_damage` | the apply of the hits; `apply_health_requests`; `count_timers`; `cool_players`; `count_player_timers`; `clamp_health` | truth |
 | `HitRecord` | same | the apply of the hits | truth |
-| `Air` | `mcrs_minecraft_damage`; `Health` of the damage plugin requires it | the air step, with its feature; `apply_health_requests` | truth |
+| `Air` | `mcrs_minecraft_damage`; the damage plugin gives it to each `Player` | the air step, with its feature; `apply_health_requests` | truth |
 | the timer work list | same | the apply of the hits, `apply_health_requests` and the insert hook of `HurtTimers` add; the count systems remove | materialized |
 | the immunity table by entity type | same | one system, when the registries change | materialized derived |
 | `Attributes` (holds `AttributeInstances`) | `mcrs_minecraft_engine_mob_attributes` | `apply_attribute_edit` | truth |
@@ -224,7 +224,8 @@ The phases are those of `TickSet`. The sync points are the ends of the phases.
 9. **`WorldWrite`**: the block phases first. Then `DamageSet::Collect` to `DamageSet::Apply`
    for the hits of the pass. Then the tick of each player with no freeze gate (DMG-PLR-002):
    `DamageSet::PlayerCooldown`, `DamageSet::PlayerCollect` to `DamageSet::PlayerApply`, and
-   `DamageSet::PlayerCount`. Then `DamageSet::Report`. Then the body, player and health
+   `DamageSet::PlayerCount`. Then the effect tick of each player (EFX-TCK-001). Then
+   `DamageSet::Report`. Then the body, player and health
    requests apply, before `Project`.
 10. **Merge point**: the grants of the AI proposals (AIT-CPL-002) and the claim arbitration
     (PHY-CMP-017). They are not requests, and this RFD does not design them.
@@ -300,8 +301,9 @@ tag.
 
 - A host puts a filter system before that set. It takes `ResMut<Messages<T>>`, drains it, and
   writes back each request that it keeps or replaces.
-- The hits keep their filter sets on the resource: `DamageSet::PacketFilter` and
-  `DamageSet::Filter`.
+- The hits keep their filter sets on the resource, one for each apply point: `DamageSet::PacketFilter`,
+  `DamageSet::Filter` and `DamageSet::PlayerFilter`. The own hits of the base entity tick of a player
+  go only through `PlayerFilter`. A filter of all hits is in the three sets.
 
 **Report sets.** Only a run of the apply of the hits writes `Died` and `Damaged`. Each such run
 has a report set after it.
@@ -553,7 +555,7 @@ A host changes the motion through the data of the game, not through a parallel m
 | the move of a mob | its own AI type in `think_mobs<A>` writes `Steering` |
 | a position, a velocity, the on-ground flag, `NoGravity`, an impulse, a knockback, a teleport, a rotation | a body request |
 | the move rules of a player (#1295) | the command `MoveRules` |
-| a hit | the push function of the hit list, and a filter in `DamageSet::Filter` |
+| a hit | the push function of the hit list, and a filter in `DamageSet::PacketFilter`, `DamageSet::Filter` or `DamageSet::PlayerFilter`, by the apply point of the hit |
 
 `MoveRules` holds a speed factor from 0 to 1, a sprint rule and a jump rule (free, forced or
 blocked), and an optional pose. The default is the game. It is a field of the input of the
@@ -564,8 +566,8 @@ A planned feature follows these rules:
 
 - A feature never takes mutable access to an owned component. A missing request kind comes to the
   owner crate with the feature.
-- `Air` is an owned component of the damage plugin. `Health` requires it, and a health request
-  resets it. The air step pushes the drowning hit.
+- `Air` is an owned component of the damage plugin. Each `Player` has it, and a health request
+  resets it. A mob gets it together with its air step and the maximum of its type (ENV-AIR-001). The air step pushes the drowning hit.
 - A hit of the base entity tick of a player is written in `DamageSet::PlayerCollect` and applies in
   `DamageSet::PlayerApply`.
 - A hit of the base entity tick of an entity that is not a player gets one more run of the apply of

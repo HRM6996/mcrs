@@ -6,12 +6,11 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Commands;
 use bevy_ecs::world::DeferredWorld;
-use mcrs_minecraft_damage::{Air, DyingState, HealthState, HitRecordState, HurtTimersState};
+use mcrs_minecraft_damage::{DyingState, HealthState, HitRecordState, HurtTimersState};
 use mcrs_minecraft_engine_entity::Player;
 
 #[derive(Component, Debug, PartialEq)]
 #[require(
-    Air,
     HurtTimers = HurtTimers::new(HurtTimersState::default()),
     HitRecord = HitRecord::new(HitRecordState::default()),
 )]

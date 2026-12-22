@@ -36,6 +36,16 @@ impl ActiveEffects {
         self.effects.get(self.position(kind).ok()?)
     }
 
+    #[must_use]
+    pub fn breathes_water(&self) -> bool {
+        self.get(MobEffect::WaterBreathing).is_some() || self.get(MobEffect::ConduitPower).is_some()
+    }
+
+    #[must_use]
+    pub fn holds_breath(&self) -> bool {
+        self.get(MobEffect::BreathOfTheNautilus).is_some()
+    }
+
     fn position(&self, kind: MobEffect) -> Result<usize, usize> {
         self.effects
             .binary_search_by_key(&kind, |effect| effect.kind)

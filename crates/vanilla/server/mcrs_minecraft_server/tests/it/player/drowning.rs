@@ -6,15 +6,18 @@ use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_damage::Air;
 use mcrs_minecraft_engine_bus::PacketPayload;
-use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
+use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_host::BirthClockPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
+use mcrs_minecraft_engine_mob_effect::MobEffectPlugin;
 use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_section::WorldViewMut;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
+use mcrs_minecraft_mob_effect::{ActiveEffects, Effect, EffectDuration, EffectFlags};
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -55,6 +58,7 @@ impl Arena {
             VanillaEnvironmentDamagePlugin,
             VanillaRespawnPlugin::default(),
         ));
+        app.add_dimension_plugin(MobEffectPlugin);
         let mut server = PlayServer::start_in(
             app,
             &[("minecraft:overworld", "minecraft:overworld")],
@@ -258,6 +262,46 @@ fn bubble_column_immunity_and_gamerule_control_drowning() {
     assert!(health_updates(&packets).is_empty());
     assert!(has_drown_event(&packets, entity_id));
     assert!(air_updates(&packets).contains(&-19));
+}
+
+#[test]
+fn water_breathing_protects_for_each_tick_of_its_duration() {
+    const DURATION: u32 = 5;
+    let mut arena = Arena::start();
+    arena.submerge_eyes(Block::Water);
+    let mut effects = ActiveEffects::default();
+    let _ = effects.add(
+        Effect::new(
+            MobEffect::WaterBreathing,
+            0,
+            EffectDuration::Ticks(DURATION),
+            EffectFlags::default(),
+        ),
+        |_| true,
+        &mut Vec::new(),
+    );
+    let player = arena.player;
+    arena.server.world().entity_mut(player).insert(effects);
+
+    let _ = arena.tick_packets(DURATION as usize);
+    assert_eq!(arena.air(), 300);
+    let _ = arena.tick_packets(1);
+    assert_eq!(arena.air(), 299);
+}
+
+#[test]
+fn air_refills_in_a_column_that_is_not_loaded() {
+    let mut arena = Arena::start();
+    let player = arena.player;
+    *arena.server.world().get_mut::<Air>(player).unwrap() = Air::new(100);
+    arena
+        .server
+        .world()
+        .get_mut::<Transform>(player)
+        .unwrap()
+        .translation = FEET + DVec3::X * 4096.0;
+    let _ = arena.tick_packets(1);
+    assert_eq!(arena.air(), 104);
 }
 
 #[test]

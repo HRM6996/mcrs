@@ -1,6 +1,6 @@
 use bevy::app::FixedUpdate;
 use bevy::math::DVec3;
-use mcrs_minecraft_damage::HealthState;
+use mcrs_minecraft_damage::{Air, HealthState};
 use mcrs_minecraft_engine_damage::{Dying, Health, HurtTimers};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::GameMode;
@@ -11,7 +11,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundSetHealth,
 };
 use mcrs_minecraft_protocol_field::entity::{MetaDataValue, Metadata, MetadataEntry};
-use mcrs_minecraft_protocol_field::entity_data_index::{HEALTH, PLAYER_ABSORPTION};
+use mcrs_minecraft_protocol_field::entity_data_index::{AIR_SUPPLY, HEALTH, PLAYER_ABSORPTION};
 
 use crate::support::session;
 use mcrs_minecraft_client_player::FoodLevel;
@@ -212,6 +212,27 @@ fn chh_src_001_003_and_chh_blk_001_the_packets_write_health_absorption_and_hurt_
         );
     }
     assert_eq!(death_time(&session), Some(0));
+}
+
+#[test]
+fn the_own_player_holds_the_air_supply_of_the_last_entry_until_a_respawn() {
+    let mut session = session(DVec3::ZERO);
+    let air = |ticks| MetadataEntry {
+        index: AIR_SUPPLY,
+        value: MetaDataValue::VarInt(VarInt(ticks)),
+    };
+    receive(
+        &mut session,
+        ClientboundSetEntityData {
+            entity_id: VarInt(OWN_PLAYER),
+            metadata: Metadata([air(120), air(-19)].into_iter().collect()),
+        },
+    );
+    let held = |session: &TestSession| *session.app.world().get::<Air>(session.player).unwrap();
+    assert_eq!(held(&session), Air::new(-19));
+
+    apply(&mut session, Step::Respawn);
+    assert_eq!(held(&session), Air::default());
 }
 
 #[derive(Clone, Copy, Debug)]

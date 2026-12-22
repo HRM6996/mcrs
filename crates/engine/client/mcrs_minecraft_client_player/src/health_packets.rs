@@ -4,8 +4,8 @@ use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundDamageEvent, ClientboundSetEntityData, ClientboundSetHealth,
 };
-use mcrs_minecraft_protocol_field::entity::MetaDataValue;
-use mcrs_minecraft_protocol_field::entity_data_index::{HEALTH, PLAYER_ABSORPTION};
+use mcrs_minecraft_protocol_field::entity::{MetaDataValue, MetadataEntry};
+use mcrs_minecraft_protocol_field::entity_data_index::{AIR_SUPPLY, HEALTH, PLAYER_ABSORPTION};
 
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned};
 
@@ -71,31 +71,45 @@ pub(crate) fn on_set_entity_data(
     {
         return;
     }
-    let last_float = |index: u8| {
-        packet
-            .metadata
-            .0
-            .iter()
-            .rev()
-            .find_map(|entry| match entry.value {
-                MetaDataValue::Float(value) if entry.index == index => Some(value),
-                _ => None,
-            })
-    };
-    let health = last_float(HEALTH);
-    let absorption = last_float(PLAYER_ABSORPTION);
-    if health.is_none() && absorption.is_none() {
-        return;
-    }
     let Ok((entity, mut packets)) = player.single_mut() else {
         return;
     };
-    if let Some(health) = health {
+    let entries = &packet.metadata.0;
+    if let Some(health) = last_entry(entries, HEALTH, float) {
         requests.write(packets.request(entity, health));
         packets.set_if_neq(HealthPackets::Seen);
     }
-    if let Some(absorption) = absorption {
+    if let Some(absorption) = last_entry(entries, PLAYER_ABSORPTION, float) {
         requests.write(HealthRequest::set_absorption(entity, absorption));
+    }
+    if let Some(ticks) = last_entry(entries, AIR_SUPPLY, air_ticks) {
+        requests.write(HealthRequest::set_air(entity, ticks));
+    }
+}
+
+fn last_entry<T>(
+    entries: &[MetadataEntry],
+    index: u8,
+    read: impl Fn(&MetaDataValue) -> Option<T>,
+) -> Option<T> {
+    entries
+        .iter()
+        .rev()
+        .filter(|entry| entry.index == index)
+        .find_map(|entry| read(&entry.value))
+}
+
+const fn float(value: &MetaDataValue) -> Option<f32> {
+    match value {
+        MetaDataValue::Float(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn air_ticks(value: &MetaDataValue) -> Option<i16> {
+    match value {
+        MetaDataValue::VarInt(ticks) => i16::try_from(ticks.0).ok(),
+        _ => None,
     }
 }
 

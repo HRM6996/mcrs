@@ -5,8 +5,9 @@ use bevy_app::Update;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::{on_message, resource_exists_and_changed};
 use bevy_ecs::system::IntoSystem;
-use mcrs_minecraft_damage::DamageTypeRules;
+use mcrs_minecraft_damage::{Air, DamageTypeRules};
 use mcrs_minecraft_engine_bus::GameTime;
+use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, MobAttributesPlugin};
 use mcrs_minecraft_engine_tick::{
@@ -54,6 +55,9 @@ pub struct HurtTimerCountPlugin;
 
 impl Plugin for HurtTimerCountPlugin {
     fn build(&self, app: &mut App) {
+        if let Err(error) = app.try_register_required_components::<Player, Air>() {
+            tracing::error!("a player does not require its air supply: {error}");
+        }
         app.init_resource::<TimerWork>();
         app.configure_sets(
             FixedUpdate,

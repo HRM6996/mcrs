@@ -3,10 +3,12 @@ use crate::fixture::slotted;
 use bevy_app::App;
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_core::VERSION;
+use mcrs_minecraft_damage::Air;
 use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
+use mcrs_minecraft_engine_damage::HurtTimerCountPlugin;
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
-use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_entity::{Player, Transform};
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_player_flow::PlayerPersistencePlugin;
 use mcrs_minecraft_engine_player_flow::UnreadablePlayerDat;
@@ -37,7 +39,7 @@ const UUID: u128 = 0x1234;
 fn app(dir: &std::path::Path) -> App {
     let mut app = App::new();
     app.insert_resource(CurrentRegistries::new(test_registries().clone()))
-        .add_plugins(PlayerPersistencePlugin)
+        .add_plugins((HurtTimerCountPlugin, PlayerPersistencePlugin))
         .insert_resource(test_item_table())
         .add_plugins((ItemPlugin, InventoryPersistencePlugin))
         .insert_resource(WorldSave(dir.to_owned()));
@@ -51,6 +53,7 @@ fn spawn_player(app: &mut App) -> Entity {
         .id();
     app.world_mut()
         .spawn((
+            Player,
             test_profile(),
             Transform::default(),
             PlayerGameMode::default(),
@@ -413,6 +416,7 @@ fn a_file_without_state_keys_loads_the_defaults_of_the_layout() {
     assert_eq!(world.get::<Transform>(player), Some(&arrival));
     let state = world.get::<PlayerFileState>(player).unwrap();
     assert_eq!(state.food_level, 20);
+    assert_eq!(world.get::<Air>(player), Some(&Air::new(300)));
     let _ = std::fs::remove_dir_all(dir);
 }
 

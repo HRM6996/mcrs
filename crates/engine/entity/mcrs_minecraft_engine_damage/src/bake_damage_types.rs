@@ -4,11 +4,13 @@ use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use mcrs_minecraft_damage::DamageTags;
 use mcrs_minecraft_damage::DamageTypeRules;
+use mcrs_minecraft_engine_dimension::GameRules;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_data_key::damage_type_tag_keys;
 use mcrs_minecraft_entity_data_key::registry_keys::{DAMAGE_TYPE, DamageType};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_type_key::entity_type_tag_keys;
+use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_resource::{ResourceKey, TagKey};
 
@@ -59,6 +61,20 @@ const TAGS: [TagBit; 10] = [
         bit: DamageTags::IS_FREEZING,
     },
 ];
+
+const SWITCHES: [(GameRule, DamageTags); 4] = [
+    (GameRule::FallDamage, DamageTags::IS_FALL),
+    (GameRule::FireDamage, DamageTags::IS_FIRE),
+    (GameRule::DrowningDamage, DamageTags::IS_DROWNING),
+    (GameRule::FreezeDamage, DamageTags::IS_FREEZING),
+];
+
+pub(crate) fn switched_off(rules: &GameRules) -> DamageTags {
+    SWITCHES
+        .into_iter()
+        .filter(|&(rule, _)| !rules.is_on(rule))
+        .fold(DamageTags::empty(), |tags, (_, tag)| tags.union(tag))
+}
 
 #[must_use]
 pub fn damage_type_id(
