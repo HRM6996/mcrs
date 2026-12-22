@@ -7,16 +7,33 @@ use crate::DamageRequest;
 use crate::HitKey;
 use crate::HitTarget;
 use crate::crowd_count::{Crowd, CrowdCount, CrowdMember};
+use crate::damage_request::HitList;
 
 #[derive(Resource, Clone, Debug, Default)]
 pub struct PendingHits {
     requests: Vec<DamageRequest>,
     members: Vec<CrowdMember>,
     next_sequence: u64,
+    list: HitList,
 }
 
-#[derive(Resource, Clone, Debug, Default)]
-pub struct CommandHits(pub PendingHits);
+#[derive(Resource, Clone, Debug)]
+pub struct CommandHits(pub(crate) PendingHits);
+
+impl Default for CommandHits {
+    fn default() -> Self {
+        Self(PendingHits {
+            list: HitList::Command,
+            ..PendingHits::default()
+        })
+    }
+}
+
+impl CommandHits {
+    pub fn push(&mut self, target: HitTarget, writer: WriterKey, hit: Hit) -> HitKey {
+        self.0.push(target, writer, hit, None)
+    }
+}
 
 impl PendingHits {
     pub fn push(
@@ -51,6 +68,7 @@ impl PendingHits {
         crowd: Option<CrowdCount>,
     ) -> HitKey {
         let key = HitKey {
+            list: self.list,
             writer,
             sequence: self.next_sequence,
         };
@@ -76,7 +94,9 @@ impl PendingHits {
             .requests
             .binary_search_by_key(&primary.sequence, |request| request.key.sequence)
             .ok()?;
-        self.requests.get(index)
+        self.requests
+            .get(index)
+            .filter(|request| request.key == primary)
     }
 
     #[must_use]

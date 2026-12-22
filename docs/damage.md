@@ -123,8 +123,9 @@ The kernel reads no registry and no world. A custom damage type from a data pack
 `DamageSet` has two chains of hit sets in `FixedUpdate`. Each chain is one apply point of
 ATK-ORD-002. The other sets of `DamageSet` hold the health requests and the counts. The text
 about the counters below states them. Both chains write a `DamageRequest { target: HitTarget, hit: Hit, key: HitKey,
-follows: Option<HitKey> }` to `PendingHits`. `HitKey` holds the `WriterKey` and a sequence. The
-sequence is the order of the writes to the queue, and it never starts again. The apply stamps the tick of the hit record at its call point: the packet
+follows: Option<HitKey> }` to `PendingHits`. `HitKey` holds its hit list, the `WriterKey` and a
+sequence. The hit list is `PendingHits` or `CommandHits`, so a key names one hit of the dimension.
+The sequence is the order of the writes to that list, and it never starts again. The apply stamps the tick of the hit record at its call point: the packet
 chain and the command stamp the tick before the current one while the tick runs normally, and
 `WorldWrite` stamps the current tick.
 
@@ -166,9 +167,12 @@ The pass chain:
 2. `Filter`. A user system takes `ResMut<PendingHits>`. It changes an amount or removes a request.
    It sees the hits of the pass as one batch. The engine adds no system to this set.
 3. `Apply`. `apply_hits` sorts the queue by (`EntityUuid` of the target, `WriterKey`,
-   sequence). It calls `hurt` for each request. It writes `Health`, `HurtTimers` and `HitRecord`
+   sequence). A hit with `follows` takes the place of its primary hit and applies directly after it.
+   The follow-up hits of one primary hit apply in the order of (`EntityUuid` of the target,
+   sequence). `apply_hits` calls `hurt` for each request. It writes `Health`, `HurtTimers` and `HitRecord`
    only on a real change, and inserts `Dying` at a death.
-4. `Report`. `apply_hits` has written one `Damaged { target, source, report }` for each accepted hit
+4. `Report`. `apply_hits` has written one `Damaged { target, hit, source, report }` for each accepted
+   hit, where `hit` is the `HitKey` of the request,
    and one `Died { target, position, source }` for each death. Consumers run here. `position` is
    the position of the target when the hit that kills it applies (DMG-DTH-002). The hit request
    holds it, and the caller of the push function gives it (RFD 58, section "The write queue"). A
@@ -221,7 +225,7 @@ Rules:
   The hits of the client packets of a tick apply in `PacketApply`, in the order of the packets,
   before the motion pass. A hit of the pass applies in `Apply`, in the same tick.
 - A hit of a command applies in the run of `CommandSettle` after that command, before the next
-  command (DMG-ORD-004). A command writes its hit to `CommandHits`, its own hit list, and that run
+  command (DMG-ORD-004). A command writes its hit with `CommandHits::push` to its own hit list, and that run
   applies only this list. The run starts when the outbox of a command had an effect, and it names no damage type.
 - The handlers of the client packets run in the order of PHY-ORD-018. A handler of one packet kind
   must not run for all packets of that kind before the packets of another kind.

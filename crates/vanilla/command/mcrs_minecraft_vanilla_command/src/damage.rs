@@ -31,8 +31,7 @@ pub(crate) fn apply(worlds: &mut Worlds, HitMob { target, hit }: HitMob) {
         tracing::debug!(?target, "a command hit finds no hit queue; it does nothing");
         return;
     };
-    hits.0
-        .push(target, WriterKey::Command { sequence: 0 }, hit, None);
+    hits.push(target, WriterKey::Command { sequence: 0 }, hit);
 }
 
 #[derive(Clone, Copy)]

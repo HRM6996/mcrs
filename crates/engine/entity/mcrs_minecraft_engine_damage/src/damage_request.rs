@@ -18,8 +18,16 @@ pub struct DamageRequest {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HitKey {
+    pub(crate) list: HitList,
     pub writer: WriterKey,
     pub sequence: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum HitList {
+    #[default]
+    Tick,
+    Command,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

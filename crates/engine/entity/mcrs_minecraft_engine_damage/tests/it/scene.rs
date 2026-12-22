@@ -136,7 +136,7 @@ type Places<'w, 's> = Query<
     ),
 >;
 
-fn push_to(pending: &mut PendingHits, places: &Places, request: &Request) {
+fn hit_target(places: &Places, request: &Request) -> HitTarget {
     let (&key, place, transform) = places.get(request.target).expect("a hit target");
     let position = request.position.unwrap_or_else(|| {
         place
@@ -144,11 +144,15 @@ fn push_to(pending: &mut PendingHits, places: &Places, request: &Request) {
             .or(transform.map(|transform| transform.translation))
             .expect("a target with a position")
     });
-    let target = HitTarget {
+    HitTarget {
         entity: request.target,
         key,
         position,
-    };
+    }
+}
+
+fn push_to(pending: &mut PendingHits, places: &Places, request: &Request) {
+    let target = hit_target(places, request);
     let crowd = request.crowd.as_ref().map(|crowd| Crowd {
         members: &crowd.members,
         counts: crowd.counts,
@@ -168,7 +172,7 @@ pub(crate) fn push_command(app: &mut App, request: Request) {
     let world = app.world_mut();
     let mut state = SystemState::<(ResMut<CommandHits>, Places)>::new(world);
     let (mut hits, places) = state.get_mut(world).expect("the command hit list exists");
-    push_to(&mut hits.0, &places, &request);
+    hits.push(hit_target(&places, &request), request.writer, request.hit);
 }
 
 #[derive(Resource, Default)]
