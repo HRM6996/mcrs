@@ -1,5 +1,8 @@
 use std::fmt;
 
+use mcrs_minecraft_datapack::PatternError;
+
+use crate::atlas::MISSING_SPRITE;
 use crate::sprite_error::SpriteError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +22,19 @@ pub enum AtlasNotice {
         atlas: String,
         pack: String,
         path: String,
+    },
+    ReservedName {
+        atlas: String,
+        pack: String,
+    },
+    FilterNotEvaluated {
+        atlas: String,
+        pack: String,
+        error: PatternError,
+    },
+    AbsentFrames {
+        sprite: String,
+        frames: Vec<u32>,
     },
 }
 
@@ -40,6 +56,18 @@ impl fmt::Display for AtlasNotice {
             AtlasNotice::AbsentTexture { atlas, pack, path } => write!(
                 f,
                 "a source of the atlas {atlas} of the pack {pack} names {path}, which no pack holds"
+            ),
+            AtlasNotice::ReservedName { atlas, pack } => write!(
+                f,
+                "a source of the atlas {atlas} of the pack {pack} adds {MISSING_SPRITE}, which stays the missing texture"
+            ),
+            AtlasNotice::FilterNotEvaluated { atlas, pack, error } => write!(
+                f,
+                "a filter of the atlas {atlas} of the pack {pack} keeps the sprites that it cannot test: {error}"
+            ),
+            AtlasNotice::AbsentFrames { sprite, frames } => write!(
+                f,
+                "the animation of {sprite} skips the frames {frames:?}, which its image does not have"
             ),
         }
     }

@@ -63,13 +63,13 @@ fn fluid_of(
     let overlay = if lava {
         None
     } else {
-        Some(models.intern_sprite(sprites, "minecraft:block/water_overlay")?)
+        Some(models.intern_sprite(sprites, "minecraft:block/water_overlay"))
     };
     Ok(Some(Fluid {
         lava,
         amount,
-        still: models.intern_sprite(sprites, still)?,
-        flow: models.intern_sprite(sprites, flow)?,
+        still: models.intern_sprite(sprites, still),
+        flow: models.intern_sprite(sprites, flow),
         overlay,
     }))
 }
@@ -207,7 +207,7 @@ fn geometry(
 ) -> Result<Geometry, BakeError> {
     let mut layers: Vec<u16> = Vec::with_capacity(baked.sprites.len());
     for sprite in &baked.sprites {
-        layers.push(models.intern_sprite(sprites, sprite)?);
+        layers.push(models.intern_sprite(sprites, sprite));
     }
     let sturdy = sturdy_faces(&baked.quads, &layers, sprites);
 
@@ -275,7 +275,7 @@ fn model_quads(
             .sprites
             .get(quad.sprite)
             .ok_or(BakeError::PastSprites)?;
-        let interned = models.intern_sprite(sprites, sprite)?;
+        let interned = models.intern_sprite(sprites, sprite);
         quads.push(ModelQuad {
             positions: quad.face.positions,
             uvs: quad.face.uvs,
@@ -311,7 +311,7 @@ fn shape_quads(
             cull: None,
             facing: shape.facing,
             face: face_group(&shape.positions),
-            sprite: models.intern_sprite(sprites, shape.texture)?,
+            sprite: models.intern_sprite(sprites, shape.texture),
             pass: surface_pass(shape.surface),
             shade: FaceShade::Factor(shape.shade),
             tint: shape.dye.map_or(Tint::None, Tint::dye),

@@ -131,11 +131,7 @@ impl<'a> BlockModels<'a> {
         self.set
     }
 
-    pub(crate) fn intern_sprite(
-        &mut self,
-        sprites: &mut SpriteRegistry,
-        id: &str,
-    ) -> Result<u16, SpriteError> {
+    pub(crate) fn intern_sprite(&mut self, sprites: &mut SpriteRegistry, id: &str) -> u16 {
         sprites.intern_or_missing(self.set, id, &mut self.lacking)
     }
 

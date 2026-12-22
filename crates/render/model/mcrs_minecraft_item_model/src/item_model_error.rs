@@ -29,7 +29,6 @@ impl Error for ClientItemError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ModelBakeError {
-    Sprite(SpriteError),
     Face(FaceBakeError),
     NotBaked(ModelId),
     NoTextureArray(String),
@@ -40,7 +39,6 @@ pub enum ModelBakeError {
 impl fmt::Display for ModelBakeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Sprite(error) => write!(formatter, "{error}"),
             Self::Face(error) => write!(formatter, "{error}"),
             Self::NotBaked(model) => write!(formatter, "{model:?} is not baked"),
             Self::NoTextureArray(sprite) => write!(formatter, "{sprite} names no texture array"),
@@ -56,12 +54,6 @@ impl fmt::Display for ModelBakeError {
 
 impl Error for ModelBakeError {}
 
-impl From<SpriteError> for ModelBakeError {
-    fn from(error: SpriteError) -> Self {
-        Self::Sprite(error)
-    }
-}
-
 impl From<FaceBakeError> for ModelBakeError {
     fn from(error: FaceBakeError) -> Self {
         Self::Face(error)
@@ -71,14 +63,12 @@ impl From<FaceBakeError> for ModelBakeError {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ItemBakeError {
-    Colormap(SpriteError),
     Missing(ModelBakeError),
 }
 
 impl fmt::Display for ItemBakeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Colormap(error) => write!(formatter, "{error}"),
             Self::Missing(error) => write!(formatter, "the missing model: {error}"),
         }
     }

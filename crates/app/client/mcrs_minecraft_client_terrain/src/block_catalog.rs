@@ -163,24 +163,27 @@ impl BlockCatalog {
         let bake_items_too = !self.items_baked;
         self.items_baked = true;
         self.baking = Some(pool.spawn(async move {
-            let notices = bake_items_too.then(|| catalog.sprites.load_atlases(&pack));
+            if bake_items_too {
+                catalog.sprites.load_atlases(&pack);
+            }
             block_catalog::extend(&pack, &mut catalog, &definitions, &states);
-            let items = if let Some(notices) = notices {
+            let items = if bake_items_too {
                 let started = bevy::platform::time::Instant::now();
-                for notice in &notices {
-                    warn!("{notice}");
-                }
                 match bake_items(&pack, &mut catalog.sprites) {
                     Ok(BakedItems {
                         models: items,
                         problems,
                         content_errors,
+                        colormap_errors,
                     }) => {
                         for problem in &problems {
                             warn!("{problem}");
                         }
                         for error in &content_errors {
                             warn!("content error: {error}");
+                        }
+                        for error in &colormap_errors {
+                            warn!("{error}");
                         }
                         info!(items = items.by_id.len(), elapsed = ?started.elapsed(), "baked the item models");
                         ItemBake::Baked(Box::new(items))
@@ -190,6 +193,9 @@ impl BlockCatalog {
             } else {
                 ItemBake::Skipped
             };
+            for notice in catalog.sprites.take_notices() {
+                warn!("{notice}");
+            }
             let blocks = catalog.blocks.clone();
             let sprites = catalog
                 .sprites

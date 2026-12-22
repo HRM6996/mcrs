@@ -48,7 +48,6 @@ fn drawn_by(models: &ItemModels, id_of: &mut impl FnMut(&str) -> u16, id: &str) 
 fn each_item_bakes_on_its_own() {
     let corpus = ResourceSet::corpus().unwrap();
     let copied = [
-        "minecraft/textures/colormap/grass.png",
         "minecraft/textures/item/stick.png",
         "minecraft/textures/item/apple.png",
     ]
@@ -78,7 +77,13 @@ fn each_item_bakes_on_its_own() {
         models,
         problems,
         content_errors,
+        colormap_errors,
     } = bake_all(&pack, &mut sprites).unwrap();
+    assert_eq!(
+        colormap_errors.len(),
+        1,
+        "the pack has no grass colormap, and each item still bakes"
+    );
     assert_eq!(
         content_errors,
         [ContentError {

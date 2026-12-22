@@ -16,7 +16,11 @@ use std::sync::LazyLock;
 
 pub const MISSING_SPRITE: &str = "minecraft:missingno";
 
+pub const MISSING_SPRITE_INDEX: u16 = 0;
+
 pub const ARRAY_LAYERS: usize = 2048;
+
+const MAX_SPRITE_TEXELS: u64 = 1 << 26;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Opacity {
@@ -67,13 +71,36 @@ pub struct ArrayDelta {
     pub mips: Vec<Vec<u8>>,
 }
 
-#[derive(Default)]
 pub struct SpriteRegistry {
     arrays: Vec<SpriteArray>,
     index: HashMap<String, u16>,
     table: Vec<Sprite>,
     animations: Vec<Animation>,
     atlases: Atlases,
+    notices: Vec<AtlasNotice>,
+}
+
+impl Default for SpriteRegistry {
+    fn default() -> Self {
+        let missing = Source::missing(SpriteAtlas::Block);
+        Self {
+            arrays: vec![SpriteArray {
+                size: missing.width,
+                layers: vec![opacity_of(&missing.data)],
+                pixels: missing.data,
+            }],
+            index: HashMap::new(),
+            table: vec![Sprite {
+                array: 0,
+                layer: 0,
+                animation: None,
+                atlas: missing.atlas,
+            }],
+            animations: Vec::new(),
+            atlases: Atlases::default(),
+            notices: Vec::new(),
+        }
+    }
 }
 
 impl SpriteRegistry {
@@ -146,16 +173,22 @@ impl SpriteRegistry {
             .unwrap_or(Opacity::Translucent)
     }
 
-    pub fn load_atlases(&mut self, pack: &ResourceSet) -> Vec<AtlasNotice> {
-        let mut notices = Vec::new();
-        self.atlases = Atlases::load(pack, &mut notices);
-        notices
+    pub fn load_atlases(&mut self, pack: &ResourceSet) {
+        self.atlases = Atlases::load(pack, &mut self.notices);
     }
 
-    fn source(&self, pack: &ResourceSet, id: &str) -> Result<Source, SpriteError> {
-        let location = ResourceLocation::read(id)?;
+    #[must_use]
+    pub fn take_notices(&mut self) -> Vec<AtlasNotice> {
+        std::mem::take(&mut self.notices)
+    }
+
+    fn source(
+        &mut self,
+        pack: &ResourceSet,
+        location: ResourceLocation<'_>,
+    ) -> Result<Source, SpriteError> {
         let path = pack_path(location, "textures", "png");
-        match self.atlases.find(pack, location)? {
+        match self.atlases.find(pack, location, &mut self.notices) {
             Listing::Listed {
                 atlas,
                 origin: Origin::Texture(texture),
@@ -182,8 +215,10 @@ impl SpriteRegistry {
                 let image = Source::image(pack, texture, atlas)?;
                 Ok(region
                     .rectangle(divisor, (image.width, image.height))
-                    .and_then(|rectangle| image.crop(&rectangle))
-                    .unwrap_or_else(|| Source::missing(atlas)))
+                    .map_or_else(
+                        || Source::missing(atlas),
+                        |rectangle| image.crop(&rectangle),
+                    ))
             }
             Listing::Listed {
                 atlas,
@@ -191,9 +226,6 @@ impl SpriteRegistry {
             } => Ok(Source::missing(atlas)),
             Listing::Unlisted if pack.get(&path).is_some() => {
                 Source::read(pack, &path, SpriteAtlas::Block)
-            }
-            Listing::Unlisted if location == MISSING_SPRITE => {
-                Ok(Source::missing(SpriteAtlas::Block))
             }
             Listing::Removed | Listing::Unlisted => Err(SpriteError::NotInPack { path }),
         }
@@ -221,44 +253,53 @@ impl SpriteRegistry {
         id: &str,
         side: u32,
         layers: usize,
-    ) -> Result<usize, SpriteError> {
-        let fits =
-            |array: &SpriteArray| array.size == side && array.layers.len() + layers <= ARRAY_LAYERS;
-        if let Some(index) = self.arrays.iter().position(fits) {
-            return Ok(index);
+    ) -> Result<(usize, &mut SpriteArray), SpriteError> {
+        let has_room = |array: &SpriteArray| array.layers.len() + layers <= ARRAY_LAYERS;
+        let mut index = self
+            .arrays
+            .iter()
+            .position(|array| array.size == side && has_room(array));
+        if index.is_none() && self.arrays.len() < MAX_SPRITE_ARRAYS {
+            index = Some(self.arrays.len());
+            self.arrays.push(SpriteArray {
+                size: side,
+                layers: Vec::new(),
+                pixels: Vec::new(),
+            });
         }
-        if self.arrays.len() >= MAX_SPRITE_ARRAYS {
-            let coarser = |array: &SpriteArray| {
-                array.size > side
-                    && array.size.is_multiple_of(side)
-                    && (array.size / side).is_power_of_two()
-                    && array.layers.len() + layers <= ARRAY_LAYERS
-            };
+        let coarser = |array: &SpriteArray| {
+            array.size > side
+                && array.size.is_multiple_of(side)
+                && (array.size / side).is_power_of_two()
+                && has_room(array)
+                && fits_budget(array.size, layers)
+        };
+        let index = index.or_else(|| {
             let finest = self
                 .arrays
                 .iter()
                 .enumerate()
                 .filter(|(_, array)| coarser(array));
-            if let Some((index, _)) = finest.min_by_key(|(_, array)| array.size) {
-                return Ok(index);
-            }
-            return Err(SpriteError::TooManyArrays {
-                id: id.to_owned(),
-                needed: self.arrays.len() + 1,
-                limit: MAX_SPRITE_ARRAYS,
-            });
-        }
-        self.arrays.push(SpriteArray {
-            size: side,
-            layers: Vec::new(),
-            pixels: Vec::new(),
+            finest
+                .min_by_key(|(_, array)| array.size)
+                .map(|(index, _)| index)
         });
-        Ok(self.arrays.len() - 1)
+        index
+            .and_then(|index| Some((index, self.arrays.get_mut(index)?)))
+            .ok_or_else(|| SpriteError::TooManyArrays {
+                id: id.to_owned(),
+                side,
+                limit: MAX_SPRITE_ARRAYS,
+            })
     }
 
     pub fn intern(&mut self, pack: &ResourceSet, id: &str) -> Result<u16, SpriteError> {
         if let Some(&sprite) = self.index.get(id) {
             return Ok(sprite);
+        }
+        let location = ResourceLocation::read(id)?;
+        if location == MISSING_SPRITE {
+            return Ok(MISSING_SPRITE_INDEX);
         }
         if self.table.len() >= MAX_SPRITES {
             return Err(SpriteError::TooManySprites {
@@ -266,73 +307,49 @@ impl SpriteRegistry {
                 limit: MAX_SPRITES,
             });
         }
-        let path = pack_path(ResourceLocation::read(id)?, "textures", "png");
-        let Source {
-            data,
-            width,
-            height,
-            animation,
-            atlas,
-        } = entity_square(id, self.source(pack, id)?);
-        let image_size = (width, height);
-        let (frame_width, frame_height) = match &animation {
-            Some(animation) => animation.frame_size(image_size),
-            None => (width, width),
-        };
-        if frame_width != frame_height {
-            return Err(SpriteError::FrameNotSquare {
-                path,
-                width: frame_width,
-                height: frame_height,
-            });
-        }
-        let Some(side) = NonZero::new(frame_width as usize) else {
-            return Err(SpriteError::EmptyFrame { path });
-        };
-
-        let sequence = match &animation {
-            Some(animation) => animation.unroll(id, image_size),
-            None => anim::Unrolled {
-                frames: Vec::new(),
-                frametime: 1,
-            },
+        let source = entity_square(id, self.source(pack, location)?);
+        let image = (source.width, source.height);
+        let (frame, sequence) = match &source.animation {
+            Some(animation) => {
+                let frame = animation.frame_size(image);
+                let total =
+                    animation
+                        .frame_count(image)
+                        .ok_or_else(|| SpriteError::FrameNotWhole {
+                            id: id.to_owned(),
+                            frame,
+                            image,
+                        })?;
+                (frame, animation.unroll(id, total)?)
+            }
+            None => (image, anim::Unrolled::default()),
         };
         let frames: &[u32] = if sequence.frames.is_empty() {
             &[0]
         } else {
             &sequence.frames
         };
-        let mut pixels =
-            Vec::with_capacity(frames.len() * (frame_width * frame_width * 4) as usize);
-        for &frame in frames {
-            let cut = cut(&data, image_size.0, frame_width, frame).ok_or_else(|| {
-                SpriteError::NoFrame {
-                    path: path.clone(),
-                    frame,
-                }
-            })?;
-            pixels.extend_from_slice(&cut);
+        let side = common_side(frame, frames.len()).ok_or_else(|| SpriteError::TooLarge {
+            id: id.to_owned(),
+            frame,
+            frames: frames.len(),
+        })?;
+        let mut pixels = Vec::new();
+        for row in frames.iter().flat_map(|&index| source.frame(frame, index)) {
+            pixels.extend_from_slice(row);
         }
         let opacity = opacity_of(&pixels);
 
-        let index = self.array_with_room(id, frame_width, frames.len())?;
-        let array = self
-            .arrays
-            .get_mut(index)
-            .ok_or_else(|| SpriteError::NoArray {
-                id: id.to_owned(),
-                index,
-            })?;
+        let (index, array) = self.array_with_room(id, side, frames.len())?;
         let layer = array.layers.len() as u16;
         array
             .layers
             .extend(std::iter::repeat_n(opacity, frames.len()));
-        if array.size == frame_width {
+        let factors = (array.size / frame.0, array.size / frame.1);
+        if factors == (1, 1) {
             array.pixels.extend_from_slice(&pixels);
         } else {
-            array
-                .pixels
-                .extend(scale_up(&pixels, side, array.size / frame_width));
+            array.pixels.extend(scale_up(&pixels, frame.0, factors));
         }
         let animation = (!sequence.frames.is_empty()).then(|| {
             self.animations.push(Animation {
@@ -340,7 +357,7 @@ impl SpriteRegistry {
                 first_layer: layer,
                 count: frames.len() as u32,
                 frametime: sequence.frametime,
-                interpolate: animation.is_some_and(|a| a.interpolate),
+                interpolate: source.animation.is_some_and(|a| a.interpolate),
             });
             (self.animations.len() - 1) as u16
         });
@@ -349,9 +366,15 @@ impl SpriteRegistry {
             array: index as u8,
             layer,
             animation,
-            atlas,
+            atlas: source.atlas,
         });
         self.index.insert(id.to_string(), sprite);
+        if !sequence.absent.is_empty() {
+            self.notices.push(AtlasNotice::AbsentFrames {
+                sprite: id.to_owned(),
+                frames: sequence.absent,
+            });
+        }
         Ok(sprite)
     }
 
@@ -360,20 +383,28 @@ impl SpriteRegistry {
         pack: &ResourceSet,
         id: &str,
         lacking: &mut Vec<SpriteError>,
-    ) -> Result<u16, SpriteError> {
-        match self.intern(pack, id) {
-            Err(
-                error @ (SpriteError::TooManySprites { .. } | SpriteError::TooManyArrays { .. }),
-            ) => Err(error),
-            Err(error) => {
-                if !lacking.contains(&error) {
-                    lacking.push(error);
-                }
-                self.intern(pack, MISSING_SPRITE)
+    ) -> u16 {
+        self.intern(pack, id).unwrap_or_else(|error| {
+            if !lacking.contains(&error) {
+                lacking.push(error);
             }
-            found => found,
-        }
+            MISSING_SPRITE_INDEX
+        })
     }
+}
+
+fn common_side((width, height): (u32, u32), frames: usize) -> Option<u32> {
+    let side = width
+        .checked_div(anim::gcd(width, height))?
+        .checked_mul(height)?;
+    fits_budget(side, frames).then_some(side)
+}
+
+fn fits_budget(side: u32, frames: usize) -> bool {
+    u64::from(side)
+        .checked_mul(u64::from(side))
+        .and_then(|texels| texels.checked_mul(frames as u64))
+        .is_some_and(|texels| texels <= MAX_SPRITE_TEXELS)
 }
 
 fn entity_square(id: &str, source: Source) -> Source {
@@ -415,17 +446,6 @@ fn pad_square(data: &[u8], width: NonZero<usize>, side: NonZero<usize>) -> Vec<u
     out.into_iter().flatten().collect()
 }
 
-fn cut(data: &[u8], image_width: u32, side: u32, frame: u32) -> Option<Vec<u8>> {
-    let columns = (image_width / side).max(1);
-    let (left, top) = (frame % columns * side, frame / columns * side);
-    let mut pixels = Vec::with_capacity((side * side * 4) as usize);
-    for row in 0..side {
-        let start = (((top + row) * image_width + left) * 4) as usize;
-        pixels.extend_from_slice(data.get(start..start + (side * 4) as usize)?);
-    }
-    Some(pixels)
-}
-
 fn opacity_of(pixels: &[u8]) -> Opacity {
     let mut opaque = true;
     let mut binary = true;
@@ -444,19 +464,21 @@ fn opacity_of(pixels: &[u8]) -> Opacity {
     }
 }
 
-fn scale_up(pixels: &[u8], side: NonZero<usize>, factor: u32) -> impl Iterator<Item = u8> + '_ {
-    let factor = factor as usize;
+fn scale_up(
+    pixels: &[u8],
+    width: u32,
+    (across, down): (u32, u32),
+) -> impl Iterator<Item = u8> + '_ {
     pixels
         .as_chunks::<4>()
         .0
-        .chunks(side.get())
-        .filter(move |texels| texels.len() == side.get())
+        .chunks((width as usize).max(1))
         .flat_map(move |texels| {
             let wide = texels
                 .iter()
-                .flat_map(move |texel| std::iter::repeat_n(texel, factor))
+                .flat_map(move |texel| std::iter::repeat_n(texel, across as usize))
                 .flatten();
-            std::iter::repeat_n(wide, factor).flatten().copied()
+            std::iter::repeat_n(wide, down as usize).flatten().copied()
         })
 }
 
@@ -509,6 +531,7 @@ fn mip_levels(pixels: &[u8], opacities: &[Opacity], size: usize) -> Vec<Vec<u8>>
     let first: Vec<u8> = first_layers.flat_map(|(layer, _)| layer).copied().collect();
     let mut levels = vec![first];
     while let Some((half_side, half_layer)) = NonZero::new(side.get() / 2)
+        .filter(|_| side.get().is_multiple_of(2))
         .and_then(|half_side| Some((half_side, layer_bytes(half_side)?)))
     {
         let (size, half) = (side.get(), half_side.get());
@@ -642,7 +665,7 @@ mod tests {
     #[test]
     fn a_sprite_past_a_full_array_goes_into_the_finest_coarser_one() {
         let mut registry = SpriteRegistry::default();
-        for size in [16, 256, 48, 32] {
+        for size in [256, 48, 32] {
             registry.arrays.push(SpriteArray {
                 size,
                 layers: Vec::new(),
@@ -650,18 +673,16 @@ mod tests {
             });
         }
         registry.arrays[0].layers = vec![Opacity::Solid; ARRAY_LAYERS];
-        assert_eq!(registry.array_with_room("a", 16, 1).unwrap(), 3);
+        assert_eq!(registry.array_with_room("a", 16, 1).unwrap().0, 3);
         registry.arrays[3].layers = vec![Opacity::Solid; ARRAY_LAYERS];
-        assert_eq!(registry.array_with_room("b", 16, 1).unwrap(), 1);
+        assert_eq!(registry.array_with_room("b", 16, 1).unwrap().0, 1);
         assert!(registry.array_with_room("c", 20, 1).is_err());
     }
 
     #[test]
     fn scaling_up_repeats_every_texel_on_both_axes() {
         let pixels: Vec<u8> = (0..4u8).flat_map(|texel| [texel; 4]).collect();
-        let scaled: Vec<u8> = scale_up(&pixels, NonZero::new(2).unwrap(), 2)
-            .step_by(4)
-            .collect();
+        let scaled: Vec<u8> = scale_up(&pixels, 2, (2, 2)).step_by(4).collect();
         assert_eq!(scaled, [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3]);
     }
 
@@ -746,7 +767,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             (small, large, also_small),
-            (0, 1, 2),
+            (1, 2, 3),
             "ids count up as interned"
         );
         let (small, large, also_small) = (
@@ -758,7 +779,7 @@ mod tests {
         assert_eq!(small.array, also_small.array);
         assert_eq!(
             (small.layer, also_small.layer),
-            (0, 1),
+            (1, 2),
             "layers restart per array"
         );
         assert_eq!(large.layer, 0);
@@ -775,7 +796,7 @@ mod tests {
                     .count()
             })
             .collect();
-        assert_eq!(counts, [2, 1]);
+        assert_eq!(counts, [3, 1]);
         for array in registry.arrays {
             let expected = (array.size * array.size * 4) as usize * array.layers() as usize;
             assert_eq!(array.pixels.len(), expected);
@@ -792,9 +813,9 @@ mod tests {
             .intern(ResourceSet::corpus().unwrap(), "minecraft:block/lava_still")
             .unwrap();
         let array = &registry.arrays[0];
-        assert_eq!(array.layers(), 38);
-        assert_eq!(layer(array, 18), layer(array, 20));
-        assert_ne!(layer(array, 18), layer(array, 19));
+        assert_eq!(array.layers(), 39);
+        assert_eq!(layer(array, 19), layer(array, 21));
+        assert_ne!(layer(array, 19), layer(array, 20));
     }
 
     fn a_sequence_starting_part_way_through_the_image_starts_there() {
@@ -803,7 +824,7 @@ mod tests {
             .intern(ResourceSet::corpus().unwrap(), "minecraft:block/fire_0")
             .unwrap();
         let array = &registry.arrays[0];
-        assert_eq!(array.layers(), 32);
+        assert_eq!(array.layers(), 33);
         let stride = (array.size * array.size * 4) as usize;
         let image = ResourceSet::corpus()
             .unwrap()
@@ -814,8 +835,8 @@ mod tests {
             ))
             .unwrap();
         let data = RgbaImage::decode_png(image).unwrap().rgba;
-        assert_eq!(layer(array, 0), &data[16 * stride..17 * stride]);
-        assert_eq!(layer(array, 16), &data[..stride]);
+        assert_eq!(layer(array, 1), &data[16 * stride..17 * stride]);
+        assert_eq!(layer(array, 17), &data[..stride]);
     }
 
     fn source_frames(id: &str) -> Vec<Vec<u8>> {
@@ -860,11 +881,11 @@ mod tests {
                 registry.sprite(stone).unwrap().layer,
                 registry.sprite(dirt).unwrap().layer,
             ),
-            (0, 21),
+            (1, 22),
             "a still takes the layer after whatever came before it"
         );
-        assert_eq!(layer(0), &source_frames("minecraft:block/stone")[0][..]);
-        assert_eq!(layer(21), &source_frames("minecraft:block/dirt")[0][..]);
+        assert_eq!(layer(1), &source_frames("minecraft:block/stone")[0][..]);
+        assert_eq!(layer(22), &source_frames("minecraft:block/dirt")[0][..]);
 
         for (id, sprite) in [
             ("minecraft:block/kelp", kelp),
@@ -881,27 +902,6 @@ mod tests {
                 assert_eq!(layer(base + step), &frame[..], "{id} step {step}");
             }
         }
-    }
-
-    #[test]
-    fn a_frame_is_cut_out_of_the_grid_it_sits_in() {
-        let mut image = vec![0u8; 4 * 4 * 4];
-        for y in 0..4usize {
-            for x in 0..4usize {
-                image[(y * 4 + x) * 4] = (y / 2 * 2 + x / 2) as u8;
-            }
-        }
-        for frame in 0..4u32 {
-            let cut = cut(&image, 4, 2, frame).expect("the frame is inside the image");
-            assert!(
-                cut.iter().step_by(4).all(|&byte| u32::from(byte) == frame),
-                "frame {frame} was cut from the wrong cell",
-            );
-        }
-        assert!(
-            cut(&image, 4, 2, 4).is_none(),
-            "a frame past the last one is not there"
-        );
     }
 
     #[test]
@@ -925,7 +925,7 @@ mod tests {
             .intern(ResourceSet::corpus().unwrap(), "minecraft:block/stone")
             .unwrap();
         assert_eq!(first, again);
-        assert_eq!(registry.len(), 1);
+        assert_eq!(registry.len(), 2);
     }
 
     #[test]
@@ -940,7 +940,8 @@ mod tests {
         let pack = ResourceSet::corpus().unwrap();
         assert_eq!(permutation_count(pack), 64);
         let mut registry = SpriteRegistry::default();
-        assert_eq!(registry.load_atlases(pack), []);
+        registry.load_atlases(pack);
+        assert_eq!(registry.take_notices(), []);
         let quartz = registry
             .intern(pack, "minecraft:trims/items/chestplate_trim_quartz")
             .unwrap();
@@ -966,48 +967,155 @@ mod tests {
     }
 
     #[test]
-    fn a_sprite_that_a_filter_removes_is_not_in_the_pack() {
+    fn a_filter_removes_a_sprite_but_no_pack_changes_the_missing_one() {
         const STONE: &str = "minecraft/textures/block/stone.png";
         let mut pack = ResourceSet::default();
         for (path, text) in [
             (STONE, ""),
+            ("minecraft/textures/missingno.png", "broken"),
             (
                 "minecraft/atlases/blocks.json",
-                r#"{"sources":[{"type":"directory","source":"block","prefix":"block/"},{"type":"filter","pattern":{"path":"stone"}}]}"#,
+                r#"{"sources":[{"type":"directory","source":"block","prefix":"block/"},{"type":"single","resource":"missingno"},{"type":"filter","pattern":{"path":"stone|missingno"}}]}"#,
             ),
         ] {
             pack.add_file(path, text.as_bytes().to_vec()).unwrap();
         }
         let mut registry = SpriteRegistry::default();
-        assert_eq!(registry.load_atlases(&pack), []);
+        registry.load_atlases(&pack);
+        assert!(
+            matches!(
+                registry.take_notices().as_slice(),
+                [AtlasNotice::ReservedName { .. }]
+            ),
+            "the source of the reserved name is reported once"
+        );
         assert_eq!(
             registry.intern(&pack, "minecraft:block/stone").unwrap_err(),
             SpriteError::NotInPack {
                 path: STONE.to_owned()
             }
         );
-        assert!(registry.intern(&pack, MISSING_SPRITE).is_ok());
+        let missing = registry.intern(&pack, MISSING_SPRITE).unwrap();
+        assert_eq!(registry.frames(missing), [missing_pixels()]);
     }
 
-    #[test]
-    fn an_unstitched_region_takes_the_pixels_of_its_rectangle_or_the_missing_texture() {
-        let pixel = |index: u8| [index, 0, 0, 255];
-        let image: Vec<u8> = (0..8).flat_map(pixel).collect();
+    fn encoded(width: u32, height: u32) -> Vec<u8> {
+        let image: Vec<u8> = (0..height)
+            .flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, 0, 255]))
+            .collect();
         let mut encoded = Vec::new();
-        let mut encoder = png::Encoder::new(&mut encoded, 4, 2);
+        let mut encoder = png::Encoder::new(&mut encoded, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder
             .write_header()
             .unwrap()
             .write_image_data(&image)
             .unwrap();
+        encoded
+    }
 
+    #[test]
+    fn a_sprite_is_the_whole_image_or_its_whole_frames_or_the_missing_texture() {
+        type Frames = Option<((u32, u32), &'static [(u32, u32)])>;
+        let cases: [((u32, u32), &str, Frames); 22] = [
+            ((32, 16), "", Some(((32, 16), &[(0, 0)]))),
+            ((16, 32), "", Some(((16, 32), &[(0, 0)]))),
+            ((6, 4), "", Some(((6, 4), &[(0, 0)]))),
+            ((16, 32), "{}", Some(((16, 16), &[(0, 0), (0, 16)]))),
+            (
+                (32, 32),
+                r#"{"height":16}"#,
+                Some(((32, 16), &[(0, 0), (0, 16)])),
+            ),
+            (
+                (32, 32),
+                r#"{"width":16,"height":16}"#,
+                Some(((16, 16), &[(0, 0), (16, 0), (0, 16), (16, 16)])),
+            ),
+            (
+                (16, 48),
+                r#"{"frames":[{"index":0,"time":2},{"index":1,"time":6},{"index":2,"time":2}]}"#,
+                Some(((16, 16), &[(0, 0), (0, 16), (0, 16), (0, 16), (0, 32)])),
+            ),
+            (
+                (16, 48),
+                r#"{"frames":[2,7,1]}"#,
+                Some(((16, 16), &[(0, 32), (0, 16)])),
+            ),
+            ((16, 48), r#"{"frames":[2,7]}"#, Some(((16, 16), &[(0, 0)]))),
+            ((32, 24), "{}", None),
+            ((16, 16), r#"{"width":32}"#, None),
+            ((16, 16), r#"{"height":32}"#, None),
+            ((16, 32), r#"{"width":0}"#, None),
+            ((16, 32), r#"{"height":0}"#, None),
+            ((16, 32), r#"{"frametime":0}"#, None),
+            ((16, 32), r#"{"frametime":-1}"#, None),
+            ((16, 32), r#"{"frames":[0,{"index":1,"time":0}]}"#, None),
+            ((16, 32), r#"{"frames":[0,-1]}"#, None),
+            ((16, 32), r#"{"frames":[0,{"index":-1}]}"#, None),
+            ((16, 32), r#"{"frames":[0,{"index":1,"time":4000}]}"#, None),
+            (
+                (16, 32),
+                r#"{"frames":[{"index":0,"time":4294967295},{"index":1,"time":4294967294}]}"#,
+                None,
+            ),
+            ((200, 199), "", None),
+        ];
+        for (size, animation, expected) in cases {
+            let label = format!("{size:?} {animation}");
+            let mut pack = ResourceSet::default();
+            pack.add_file("minecraft/textures/block/a.png", encoded(size.0, size.1))
+                .unwrap();
+            if !animation.is_empty() {
+                pack.add_file(
+                    "minecraft/textures/block/a.png.mcmeta",
+                    format!(r#"{{"animation":{animation}}}"#).into_bytes(),
+                )
+                .unwrap();
+            }
+            let mut registry = SpriteRegistry::default();
+            let mut lacking = Vec::new();
+            let sprite = registry.intern_or_missing(&pack, "minecraft:block/a", &mut lacking);
+            let Some(((width, height), origins)) = expected else {
+                assert_eq!(
+                    (sprite, lacking.len()),
+                    (MISSING_SPRITE_INDEX, 1),
+                    "{label}"
+                );
+                continue;
+            };
+            assert_eq!(lacking, [], "{label}");
+            assert_ne!(sprite, MISSING_SPRITE_INDEX, "{label}");
+            let side = registry.side(sprite).unwrap();
+            assert_eq!(
+                registry.arrays.last().unwrap().mips(0).len(),
+                side.trailing_zeros() as usize + 1,
+                "{label}: each level halves a whole side"
+            );
+            let frames = registry.frames(sprite);
+            assert_eq!(frames.len(), origins.len(), "{label}");
+            for (frame, (left, top)) in frames.iter().zip(origins) {
+                for (at, texel) in (0..).zip(frame.as_chunks::<4>().0) {
+                    let (x, y) = (at % side, at / side);
+                    let pixel = [left + x * width / side, top + y * height / side];
+                    assert_eq!(
+                        *texel,
+                        [pixel[0] as u8, pixel[1] as u8, 0, 255],
+                        "{label} at {x} {y}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_unstitched_region_takes_the_pixels_of_its_rectangle_or_the_missing_texture() {
         const GRID: &str = r#""divisor_x":4,"divisor_y":2,"#;
         for (divisors, region, expected) in [
             (
                 GRID,
                 r#""x":1.9,"y":1,"width":1,"height":1"#,
-                pixel(5).to_vec(),
+                vec![1, 1, 0, 255],
             ),
             ("", r#""x":0,"y":0,"width":2,"height":1"#, missing_pixels()),
             (
@@ -1022,7 +1130,7 @@ mod tests {
             let pack = ResourceSet::from_files([
                 (
                     "minecraft/textures/block/sheet.png".to_owned(),
-                    encoded.clone(),
+                    encoded(4, 2),
                 ),
                 (
                     "minecraft/atlases/blocks.json".to_owned(),
@@ -1031,7 +1139,8 @@ mod tests {
             ])
             .unwrap();
             let mut registry = SpriteRegistry::default();
-            assert_eq!(registry.load_atlases(&pack), []);
+            registry.load_atlases(&pack);
+            assert_eq!(registry.take_notices(), []);
             let part = registry.intern(&pack, "minecraft:block/part").unwrap();
             assert_eq!(registry.frames(part), [expected.as_slice()], "{atlas}");
         }

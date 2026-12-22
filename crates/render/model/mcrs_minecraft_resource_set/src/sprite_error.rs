@@ -1,7 +1,6 @@
 use std::error::Error;
 use std::fmt;
 
-use mcrs_minecraft_datapack::PatternError;
 use mcrs_minecraft_resource::InvalidResourceLocation;
 use mcrs_minecraft_resource_pack::{PackError, PngError};
 
@@ -9,7 +8,6 @@ use mcrs_minecraft_resource_pack::{PackError, PngError};
 #[non_exhaustive]
 pub enum SpriteError {
     Pack(PackError),
-    Pattern(PatternError),
     Animation {
         path: String,
         message: String,
@@ -25,35 +23,29 @@ pub enum SpriteError {
         id: String,
         limit: usize,
     },
-    FrameNotSquare {
-        path: String,
-        width: u32,
-        height: u32,
+    FrameNotWhole {
+        id: String,
+        frame: (u32, u32),
+        image: (u32, u32),
     },
-    NoFrame {
-        path: String,
-        frame: u32,
+    AnimationTooLong {
+        id: String,
+        length: u64,
+        limit: usize,
     },
-    EmptyFrame {
-        path: String,
+    TooLarge {
+        id: String,
+        frame: (u32, u32),
+        frames: usize,
     },
     TooManyArrays {
         id: String,
-        needed: usize,
+        side: u32,
         limit: usize,
-    },
-    NoArray {
-        id: String,
-        index: usize,
     },
     PaletteSize {
         base: usize,
         target: usize,
-    },
-    ColormapSize {
-        path: String,
-        width: u32,
-        height: u32,
     },
     Location(InvalidResourceLocation),
 }
@@ -62,7 +54,6 @@ impl fmt::Display for SpriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SpriteError::Pack(error) => error.fmt(f),
-            SpriteError::Pattern(error) => error.fmt(f),
             SpriteError::Animation { path, message } => {
                 write!(f, "cannot parse {path}: {message}")
             }
@@ -71,37 +62,34 @@ impl fmt::Display for SpriteError {
             SpriteError::TooManySprites { id, limit } => {
                 write!(f, "{id} would be sprite {limit}, past what a face can name")
             }
-            SpriteError::FrameNotSquare {
-                path,
-                width,
-                height,
+            SpriteError::FrameNotWhole {
+                id,
+                frame: (width, height),
+                image,
             } => write!(
                 f,
-                "{path} has {width}x{height} frames, and every layer of an array is square"
+                "the frames of {id} are {width}x{height}, which does not divide its image of {}x{}",
+                image.0, image.1
             ),
-            SpriteError::NoFrame { path, frame } => write!(f, "{path} has no frame {frame}"),
-            SpriteError::EmptyFrame { path } => write!(f, "{path} has frames of zero size"),
-            SpriteError::TooManyArrays { id, needed, limit } => write!(
+            SpriteError::AnimationTooLong { id, length, limit } => write!(
                 f,
-                "{id} needs a {needed}th texture array, but the shaders bind {limit}"
+                "the animation of {id} is {length} steps long, and the limit is {limit}"
             ),
-            SpriteError::NoArray { id, index } => {
-                write!(
-                    f,
-                    "{id} lands in texture array {index}, past the registry's"
-                )
-            }
+            SpriteError::TooLarge {
+                id,
+                frame: (width, height),
+                frames,
+            } => write!(
+                f,
+                "{id} has {frames} frames of {width}x{height}, which are too large together"
+            ),
+            SpriteError::TooManyArrays { id, side, limit } => write!(
+                f,
+                "{id} needs layers of {side} pixels, but the {limit} texture arrays have no space"
+            ),
             SpriteError::PaletteSize { base, target } => {
                 write!(f, "PaletteMapping has different sizes: {base} != {target}")
             }
-            SpriteError::ColormapSize {
-                path,
-                width,
-                height,
-            } => write!(
-                f,
-                "{path} is {width}x{height}, and a colormap is sampled as a 256x256 grid"
-            ),
             SpriteError::Location(error) => write!(
                 f,
                 "the resource location `{}`: {}",
@@ -122,11 +110,5 @@ impl From<InvalidResourceLocation> for SpriteError {
 impl From<PackError> for SpriteError {
     fn from(error: PackError) -> Self {
         SpriteError::Pack(error)
-    }
-}
-
-impl From<PatternError> for SpriteError {
-    fn from(error: PatternError) -> Self {
-        SpriteError::Pattern(error)
     }
 }

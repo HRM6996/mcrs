@@ -8,6 +8,7 @@ use mcrs_minecraft_resource::{
 use mcrs_minecraft_resource_pack::{RgbaImage, pack_path};
 use serde::Deserialize;
 
+use crate::atlas::MISSING_SPRITE;
 use crate::atlas_notice::AtlasNotice;
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::SpriteAtlas;
@@ -40,7 +41,11 @@ enum SpriteSource {
         divisor: (f64, f64),
         regions: Vec<Region>,
     },
-    Filter(Box<Pattern>),
+    Filter {
+        pattern: Box<Pattern>,
+        pack: String,
+        reported: bool,
+    },
 }
 
 struct Permutation {
@@ -105,6 +110,7 @@ pub(crate) enum Listing<'a> {
 impl Atlases {
     pub(crate) fn load(pack: &ResourceSet, notices: &mut Vec<AtlasNotice>) -> Self {
         let files = pack.files();
+        let reserved = ResourceLocation::read(MISSING_SPRITE).ok();
         let mut atlases = Vec::new();
         for (id, stack) in files.stacks("atlases", "json") {
             let mut sources = Vec::new();
@@ -127,7 +133,14 @@ impl Atlases {
                     pack: pack_id,
                 };
                 for ObjectOnly(source) in definition.sources {
-                    sources.push(SpriteSource::load(source, pack, &origin, notices));
+                    let source = SpriteSource::load(source, pack, &origin, notices);
+                    if reserved.is_some_and(|name| source.origin(pack, name).is_some()) {
+                        notices.push(AtlasNotice::ReservedName {
+                            atlas: id.clone(),
+                            pack: pack_id.to_owned(),
+                        });
+                    }
+                    sources.push(source);
                 }
             }
             atlases.push(Atlas { id, sources });
@@ -141,34 +154,55 @@ impl Atlases {
     }
 
     pub(crate) fn find(
-        &self,
+        &mut self,
         pack: &ResourceSet,
         name: ResourceLocation<'_>,
-    ) -> Result<Listing<'_>, SpriteError> {
+        notices: &mut Vec<AtlasNotice>,
+    ) -> Listing<'_> {
         let mut found = Listing::Unlisted;
-        for atlas in &self.0 {
-            match atlas.find(pack, name)? {
-                listed @ Listing::Listed { .. } => return Ok(listed),
+        for atlas in &mut self.0 {
+            match atlas.find(pack, name, notices) {
+                listed @ Listing::Listed { .. } => return listed,
                 Listing::Removed => found = Listing::Removed,
                 Listing::Unlisted => {}
             }
         }
-        Ok(found)
+        found
     }
 }
 
 impl Atlas {
     fn find(
-        &self,
+        &mut self,
         pack: &ResourceSet,
         name: ResourceLocation<'_>,
-    ) -> Result<Listing<'_>, SpriteError> {
+        notices: &mut Vec<AtlasNotice>,
+    ) -> Listing<'_> {
         let mut removed = false;
-        for source in self.sources.iter().rev() {
-            if let SpriteSource::Filter(pattern) = source {
-                removed = removed || pattern.matches(name.namespace(), name.path())?;
+        for source in self.sources.iter_mut().rev() {
+            if let SpriteSource::Filter {
+                pattern,
+                pack,
+                reported,
+            } = source
+            {
+                if removed {
+                    continue;
+                }
+                match pattern.matches(name.namespace(), name.path()) {
+                    Ok(matched) => removed = matched,
+                    Err(error) if !*reported => {
+                        *reported = true;
+                        notices.push(AtlasNotice::FilterNotEvaluated {
+                            atlas: self.id.clone(),
+                            pack: pack.clone(),
+                            error,
+                        });
+                    }
+                    Err(_) => {}
+                }
             } else if let Some(origin) = source.origin(pack, name) {
-                return Ok(if removed {
+                return if removed {
                     Listing::Removed
                 } else {
                     Listing::Listed {
@@ -178,10 +212,10 @@ impl Atlas {
                         },
                         origin,
                     }
-                });
+                };
             }
         }
-        Ok(Listing::Unlisted)
+        Listing::Unlisted
     }
 }
 
@@ -251,7 +285,11 @@ impl SpriteSource {
                 divisor: (divisor_x.unwrap_or(1.0), divisor_y.unwrap_or(1.0)),
                 regions,
             },
-            RawSource::Filter { pattern } => Self::Filter(Box::new(pattern)),
+            RawSource::Filter { pattern } => Self::Filter {
+                pattern: Box::new(pattern),
+                pack: definer.pack.to_owned(),
+                reported: false,
+            },
             RawSource::PalettedPermutations {
                 textures,
                 palette_key,
@@ -320,7 +358,7 @@ impl SpriteSource {
                     divisor: *divisor,
                 })
             }
-            Self::Filter(_) => None,
+            Self::Filter { .. } => None,
         }
     }
 }
@@ -468,7 +506,7 @@ pub(crate) fn permutation_count(pack: &ResourceSet) -> usize {
             SpriteSource::Directory { .. }
             | SpriteSource::Single { .. }
             | SpriteSource::Unstitch { .. }
-            | SpriteSource::Filter(_) => 0,
+            | SpriteSource::Filter { .. } => 0,
         })
         .sum()
 }
@@ -641,15 +679,26 @@ mod tests {
                 ),
                 "broken palette",
             ),
+            (
+                (
+                    vec![
+                        base,
+                        definition(&[&filter(r#""path":"(?:(?=.?).?){40}!""#)]),
+                    ],
+                    ["a", "ab", "b"],
+                ),
+                "filter not evaluated",
+            ),
         ]
     }
 
-    fn lookup(atlases: &Atlases, pack: &ResourceSet) -> [String; 3] {
+    fn lookup(
+        atlases: &mut Atlases,
+        pack: &ResourceSet,
+        notices: &mut Vec<AtlasNotice>,
+    ) -> [String; 3] {
         ["block/a", "block/ab", "block/b"].map(|name| {
-            match atlases
-                .find(pack, ResourceLocation::read(name).unwrap())
-                .unwrap()
-            {
+            match atlases.find(pack, ResourceLocation::read(name).unwrap(), notices) {
                 Listing::Listed {
                     origin: Origin::Texture(texture),
                     ..
@@ -682,7 +731,8 @@ mod tests {
             let texts: Vec<&str> = definitions.iter().map(String::as_str).collect();
             let pack = stacked(&texts);
             let mut notices = Vec::new();
-            let atlases = Atlases::load(&pack, &mut notices);
+            let mut atlases = Atlases::load(&pack, &mut notices);
+            let found = lookup(&mut atlases, &pack, &mut notices);
             let reported: Vec<_> = notices
                 .iter()
                 .map(|notice| {
@@ -695,6 +745,12 @@ mod tests {
                         }
                         AtlasNotice::AbsentTexture { atlas, pack, .. } => {
                             ("absent texture", atlas, pack)
+                        }
+                        AtlasNotice::FilterNotEvaluated { atlas, pack, .. } => {
+                            ("filter not evaluated", atlas, pack)
+                        }
+                        AtlasNotice::ReservedName { .. } | AtlasNotice::AbsentFrames { .. } => {
+                            panic!("{definitions:?}: {notice}")
                         }
                     };
                     assert_eq!((atlas.as_str(), pack.as_str()), (BLOCK_ATLAS, "pack1"));
@@ -710,7 +766,7 @@ mod tests {
                     None => path(name),
                 },
             });
-            assert_eq!(lookup(&atlases, &pack), expected, "{definitions:?}");
+            assert_eq!(found, expected, "{definitions:?}");
         }
     }
 

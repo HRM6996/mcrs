@@ -235,7 +235,7 @@ fn frame_start(time: &Time<Real>) -> Instant {
         reason = "the tints are derived only after the registries change"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(14))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(9))]
 fn derive_biome_tints(
     registries: Res<CurrentRegistries>,
     pack: Res<ActiveResourceSet>,
@@ -246,7 +246,7 @@ fn derive_biome_tints(
     }
     if let Some((tints, failures)) = tint::derive_tints(&pack, &registries) {
         for failure in &failures {
-            warn!("no tint for {failure}");
+            warn!("{failure}");
         }
         commands.insert_resource(tints);
     } else {

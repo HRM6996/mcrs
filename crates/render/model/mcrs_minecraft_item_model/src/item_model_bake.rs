@@ -23,8 +23,8 @@ use mcrs_minecraft_model_file::model_file::{
     DisplayContext, DisplayTransform, FaceEntry, GuiLight,
 };
 use mcrs_minecraft_model_file::model_resolver::{MergedModel, ModelResolver};
-use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, SpriteRegistry};
-use mcrs_minecraft_resource_set::colormap::load_colormap;
+use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, MISSING_SPRITE_INDEX, SpriteRegistry};
+use mcrs_minecraft_resource_set::colormap::{Colormap, ColormapKind};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
@@ -85,7 +85,7 @@ impl BakedNode {
 pub struct ItemModels {
     pub by_id: hashbrown::HashMap<ResourceLocationBuf, BakedNode>,
     pub missing: BakedNode,
-    pub grass_colormap: Option<Vec<u8>>,
+    pub grass_colormap: Option<Colormap>,
     models: Vec<BakedItemModel>,
     pending: Vec<PendingCase>,
     conditions: Vec<PendingCondition>,
@@ -132,14 +132,16 @@ pub struct BakedItems {
     pub models: ItemModels,
     pub problems: Vec<ItemProblem>,
     pub content_errors: Vec<ContentError>,
+    pub colormap_errors: Vec<SpriteError>,
 }
 
 pub fn bake_all(
     pack: &ResourceSet,
     sprites: &mut SpriteRegistry,
 ) -> Result<BakedItems, ItemBakeError> {
-    let grass_colormap = load_colormap(pack, "grass").map_err(ItemBakeError::Colormap)?;
-    let missing = missing_model(pack, sprites).map_err(ItemBakeError::Missing)?;
+    let mut colormap_errors = Vec::new();
+    let grass_colormap = Colormap::load(pack, ColormapKind::Grass, &mut colormap_errors);
+    let missing = missing_model(sprites).map_err(ItemBakeError::Missing)?;
     let mut baker = Baker {
         pack,
         resolver: ModelResolver::new(pack.files()),
@@ -185,6 +187,7 @@ pub fn bake_all(
         models,
         problems,
         content_errors: baker.resolver.finish(),
+        colormap_errors,
     })
 }
 
@@ -478,7 +481,7 @@ fn bake_model(
             let Some(texture) = model.textures.get(&format!("layer{layer}")) else {
                 break;
             };
-            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking)?;
+            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking);
             let side = sprites
                 .side(sprite)
                 .ok_or_else(|| ModelBakeError::NoTextureArray(texture.sprite.clone()))?;
@@ -494,7 +497,7 @@ fn bake_model(
     } else {
         for face in face_bake::bake_elements(&model.elements, VariantTransform::default())? {
             let texture = model.sprite(&face.texture);
-            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking)?;
+            let sprite = sprites.intern_or_missing(pack, &texture.sprite, lacking);
             quads.push(ItemQuad {
                 positions: face.positions,
                 uvs: face.uvs,
@@ -515,11 +518,7 @@ fn bake_model(
     })
 }
 
-fn missing_model(
-    pack: &ResourceSet,
-    sprites: &mut SpriteRegistry,
-) -> Result<BakedItemModel, ModelBakeError> {
-    let sprite = sprites.intern(pack, MISSING_SPRITE)?;
+fn missing_model(sprites: &SpriteRegistry) -> Result<BakedItemModel, ModelBakeError> {
     let face = FaceEntry {
         texture: MISSING_SPRITE.to_string(),
         uv: None,
@@ -533,7 +532,11 @@ fn missing_model(
         std::array::from_fn(|_| Some(face.clone())),
     );
     Ok(BakedItemModel {
-        quads: element_quads(element, sprite, sprites.atlas(sprite))?,
+        quads: element_quads(
+            element,
+            MISSING_SPRITE_INDEX,
+            sprites.atlas(MISSING_SPRITE_INDEX),
+        )?,
         display: DisplayTransform::IDENTITY,
         gui_light: GuiLight::Side,
     })
@@ -629,7 +632,10 @@ mod tests {
                 models,
                 problems,
                 content_errors,
+                colormap_errors,
             } = bake_all(pack, &mut sprites).unwrap();
+            assert_eq!(colormap_errors, []);
+            assert_eq!(sprites.take_notices(), []);
             assert!(problems.is_empty(), "{problems:?}");
             assert_eq!(content_errors, []);
             assert_eq!(
@@ -657,7 +663,7 @@ mod tests {
                 sprites: &mut sprites,
                 ids: HashMap::new(),
                 folded: HashMap::new(),
-                models: vec![missing_model(pack, &mut SpriteRegistry::default()).unwrap()],
+                models: vec![missing_model(&SpriteRegistry::default()).unwrap()],
                 missing: ModelId(0),
                 pending: Vec::new(),
                 conditions: Vec::new(),
