@@ -22,41 +22,42 @@ impl ServerSideConnection {
         self.raw.remote_addr
     }
 
-    pub fn disconnect(&mut self, state: ConnectionState, reason: Text) -> anyhow::Result<()> {
-        if self.raw.awaits_login_acknowledgement() {
-            return Ok(());
-        }
-        match state {
-            ConnectionState::Login => {
-                let reason = serde_json::to_string(&reason)?;
-                self.raw.append(&ClientboundLoginDisconnect {
+    pub fn kick(&mut self, reason: Text) {
+        let Some(state) = self.raw.client_state() else {
+            return;
+        };
+        let written = match state {
+            ConnectionState::Login => match serde_json::to_string(&reason) {
+                Ok(reason) => self.raw.append(&ClientboundLoginDisconnect {
                     reason: Bounded(&reason),
-                })?;
-            }
+                }),
+                Err(error) => {
+                    warn!("a disconnect reason has no JSON form: {error}");
+                    return;
+                }
+            },
             ConnectionState::Configuration => self
                 .raw
-                .append(&configuration::ClientboundDisconnect { reason })?,
+                .append(&configuration::ClientboundDisconnect { reason }),
             ConnectionState::Game => {
                 self.raw.fence();
-                self.raw.append(&game::ClientboundDisconnect { reason })?;
+                self.raw.append(&game::ClientboundDisconnect { reason })
             }
-            ConnectionState::Handshaking | ConnectionState::Status => return Ok(()),
-        }
-        self.raw.send_written();
-        Ok(())
-    }
-
-    pub fn kick(&mut self, state: ConnectionState, reason: Text) {
-        if let Err(error) = self.disconnect(state, reason) {
-            warn!("a disconnect could not be encoded: {error:#}");
+            ConnectionState::Handshaking | ConnectionState::Status => return,
+        };
+        match written {
+            Ok(()) => {
+                self.raw.send_written();
+            }
+            Err(error) => warn!("a disconnect could not be sent: {error}"),
         }
     }
 
-    pub fn reject(&mut self, state: ConnectionState, malformed: &Malformed) {
+    pub fn reject(&mut self, malformed: &Malformed) {
         if let Some(line) = &malformed.log {
             warn!("{line}");
         }
-        self.kick(state, malformed.reason());
+        self.kick(malformed.reason());
     }
 }
 

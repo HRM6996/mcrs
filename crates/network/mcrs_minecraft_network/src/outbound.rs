@@ -304,7 +304,7 @@ fn packet_id(packet: &[u8]) -> Option<i32> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WirePhase {
+pub(crate) enum WirePhase {
     Login,
     Acknowledgement,
     Configuration,
@@ -312,7 +312,7 @@ enum WirePhase {
 }
 
 impl WirePhase {
-    fn after(self, id: i32, ids: PhaseIds) -> Self {
+    pub(crate) fn after(self, id: i32, ids: PhaseIds) -> Self {
         match (self, ids.switch_mode) {
             (Self::Login, SwitchMode::Immediate)
                 if id == login_26_3::ClientboundLoginFinished::ID =>
@@ -331,7 +331,7 @@ impl WirePhase {
         }
     }
 
-    fn state(self) -> Option<ConnectionState> {
+    pub(crate) fn state(self) -> Option<ConnectionState> {
         match self {
             Self::Login => Some(ConnectionState::Login),
             Self::Acknowledgement => None,
@@ -342,10 +342,27 @@ impl WirePhase {
 }
 
 #[derive(Clone, Copy)]
-struct PhaseIds {
+pub(crate) struct PhaseIds {
     switch_mode: SwitchMode,
     finish_configuration: i32,
     start_configuration: i32,
+}
+
+impl PhaseIds {
+    fn of(profile: &EndpointProfile) -> Self {
+        Self {
+            switch_mode: profile.switch_mode(),
+            finish_configuration: profile.finish_configuration(),
+            start_configuration: profile.start_configuration(),
+        }
+    }
+
+    pub(crate) fn untranslated(profile: &EndpointProfile) -> Self {
+        Self {
+            switch_mode: profile.switch_mode(),
+            ..Self::of(EndpointProfile::NATIVE)
+        }
+    }
 }
 
 struct Closer {
@@ -400,11 +417,7 @@ impl<T: FrameTransform> FrameWriter<T> {
         self.closer = bodies.map(|bodies| Closer {
             bodies,
             phase: WirePhase::Login,
-            ids: PhaseIds {
-                switch_mode: profile.switch_mode(),
-                finish_configuration: profile.finish_configuration(),
-                start_configuration: profile.start_configuration(),
-            },
+            ids: PhaseIds::of(profile),
         });
         self
     }

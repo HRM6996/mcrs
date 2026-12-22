@@ -494,11 +494,13 @@ the default game mode and the default operator level stay for `vanilla_player`. 
 `BanList`, `Whitelist` and `OpList` stay in `engine_shared`.
 
 The plugin point for the login gate is in `engine_server`, in `login.rs`. The engine triggers
-the event `LoginGate` on the connection when the profile is known. A gate observer puts
-`LoginRefusal` on the connection to refuse it. This answers open question 6 for the ban list and
-the whitelist. When step 3 of this RFD moves the value types up, `set.rs` of
-`vanilla_command_set` reads the banned names through a lookup of the engine. Then the set does
-not depend on `vanilla_access`. See RFD 41, section "The changes to other RFDs".
+the event `LoginGate` on the connection two times for one join: when the profile is known, and
+at the entry to the world. The `ConnectionState` of the connection tells which one it is:
+`Login` or `Configuration`. A gate observer puts `LoginRefusal` on the connection to refuse it.
+This answers open question 6 for the ban list and the whitelist. When step 3 of this RFD moves
+the value types up, `set.rs` of `vanilla_command_set` reads the banned names through a lookup of
+the engine. Then the set does not depend on `vanilla_access`. See RFD 41, section "The changes
+to other RFDs".
 
 ## Persisted codecs
 

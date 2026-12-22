@@ -444,7 +444,7 @@ fn dispatch_listed(
             && layer_one.probes.overdue(layer_one.at)
         {
             let reason = Text::translate("disconnect.timeout", []);
-            conn.kick(ConnectionState::Game, reason);
+            conn.kick(reason);
             commands.entity(entity).remove::<ServerSideConnection>();
             continue;
         }
@@ -836,7 +836,7 @@ pub fn bridge_inbound(
             match conn.raw.try_recv() {
                 Ok(Some(pkt)) => {
                     if !rate.count(pkt.timestamp, rate_limit) {
-                        conn.kick(ConnectionState::Game, InboundRateLimit::reason());
+                        conn.kick(InboundRateLimit::reason());
                         commands.entity(entity).remove::<ServerSideConnection>();
                         telemetry.kick_flood_total += 1;
                         break;
@@ -846,7 +846,7 @@ pub fn bridge_inbound(
                         match dispatcher.dispatch(ConnectionState::Game, pkt.id, &pkt.payload) {
                             Ok(trigger) => trigger,
                             Err(malformed) => {
-                                conn.reject(ConnectionState::Game, &malformed);
+                                conn.reject(&malformed);
                                 commands.entity(entity).remove::<ServerSideConnection>();
                                 break;
                             }
@@ -866,15 +866,12 @@ pub fn bridge_inbound(
                     if let Action::Disconnect(refused) = action {
                         match refused.translation_key() {
                             Some(key) => {
-                                conn.kick(ConnectionState::Game, Text::translate(key, []));
+                                conn.kick(Text::translate(key, []));
                             }
-                            None => conn.reject(
-                                ConnectionState::Game,
-                                &Malformed {
-                                    cause: refused.to_string(),
-                                    log: None,
-                                },
-                            ),
+                            None => conn.reject(&Malformed {
+                                cause: refused.to_string(),
+                                log: None,
+                            }),
                         }
                         commands.entity(entity).remove::<ServerSideConnection>();
                         break;

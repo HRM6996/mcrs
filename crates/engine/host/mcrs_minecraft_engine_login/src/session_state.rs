@@ -6,7 +6,6 @@ use mcrs_minecraft_datapack::KnownPack;
 use mcrs_minecraft_engine_bridge::{Departing, SessionConnection};
 use mcrs_minecraft_engine_session::{Place, Session, SessionPlacement};
 use mcrs_minecraft_engine_shared::GameProfile;
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::uuid;
 use mcrs_minecraft_text::Text;
 
@@ -23,26 +22,11 @@ pub enum ConfigurationStep {
     KnownPacks(Vec<KnownPack>),
     Preparing,
     Finishing,
+    Acknowledged,
 }
 
 pub(crate) fn duplicate_login_reason() -> Text {
     Text::translate("multiplayer.disconnect.duplicate_login", Vec::new())
-}
-
-pub fn client_protocol(
-    state: ConnectionState,
-    login: Option<&LoginState>,
-    step: Option<&ConfigurationStep>,
-) -> ConnectionState {
-    match state {
-        ConnectionState::Login if login == Some(&LoginState::Accepted) => {
-            ConnectionState::Configuration
-        }
-        ConnectionState::Configuration if step == Some(&ConfigurationStep::Finishing) => {
-            ConnectionState::Game
-        }
-        state => state,
-    }
 }
 
 #[derive(SystemParam)]

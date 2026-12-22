@@ -10,11 +10,8 @@ use mcrs_minecraft_engine_bridge::Departing;
 use mcrs_minecraft_engine_cells::DimCells;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_host::{WorldStateSources, WorldStateWriter};
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_text::Text;
 use tokio::sync::oneshot;
-
-use crate::session_state::{ConfigurationStep, LoginState, client_protocol};
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShutdownRequest;
@@ -96,13 +93,7 @@ fn shutdown_requested(requests: MessageReader<ShutdownRequest>, mut seen: Local<
 pub(crate) fn shutdown_system(
     requests: MessageReader<ShutdownRequest>,
     mut phase: Local<ShutdownPhase>,
-    mut connections: Query<(
-        Entity,
-        &mut ServerSideConnection,
-        &ConnectionState,
-        Option<&LoginState>,
-        Option<&ConfigurationStep>,
-    )>,
+    mut connections: Query<(Entity, &mut ServerSideConnection)>,
     departing: Query<(), With<Departing>>,
     mut commands: Commands,
     mut cells: Option<ResMut<DimCells>>,
@@ -117,12 +108,11 @@ pub(crate) fn shutdown_system(
         *phase = ShutdownPhase::Draining;
     }
     if matches!(*phase, ShutdownPhase::Draining) {
-        for (entity, mut side_connection, &connection_state, login, step) in connections.iter_mut()
-        {
-            side_connection.kick(
-                client_protocol(connection_state, login, step),
-                Text::translate("multiplayer.disconnect.server_shutdown", Vec::new()),
-            );
+        for (entity, mut side_connection) in connections.iter_mut() {
+            side_connection.kick(Text::translate(
+                "multiplayer.disconnect.server_shutdown",
+                Vec::new(),
+            ));
             commands.entity(entity).remove::<ServerSideConnection>();
         }
         let failed = cells.as_ref().is_some_and(|cells| cells.save_failed());

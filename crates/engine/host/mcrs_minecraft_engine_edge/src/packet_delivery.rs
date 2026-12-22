@@ -2,7 +2,6 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::world::World;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_session::{PlayerSession, Session, SessionAnchors, SessionPlacement};
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_text::Text;
 
 use mcrs_minecraft_engine_bridge::SessionConnection;
@@ -69,7 +68,7 @@ fn disconnect(world: &mut World, session: PlayerSession, reason: Text) {
     let Some(mut socket) = world.get_mut::<ServerSideConnection>(connection) else {
         return;
     };
-    socket.kick(ConnectionState::Game, reason);
+    socket.kick(reason);
     world
         .entity_mut(connection)
         .remove::<ServerSideConnection>();

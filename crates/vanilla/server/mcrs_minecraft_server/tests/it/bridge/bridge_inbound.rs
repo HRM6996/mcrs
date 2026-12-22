@@ -433,7 +433,8 @@ fn a_malformed_frame_disconnects_its_client_in_the_protocol_of_its_state() {
         world.init_resource::<DeliveredIds>();
         world.add_observer(deliver::<game::ServerboundKeepAlive>(keep_alive_row()));
         world.add_observer(deliver::<ServerboundHello<'static>>(hello));
-        let (raw, mut outgoing, tx) = mock_connection::make_mock_raw_connection_full();
+        let (mut raw, mut outgoing, tx) = mock_connection::make_mock_raw_connection_full();
+        mock_connection::bring_client_to(state, &mut raw, &mut outgoing);
         let socket = world
             .spawn((
                 ServerSideConnection { raw: Box::new(raw) },
@@ -592,7 +593,8 @@ fn a_packet_past_the_nbt_budget_of_the_plugin_disconnects_and_is_not_delivered()
         world.init_resource::<DeliveredIds>();
         world.add_observer(deliver::<ServerboundSetCreativeModeSlot>(creative));
         world.add_observer(deliver::<ServerboundEditBook<'static>>(edit_book));
-        let (raw, mut outgoing, tx) = mock_connection::make_mock_raw_connection_full();
+        let (mut raw, mut outgoing, tx) = mock_connection::make_mock_raw_connection_full();
+        mock_connection::bring_client_to(ConnectionState::Game, &mut raw, &mut outgoing);
         let socket = world
             .spawn((
                 ServerSideConnection { raw: Box::new(raw) },

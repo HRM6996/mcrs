@@ -9,7 +9,7 @@ use bevy_math::DVec3;
 use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_core::{Direction, Look};
 use mcrs_minecraft_engine_bus::{BlockActionAck, PacketPayload};
-use mcrs_minecraft_engine_channel::JoinPrepared;
+use mcrs_minecraft_engine_channel::{JoinPose, JoinPrepared};
 use mcrs_minecraft_engine_columns::ColumnStoreLink;
 use mcrs_minecraft_engine_damage::RespawnRequest;
 use mcrs_minecraft_engine_dimension::GameRules;
@@ -423,7 +423,11 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
         }
         sent.extend(server.ticks_all(3));
         let after_columns = prepared_joins(&mut server);
-        host_app::enter_unplaced(&mut server.app, dim, &arrival, anchor);
+        let entering = Arrival {
+            position: case.entered,
+            ..arrival
+        };
+        host_app::enter_prepared(&mut server.app, dim, &entering, anchor);
         sent.extend(server.ticks_all(3));
 
         let player = server.player_in(dim, anchor);
@@ -438,7 +442,11 @@ fn a_player_without_a_saved_position_waits_for_the_spawn_columns_and_enters_on_t
             (before_columns, after_columns, at, first_told),
             (
                 vec![],
-                vec![JoinPrepared { dim, session }],
+                vec![JoinPrepared {
+                    dim,
+                    session,
+                    pose: JoinPose::At(Transform::from_translation(case.entered)),
+                }],
                 Some(case.entered),
                 Some(case.entered)
             ),

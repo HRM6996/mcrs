@@ -3,7 +3,9 @@ use crate::inbound::InboundReceiver;
 use crate::inbound::InboundSender;
 #[cfg(not(target_family = "wasm"))]
 use crate::outbound::OutboundReceiver;
-use crate::outbound::{AppendError, FrameWriter, OutboundBatch, Stop, WriterQueue};
+use crate::outbound::{
+    AppendError, FrameWriter, OutboundBatch, PhaseIds, Stop, WirePhase, WriterQueue,
+};
 use crate::session_end::{DisconnectBodies, EndReason, SendError, WriterReport};
 use crate::shared_frames::{SharedAppend, SharedFrames};
 use crate::writer_signal::WriterSignal;
@@ -26,7 +28,8 @@ use mcrs_minecraft_protocol::login::{ClientboundLoginFinished, LoginCompression,
 use mcrs_minecraft_protocol::login_26_3;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol::{
-    CompressionThreshold, Decode, Encode, Packet, PacketDecoder, PacketEncoder, VarInt, WritePacket,
+    CompressionThreshold, ConnectionState, Decode, Encode, Packet, PacketDecoder, PacketEncoder,
+    PacketSide, VarInt, WritePacket,
 };
 use mcrs_minecraft_protocol::{EndpointProfile, SwitchMode};
 use std::io;
@@ -336,7 +339,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> PacketIo<S> {
             remote_addr,
             profile,
             announced_compression: None,
-            awaits_login_acknowledgement: false,
+            client_phase: WirePhase::Login,
             signal,
             report,
             reader_end,
@@ -704,7 +707,7 @@ pub struct RawConnection<T = Identity> {
     pub remote_addr: SocketAddr,
     profile: &'static EndpointProfile,
     announced_compression: Option<CompressionThreshold>,
-    awaits_login_acknowledgement: bool,
+    client_phase: WirePhase,
     queue: WriterQueue<T>,
     handed_at: Instant,
     signal: Arc<WriterSignal>,
@@ -782,7 +785,7 @@ impl<T: FrameTransform + Default> RawConnection<T> {
             remote_addr: addr,
             profile: EndpointProfile::NATIVE,
             announced_compression: None,
-            awaits_login_acknowledgement: false,
+            client_phase: WirePhase::Login,
             signal: Arc::new(WriterSignal::default()),
             report,
             reader_end: oneshot::channel().1,
@@ -931,7 +934,6 @@ impl<T: FrameTransform> RawConnection<T> {
                         });
                     }
                 }
-                self.awaits_login_acknowledgement = true;
             }
         }
     }
@@ -943,12 +945,15 @@ impl<T: FrameTransform> RawConnection<T> {
     }
 
     pub fn login_acknowledged(&mut self) {
-        self.awaits_login_acknowledgement = false;
+        if self.client_phase == WirePhase::Acknowledgement {
+            self.client_phase = WirePhase::Configuration;
+        }
         self.queue.login_acknowledged();
     }
 
-    pub fn awaits_login_acknowledgement(&self) -> bool {
-        self.awaits_login_acknowledgement
+    #[must_use]
+    pub fn client_state(&self) -> Option<ConnectionState> {
+        self.client_phase.state()
     }
 
     #[must_use]
@@ -1030,7 +1035,13 @@ impl<T: FrameTransform> RawConnection<T> {
         let appended = self.queue.append(pkt);
         self.forward_inbound_fact();
         match appended {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                if P::SIDE == PacketSide::Clientbound {
+                    let ids = PhaseIds::untranslated(self.profile);
+                    self.client_phase = self.client_phase.after(P::ID, ids);
+                }
+                Ok(())
+            }
             Err(AppendError::Encode(error)) => Err(SendError::Encode(error)),
             Err(AppendError::Transform(fault)) => Err(self.end_by_transform(fault)),
         }
@@ -1131,7 +1142,6 @@ impl<T: FrameTransform> WritePacket for RawConnection<T> {
 #[cfg(not(target_family = "wasm"))]
 mod tests {
     use super::*;
-    use mcrs_minecraft_protocol::ConnectionState;
     use mcrs_minecraft_protocol::frame::{MAX_FRAME_BODY, PacketFrame, TransformFault};
     use mcrs_minecraft_protocol::login::{ClientboundLoginDisconnect, LoginCompression};
     use mcrs_minecraft_protocol::status::PingRequest;

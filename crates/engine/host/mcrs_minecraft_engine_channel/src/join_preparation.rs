@@ -1,9 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Message;
-use mcrs_minecraft_dimension_key::registry_keys::Dimension as DimensionKey;
 use mcrs_minecraft_engine_entity::{Rotation, Transform};
 use mcrs_minecraft_engine_session::PlayerSession;
-use mcrs_minecraft_resource::ResourceKeyBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum JoinPose {
@@ -27,20 +25,9 @@ pub struct PrepareJoin {
     pub pose: JoinPose,
 }
 
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct JoinPrepared {
     pub dim: Entity,
     pub session: PlayerSession,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct JoinRequested {
-    pub saved_dimension: Option<ResourceKeyBuf<DimensionKey>>,
-    pub join: PrepareJoin,
-}
-
-#[derive(Message, Clone, Copy, Debug)]
-pub struct JoinPlaced {
-    pub dim: Entity,
-    pub join: PrepareJoin,
+    pub pose: JoinPose,
 }

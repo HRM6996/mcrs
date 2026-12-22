@@ -3,7 +3,6 @@ use bevy_ecs::system::SystemParam;
 use mcrs_minecraft_engine_access::{BanEntry, BanList, Whitelist};
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_login::login::{AwaitingAdmission, LoginGate, LoginRefusal};
-use mcrs_minecraft_engine_login::{LoginState, client_protocol};
 use mcrs_minecraft_engine_shared::{GameProfile, OpList};
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::uuid;
@@ -17,7 +16,6 @@ pub(crate) type Connections<'w, 's> = Query<
         &'static mut ServerSideConnection,
         &'static ConnectionState,
         &'static GameProfile,
-        Option<&'static LoginState>,
     ),
 >;
 
@@ -28,12 +26,12 @@ pub(crate) fn kick_where(
     reason: &Text,
     mut refused: impl FnMut(&GameProfile) -> bool,
 ) {
-    for (connection, mut con, &state, profile, login) in connections {
+    for (connection, mut con, &state, profile) in connections {
         if state == ConnectionState::Configuration || !refused(profile) {
             continue;
         }
         tracing::info!(name = %profile.username, "disconnected: {cause}");
-        con.kick(client_protocol(state, login, None), reason.clone());
+        con.kick(reason.clone());
         commands.entity(connection).remove::<ServerSideConnection>();
     }
 }

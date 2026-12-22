@@ -13,7 +13,7 @@ mod to_muxer;
 pub use channel_types::ToDim;
 pub use command_handoff::{CommandHandoff, SourceMob, SourceState};
 pub use dim_mail::{DimMail, edit_bans, edit_clock, edit_ops, edit_server, edit_whitelist};
-pub use join_preparation::{JoinPlaced, JoinPose, JoinPrepared, JoinRequested, PrepareJoin};
+pub use join_preparation::{JoinPose, JoinPrepared, PrepareJoin};
 pub use player_roster::{ForeignPlayers, RosterRow};
 pub use to_coordinator::RoutedInput;
 pub use to_muxer::{

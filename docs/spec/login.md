@@ -1672,11 +1672,16 @@ a column. Kind: semantic. Confidence: medium.
 - **Edge cases:** when the client does not answer `finish_configuration`, the server closes the
   connection. It does this 15 seconds or more after its own `finish_configuration`, and at the
   latest after 30 seconds. A packet of the server before this close has the kind unspecified.
+- **Extension:** a dimension of mcrs can close while the server runs. When the prepared dimension
+  closes before step 4, the server does the spawn preparation again in another dimension. It does
+  not send `finish_configuration` again. A client that gave its answer waits for step 4. The limit
+  of 20 ticks does not apply to this wait. The limit of 30 seconds applies.
 
 Provenance: `source_suggested_black_box_confirmed` for the order, the prepared position, and the
 close with no answer: experiments LOGIN-JOIN-E1 to LOGIN-JOIN-E4. `source_suggested` for the game
 rule, the world border and the player file at step 4. `design` for the limit of 20 ticks: a longer
-wait would be a second wait that the spawn preparation is there to prevent. Kind: wire for the
+wait would be a second wait that the spawn preparation is there to prevent. `design` for the
+dimension that closes: the vanilla game does not close a dimension. Kind: wire for the
 order, semantic for the other lines. Confidence: high.
 
 ### LOGIN-JOIN-005: `keep_alive` before the entry

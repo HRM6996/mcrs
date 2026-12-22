@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{MessageMutator, MessageReader, MessageWriter};
+use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Query, Res};
@@ -14,9 +14,8 @@ use mcrs_minecraft_engine_column_streams::{HotTicket, LandedColumns};
 use mcrs_minecraft_engine_columns::ColumnStoreLink;
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_entity::{Rotation, Transform};
-use mcrs_minecraft_engine_player_flow::PersistedSnapshotExt;
 use mcrs_minecraft_engine_session::{DimPlayerIndex, PlayerSession};
-use mcrs_minecraft_engine_shared::{InboundPlayerDespawn, InboundPlayerSpawn};
+use mcrs_minecraft_engine_shared::InboundPlayerDespawn;
 use mcrs_voxel::ColumnPos;
 
 use crate::spawn_site::SpawnSite;
@@ -55,8 +54,7 @@ impl JoinPreparation {
 enum Stage {
     Placing(Rotation),
     Loading(Transform),
-    Ready(Transform),
-    Entered,
+    Ready,
 }
 
 pub(crate) fn begin_preparations(
@@ -163,27 +161,12 @@ pub(crate) fn load_preparations(
             preparation.unready.pop();
         }
         if preparation.unready.is_empty() && preparation.lighting.is_empty() {
-            preparation.stage = Stage::Ready(at);
+            preparation.stage = Stage::Ready;
             prepared.write(JoinPrepared {
                 dim: label.0,
                 session: preparation.session,
+                pose: JoinPose::At(at),
             });
-        }
-    }
-}
-
-pub(crate) fn enter_prepared(
-    mut spawns: MessageMutator<InboundPlayerSpawn>,
-    mut preparations: Query<&mut JoinPreparation>,
-) {
-    for spawn in spawns.read() {
-        for mut preparation in &mut preparations {
-            if preparation.session == spawn.session
-                && let Stage::Ready(at) = preparation.stage
-            {
-                spawn.snapshot.insert_transform(at);
-                preparation.stage = Stage::Entered;
-            }
         }
     }
 }
@@ -199,8 +182,8 @@ pub(crate) fn release_entered(
         let player_holds = players
             .0
             .get(&preparation.session)
-            .is_none_or(|&player| holding.contains(player) || loading.is_empty());
-        if matches!(preparation.stage, Stage::Entered) && player_holds {
+            .is_some_and(|&player| holding.contains(player) || loading.is_empty());
+        if player_holds {
             commands.entity(entity).despawn();
         }
     }

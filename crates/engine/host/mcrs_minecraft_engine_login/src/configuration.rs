@@ -1,10 +1,9 @@
 use crate::admission_request::request_admission;
-use crate::join_sources::{enter_world, request_join_preparation};
-use crate::session_state::{
-    ConfigurationStep, SessionsById, client_protocol, duplicate_login_reason,
-};
+use crate::join_sources::{PreparedJoin, enter_world, place_joins, request_joins};
+use crate::session_state::{ConfigurationStep, SessionsById, duplicate_login_reason};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::change_detection::DetectChangesMut;
+use bevy_ecs::event::EntityEvent;
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::{
     Changed, Commands, Entity, Mut, On, Query, Resource, Without, on_message, resource_exists,
@@ -14,14 +13,13 @@ use bevy_ecs::system::Res;
 use bevy_ecs::system::ScheduleSystem;
 use bevy_state::prelude::in_state;
 use mcrs_minecraft_assets::AppState;
-use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionConnection, prepare_placed_players};
-use mcrs_minecraft_engine_cells::place_joining_players;
-use mcrs_minecraft_engine_channel::{JoinPlaced, JoinPrepared, JoinRequested};
+use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionConnection};
+use mcrs_minecraft_engine_channel::JoinPrepared;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::DimensionList;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_registries::{EnabledFeatures, KnownPacks, SyncedRegistries};
-use mcrs_minecraft_engine_session::{Place, SessionAnchors, SessionPlacement};
+use mcrs_minecraft_engine_session::{SessionAnchors, SessionPlacement};
 use mcrs_minecraft_engine_shared::GameProfile;
 use mcrs_minecraft_network::identity;
 use mcrs_minecraft_protocol::ConnectionState;
@@ -54,10 +52,9 @@ impl Plugin for ConfigurationStatePlugin {
         );
         app.add_observer(on_known_packs_response);
         app.add_observer(on_configuration_ack);
+        app.add_observer(begin_entry);
         app.add_observer(enter_world);
         app.add_observer(on_game_configuration_ack);
-        app.add_message::<JoinRequested>();
-        app.add_message::<JoinPlaced>();
         app.add_message::<JoinPrepared>();
         app.add_systems(
             Update,
@@ -155,11 +152,11 @@ pub fn on_known_packs_response(
         return;
     };
     let Some(mut step) = step else {
-        refuse_out_of_step(commands, event.entity, &mut con, None);
+        refuse_out_of_step(commands, event.entity, &mut con);
         return;
     };
     let ConfigurationStep::KnownPacks(offered) = &*step else {
-        refuse_out_of_step(commands.reborrow(), event.entity, &mut con, Some(&*step));
+        refuse_out_of_step(commands.reborrow(), event.entity, &mut con);
         return;
     };
 
@@ -196,67 +193,93 @@ fn finish_prepared_joins(
     anchors: Res<SessionAnchors>,
     sessions: Query<(&SessionPlacement, &SessionConnection)>,
     mut connections: Query<(&mut ServerSideConnection, &mut ConfigurationStep)>,
+    mut commands: Commands,
 ) {
-    for join in prepared.read() {
-        let Some((placement, connection)) = anchors
-            .get(join.session)
-            .and_then(|anchor| sessions.get(anchor).ok())
-        else {
+    for message in prepared.read() {
+        let Some(anchor) = anchors.get(message.session) else {
             continue;
         };
-        let Ok((mut con, step)) = connections.get_mut(connection.entity()) else {
+        let Ok((placement, connection)) = sessions.get(anchor) else {
             continue;
         };
-        if placement.place() == Place::Preparing(join.dim)
-            && matches!(*step, ConfigurationStep::Preparing)
+        let join = PreparedJoin::from(message);
+        if !join.is_for(placement.place()) {
+            continue;
+        }
+        commands.entity(anchor).insert(join);
+        let connection = connection.entity();
+        if let Ok((mut con, step)) = connections.get_mut(connection)
+            && *step == ConfigurationStep::Preparing
         {
             finish(&mut con, step);
         }
+        commands.trigger(EntryDue { connection });
     }
 }
 
-fn refuse_out_of_step(
-    mut commands: Commands,
-    connection: Entity,
-    con: &mut ServerSideConnection,
-    step: Option<&ConfigurationStep>,
-) {
-    con.kick(
-        client_protocol(ConnectionState::Configuration, None, step),
-        Text::translate("disconnect.packetError", Vec::new()),
-    );
+fn refuse_out_of_step(mut commands: Commands, connection: Entity, con: &mut ServerSideConnection) {
+    con.kick(Text::translate("disconnect.packetError", Vec::new()));
     commands.entity(connection).remove::<ServerSideConnection>();
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug)]
+struct EntryDue {
+    #[event_target]
+    connection: Entity,
 }
 
 fn on_configuration_ack(
     event: On<Received<ServerboundFinishConfiguration>>,
+    mut connections: Query<(&mut ServerSideConnection, Option<&mut ConfigurationStep>)>,
+    mut commands: Commands,
+) {
+    let Ok((mut con, step)) = connections.get_mut(event.entity) else {
+        return;
+    };
+    match step {
+        Some(mut step) if *step == ConfigurationStep::Finishing => {
+            step.set_if_neq(ConfigurationStep::Acknowledged);
+            commands.trigger(EntryDue {
+                connection: event.entity,
+            });
+        }
+        _ => refuse_out_of_step(commands, event.entity, &mut con),
+    }
+}
+
+fn begin_entry(
+    due: On<EntryDue>,
     states: Query<&ConnectionState>,
     mut connections: Query<(
         &GameProfile,
         &HostAnchorRef,
         &mut ServerSideConnection,
-        Option<&ConfigurationStep>,
+        &ConfigurationStep,
     )>,
+    joins: Query<(&SessionPlacement, Option<&PreparedJoin>)>,
     sessions: SessionsById,
     mut commands: Commands,
 ) {
-    let Ok((profile, &HostAnchorRef(own), mut con, step)) = connections.get_mut(event.entity)
+    let Ok((profile, &HostAnchorRef(own), mut con, step)) = connections.get_mut(due.connection)
     else {
         return;
     };
-    if !matches!(step, Some(ConfigurationStep::Finishing)) {
-        refuse_out_of_step(commands, event.entity, &mut con, step);
+    let ready = joins.get(own).is_ok_and(|(placement, prepared)| {
+        let place = placement.place();
+        place.in_world() || prepared.is_some_and(|prepared| prepared.is_for(place))
+    });
+    if *step != ConfigurationStep::Acknowledged || !ready {
         return;
     }
     let in_play = |connection| states.get(connection) == Ok(&ConnectionState::Game);
     if sessions.in_world(profile.id, Some(own), in_play) {
-        con.kick(ConnectionState::Game, duplicate_login_reason());
+        con.kick(duplicate_login_reason());
         commands
-            .entity(event.entity)
+            .entity(due.connection)
             .remove::<ServerSideConnection>();
         return;
     }
-    request_admission(commands, event.entity, profile.clone());
+    request_admission(commands, due.connection, profile.clone());
 }
 
 fn on_game_configuration_ack(
@@ -272,9 +295,8 @@ fn on_game_configuration_ack(
 
 fn prepare_joins() -> ScheduleConfigs<ScheduleSystem> {
     (
-        request_join_preparation,
-        place_joining_players.run_if(resource_exists::<DimensionList>),
-        prepare_placed_players,
+        request_joins,
+        place_joins.run_if(resource_exists::<DimensionList>),
         finish_prepared_joins.run_if(on_message::<JoinPrepared>),
     )
         .chain()

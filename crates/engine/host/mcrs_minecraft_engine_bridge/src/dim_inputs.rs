@@ -77,11 +77,6 @@ impl DimInputs {
             .get(&dim)
             .map_or(&[], |pending| pending.serverbound.as_slice())
     }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
 }
 
 pub(crate) fn dim_inputs_pending(inputs: Res<DimInputs>) -> bool {

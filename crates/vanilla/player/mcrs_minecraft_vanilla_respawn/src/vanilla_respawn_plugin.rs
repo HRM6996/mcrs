@@ -7,7 +7,7 @@ use crate::pending_spawn_search::{
 };
 use crate::respawn_plugin::RespawnPlugin;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct VanillaRespawnPlugin {
     pub join_distance: u8,
 }

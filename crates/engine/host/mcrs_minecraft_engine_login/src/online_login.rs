@@ -22,7 +22,6 @@ use mcrs_minecraft_key_exchange::{
     X25519Exchange, X25519LoginError,
 };
 use mcrs_minecraft_login_rsa::{EncryptedKeyExchange, RsaLoginError, RsaServerKey};
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::login::{ClientboundApplyOptions, ClientboundKey, OptionFlags};
 use mcrs_minecraft_protocol::login::{ServerboundKey, ServerboundOptionsApplied};
 use mcrs_minecraft_protocol::login_26_3;
@@ -145,7 +144,7 @@ pub(crate) fn refuse_login(
     con: &mut ServerSideConnection,
     reason: Text,
 ) {
-    con.kick(ConnectionState::Login, reason);
+    con.kick(reason);
     commands.entity(connection).remove::<ServerSideConnection>();
 }
 

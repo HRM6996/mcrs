@@ -34,7 +34,7 @@ use crate::online_login::{
     complete_has_joined_call, complete_key_exchange, finish_has_joined_calls, finish_key_tasks,
     handle_key_packet, handle_key_packet_26_3, handle_options_applied, refuse_login,
 };
-use crate::session_state::{LoginState, SessionsById, client_protocol, duplicate_login_reason};
+use crate::session_state::{LoginState, SessionsById, duplicate_login_reason};
 pub use crate::singleplayer_profile::SingleplayerProfile;
 use crate::singleplayer_profile::hello_profile;
 use mcrs_minecraft_engine_tick::BirthClock;
@@ -112,7 +112,7 @@ impl bevy_app::Plugin for LoginPlugin {
             )
                 .chain()
                 .after(mcrs_minecraft_engine_connection::run_event_loop)
-                .before(crate::join_sources::request_join_preparation)
+                .before(crate::join_sources::request_joins)
                 .before(crate::shutdown::shutdown_system)
                 .run_if(any_with_component::<LoginStarted>),
         );
@@ -299,13 +299,10 @@ impl Admission<'_, '_> {
     }
 
     fn refuse_unexpected_answer(&mut self, connection: Entity) {
-        let Ok((mut con, &state, &login, _)) = self.session_connections.get_mut(connection) else {
+        let Ok((mut con, ..)) = self.session_connections.get_mut(connection) else {
             return;
         };
-        con.kick(
-            client_protocol(state, Some(&login), None),
-            ForwardingRefusal::UnexpectedAnswer.reason(),
-        );
+        con.kick(ForwardingRefusal::UnexpectedAnswer.reason());
         self.end_connection(connection);
     }
 
@@ -366,9 +363,9 @@ impl Admission<'_, '_> {
                 continue;
             }
             must_wait = true;
-            if let Some((other_connection, mut other, state)) = other {
+            if let Some((other_connection, mut other, _)) = other {
                 tracing::info!(name = %profile.username, "a new login under the same id ends the session");
-                other.kick(state, duplicate_login_reason());
+                other.kick(duplicate_login_reason());
                 self.commands
                     .entity(other_connection)
                     .remove::<ServerSideConnection>();
@@ -495,7 +492,7 @@ fn end_slow_logins(
             continue;
         }
         tracing::info!(name = ?profile.map(|profile| &profile.username), "login timed out");
-        con.kick(client_protocol(state, login, None), slow_login_reason());
+        con.kick(slow_login_reason());
         commands.entity(connection).remove::<ServerSideConnection>();
         let (Some(LoginState::AwaitingDeparture), Some(profile)) = (login, profile) else {
             continue;
@@ -549,7 +546,7 @@ pub(crate) fn handle_login_acknowledged(
         return;
     }
     if login != Some(&LoginState::Accepted) {
-        con.kick(state, premature_acknowledgement_reason());
+        con.kick(premature_acknowledgement_reason());
         commands
             .entity(event.entity)
             .remove::<ServerSideConnection>();

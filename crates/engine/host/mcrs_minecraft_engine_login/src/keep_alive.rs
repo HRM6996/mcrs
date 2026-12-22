@@ -92,10 +92,15 @@ pub fn handle_keepalive(
                 warn!("Keepalive timeout for {}", con.remote_addr());
                 commands.entity(entity).remove::<ServerSideConnection>();
             }
-            KeepAlive::Idle { since } if step == Some(&ConfigurationStep::Finishing) => {
+            KeepAlive::Idle { since }
+                if matches!(
+                    step,
+                    Some(ConfigurationStep::Finishing | ConfigurationStep::Acknowledged)
+                ) =>
+            {
                 if now.saturating_sub(since) >= 2 * KEEPALIVE_INTERVAL {
                     warn!(
-                        "{} did not acknowledge the finish of the configuration",
+                        "{} did not enter the world after the finish of the configuration",
                         con.remote_addr()
                     );
                     commands.entity(entity).remove::<ServerSideConnection>();

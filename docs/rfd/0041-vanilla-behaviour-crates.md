@@ -716,7 +716,9 @@ The points for the engine:
    The shape is a gate event and a gate observer. It has three public items in `login.rs`:
    - `AwaitingAdmission` holds the profile on the connection until the engine admits it;
    - `LoginGate` is the gate event. The engine triggers it on the connection when the profile
-     is known;
+     is known, and again at the entry to the world, because a list can change between the two.
+     The `ConnectionState` of the connection is `Login` at the first and `Configuration` at the
+     second;
    - `LoginRefusal` holds the text of a refusal. A gate observer puts it on the connection.
 
    The engine then triggers a private event. Its observer refuses the connection with the text

@@ -5,13 +5,13 @@ use mcrs_minecraft_engine_block::BlockSimulationSet;
 use mcrs_minecraft_engine_channel::PrepareJoin;
 use mcrs_minecraft_engine_damage::{DamageSet, RespawnRequest};
 use mcrs_minecraft_engine_player_flow::InboundPlayerSpawnSet;
-use mcrs_minecraft_engine_shared::{InboundPlayerDespawn, InboundPlayerSpawn};
+use mcrs_minecraft_engine_shared::InboundPlayerDespawn;
 use mcrs_minecraft_engine_tick::TickSet;
 
 use crate::pending_spawn_search::{PendingSpawnSearch, finish_spawn_searches};
 use crate::prepare_joins::{
-    JoinDistance, JoinPreparation, begin_preparations, cancel_preparations, enter_prepared,
-    load_preparations, place_preparations, release_entered,
+    JoinDistance, JoinPreparation, begin_preparations, cancel_preparations, load_preparations,
+    place_preparations, release_entered,
 };
 use crate::request_respawns::request_respawns;
 use crate::respawn_command::{RespawnCommand, on_client_command};
@@ -38,7 +38,6 @@ impl Plugin for RespawnPlugin {
                     cancel_preparations.run_if(on_message::<InboundPlayerDespawn>),
                     place_preparations.run_if(any_with_component::<JoinPreparation>),
                     load_preparations.run_if(any_with_component::<JoinPreparation>),
-                    enter_prepared.run_if(on_message::<InboundPlayerSpawn>),
                 )
                     .chain()
                     .before(InboundPlayerSpawnSet),

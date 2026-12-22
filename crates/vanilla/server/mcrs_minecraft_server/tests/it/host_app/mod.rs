@@ -26,7 +26,7 @@ use mcrs_minecraft_engine_bridge::{
     DimInputs, DimInputsPlugin, HostAnchorRef, OutboundFlush, SessionBundle, SessionConnection,
 };
 use mcrs_minecraft_engine_cells::{DimCells, DimCellsPlugin, DimSubAppHandle};
-use mcrs_minecraft_engine_channel::{JoinPlaced, JoinPose, JoinRequested, PrepareJoin, ToDim};
+use mcrs_minecraft_engine_channel::{JoinPose, PrepareJoin, ToDim};
 use mcrs_minecraft_engine_damage::{Dying, Health, HealthRequest, HurtTimers};
 use mcrs_minecraft_engine_dimension::{
     DimDespawnQueue, DimSpawnQueue, DimSpawnRequest, LevelEntropy,
@@ -98,8 +98,6 @@ pub fn make_host_app() -> App {
 
     app.add_plugins(DimCellsPlugin);
     app.add_plugins(DimInputsPlugin);
-    app.add_message::<JoinRequested>();
-    app.add_message::<JoinPlaced>();
     app.init_resource::<DimSpawnQueue>();
     app.init_resource::<DimDespawnQueue>();
     app.insert_resource(LevelEntropy(0));
@@ -444,9 +442,8 @@ pub fn prepare_unplaced(app: &mut App, dim: Entity, arrival: &Arrival<'_>) -> En
     anchor
 }
 
-pub fn enter_unplaced(app: &mut App, dim: Entity, arrival: &Arrival<'_>, anchor: Entity) {
-    let mut snapshot = joining_snapshot(arrival);
-    snapshot.remove("Pos");
+pub fn enter_prepared(app: &mut App, dim: Entity, arrival: &Arrival<'_>, anchor: Entity) {
+    let snapshot = joining_snapshot(arrival);
     app.world_mut()
         .get_mut::<SessionPlacement>(anchor)
         .expect("the anchor has a placement")

@@ -323,6 +323,7 @@ pub(crate) fn drain_dim_inbox(
                     prepared.write(JoinPrepared {
                         dim: label.0,
                         session: join.session,
+                        pose: join.pose,
                     });
                 }
             },

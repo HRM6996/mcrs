@@ -1,4 +1,5 @@
 use mcrs_minecraft_protocol::ConnectionState;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use bevy_ecs::entity::Entity;
@@ -11,7 +12,10 @@ use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PacketTarge
 use mcrs_minecraft_engine_session::{Place, PlayerSession, PlayerSessionCounter, SessionPlacement};
 use mcrs_minecraft_network::OutboundReceiver;
 use mcrs_minecraft_network::RawConnection;
-use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol::configuration::ClientboundFinishConfiguration;
+use mcrs_minecraft_protocol::login::GameProfile;
+use mcrs_minecraft_protocol::uuid::Uuid;
+use mcrs_minecraft_protocol::{Bounded, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundBlockEvent;
 use mcrs_minecraft_protocol_translation::Transform;
 use mcrs_voxel::BlockPos;
@@ -146,6 +150,30 @@ pub fn make_mock_raw_connection() -> (RawConnection<Transform>, OutboundReceiver
         std::future::pending::<()>().await;
     });
     (raw, outgoing_rx)
+}
+
+pub fn bring_client_to(
+    state: ConnectionState,
+    raw: &mut RawConnection<Transform>,
+    outgoing: &mut OutboundReceiver,
+) {
+    if matches!(
+        state,
+        ConnectionState::Configuration | ConnectionState::Game
+    ) {
+        let profile = GameProfile {
+            id: Uuid::nil(),
+            username: Bounded("Steve"),
+            properties: Cow::default(),
+        };
+        raw.finish_login(profile, Uuid::nil());
+        raw.login_acknowledged();
+    }
+    if state == ConnectionState::Game {
+        raw.append(&ClientboundFinishConfiguration).unwrap();
+    }
+    raw.flush().unwrap();
+    while outgoing.try_recv().is_ok() {}
 }
 
 pub fn make_mock_raw_connection_full() -> (

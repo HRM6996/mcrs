@@ -6,10 +6,11 @@ use mcrs_minecraft_engine_access::{
     BanEntry, BanList, EditBans, EditWhitelist, Whitelist, WhitelistEntry,
 };
 use mcrs_minecraft_engine_bridge::{DimInputs, DisconnectProtocolPlugin, HostAnchorRef};
-use mcrs_minecraft_engine_channel::ToDim;
+use mcrs_minecraft_engine_channel::{JoinPose, JoinPrepared, ToDim};
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_connection::run_event_loop;
 use mcrs_minecraft_engine_edge::forget_departures;
+use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_login::configuration::ConfigurationStatePlugin;
 use mcrs_minecraft_engine_login::login::{LoginPlugin, ProxyForwarding, SingleplayerProfile};
 use mcrs_minecraft_engine_login::{ConfigurationStep, LoginState};
@@ -83,6 +84,7 @@ struct Client {
     decoder: PacketDecoder,
     compression: CompressionThreshold,
     switch_mode: SwitchMode,
+    in_login: bool,
 }
 
 impl Client {
@@ -98,6 +100,10 @@ impl Client {
         }
         std::iter::from_fn(|| {
             let frame = self.decoder.try_next_packet(self.compression).unwrap()?;
+            if !self.in_login {
+                return Some(frame);
+            }
+            self.in_login = frame.id != ClientboundLoginFinished::ID;
             if frame.id == LoginCompression::ID && self.switch_mode == SwitchMode::Immediate {
                 let packet = LoginCompression::decode(&mut &frame.body[..]).unwrap();
                 self.compression = CompressionThreshold(packet.threshold.0);
@@ -113,14 +119,16 @@ fn connect(app: &mut App) -> Client {
 }
 
 fn connect_with(app: &mut App, profile: &'static EndpointProfile) -> Client {
-    let (raw, outgoing, _inbound) = mock_connection::make_mock_raw_connection_full();
-    let raw = raw.with_profile(profile);
+    connect_in(app, profile, ConnectionState::Login)
+}
+
+fn connect_in(app: &mut App, profile: &'static EndpointProfile, state: ConnectionState) -> Client {
+    let (raw, mut outgoing, _inbound) = mock_connection::make_mock_raw_connection_full();
+    let mut raw = raw.with_profile(profile);
+    mock_connection::bring_client_to(state, &mut raw, &mut outgoing);
     let connection = app
         .world_mut()
-        .spawn((
-            ServerSideConnection { raw: Box::new(raw) },
-            ConnectionState::Login,
-        ))
+        .spawn((ServerSideConnection { raw: Box::new(raw) }, state))
         .id();
     Client {
         connection,
@@ -128,7 +136,21 @@ fn connect_with(app: &mut App, profile: &'static EndpointProfile) -> Client {
         decoder: PacketDecoder::new(),
         compression: CompressionThreshold::default(),
         switch_mode: profile.switch_mode(),
+        in_login: state == ConnectionState::Login,
     }
+}
+
+fn enter_play(app: &mut App, client: &mut Client) {
+    let mut connection = app.world_mut().entity_mut(client.connection);
+    connection
+        .get_mut::<ServerSideConnection>()
+        .expect("the client is connected")
+        .write_packet(&configuration::ClientboundFinishConfiguration);
+    connection.insert(ConnectionState::Game);
+    assert_eq!(
+        ids(&client.received(app)),
+        [configuration::ClientboundFinishConfiguration::ID]
+    );
 }
 
 fn hello(app: &mut App, username: &str, profile_id: Uuid) -> GameProfile {
@@ -384,9 +406,7 @@ fn second_login_ends_first_session_and_plays_once_player_is_saved() {
     );
     let first_anchor = anchor(&app, &first);
     let first_session = app.world().get::<Session>(first_anchor).unwrap().0;
-    app.world_mut()
-        .entity_mut(first.connection)
-        .insert(ConnectionState::Game);
+    enter_play(&mut app, &mut first);
     app.world_mut()
         .entity_mut(first_anchor)
         .insert(SessionPlacement::new(Place::InDim(dim), 0));
@@ -481,9 +501,7 @@ fn a_login_held_for_a_save_that_never_comes_ends_after_six_hundred_ticks() {
     send_hello(&mut app, &first, "Steve", Uuid::new_v4());
     first.received(&mut app);
     let first_anchor = anchor(&app, &first);
-    app.world_mut()
-        .entity_mut(first.connection)
-        .insert(ConnectionState::Game);
+    enter_play(&mut app, &mut first);
     app.world_mut()
         .entity_mut(first_anchor)
         .insert(SessionPlacement::new(Place::InDim(dim), 0));
@@ -529,9 +547,7 @@ fn a_login_under_the_hosts_name_in_another_case_ends_the_hosts_session() {
         [LoginCompression::ID, ClientboundLoginFinished::ID]
     );
 
-    app.world_mut()
-        .entity_mut(owner.connection)
-        .insert(ConnectionState::Game);
+    enter_play(&mut app, &mut owner);
 
     let mut guest = connect(&mut app);
     send_hello(&mut app, &guest, "hOST", Uuid::new_v4());
@@ -580,13 +596,15 @@ fn a_session_finishing_configuration_while_another_under_its_id_plays_is_refused
         username: "Steve".to_owned(),
         properties: Vec::new(),
     };
-    let mut clients: Vec<Client> = (0..2).map(|_| connect(&mut app)).collect();
+    let release = EndpointProfile::of(PROTOCOL_26_3).unwrap();
+    let mut clients: Vec<Client> = (0..2)
+        .map(|_| connect_in(&mut app, release, ConnectionState::Configuration))
+        .collect();
     for client in &clients {
         app.world_mut().entity_mut(client.connection).insert((
             profile.clone(),
             LoginState::Accepted,
-            ConnectionState::Configuration,
-            ConfigurationStep::Finishing,
+            ConfigurationStep::Preparing,
         ));
         app.world_mut().flush();
         let anchor = app
@@ -598,6 +616,19 @@ fn a_session_finishing_configuration_while_another_under_its_id_plays_is_refused
             .get_mut::<SessionPlacement>(anchor)
             .unwrap()
             .set(Place::Preparing(dim));
+        let session = app.world().get::<Session>(anchor).unwrap().0;
+        app.world_mut().write_message(JoinPrepared {
+            dim,
+            session,
+            pose: JoinPose::At(Transform::IDENTITY),
+        });
+    }
+    app.update();
+    for client in &mut clients {
+        assert_eq!(
+            ids(&client.received(&mut app)),
+            [configuration::ClientboundFinishConfiguration::ID]
+        );
     }
 
     send(&mut app, &clients[0], &ServerboundFinishConfiguration);
@@ -915,9 +946,7 @@ fn in_play(app: &mut App, name: &str) -> Client {
     let mut client = connect(app);
     send_hello(app, &client, name, Uuid::new_v4());
     client.received(app);
-    app.world_mut()
-        .entity_mut(client.connection)
-        .insert(ConnectionState::Game);
+    enter_play(app, &mut client);
     client
 }
 

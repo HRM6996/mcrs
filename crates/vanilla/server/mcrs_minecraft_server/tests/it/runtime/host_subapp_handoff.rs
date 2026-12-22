@@ -9,9 +9,10 @@ use bevy_state::prelude::NextState;
 use mcrs_minecraft_assets::AppState;
 use mcrs_minecraft_engine_bridge::{DimInputs, HostAnchorRef, bridge_inbound_to_channel};
 use mcrs_minecraft_engine_cells::{DimCells, DimSubAppHandle, TickDimensions, TickDimensionsSet};
-use mcrs_minecraft_engine_channel::{JoinPrepared, RoutedInput, ToDim};
+use mcrs_minecraft_engine_channel::{JoinPose, JoinPrepared, RoutedInput, ToDim};
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{DimSpawnQueue, DimSpawnRequest};
+use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_login::LoginState;
 use mcrs_minecraft_engine_login::login::LoginPlugin;
 use mcrs_minecraft_engine_player_flow::PersistedSnapshotExt;
@@ -87,7 +88,11 @@ fn enter_prepared_world(app: &mut App, connection: Entity, host_anchor: Entity) 
         .get::<SessionPlacement>(host_anchor)
         .and_then(|placement| placement.place().dim())
         .expect("a dimension prepares the join");
-    app.world_mut().write_message(JoinPrepared { dim, session });
+    app.world_mut().write_message(JoinPrepared {
+        dim,
+        session,
+        pose: JoinPose::At(Transform::IDENTITY),
+    });
     app.update();
     crate::host_app::acknowledge_configuration(app, connection);
 }

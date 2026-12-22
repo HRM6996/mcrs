@@ -49,7 +49,7 @@ pub fn run_event_loop(
             match conn.raw.try_recv() {
                 Ok(Some(pkt)) => {
                     if !rate.count(pkt.timestamp, rate_limit) {
-                        conn.kick(state, InboundRateLimit::reason());
+                        conn.kick(InboundRateLimit::reason());
                         commands.entity(entity).remove::<ServerSideConnection>();
                         telemetry.kick_flood_total += 1;
                         break;
@@ -63,7 +63,7 @@ pub fn run_event_loop(
                         ),
                         Ok(None) => {}
                         Err(malformed) => {
-                            conn.reject(state, &malformed);
+                            conn.reject(&malformed);
                             commands.entity(entity).remove::<ServerSideConnection>();
                             break;
                         }
