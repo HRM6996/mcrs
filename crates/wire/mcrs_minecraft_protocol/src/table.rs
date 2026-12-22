@@ -113,7 +113,7 @@ macro_rules! for_each_packet_table {
                 "post_effects",
                 "store_cookie",
                 "transfer",
-                "update_enabled_features",
+                "update_enabled_features" => ClientboundUpdateEnabledFeatures<'a>,
                 "update_tags" => ClientboundUpdateTags<'a>,
                 "select_known_packs" => ClientboundSelectKnownPacks<'a>,
                 "custom_report_details",

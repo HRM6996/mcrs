@@ -53,6 +53,11 @@ pub struct ClientboundShowDialog {
 }
 
 #[derive(Clone, Debug, Encode, Decode)]
+pub struct ClientboundUpdateEnabledFeatures<'a> {
+    pub features: Vec<ResourceLocation<'a>>,
+}
+
+#[derive(Clone, Debug, Encode, Decode)]
 pub struct TagGroup<'a> {
     pub name: ResourceLocation<'a>,
     pub entries: Vec<crate::VarInt>,

@@ -94,14 +94,11 @@ fn decode(bytes: &[u8], protocol: i32, layouts: &Layouts) -> Decoded {
 }
 
 fn undescribed(extra: &[&str]) -> BTreeSet<String> {
-    [
-        "configuration/clientbound update_enabled_features",
-        "play/clientbound initialize_border",
-    ]
-    .iter()
-    .chain(extra)
-    .map(|key| String::from(*key))
-    .collect()
+    ["play/clientbound initialize_border"]
+        .iter()
+        .chain(extra)
+        .map(|key| String::from(*key))
+        .collect()
 }
 
 #[test]

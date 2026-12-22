@@ -286,10 +286,7 @@ const CONFIGURATION_CLIENTBOUND: &[PacketLayout] = &[
     PacketLayout::new("select_known_packs", KNOWN_PACKS),
     PacketLayout::new("server_links", SERVER_LINKS),
     PacketLayout::new("show_dialog", Layout::Record(&[DIALOG, Layout::Rest])),
-    PacketLayout::new(
-        "update_enabled_features",
-        Layout::Undescribed("update_enabled_features"),
-    ),
+    PacketLayout::new("update_enabled_features", Layout::List(&IDENTIFIER)),
     PacketLayout::new(
         "update_tags",
         Layout::List(&Layout::Record(&[
