@@ -13,6 +13,7 @@ use mcrs_minecraft_client_player::{LocalPlayerTick, MovementInput};
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::hotbar_sync::{ApplySelectedSlot, SelectSlot};
+use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelNotches};
 use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
@@ -28,30 +29,6 @@ const DEGREES_PER_MOTION_UNIT: f32 = 0.15;
 
 const TOOLBAR_ACTIVATORS: [KeyCode; 2] = [KeyCode::KeyC, KeyCode::KeyX];
 
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WheelInputSet {
-    Intercept,
-    Apply,
-}
-
-#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ClaimedWheel(bool);
-
-impl ClaimedWheel {
-    pub fn claim(&mut self) {
-        self.0 = true;
-    }
-
-    #[must_use]
-    pub fn is_claimed(&self) -> bool {
-        self.0
-    }
-
-    pub(crate) fn take(&mut self) -> bool {
-        core::mem::take(&mut self.0)
-    }
-}
-
 pub struct ClientInputPlugin;
 
 impl Plugin for ClientInputPlugin {
@@ -60,16 +37,17 @@ impl Plugin for ClientInputPlugin {
         #[cfg(feature = "dev")]
         let read_movement = read_movement.before(mcrs_minecraft_client_dev::ScriptedFlightSystems);
         app.init_resource::<AttackInput>()
-            .init_resource::<ClaimedWheel>()
+            .init_resource::<WheelInput>()
             .add_message::<SelectSlot>()
             .configure_sets(
                 RunFixedMainLoop,
                 (
-                    WheelInputSet::Intercept,
-                    WheelInputSet::Apply
-                        .after(WheelInputSet::Intercept)
-                        .before(ApplySelectedSlot),
+                    WheelInputSet::Read,
+                    WheelInputSet::InterceptInterface,
+                    WheelInputSet::InterceptWorld,
+                    WheelInputSet::Apply.before(ApplySelectedSlot),
                 )
+                    .chain()
                     .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
             )
             .add_systems(PreUpdate, track_cursor_focus)
@@ -88,10 +66,12 @@ impl Plugin for ClientInputPlugin {
             .add_systems(
                 RunFixedMainLoop,
                 (
-                    claim_wheel_for_interface
-                        .before(WheelInputSet::Intercept)
-                        .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-                    read_wheel.in_set(WheelInputSet::Apply),
+                    read_wheel
+                        .in_set(WheelInputSet::Read)
+                        .run_if(on_message::<MouseWheel>.or_else(wheel_has_notches)),
+                    apply_wheel
+                        .in_set(WheelInputSet::Apply)
+                        .run_if(wheel_has_notches),
                 ),
             )
             .add_systems(Update, (apply_mouse_look, grab_cursor_on_click).chain());
@@ -166,15 +146,9 @@ struct WheelSums {
     vertical: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Notches {
-    horizontal: i32,
-    vertical: i32,
-}
-
 impl WheelSums {
-    fn add(&mut self, horizontal: f64, vertical: f64) -> Notches {
-        Notches {
+    fn add(&mut self, horizontal: f64, vertical: f64) -> WheelNotches {
+        WheelNotches {
             horizontal: take_notches(&mut self.horizontal, horizontal),
             vertical: take_notches(&mut self.vertical, vertical),
         }
@@ -195,55 +169,66 @@ fn fly_speed_after(speed: f32, vertical_notches: i32) -> f32 {
     (speed + vertical_notches as f32 * FLY_SPEED_PER_NOTCH).clamp(FLY_SPEED_MIN, FLY_SPEED_MAX)
 }
 
-fn claim_wheel_for_interface(
-    screens: OpenScreens,
-    cursor: Single<&CursorOptions, With<PrimaryWindow>>,
-    mut claimed: ResMut<ClaimedWheel>,
-) {
-    if !cursor_grabbed_without_screen(screens, cursor) {
-        claimed.claim();
-    }
+fn wheel_has_notches(input: Res<WheelInput>) -> bool {
+    !input.notches().is_empty()
 }
 
 fn read_wheel(
     mut wheel: MessageReader<MouseWheel>,
     mut sums: Local<WheelSums>,
-    window: Single<&Window, With<PrimaryWindow>>,
+    screens: OpenScreens,
+    window: Option<Single<(&Window, &CursorOptions), With<PrimaryWindow>>>,
+    players: Query<(), With<LocalPlayer>>,
+    mut input: ResMut<WheelInput>,
+) {
+    let scale_factor = window.and_then(|window| {
+        let (window, cursor) = window.into_inner();
+        (cursor.grab_mode != CursorGrabMode::None).then(|| window.scale_factor())
+    });
+    let Some(scale_factor) = scale_factor.filter(|_| screens.none() && !players.is_empty()) else {
+        wheel.clear();
+        input.claim();
+        return;
+    };
+    input.start_frame(
+        wheel
+            .read()
+            .map(|event| {
+                let per_unit = notches_per_unit(event.unit, scale_factor);
+                sums.add(f64::from(event.x) * per_unit, f64::from(event.y) * per_unit)
+            })
+            .filter(|notches| *notches != WheelNotches::ZERO),
+    );
+}
+
+fn apply_wheel(
+    input: Res<WheelInput>,
     mut player: Query<(&mut Abilities, Option<&PlayerGameMode>), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
-    mut claimed: ResMut<ClaimedWheel>,
 ) {
-    if claimed.is_claimed() {
-        let _ = claimed.take();
-        *sums = WheelSums::default();
-        wheel.clear();
-        return;
-    }
     let Ok((mut abilities, game_mode)) = player.single_mut() else {
-        wheel.clear();
         return;
     };
-    let spectator = game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator);
-    let mut speed = abilities.flying_speed;
-    for event in wheel.read() {
-        let per_unit = notches_per_unit(event.unit, window.scale_factor());
-        let notches = sums.add(f64::from(event.x) * per_unit, f64::from(event.y) * per_unit);
-        if notches.horizontal == 0 && notches.vertical == 0 {
-            continue;
-        }
-        if spectator {
-            speed = fly_speed_after(speed, notches.vertical);
-        } else if notches.vertical != 0 {
-            requests.write(SelectSlot::Scroll(notches.vertical));
-        } else {
-            requests.write(SelectSlot::Scroll(-notches.horizontal));
-        }
+    if game_mode.is_some_and(|mode| mode.0 == GameMode::Spectator) {
+        let flying_speed = input
+            .notches()
+            .iter()
+            .fold(abilities.flying_speed, |speed, notches| {
+                fly_speed_after(speed, notches.vertical)
+            });
+        let next = Abilities {
+            flying_speed,
+            ..*abilities
+        };
+        abilities.set_if_neq(next);
+    } else {
+        requests.write_batch(
+            input
+                .notches()
+                .iter()
+                .map(|notches| SelectSlot::Scroll(notches.dominant())),
+        );
     }
-    let next = Abilities {
-        flying_speed: speed,
-        ..*abilities
-    };
-    abilities.set_if_neq(next);
 }
 
 fn read_hotbar_keys(

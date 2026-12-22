@@ -4876,6 +4876,7 @@ dependencies = [
  "mcrs_minecraft_snbt",
  "mcrs_minecraft_text",
  "mcrs_minecraft_volume",
+ "mcrs_schedule_fixtures",
  "mcrs_voxel",
  "nv-flip",
  "objc2-foundation 0.3.2",
@@ -11256,6 +11257,7 @@ dependencies = [
  "mcrs_minecraft_worldgen_staging",
  "mcrs_minecraft_worldgen_structure",
  "mcrs_minecraft_worldgen_terrain",
+ "mcrs_schedule_fixtures",
  "mcrs_voxel",
  "rustc-hash 2.1.1",
  "serde_json",
@@ -13285,6 +13287,13 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "mcrs_schedule_fixtures"
+version = "0.5.8"
+dependencies = [
+ "bevy_ecs",
 ]
 
 [[package]]

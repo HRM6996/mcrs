@@ -1,177 +1,210 @@
-use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
 use bevy::input::mouse::{AccumulatedMouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use mcrs_minecraft_client::input::{ClaimedWheel, ClientInputPlugin, WheelInputSet};
+use mcrs_minecraft_client::input::ClientInputPlugin;
 use mcrs_minecraft_client_camera::CursorFocus;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::MovementInput;
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::hotbar_sync::SelectSlot;
+use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelNotches};
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_gui_screen::{GuiScreenPlugin, ScreenEntry};
+use mcrs_schedule_fixtures::ambiguous_schedule;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ClaimBy {
+    #[default]
+    Nobody,
+    Interface,
+    World,
+    LateSystem,
+}
 
 #[derive(Resource, Default)]
-struct InterceptConfig {
-    claim_next: bool,
-    saw_claimed: Option<bool>,
+struct Interceptors {
+    claim_by: ClaimBy,
+    seen_by_world: Vec<WheelNotches>,
 }
 
-fn test_interceptor(mut config: ResMut<InterceptConfig>, mut claimed: ResMut<ClaimedWheel>) {
-    config.saw_claimed = Some(claimed.is_claimed());
-    if config.claim_next {
-        config.claim_next = false;
-        claimed.claim();
+fn intercept_interface(interceptors: Res<Interceptors>, mut wheel: ResMut<WheelInput>) {
+    if interceptors.claim_by == ClaimBy::Interface {
+        wheel.claim();
     }
 }
 
-fn fixed_main_loop_ambiguity(world: &mut World) -> Option<String> {
-    match world.try_schedule_scope(RunFixedMainLoop, |world, schedule| {
-        if !schedule.is_changed() && schedule.systems_len() > 0 {
-            return Some("RunFixedMainLoop was built before its ambiguity check".to_owned());
+fn intercept_world(mut interceptors: ResMut<Interceptors>, mut wheel: ResMut<WheelInput>) {
+    interceptors.seen_by_world = wheel.notches().to_vec();
+    if interceptors.claim_by == ClaimBy::World {
+        wheel.claim();
+    }
+}
+
+fn claim_late(interceptors: Res<Interceptors>, mut wheel: ResMut<WheelInput>) {
+    if interceptors.claim_by == ClaimBy::LateSystem {
+        wheel.claim();
+    }
+}
+
+struct WheelSession {
+    app: App,
+    window: Entity,
+    player: Entity,
+}
+
+impl WheelSession {
+    fn new() -> Self {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::time::TimePlugin,
+            bevy::input::InputPlugin,
+            GuiScreenPlugin,
+            ClientInputPlugin,
+        ))
+        .init_resource::<AccumulatedMouseMotion>()
+        .init_resource::<ClientOptions>()
+        .init_resource::<CursorFocus>()
+        .init_resource::<MovementInput>()
+        .init_resource::<Interceptors>()
+        .add_systems(
+            RunFixedMainLoop,
+            (
+                intercept_interface.in_set(WheelInputSet::InterceptInterface),
+                intercept_world.in_set(WheelInputSet::InterceptWorld),
+            ),
+        )
+        .add_systems(Update, claim_late);
+        app.finish();
+        app.cleanup();
+        assert_eq!(
+            ambiguous_schedule("client input", app.world_mut(), RunFixedMainLoop),
+            None
+        );
+        let window = app
+            .world_mut()
+            .spawn((
+                PrimaryWindow,
+                Window::default(),
+                CursorOptions {
+                    grab_mode: CursorGrabMode::Locked,
+                    ..default()
+                },
+            ))
+            .id();
+        let player = app
+            .world_mut()
+            .spawn((LocalPlayer, Abilities::new(GameMode::Survival)))
+            .id();
+        Self {
+            app,
+            window,
+            player,
         }
-        let settings = schedule.get_build_settings();
-        schedule.set_build_settings(ScheduleBuildSettings {
-            ambiguity_detection: LogLevel::Error,
-            ..settings.clone()
+    }
+
+    fn scroll(&mut self, y: f32, claim_by: ClaimBy) -> Vec<SelectSlot> {
+        self.app.world_mut().resource_mut::<Interceptors>().claim_by = claim_by;
+        self.app.world_mut().write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y,
+            window: Entity::PLACEHOLDER,
+            phase: TouchPhase::Moved,
         });
-        let error = schedule
-            .initialize(world)
-            .err()
-            .map(|err| err.to_string(schedule.graph(), world));
-        schedule.set_build_settings(settings);
-        let _ = schedule.initialize(world);
-        error
-    }) {
-        Ok(report) => report,
-        Err(err) => Some(format!("RunFixedMainLoop missing: {err:?}")),
+        self.app.update();
+        self.app
+            .world_mut()
+            .resource_mut::<Messages<SelectSlot>>()
+            .drain()
+            .collect()
+    }
+
+    fn seen_by_world(&self) -> &[WheelNotches] {
+        &self.app.world().resource::<Interceptors>().seen_by_world
+    }
+
+    fn set_grab_mode(&mut self, grab_mode: CursorGrabMode) {
+        self.app
+            .world_mut()
+            .get_mut::<CursorOptions>(self.window)
+            .unwrap()
+            .grab_mode = grab_mode;
+    }
+
+    fn flying_speed(&self) -> f32 {
+        self.app
+            .world()
+            .get::<Abilities>(self.player)
+            .unwrap()
+            .flying_speed
     }
 }
 
-fn scroll(app: &mut App, y: f32) {
-    app.world_mut().write_message(MouseWheel {
-        unit: MouseScrollUnit::Line,
-        x: 0.0,
-        y,
-        window: Entity::PLACEHOLDER,
-        phase: TouchPhase::Moved,
-    });
-}
+const ONE_NOTCH: WheelNotches = WheelNotches {
+    horizontal: 0,
+    vertical: 1,
+};
 
-fn drain_scrolls(app: &mut App) -> Vec<SelectSlot> {
-    let slots = app.world().resource::<Messages<SelectSlot>>();
-    let mut reader = slots.get_cursor();
-    let events = reader.read(slots).copied().collect();
-    app.world_mut()
-        .resource_mut::<Messages<SelectSlot>>()
-        .clear();
-    events
+#[test]
+fn a_wheel_event_under_an_interface_has_no_result_and_keeps_the_partial_notch() {
+    let mut session = WheelSession::new();
+    assert_eq!(session.scroll(0.6, ClaimBy::Nobody), []);
+
+    let screen = session.app.world_mut().spawn(ScreenEntry::default()).id();
+    assert_eq!(session.scroll(1.0, ClaimBy::Nobody), [], "a screen is open");
+    assert_eq!(session.seen_by_world(), []);
+    session.app.world_mut().despawn(screen);
+
+    session.set_grab_mode(CursorGrabMode::None);
+    assert_eq!(
+        session.scroll(1.0, ClaimBy::Nobody),
+        [],
+        "the cursor is free"
+    );
+    assert_eq!(session.seen_by_world(), []);
+    session.set_grab_mode(CursorGrabMode::Locked);
+
+    assert_eq!(
+        session.scroll(0.4, ClaimBy::Nobody),
+        [SelectSlot::Scroll(1)]
+    );
+    assert_eq!(session.seen_by_world(), [ONE_NOTCH]);
 }
 
 #[test]
-fn wheel_input_set_claims_for_ui_and_external_interceptors() {
-    let mut app = App::new();
-    app.add_plugins((
-        bevy::time::TimePlugin,
-        bevy::input::InputPlugin,
-        GuiScreenPlugin,
-        ClientInputPlugin,
-    ))
-    .init_resource::<AccumulatedMouseMotion>()
-    .init_resource::<ClientOptions>()
-    .init_resource::<CursorFocus>()
-    .init_resource::<MovementInput>()
-    .init_resource::<InterceptConfig>()
-    .add_systems(
-        RunFixedMainLoop,
-        test_interceptor
-            .in_set(WheelInputSet::Intercept)
-            .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
-    );
-    app.finish();
-    app.cleanup();
+fn a_claim_takes_the_notches_of_its_own_frame_only() {
+    let mut session = WheelSession::new();
+    for (claim_by, seen_by_world, selected) in [
+        (ClaimBy::Interface, &[][..], &[][..]),
+        (ClaimBy::World, &[ONE_NOTCH], &[]),
+        (ClaimBy::LateSystem, &[ONE_NOTCH], &[SelectSlot::Scroll(1)]),
+    ] {
+        assert_eq!(session.scroll(1.0, claim_by), selected, "{claim_by:?}");
+        assert_eq!(session.seen_by_world(), seen_by_world, "{claim_by:?}");
+        assert_eq!(
+            session.scroll(1.0, ClaimBy::Nobody),
+            [SelectSlot::Scroll(1)],
+            "the frame after {claim_by:?}"
+        );
+    }
 
-    let ambiguity = fixed_main_loop_ambiguity(app.world_mut());
-    assert!(ambiguity.is_none(), "{ambiguity:?}");
+    session.app.world_mut().despawn(session.window);
+    session.scroll(1.0, ClaimBy::Nobody);
+    assert_eq!(session.seen_by_world(), [], "no window");
+}
 
-    let window = app
+#[test]
+fn a_claim_keeps_the_flying_speed_of_a_spectator() {
+    let mut session = WheelSession::new();
+    session
+        .app
         .world_mut()
-        .spawn((
-            PrimaryWindow,
-            Window::default(),
-            CursorOptions {
-                grab_mode: CursorGrabMode::None,
-                ..default()
-            },
-        ))
-        .id();
-    let player = app
-        .world_mut()
-        .spawn((LocalPlayer, Abilities::new(GameMode::Survival)))
-        .id();
-
-    scroll(&mut app, 1.0);
-    app.update();
-    assert_eq!(
-        app.world().resource::<InterceptConfig>().saw_claimed,
-        Some(true)
-    );
-    assert!(!app.world().resource::<ClaimedWheel>().is_claimed());
-    assert!(drain_scrolls(&mut app).is_empty());
-
-    app.world_mut()
-        .get_mut::<CursorOptions>(window)
-        .unwrap()
-        .grab_mode = CursorGrabMode::Locked;
-    let screen = app.world_mut().spawn(ScreenEntry::default()).id();
-    scroll(&mut app, 1.0);
-    app.update();
-    assert_eq!(
-        app.world().resource::<InterceptConfig>().saw_claimed,
-        Some(true)
-    );
-    assert!(drain_scrolls(&mut app).is_empty());
-
-    app.world_mut().despawn(screen);
-    scroll(&mut app, 0.6);
-    app.update();
-    assert_eq!(
-        app.world().resource::<InterceptConfig>().saw_claimed,
-        Some(false)
-    );
-    assert!(drain_scrolls(&mut app).is_empty());
-
-    app.world_mut().resource_mut::<InterceptConfig>().claim_next = true;
-    scroll(&mut app, 1.0);
-    app.update();
-    assert!(!app.world().resource::<ClaimedWheel>().is_claimed());
-    assert!(drain_scrolls(&mut app).is_empty());
-
-    scroll(&mut app, 0.4);
-    app.update();
-    assert!(drain_scrolls(&mut app).is_empty());
-
-    scroll(&mut app, 1.0);
-    app.update();
-    assert_eq!(drain_scrolls(&mut app), [SelectSlot::Scroll(1)]);
-
-    app.world_mut()
-        .entity_mut(player)
+        .entity_mut(session.player)
         .insert(PlayerGameMode(GameMode::Spectator));
-    let initial_speed = app.world().get::<Abilities>(player).unwrap().flying_speed;
-    app.world_mut().resource_mut::<InterceptConfig>().claim_next = true;
-    scroll(&mut app, 2.0);
-    app.update();
-    assert_eq!(
-        app.world().get::<Abilities>(player).unwrap().flying_speed,
-        initial_speed
-    );
-
-    scroll(&mut app, 1.0);
-    app.update();
-    assert!(
-        app.world().get::<Abilities>(player).unwrap().flying_speed > initial_speed,
-        "the next unclaimed scroll adjusts spectator flying speed"
-    );
+    let initial = session.flying_speed();
+    assert_eq!(session.scroll(2.0, ClaimBy::World), []);
+    assert_eq!(session.flying_speed(), initial);
+    assert_eq!(session.scroll(1.0, ClaimBy::Nobody), []);
+    assert_eq!(session.flying_speed(), initial + 0.005);
 }
