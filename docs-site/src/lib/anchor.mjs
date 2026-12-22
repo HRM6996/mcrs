@@ -19,7 +19,7 @@ export function extractByAnchor(text, from, to) {
     const last = start + from.split("\n").length - 1;
     let depth = 0;
     for (let i = start; i < lines.length && end < 0; i++) {
-      for (const ch of lines[i]) depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+      for (const ch of lines[i]) depth += "([{".includes(ch) ? 1 : ")]}".includes(ch) ? -1 : 0;
       if (i >= last && depth === 0) end = i;
     }
     if (end < 0) throw new Error(`block opened at ${JSON.stringify(from)} never closes`);
