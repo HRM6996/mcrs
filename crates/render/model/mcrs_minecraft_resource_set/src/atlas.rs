@@ -2,7 +2,7 @@ use crate::anim;
 use crate::atlas_notice::AtlasNotice;
 use crate::atlas_sources::{Atlases, Listing, Origin};
 use crate::resource_set::ResourceSet;
-use crate::sprite_atlas::SpriteAtlas;
+use crate::sprite_atlas::{ARRAY_LAYERS, MISSING_SPRITE, SpriteAtlas};
 use crate::sprite_error::SpriteError;
 use crate::sprite_image::{Source, argb, rgba};
 use bevy::prelude::*;
@@ -14,11 +14,7 @@ use mcrs_minecraft_resource_pack::{RgbaImage, common_side, pack_path};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-pub const MISSING_SPRITE: &str = "minecraft:missingno";
-
 pub const MISSING_SPRITE_INDEX: u16 = 0;
-
-pub const ARRAY_LAYERS: usize = 2048;
 
 const MAX_SPRITE_TEXELS: u64 = 1 << 26;
 

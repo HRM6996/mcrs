@@ -23,9 +23,10 @@ use mcrs_minecraft_model_file::model_file::{
     DisplayContext, DisplayTransform, FaceEntry, GuiLight,
 };
 use mcrs_minecraft_model_file::model_resolver::{MergedModel, ModelResolver};
-use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, MISSING_SPRITE_INDEX, SpriteRegistry};
+use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE_INDEX, SpriteRegistry};
 use mcrs_minecraft_resource_set::colormap::{Colormap, ColormapKind};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_atlas::MISSING_SPRITE;
 use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
 use crate::item_quad::{ItemQuad, element_quads, plain_element};

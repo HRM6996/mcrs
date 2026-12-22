@@ -8,10 +8,9 @@ use mcrs_minecraft_resource::{
 use mcrs_minecraft_resource_pack::pack_path;
 use serde::Deserialize;
 
-use crate::atlas::MISSING_SPRITE;
 use crate::atlas_notice::AtlasNotice;
 use crate::resource_set::ResourceSet;
-use crate::sprite_atlas::SpriteAtlas;
+use crate::sprite_atlas::{MISSING_SPRITE, SpriteAtlas};
 use crate::sprite_error::SpriteError;
 use crate::sprite_image::{Rectangle, argb};
 

@@ -1,8 +1,9 @@
 use mcrs_minecraft_item_model::item_model_bake::{BakedItems, BakedNode, ItemModels, bake_all};
 use mcrs_minecraft_item_model::item_model_error::ItemProblemCause;
 use mcrs_minecraft_model_file::content_error::{ContentError, ContentErrorKind};
-use mcrs_minecraft_resource_set::atlas::{MISSING_SPRITE, SpriteRegistry};
+use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_atlas::MISSING_SPRITE;
 
 #[derive(Debug, PartialEq)]
 enum Drawn {

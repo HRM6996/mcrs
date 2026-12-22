@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use mcrs_minecraft_core::Direction;
     use mcrs_minecraft_resource_pack::{PackError, RgbaImage};
-    use mcrs_minecraft_resource_set::atlas::MISSING_SPRITE;
+    use mcrs_minecraft_resource_set::sprite_atlas::MISSING_SPRITE;
     use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
     #[test]

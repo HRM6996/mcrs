@@ -2,7 +2,7 @@ use std::fmt;
 
 use mcrs_minecraft_datapack::PatternError;
 
-use crate::atlas::MISSING_SPRITE;
+use crate::sprite_atlas::MISSING_SPRITE;
 use crate::sprite_error::SpriteError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

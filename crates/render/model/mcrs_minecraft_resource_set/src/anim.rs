@@ -4,8 +4,8 @@ use mcrs_minecraft_codec::ObjectOnly;
 use mcrs_minecraft_resource_pack::gcd;
 use serde::Deserialize;
 
-use crate::atlas::ARRAY_LAYERS;
 use crate::resource_set::ResourceSet;
+use crate::sprite_atlas::ARRAY_LAYERS;
 use crate::sprite_error::SpriteError;
 
 #[derive(Deserialize)]
