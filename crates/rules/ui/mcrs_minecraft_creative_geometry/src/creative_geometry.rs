@@ -33,7 +33,7 @@ impl CreativePageControls {
 
     #[must_use]
     pub const fn can_next(self) -> bool {
-        self.page + 1 < self.page_count
+        self.page.saturating_add(1) < self.page_count
     }
 }
 
@@ -215,6 +215,26 @@ impl<'a> CreativeGeometry<'a> {
     }
 }
 
+fn tab_picture(
+    row: CreativeTabRow,
+    column: u8,
+    tab: CreativeTab,
+    selected: CreativeTab,
+    x: i32,
+) -> CreativeTabPicture {
+    let state = if tab == selected {
+        TabState::Selected
+    } else {
+        TabState::Unselected
+    };
+    CreativeTabPicture {
+        tab,
+        area: sprite_rect(row, x),
+        sprite: tab_sprite(row, column, state),
+        icon: icon_position(row, x),
+    }
+}
+
 fn left_group(
     geometry: CreativeGeometry<'_>,
     row: CreativeTabRow,
@@ -231,19 +251,9 @@ fn left_group(
             if entry.row != row || entry.is_right() || !geometry.visible.contains(tab) {
                 continue;
             }
-            let state = if tab == geometry.selected {
-                TabState::Selected
-            } else {
-                TabState::Unselected
-            };
             let x = PITCH * i32::try_from(place).unwrap_or(0);
             if let Some(slot) = out.get_mut(place) {
-                *slot = Some(CreativeTabPicture {
-                    tab,
-                    area: sprite_rect(row, x),
-                    sprite: tab_sprite(row, entry.column, state),
-                    icon: icon_position(row, x),
-                });
+                *slot = Some(tab_picture(row, entry.column, tab, geometry.selected, x));
             }
             place += 1;
         }
@@ -253,19 +263,9 @@ fn left_group(
                 break;
             }
             let column = u8::try_from(place).unwrap_or(0);
-            let state = if tab == geometry.selected {
-                TabState::Selected
-            } else {
-                TabState::Unselected
-            };
             let x = PITCH * i32::try_from(place).unwrap_or(0);
             if let Some(slot) = out.get_mut(place) {
-                *slot = Some(CreativeTabPicture {
-                    tab,
-                    area: sprite_rect(row, x),
-                    sprite: tab_sprite(row, column, state),
-                    icon: icon_position(row, x),
-                });
+                *slot = Some(tab_picture(row, column, tab, geometry.selected, x));
             }
             place += 1;
         }
@@ -288,32 +288,19 @@ fn right_group(
             && geometry.visible.contains(tab)
             && let Some(slot) = found.get_mut(count)
         {
-            *slot = Some(tab);
+            *slot = Some((tab, entry.column));
             count += 1;
         }
     }
     let total = i32::try_from(count).unwrap_or(0);
     let mut out = [None; 2];
     for (place, slot_tab) in found.into_iter().take(count).enumerate() {
-        let Some(tab) = slot_tab else {
+        let Some((tab, column)) = slot_tab else {
             continue;
-        };
-        let column = tab
-            .entry()
-            .map_or(u8::try_from(5 + place).unwrap_or(5), |entry| entry.column);
-        let state = if tab == geometry.selected {
-            TabState::Selected
-        } else {
-            TabState::Unselected
         };
         let x = WINDOW_WIDTH + 1 - PITCH * total + PITCH * i32::try_from(place).unwrap_or(0);
         if let Some(slot) = out.get_mut(place) {
-            *slot = Some(CreativeTabPicture {
-                tab,
-                area: sprite_rect(row, x),
-                sprite: tab_sprite(row, column, state),
-                icon: icon_position(row, x),
-            });
+            *slot = Some(tab_picture(row, column, tab, geometry.selected, x));
         }
     }
     out

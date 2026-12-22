@@ -123,6 +123,7 @@ impl CreativeTabContent {
                 .items
                 .id(NameTable::Item, icon_id)
                 .and_then(|item_id| Some(ItemStack::new(Kind(item_id), Count::new(1)?)));
+            debug_assert_eq!(tabs.len(), tab.index());
             tabs.push(TabEntry {
                 tab,
                 id: id.to_buf(),
