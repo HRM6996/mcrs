@@ -3543,11 +3543,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_resource_set::atlas::ARRAY_LAYERS",
-      "fingerprint": "7c4c76b01721097f"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_resource_set::atlas::SpriteRegistry::sprite",
       "fingerprint": "3890976aacedd0e8"
     },
