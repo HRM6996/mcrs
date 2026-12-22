@@ -1,0 +1,609 @@
+# Layers of resource packs: behavioural specification
+
+Version: see `assets/minecraft/version.json`.
+
+This document states how the client combines the files of several resource packs that are active
+at the same time. Most files replace each other as whole files. Some file kinds combine: the
+client reads the file of each pack and joins the contents. The document does not prescribe an
+architecture.
+
+## 0. Conventions
+
+### 0.1 Terms
+
+- **Pack**: a resource pack. Its files are under `assets/<namespace>/`.
+- **Pack order**: the order of the active packs, from the lowest to the highest. A pack is
+  **above** another pack when it is higher in this order.
+- **Base pack**: the pack with the files that the game ships: the client jar and the asset index
+  of the game version. It is the lowest pack.
+- **Path**: the namespace and the path of a file in a pack, for example
+  `assets/minecraft/lang/en_us.json`.
+- **Winning file**: for a path, the file of the highest pack that holds the path.
+- **File stack**: for a path, the files of all packs that hold the path, from the lowest to the
+  highest pack.
+- **Content error**: an error in the text of a file, for example text that is not JSON or a field
+  that is not valid.
+- **Language table**: the map from a translation key to a template, as `text-component.md`,
+  section 0, defines it. An **entry** is one key with its template.
+- **Selected language**: the language that the player selects, by its code, for example `de_de`.
+- **Texture metadata**: the file with the path of a texture and the extra extension `.mcmeta`.
+- **Atlas definition**: a file `assets/<namespace>/atlases/<path>.json`. It has the list
+  `sources`.
+- **Source**: one object of `sources`. It adds sprites to the atlas or removes sprites from it.
+- **Sprite name**: the identifier under which an atlas holds a sprite.
+
+A pack filter hides files, as section 7 states. "Holds" does not include a hidden file.
+
+### 0.2 Provenance and confidence
+
+The labels of `registry.md`, section 0.3, apply. The kinds of rule are those of `README.md`,
+section "Semantics, not accidents". The artefact of a rule with the label
+`source_suggested_black_box_confirmed` is an experiment of section 9, which the rule names.
+
+### 0.3 Comparison of names
+
+Each comparison of a name in this document is exact, and case is not ignored. A name is a path, a
+translation key, a language code, a font id, a sprite name or a sound event.
+
+### 0.4 ID prefixes
+
+| Prefix | Subject |
+|--------|---------|
+| `RPL-DEF` | the default rule and the list of the file kinds that combine |
+| `RPL-LANG` | language files |
+| `RPL-DEPR` | the deprecated translation keys |
+| `RPL-FONT` | font definitions |
+| `RPL-ATLAS` | atlas definitions |
+| `RPL-META` | texture metadata |
+| `RPL-FILT` | pack filters |
+| `RPL-OTH` | the other file kinds that combine |
+| `RPL-EXP` | experiments |
+| `RPL-DEV` | intentional deviations |
+
+### 0.5 Scope
+
+In scope:
+
+- The files that the client uses, and the order in which it joins them.
+- The effect of a content error in the file of one pack.
+
+Out of scope:
+
+- The choice and the order of the active packs, and the check of the pack format.
+- The overlay directories inside one pack. They give one pack a different set of files.
+- The placeholders of a template, and a change of a template at the load.
+- The fields of each source type, except the filter (RPL-ATLAS-002).
+
+---
+
+## 1. The default rule
+
+### RPL-DEF-001: One file for a path
+
+- **Inputs:** a path, and the active packs.
+- **Behavior:**
+  1. The client uses the winning file. It does not read the file of a lower pack.
+  2. The client does not join a part of the winning file with a part of a lower file.
+  3. When the winning file has a content error, the client does not use the file of a lower pack.
+     The result is the same as with only the winning file.
+  4. The same file name in two namespaces is two paths. A file in one namespace never replaces a
+     file in another namespace.
+  5. This rule applies to each file kind that RPL-DEF-002 does not list.
+- **Example:** a pack above the base pack holds `textures/gui/icon.png` with a text that is not an
+  image. The client shows the missing texture, not the image of the base pack.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-01 for items 1 and 2, RPL-EXP-05 for
+item 3 with a texture); item 4 follows from the pack layout. Kind: semantic. Confidence: high.
+
+### RPL-DEF-002: File kinds that combine
+
+- **Behavior:** the client combines the files of several packs only for these kinds:
+
+| Path | What combines | Rule |
+|------|---------------|------|
+| `lang/<code>.json` | the entries, also between namespaces | RPL-LANG-002 |
+| `font/<path>.json` | the lists of providers | RPL-FONT-001 |
+| `atlases/<path>.json` | the lists of sources | RPL-ATLAS-001 |
+| `blockstates/<path>.json` | the states of the block | RPL-OTH-001 |
+| `sounds.json` | the sound events | RPL-OTH-002 |
+| `pack.mcmeta`, field `language` | the list of languages | RPL-OTH-003 |
+
+- **Edge cases:** texture metadata does not combine, but its pack can differ from the pack of the
+  texture (RPL-META-001).
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02 to RPL-EXP-07 for the rows of the
+table); `source_suggested` for the statement that no other kind combines. Kind: semantic.
+Confidence: high.
+
+---
+
+## 2. Language files
+
+### RPL-LANG-001: The files of a language
+
+- **Inputs:** a language code `<code>`.
+- **Behavior:** the client reads `assets/<namespace>/lang/<code>.json` in each namespace that at
+  least one active pack holds. In each namespace, it reads the full file stack.
+- **Postconditions:** a pack can add translations in its own namespace. The translation keys have
+  no namespace, so the entries of all namespaces go into one language table.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic. Confidence: high.
+
+### RPL-LANG-002: How the entries combine
+
+- **Inputs:** the active packs, and the selected language.
+- **Behavior:**
+  1. The client adds the entries in this order:
+     - first all files of `en_us`, then all files of the selected language (RPL-LANG-004);
+     - in one language, one namespace after another namespace (RPL-LANG-003);
+     - in one namespace, the file stack from the lowest to the highest pack.
+  2. An entry replaces the entry with the same key that the client added before it.
+  3. An entry that no later file replaces stays.
+- **Postconditions:**
+  - In one language and one namespace, the entry of the highest pack wins.
+  - The selected language wins over `en_us`, also when the `en_us` entry is in a higher pack.
+  - A key that the selected language does not have shows the `en_us` text.
+- **Example:** the selected language is `de_de`.
+
+| Pack | File | Entries |
+|------|------|---------|
+| base | `minecraft/lang/en_us.json` | `a` = `A0`, `b` = `B0` |
+| base | `minecraft/lang/de_de.json` | `a` = `DE0` |
+| above | `minecraft/lang/en_us.json` | `a` = `A1`, `c` = `C1` |
+
+  The language table has `a` = `DE0`, `b` = `B0` and `c` = `C1`. With the selected language
+  `en_us`, `a` is `A1`.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic. Confidence: high.
+
+### RPL-LANG-003: One key in two namespaces
+
+- **Inputs:** one language, and a key that files of two namespaces hold.
+- **Behavior:**
+  1. The client adds the entries of the namespace `minecraft` before the entries of each other
+     namespace.
+  2. The order of the other namespaces is unspecified. It must be the same for each load with the
+     same set of namespaces.
+- **Postconditions:** an entry in another namespace replaces the entry in `minecraft`. This is
+  also true when the pack of the other namespace is below the pack of the `minecraft` entry. The
+  pack order decides only inside one namespace.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02) for item 1; `design` for the bound
+in item 2, because a player must not see a different text after a restart. Kind: semantic for item
+1, unspecified for item 2. Confidence: high.
+
+### RPL-LANG-004: The languages that the client reads
+
+- **Inputs:** the selected language, and the list of languages (RPL-OTH-003).
+- **Behavior:**
+  1. The client always reads `en_us`.
+  2. The client reads the selected language only when the list of languages holds its code. When
+     the list does not hold the code, the language table has only the entries of `en_us`.
+  3. A language that the client reads must have at least one file in some namespace. When it has
+     no file, the client keeps the language table that it had before.
+  4. In the case of item 3, the client shows a screen. Its title is
+     `options.language.load_translations_failed`. Its message is
+     `options.language.empty_or_missing_translation` with the language code as the argument.
+- **Postconditions:** a language with a file in only one namespace, which can be a namespace other
+  than `minecraft`, is a language with a file. The other keys show the `en_us` text.
+
+Provenance: `source_suggested_black_box_confirmed` for items 1 to 3 and the postcondition
+(RPL-EXP-02); `source_suggested` for the screen of item 4 (section 11). Kind: semantic.
+Confidence: high for items 1 to 3, medium for item 4.
+
+### RPL-LANG-005: The content of a language file
+
+- **Behavior:**
+  1. A language file is a JSON object. Each member is one entry.
+  2. The value of a member is a string. A number or a boolean gives its JSON text as the template,
+     for example `1.50` gives `1.50`.
+  3. Each of these is a content error of the file:
+     - the file is empty, or it is not JSON;
+     - the root is not an object;
+     - a value is an array, an object or `null`.
+- **Edge cases:** the result for text that only a lenient JSON parser accepts, for example a
+  comment, is unspecified.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-03). Kind: semantic for items 1 to 3,
+unspecified for the edge case. Confidence: high.
+
+### RPL-LANG-006: A content error in the language file of one pack
+
+- **Inputs:** a file stack in which one file has a content error (RPL-LANG-005).
+- **Behavior:**
+  1. The file with the content error gives no entry. This includes the valid members of the file.
+  2. The client keeps the entries of each other file: of the lower packs, of the higher packs, of
+     the other namespaces and of the other language.
+  3. The client reports the error with the path of the file and the name of the pack.
+- **Postconditions:** the player sees the translations of all packs, without those of the one
+  file.
+- **Example:** three packs hold `en_us` files, and the file of the middle pack is `[]`. The
+  language table is the same as with only the lowest pack and the highest pack.
+
+Provenance: `design` (RPL-DEV-001). Kind: deviation. Confidence: high.
+
+### RPL-LANG-007: Keys that a pack cannot replace
+
+- **Behavior:** the client ignores an entry when these two conditions are true:
+  - the key starts with `menu.custom_options` or with `menu.custom_screen_info`;
+  - the entry comes from a pack that the game does not ship.
+- **Postconditions:** the texts that tell a player that a server made a screen (`dialog.md`) stay
+  as the game ships them. The other entries of the file apply. An ignored entry is not a content
+  error.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic. Confidence: high.
+
+---
+
+## 3. Deprecated translation keys
+
+### RPL-DEPR-001: The file of the deprecated keys
+
+- **Behavior:**
+  1. The file is `assets/minecraft/lang/deprecated.json` of the client jar. It is a JSON object
+     with two required fields:
+
+| Field | JSON type | Meaning |
+|-------|-----------|---------|
+| `removed` | array of strings | the keys that the language table must not hold |
+| `renamed` | object of strings | each member maps an old key to a new key |
+
+  2. The client reads only this one file. It ignores a file `lang/deprecated.json` of each other
+     pack, in each namespace. Thus this file neither combines nor follows RPL-DEF-001.
+- **Edge cases:** `deprecated` is not a language code of the game.
+
+Provenance: `source_suggested_black_box_confirmed` (the client jar for the layout,
+RPL-EXP-04 for item 2). Kind: semantic. Confidence: high.
+
+### RPL-DEPR-002: When and how the client applies the file
+
+- **Inputs:** the language table after RPL-LANG-002, with the entries of all packs, all namespaces
+  and both languages.
+- **Behavior:**
+  1. The client applies the file one time, to the complete language table.
+  2. First, it removes each key of `removed`. The pack that gave the entry has no effect.
+  3. Then, for each member of `renamed`, the new key gets the template of the old key. The old key
+     has no entry after that.
+  4. The template of the old key replaces an entry that the new key had. When the old key has no
+     entry, the new key has no entry after that.
+  5. A member that maps a key to the same key changes nothing.
+- **Postconditions:**
+  - A pack changes the text of a new key through the old key. An entry for only the new key has no
+    effect, because the base pack holds each old key.
+  - A pack cannot bring back a key of `removed`.
+- **Example:** `renamed` maps `attribute.name.nameplate_distance` to
+  `attribute.name.name_tag_distance`. A pack that sets the first key changes the text that the
+  game shows for the second key. A pack that sets only the second key changes nothing.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-04; the client jar holds each
+old key in its `en_us` language file). Kind: semantic. Confidence: high.
+
+---
+
+## 4. Font definitions
+
+### RPL-FONT-001: The files of one font
+
+- **Inputs:** the file stack of `assets/<namespace>/font/<path>.json`.
+- **Behavior:**
+  1. The providers of all packs combine for one font id. FONT-DEF-001 of `client-font.md` states
+     the files.
+  2. For one code point, FONT-ORD-001 and FONT-ORD-002 state the choice: the packs from the
+     highest to the lowest, and in one file the providers in file order. The first provider with a
+     glyph gives the glyph.
+  3. A `reference` stands for the combined font of its id (FONT-PROV-001), not for the file of one
+     pack. Thus a file for `include/default` in a higher pack also changes `minecraft:default`.
+  4. A definition with a content error gives no provider. The definitions of the other packs stay
+     (FONT-DEF-001, item 4).
+- **Example:** the numbers are the advances of `space` providers. The file of the base pack gives
+  `A` = 10, `B` = 10 and `C` = 10. The file of a higher pack has two providers: `A` = 20, then `A`
+  = 21 and `B` = 21. The font has `A` = 20, `B` = 21 and `C` = 10.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-06). Kind: client agreement.
+Confidence: high.
+
+---
+
+## 5. Atlas definitions
+
+### RPL-ATLAS-001: The files of one atlas
+
+- **Inputs:** the file stack of `assets/<namespace>/atlases/<path>.json`.
+- **Behavior:**
+  1. The client joins the lists `sources` of all files into one list. The files go from the lowest
+     to the highest pack. In one file, the sources stay in file order.
+  2. The client applies the sources in the order of the joined list. A source adds its sprites. A
+     sprite replaces the sprite with the same sprite name that an earlier source added.
+  3. A source reads the winning file of a texture (RPL-DEF-001). The pack of the source has no
+     effect on this. A source that lists a directory lists the files of all packs.
+- **Postconditions:**
+  - For one sprite name, the source of the highest pack wins. In one file, the last source wins.
+  - A pack that only replaces a texture needs no atlas definition.
+- **Edge cases:**
+  - A source that names a texture that no pack holds adds no sprite. The sprite of an earlier
+    source with the same sprite name stays.
+  - A source that names a texture with a content error still replaces the earlier sprite. The
+    sprite name then has no sprite.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05). Kind: semantic. Confidence: high.
+
+### RPL-ATLAS-002: The filter source
+
+- **Inputs:** a source
+  `{"type": "minecraft:filter", "pattern": {"namespace": <regex>, "path": <regex>}}`. Both fields
+  of `pattern` are optional.
+- **Behavior:**
+  1. The filter removes each sprite that an earlier source of the joined list added and that the
+     pattern matches. Thus a filter of a higher pack removes sprites of the lower packs.
+  2. The filter does not act on a later source. A later source can add the same sprite name again.
+     The later source can be in the same file or in a higher pack.
+  3. The pattern matches when `namespace` matches the namespace of the sprite name and `path`
+     matches its path. A field that is absent matches each value.
+  4. A regular expression matches when it matches a part of the text. Its syntax is that of
+     REG-PACK-004 of `registry.md`.
+  5. The pattern tests the sprite name, not the path of the texture. For example, it tests
+     `item/apple`, not `textures/item/apple.png`.
+- **Postconditions:** a sprite that the filter removes does not exist in the atlas. Its texture
+  file stays available to each other use.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05); `source_suggested` for the syntax
+of the regular expression. Kind: semantic. Confidence: high.
+
+### RPL-ATLAS-003: A content error in the atlas definition of one pack
+
+- **Behavior:**
+  1. Each of these is a content error of the file:
+     - text that is not strict JSON;
+     - a root that has no list `sources`;
+     - an unknown source type;
+     - a field of a source that is not valid.
+  2. A file with a content error gives no source. This includes the valid sources of the file.
+  3. The sources of the other packs stay. The client reports the error with the id of the atlas
+     and the name of the pack.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05). Kind: semantic. Confidence: high.
+
+---
+
+## 6. Texture metadata
+
+### RPL-META-001: The pack of the metadata
+
+- **Inputs:** a texture, and the packs that hold its texture metadata.
+- **Behavior:**
+  1. Let `P` be the pack of the winning file of the texture.
+  2. The client uses the texture metadata of the highest pack that holds it, when that pack is `P`
+     or a pack above `P`.
+  3. When only packs below `P` hold texture metadata, the texture has no metadata.
+  4. The client uses one texture metadata file. It does not join the sections of two files.
+
+| Texture | Metadata | Result |
+|---------|----------|--------|
+| pack 2 | pack 1 | no metadata |
+| pack 1 | pack 2 | the metadata of pack 2 |
+| pack 1 | pack 1 | the metadata of pack 1 |
+| pack 1 | pack 1 and pack 2 | the metadata of pack 2, whole |
+| pack 1 and pack 2 | pack 1 | the texture of pack 2, no metadata |
+
+  Pack 2 is above pack 1.
+- **Postconditions:** a pack that replaces an animated texture with a plain image, and holds no
+  metadata, gets a plain image. A pack can also change only the metadata of a lower texture.
+- **Edge cases:** the rule is the same for a texture that a source names and for a texture that a
+  source finds in a directory.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-07). Kind: semantic. Confidence: high.
+
+### RPL-META-002: Metadata with a content error
+
+- **Behavior:** when the texture metadata that RPL-META-001 selects has a content error, the
+  client does not use the metadata of a lower pack. The result is that of a texture whose metadata
+  has a content error. For a GUI sprite, GSPR-META-002 of `client-gui-sprite.md` states it.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-07, a sprite of an atlas). Kind:
+semantic. Confidence: high.
+
+---
+
+## 7. Pack filters
+
+### RPL-FILT-001: The effect of a pack filter on this document
+
+- **Inputs:** the section `filter` in the `pack.mcmeta` of a pack `F`, with the list `block`.
+- **Behavior:**
+  1. REG-PACK-004 of `registry.md` states the match of a file, also for a resource pack. The path
+     that it tests is the path inside the namespace, for example `lang/en_us.json`.
+  2. A file that the filter matches in a pack below `F` is hidden. Each rule of sections 1 to 6
+     and 8 acts as if the lower pack does not hold that file.
+  3. The filter does not hide a file of `F` or of a pack above `F`.
+  4. The filter can hide the texture metadata and not the texture. The texture then has no
+     metadata from the packs below `F`.
+  5. The filter has no effect on the file of RPL-DEPR-001 and on `pack.mcmeta`.
+- **Postconditions:** with a filter, a file kind that combines can act as a kind that replaces.
+  For example, `F` blocks `^lang/` and holds `lang/en_us.json`. The language table then has no
+  entry of a lower pack.
+- **Edge cases:** when the filter hides each `en_us` file and no file remains, item 3 of
+  RPL-LANG-004 applies.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-01); `source_suggested` for item 5.
+Kind: semantic. Confidence: high.
+
+---
+
+## 8. Other file kinds that combine
+
+### RPL-OTH-001: Blockstate files
+
+- **Behavior:** each file of the file stack gives parts to the states that it matches
+  (`block-model-resolution.md`). A state uses the parts of the highest file that matches it. A
+  state that a higher file does not match keeps the parts of a lower file. A file with a content
+  error of the whole file (BMR-BS-001) gives no part, and the lower files stay.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-07). Kind: semantic. Confidence: high.
+
+### RPL-OTH-002: Sound events
+
+- **Behavior:** `assets/<namespace>/sounds.json` maps a sound event to its sounds.
+  1. For each event, the sounds of a higher pack go after the sounds of the lower packs in one
+     list.
+  2. When the event of a higher pack has `"replace": true`, it discards the sounds and the
+     subtitle of the lower packs.
+  3. Without `replace`, the subtitle is that of the lowest pack that holds the event.
+  4. A file with a content error gives no event, and the files of the other packs stay.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-07). Kind: semantic. Confidence: high.
+
+### RPL-OTH-003: The list of languages
+
+- **Behavior:** the field `language` of `pack.mcmeta` maps a language code to its name, its region
+  and its text direction. The list of languages has the codes of all packs. For a code that two
+  packs hold, the lowest pack wins. When the field of one pack has a content error, that pack adds
+  no language, and the languages of the other packs stay.
+
+Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-02). Kind: semantic. Confidence: high.
+
+---
+
+## 9. Experiments
+
+Each experiment calls the game with the class path of `tools/vanilla-oracle`. No server and no
+client window run. Each pack is a directory with only the files that the step names. Pack `L` is
+the lowest pack, and it counts as a pack that the game ships. Pack `H` is above `L`.
+
+### RPL-EXP-01: Default rule and filter
+
+1. Put the same text file in `L` and in `H`, with different texts. Read the path. The result is
+   the text of `H`.
+2. Give a pack `F` above `L` the filter entries (`a`, `x`) and (`b`, `y`) for (`namespace`,
+   `path`). Read `x.txt` and `y.txt` of the namespaces `a` and `b`. The files of `L` are hidden,
+   also `a:y.txt` and `b:x.txt`. The file `b:y.txt` of `F` stays.
+3. Add a pack with `a:x.txt` above `F`. The file of that pack is the result.
+4. Give `F` the pattern `[`, which is not valid. No file is hidden.
+5. Give `F` the filter `^lang/` and its own `en_us` file. The language table has only the entries
+   of `F`. Repeat with `^atlases/` and an atlas definition. The atlas has only the sprites of `F`.
+
+### RPL-EXP-02: Language files
+
+1. Load the packs of the example of RPL-LANG-002, with `en_us` and then with `de_de`. The results
+   are those of the example.
+2. Put a pack between `L` and `H`. It has only the entry `a` in `assets/foo/lang/en_us.json`. The
+   entry wins, although `H` has `a` in `minecraft`. Repeat with eight other namespaces, `realms`
+   and `aaa` included. The result is the same.
+3. Put twenty namespaces in one pack. The entries of `minecraft` are the first ones.
+4. Give `H` the keys `menu.custom_options.title` and `menu.custom_options_x`. The first key keeps
+   the text of `L`. The second key has no entry.
+5. Give a language a file only in the namespace `foo`. The language loads, and the keys that it
+   does not hold have the `en_us` text.
+6. Give two packs the language `xx_xx` in `pack.mcmeta` with different names, and a third pack a
+   field that is not valid. The list has the name of the lower pack. The codes of both packs are
+   in the list.
+7. Select a language that no `pack.mcmeta` lists, while its file exists. The language table has
+   only the `en_us` entries.
+8. Load a language table. Then select a language that `H` lists in `pack.mcmeta` and that has no
+   file. The language table does not change.
+
+### RPL-EXP-03: Content errors of a language file
+
+1. Give `H` each of these `en_us` files in turn: an empty file, `nonsense`, `{"a":`, `[]`, and an
+   object with a value that is an array, an object or `null`. Each file is a content error
+   (RPL-DEV-001).
+2. Give `H` the file `{"a": 1.50, "b": 1e3, "c": true}`. The templates are `1.50`, `1e3` and
+   `true`.
+
+### RPL-EXP-04: Deprecated keys
+
+1. Give `L` the keys `block.minecraft.grass`, `attribute.name.nameplate_distance` and
+   `attribute.name.name_tag_distance`. The first two keys have no entry. The third key has the
+   template of the second key.
+2. Give `H` a different template for the third key only. The result does not change.
+3. Give `H` a different template for the second key only. The third key has that template.
+4. Load only a pack that holds the third key and not the second key. The third key has no entry.
+5. Give `H` the files `lang/deprecated.json` in `minecraft` and in `foo`, with keys that `L`
+   holds. The result does not change.
+
+### RPL-EXP-05: Atlas definitions
+
+1. Give `L` and `H` a source for the same sprite name with textures of different colours. The
+   sprite has the texture of `H`. Reverse the packs. The sprite has the texture of `L`.
+2. Give `H` a source for the directory `dir`. The atlas has the textures of `dir` from both packs.
+3. Give `H` these sources in order: a source for `keepf`, the filter `{"path": "eep"}`, a source
+   for `keep`. `L` holds `keep`, `keep2` and `s`. The atlas has `keep` and `s`.
+4. Put the same file below `L`. The atlas has `keep`, `keep2` and `s`.
+5. Give `H` a filter for another namespace, and then the filter `{"path": "textures/lo"}`. No
+   sprite goes away.
+6. Put a pack between `L` and `H`. Give it each of these definitions in turn. The atlas is the same
+   as without that pack.
+   - an empty file;
+   - `[]`;
+   - a file with a comma after the last source;
+   - a file with one valid source and one source of an unknown type.
+7. Give `H` a source with a texture that does not exist. The sprite of `L` stays. Repeat with a
+   texture file that is not an image. The sprite name has no sprite.
+8. Give `H` only the texture that a source of `L` names. The sprite has the texture of `H`. Repeat
+   with a file that is not an image. The sprite name has no sprite.
+
+### RPL-EXP-06: Font definitions
+
+1. Load the packs of the example of RPL-FONT-001. The advances are those of the example.
+2. Add a `reference` to the font `inc` as the first provider of the file of `L`. Add a pack above
+   `H` with a file for `inc` that gives `C` = 30. The font of `L` then has `C` = 30, and `A` stays
+   20.
+3. Put a pack between `L` and `H`, with each of these files in turn: an empty file, `{`, `[]`, and
+   a file with one valid provider and one provider of an unknown type. The result is that of step
+   1.
+4. Give `H` a `reference` to a font that does not exist. The font does not load, so the providers
+   of `L` give no glyph (FONT-DEF-001, item 5). Repeat with a `bitmap` provider with a texture
+   that does not exist. The result is the same.
+
+### RPL-EXP-07: Texture metadata, blockstates and sounds
+
+1. Load each row of the table of RPL-META-001 with a `texture` section. The results are those of
+   the table.
+2. Give a pack metadata with a `texture` section, and a pack above it metadata with an `animation`
+   section. The texture has no `texture` section.
+3. Put metadata that is not JSON above the pack of a sprite with valid metadata. The sprite does
+   not load.
+4. Give `L` parts for each `axis` of `oak_log`, and `H` a part for only `axis=x`. The state
+   `axis=x` has the part of `H`, and the other states have the parts of `L`.
+5. Give `H` the blockstate file `[]`. Each state has the part of `L`.
+6. Give `L` and `H` the sound event `e` with one sound and one subtitle each. The event has the
+   sound of `L`, then the sound of `H`, and the subtitle of `L`.
+7. Add `"replace": true` to the event of `H`. The event has only the sound and the subtitle of
+   `H`.
+
+---
+
+## 10. Intentional deviations
+
+### RPL-DEV-001: A content error in the language file of one pack
+
+- **Rule:** RPL-LANG-006.
+- **Reference:** one language file with a content error stops the load of the whole language
+  table. No pack gives an entry, and the client keeps the table that it had before. At the start
+  of the client, that table is the `en_us` file of the client jar. The selected language, the
+  translations of each other pack and the texts of the other namespaces are then absent. In a
+  reload, the texts before the reload stay. RPL-EXP-03 shows this for each content error of
+  RPL-LANG-005.
+- **Reason:** a defect in one pack must not remove the texts of another pack. A definition with a
+  content error of a font, an atlas, a blockstate or `sounds.json` also affects only its own file.
+- **Visible to the client:** yes. With the reference, the player sees English texts and raw
+  translation keys. With mcrs, the player sees all texts, without those of the one file.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a language file with a content error.
+
+---
+
+## 11. Unresolved
+
+1. RPL-DEF-001, RPL-OTH-001: BMR-PACK-001 (item 2) of `block-model-resolution.md` forbids an extra
+   pack layer that holds a file of the resource set. Such a file stops the load. BMR-DEV-002
+   records this as a deviation. The two documents contradict each other for each file that a pack
+   replaces. The owner decides which document changes.
+2. RPL-FONT-001: a definition can be valid while the client cannot read its data, for example an
+   absent texture. The font then does not load for all packs (FONT-DEF-001, item 5). For
+   `minecraft:default`, the reference deactivates each pack above the base pack, loads again, and
+   shows a message. The owner decides whether mcrs copies this result or ignores only the file of
+   that pack.
+3. RPL-LANG-004, item 4: no experiment shows the screen. To close this point:
+   1. Give a pack a language in `pack.mcmeta`, and no language file for it.
+   2. Start the vanilla client with the pack, and select the language.
+   3. Read the screen.
