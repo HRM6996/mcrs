@@ -20,7 +20,22 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 pub struct ListedGameMode(pub GameMode);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct SentAbilitySpeeds(pub AbilitySpeeds);
+pub struct SentAbilities {
+    pub speeds: AbilitySpeeds,
+    pub flying: PlayerFlying,
+}
+
+impl From<&ClientboundPlayerAbilities> for SentAbilities {
+    fn from(packet: &ClientboundPlayerAbilities) -> Self {
+        Self {
+            speeds: AbilitySpeeds {
+                flying: packet.flying_speed,
+                walking: packet.walking_speed,
+            },
+            flying: PlayerFlying(packet.flying),
+        }
+    }
+}
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GameModeSendSet;
@@ -65,15 +80,26 @@ fn handle_change_game_mode(
 
 fn handle_player_abilities(
     event: On<Received<ServerboundPlayerAbilities>>,
-    mut players: Query<(&PlayerGameMode, &mut PlayerFlying, Option<&Health>), With<Owner>>,
+    mut players: Query<
+        (
+            &PlayerGameMode,
+            &mut PlayerFlying,
+            &mut SentAbilities,
+            Option<&Health>,
+        ),
+        With<Owner>,
+    >,
 ) {
     let Some(pkt) = event.packet() else {
         return;
     };
-    if let Ok((mode, mut flying, health)) = players.get_mut(event.entity)
+    if let Ok((mode, mut flying, sent, health)) = players.get_mut(event.entity)
         && health.is_none_or(Health::has_health)
     {
-        flying.set_if_neq(PlayerFlying(pkt.flying && Abilities::new(mode.0).may_fly));
+        let accepted = PlayerFlying(pkt.flying && Abilities::new(mode.0).may_fly);
+        flying.set_if_neq(accepted);
+        sent.map_unchanged(|sent| &mut sent.flying)
+            .set_if_neq(accepted);
     }
 }
 
@@ -83,24 +109,28 @@ fn send_abilities(
             &PlayerGameMode,
             &mut ListedGameMode,
             &AbilitySpeeds,
-            &mut SentAbilitySpeeds,
+            &mut SentAbilities,
             &mut PlayerFlying,
             &Owner,
         ),
-        Or<(Changed<PlayerGameMode>, Changed<AbilitySpeeds>)>,
+        Or<(
+            Changed<PlayerGameMode>,
+            Changed<AbilitySpeeds>,
+            Changed<PlayerFlying>,
+        )>,
     >,
     mut writer: MessageWriter<OutboundPlayerPacket>,
 ) {
-    for (mode, listed, &speeds, mut sent_speeds, mut flying, &Owner(session)) in &mut players {
+    for (mode, listed, &speeds, mut sent, mut flying, &Owner(session)) in &mut players {
         let mode_changed = listed
             .map_unchanged(|listed| &mut listed.0)
             .set_if_neq(mode.0);
-        let speeds_changed = sent_speeds.set_if_neq(SentAbilitySpeeds(speeds));
-        if !mode_changed && !speeds_changed {
-            continue;
-        }
         let packet = ClientboundPlayerAbilities::new(mode.0, speeds, flying.0);
         flying.set_if_neq(PlayerFlying(packet.flying));
+        let abilities_changed = sent.set_if_neq(SentAbilities::from(&packet));
+        if !mode_changed && !abilities_changed {
+            continue;
+        }
         if mode_changed {
             writer.write(to(
                 session,
@@ -162,6 +192,7 @@ mod tests {
                     Owner(PlayerSession(1)),
                     PlayerGameMode(GameMode::Creative),
                     PlayerFlying(false),
+                    SentAbilities::default(),
                 ))
                 .id();
             spawn_health(world.commands().entity(player), InitialHealth::new(health));

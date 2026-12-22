@@ -20,7 +20,7 @@ use mcrs_minecraft_engine_dimension::{Dimension, DimensionTypeId, GameRules, InD
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_player_state::Arrival;
 use mcrs_minecraft_engine_player_state::{
-    LevelState, ListedGameMode, PlayerFileState, SentAbilitySpeeds, TeleportSync, player_network_id,
+    LevelState, ListedGameMode, PlayerFileState, SentAbilities, TeleportSync, player_network_id,
 };
 use mcrs_minecraft_engine_session::{Owner, PlayerViewDistance, SentChunkView};
 use mcrs_minecraft_engine_shared::{
@@ -48,7 +48,7 @@ struct PlayerBundle {
     view_distance: PlayerViewDistance,
     game_mode: PlayerGameMode,
     ability_speeds: AbilitySpeeds,
-    sent_ability_speeds: SentAbilitySpeeds,
+    sent_abilities: SentAbilities,
     flying: PlayerFlying,
     op_level: PlayerOpLevel,
     listed_game_mode: ListedGameMode,
@@ -226,6 +226,7 @@ fn join_abilities(
     let mut flying = player.get_mut::<PlayerFlying>()?;
     let packet = ClientboundPlayerAbilities::new(mode, speeds, spawns_in_air || flying.0);
     flying.set_if_neq(PlayerFlying(packet.flying));
+    player.insert(SentAbilities::from(&packet));
     Some(packet)
 }
 

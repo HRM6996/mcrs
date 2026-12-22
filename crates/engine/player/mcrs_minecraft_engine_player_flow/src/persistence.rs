@@ -35,7 +35,7 @@ use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_columns::SaveRequest;
 use mcrs_minecraft_engine_player_state::{
     ClientInfo, ClientOnGround, Ints, ListedGameMode, PlayerFileState, PlayerSprinting,
-    SavedTransform, SentAbilitySpeeds, ShiftKey, TeleportSync, player_state_keys,
+    SavedTransform, SentAbilities, ShiftKey, TeleportSync, player_state_keys,
 };
 use mcrs_minecraft_engine_shared::{
     BackgroundWriter, CaptureCause, GameProfile, OutboundPlayerReleased, PersistScope,
@@ -389,14 +389,11 @@ fn capture_abilities(
 fn apply_abilities(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
     let saved: SavedAbilities = decode(ABILITIES_KEY, tag)?;
     let speeds = saved.speeds();
+    let flying = PlayerFlying(saved.flying);
     world
         .get_entity_mut(player)
         .map_err(|_| PersistedError::NoEntity(player))?
-        .insert((
-            PlayerFlying(saved.flying),
-            speeds,
-            SentAbilitySpeeds(speeds),
-        ));
+        .insert((flying, speeds, SentAbilities { speeds, flying }));
     Ok(())
 }
 
@@ -762,12 +759,11 @@ pub fn apply_join_snapshot(world: &mut World, player: Entity, snapshot: &Persist
     };
     let result = registry.apply(world, player, snapshot);
     world.insert_resource(registry);
+    set_movement_speed_base(world, player);
     if let Err(err) = result {
         error!(?player, "player data not loaded, never saving it: {err}");
         world.entity_mut(player).insert(UnreadablePlayerDat);
-        return;
     }
-    set_movement_speed_base(world, player);
 }
 
 fn set_movement_speed_base(world: &mut World, player: Entity) {

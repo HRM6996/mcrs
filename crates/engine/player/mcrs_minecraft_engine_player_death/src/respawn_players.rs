@@ -13,8 +13,8 @@ use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause,
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player::HiddenPlayer;
 use mcrs_minecraft_engine_player_state::{
-    Arrival, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, SentAbilitySpeeds,
-    ShiftKey, UnloadedClient, respawn_packet,
+    Arrival, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, SentAbilities, ShiftKey,
+    UnloadedClient, respawn_packet,
 };
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_shared::{PlayerEnteredWorld, PlayerFlying};
@@ -33,7 +33,7 @@ type RespawnedPlayer<'a> = (
     &'a mut PlayerFileState,
     &'a PlayerGameMode,
     &'a mut AbilitySpeeds,
-    &'a mut SentAbilitySpeeds,
+    &'a mut SentAbilities,
     &'a mut PlayerFlying,
     &'a Owner,
     &'a Attributes,
@@ -69,7 +69,7 @@ pub(crate) fn respawn_players(
             mut file_state,
             game_mode,
             mut speeds,
-            mut sent_speeds,
+            mut sent_abilities,
             mut flying,
             &Owner(session),
             attributes,
@@ -103,6 +103,8 @@ pub(crate) fn respawn_players(
         reset_file_state(&mut file_state);
         speeds.set_if_neq(AbilitySpeeds::default());
         flying.set_if_neq(PlayerFlying(game_mode.always_flies()));
+        let abilities = ClientboundPlayerAbilities::new(game_mode.0, *speeds, flying.0);
+        sent_abilities.set_if_neq(SentAbilities::from(&abilities));
         if let Some(sprinting) = sprinting.filter(|sprinting| sprinting.is_sprinting()) {
             placements.write(PlayerRequest::stop_sprint(player, sprinting.last_changed()));
         }
@@ -135,15 +137,7 @@ pub(crate) fn respawn_players(
                 KeptPlayerData::new(),
             ),
         ));
-        sent_speeds.set_if_neq(SentAbilitySpeeds(*speeds));
-        packets.write(to(
-            session,
-            PacketPayload::PlayerAbilities(ClientboundPlayerAbilities::new(
-                game_mode.0,
-                *speeds,
-                flying.0,
-            )),
-        ));
+        packets.write(to(session, PacketPayload::PlayerAbilities(abilities)));
         placements.write(PlayerRequest::place(
             player,
             Arrival {
