@@ -443,15 +443,15 @@ case; see OQ-07).
 - **Postconditions:** a pack that is not available cannot be in the stack. If `level.dat` lists it in `Enabled`, it is dropped as a missing pack (REG-PACK-002).
 - **Edge cases:**
   - The built-in `vanilla` pack has no `pack.mcmeta` of its own; it behaves as one that declares the default features and no filter or overlays. Its format range is the current major, from minor 0 to every minor.
-  - The shipped feature packs declare `"min_format": 124`, `"max_format": 124` and one feature each (`data/minecraft/datapacks/*/pack.mcmeta`).
+  - The shipped feature packs declare the current data major, `data_major`, as `min_format` and as `max_format`. Each pack declares one feature (`data/minecraft/datapacks/*/pack.mcmeta`).
 - **Invariants:** whether a pack is available depends only on its own `pack.mcmeta`, never on other packs or on the world.
-- **Conformance tests:**
+- **Conformance tests:** `D` is `data_major` of `assets/minecraft/version.json`.
   - A world pack with `{"pack":{"description":"x","min_format":[100],"max_format":[110]}}` is available and loads, although it is too old.
-  - A world pack with `{"pack":{"description":"x","min_format":[124,0]}}` (no `max_format`) is available, and a warning is logged.
-  - A world pack with `{"pack":{"description":"x","min_format":124,"max_format":124},"features":{"enabled":["t:none"]}}` is not available.
-  - A world pack with `{"pack":{"description":"x","min_format":14,"max_format":D,"supported_formats":[14,81],"pack_format":15}}`, where `D` is `data_major`, is compatible. With `"pack_format":14`, its compatibility is unknown.
+  - A world pack with `{"pack":{"description":"x","min_format":[D,0]}}` (no `max_format`) is available, and a warning is logged.
+  - A world pack with `{"pack":{"description":"x","min_format":D,"max_format":D},"features":{"enabled":["t:none"]}}` is not available.
+  - A world pack with `{"pack":{"description":"x","min_format":14,"max_format":D,"supported_formats":[14,81],"pack_format":15}}` is compatible. With `"pack_format":14`, its compatibility is unknown.
   - A compatible world pack whose `overlays` lists `{"directory":"q","formats":[15,81]}` and `{"directory":"o","min_format":D,"max_format":D}` is not available. With `"formats":D` in the second entry, the pack is available and `o` is applied.
-  - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, where `D` is `data_major`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file.
+  - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file.
 
 Provenance: `source_suggested`, except the shipped feature pack fields
 (`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`), and the format rules, the
