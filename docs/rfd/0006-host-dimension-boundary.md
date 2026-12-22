@@ -499,3 +499,34 @@ the event `LoginGate` on the connection when the profile is known. A gate observ
 the whitelist. When step 3 of this RFD moves the value types up, `set.rs` of
 `vanilla_command_set` reads the banned names through a lookup of the engine. Then the set does
 not depend on `vanilla_access`. See RFD 41, section "The changes to other RFDs".
+
+## Persisted codecs
+
+2026-12-22, issue #1304. This section adds one determination. The host reads the player file at
+the join, and that can happen before a dimension exists. The dimension applies and captures the
+same state. Thus both sides need the same list of codecs.
+
+The maintainer decided that the host is the one owner of the list. Each dimension gets a copy
+when it is built, and nothing flows back.
+
+The agent worked out these details:
+
+- The first copy closes the registration for good, on the host and in the copy. A codec that
+  comes later cannot reach a dimension that runs. It does not open again when each dimension
+  closes, because a closed dimension can still save players with the old list.
+- A registration returns a `Result`. A refused codec means state that is never saved, so the
+  caller must see it.
+- A codec over the same keys replaces the earlier one, so the plugin that is added later wins. The
+  new codec takes the place of the old one. The place matters, because the health reads the
+  attributes that the codec before it applied.
+
+These options were rejected:
+
+- Each dimension registers its codecs, and the host merges the lists. The host can read a file
+  before the dimension exists, so the merged list is not complete.
+- A plugin is added to the host and to each dimension, as `add_persistence_plugin` did. The
+  systems of the plugin then also run on the host, and several lists stay.
+
+A codec for one dimension only is not possible: a player that leaves that dimension would carry
+a key that the next dimension does not know. A feature that needs such a codec, or a plugin that
+must add a codec while the server runs, would reopen this decision.

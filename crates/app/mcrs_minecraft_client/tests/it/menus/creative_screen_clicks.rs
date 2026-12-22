@@ -5,17 +5,17 @@ use bevy::input::{ButtonState, InputPlugin};
 use bevy::prelude::*;
 use bevy::window::{CursorMoved, CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_local_server::test_support;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_click::{Click, ClickKind, Clicked};
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTab, VisibleTabs};
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_game_mode::{Abilities, GameMode};
 use mcrs_minecraft_gui_container::inventory_clicks::InventoryClicksPlugin;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_creative::creative_screen_plugin::CreativeScreenPlugin;
 use mcrs_minecraft_gui_creative::creative_screen_state::CreativeScreenState;
 use mcrs_minecraft_gui_creative::creative_tab_content::CreativeTabContent;
+use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_language;
 use mcrs_minecraft_gui_scene::{GuiConfig, GuiPointerPlugin};
 use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 use mcrs_minecraft_inventory_input::{CreativeArea, CreativeClick, MenuAction, MenuInput};
@@ -29,7 +29,6 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_protocol::Encode;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundSetCursorItem;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 use crate::local_world::{self, InventoryScreen, LocalWorld};
 use crate::stacks::{self, AGREED, Entry, Item, Stack};
@@ -506,10 +505,10 @@ const ROWS: &[Row] = &[
             &[Event::Release(LEFT)],
         ],
         sent: &[
-            sent(Area::Inventory, ClickKind::Drag, 0, Clicked::Outside),
-            sent(Area::Inventory, ClickKind::Drag, 1, Clicked::Entry(37)),
-            sent(Area::Inventory, ClickKind::Drag, 1, Clicked::Entry(38)),
-            sent(Area::Inventory, ClickKind::Drag, 2, Clicked::Outside),
+            sent(Area::Hotbar, ClickKind::Drag, 0, Clicked::Outside),
+            sent(Area::Hotbar, ClickKind::Drag, 1, Clicked::Entry(37)),
+            sent(Area::Hotbar, ClickKind::Drag, 1, Clicked::Entry(38)),
+            sent(Area::Hotbar, ClickKind::Drag, 2, Clicked::Outside),
         ],
         entries: &[
             stacks::at(37, Item::Stone, 5),
@@ -517,6 +516,88 @@ const ROWS: &[Row] = &[
         ],
         ..row(
             "a left drag over the hotbar row splits the cursor stack with creative clicks",
+            NATURAL_BLOCKS_TAB,
+        )
+    },
+    Row {
+        given: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::at(37, Item::Stone, 5),
+            stacks::at(38, Item::Stone, 3),
+        ],
+        frames: &[
+            &[over(Pointer::Hotbar(1)), Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+            &[Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+        ],
+        sent: &[
+            sent(Area::Hotbar, ClickKind::PickUp, 0, Clicked::Entry(37)),
+            sent(Area::Hotbar, ClickKind::PickUpAll, 0, Clicked::Entry(37)),
+        ],
+        entries: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::empty(37),
+            stacks::empty(38),
+        ],
+        cursor: stacks::held(Item::Stone, 8),
+        ..row(
+            "a double click on the hotbar row of an items tab gathers only from the hotbar row",
+            NATURAL_BLOCKS_TAB,
+        )
+    },
+    Row {
+        given: &[stacks::at(38, Item::Dirt, 3)],
+        frames: &[
+            &[over(Pointer::Grid(DIRT_SLOT)), Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+            &[over(Pointer::Grid(STONE_SLOT)), Event::Press(LEFT)],
+            &[over(Pointer::Hotbar(1)), Event::Release(LEFT)],
+        ],
+        sent: &[
+            sent(
+                Area::Grid(stacks::held(Item::Dirt, 1)),
+                ClickKind::PickUp,
+                0,
+                Clicked::Entry(DIRT_SLOT),
+            ),
+            sent(Area::Hotbar, ClickKind::PickUp, 0, Clicked::Entry(37)),
+        ],
+        entries: &[stacks::at(37, Item::Dirt, 1), stacks::at(38, Item::Dirt, 3)],
+        ..row(
+            "two fast presses on different grid slots are not a double click",
+            NATURAL_BLOCKS_TAB,
+        )
+    },
+    Row {
+        given: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::at(38, Item::Stone, 5),
+            stacks::at(39, Item::Stone, 3),
+        ],
+        given_cursor: stacks::held(Item::Dirt, 3),
+        frames: &[
+            &[
+                Event::Key(SHIFT),
+                over(Pointer::Hotbar(2)),
+                Event::Press(LEFT),
+            ],
+            &[Event::Release(LEFT)],
+            &[Event::Press(LEFT)],
+            &[Event::Release(LEFT)],
+        ],
+        sent: &[
+            sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(38)),
+            sent(Area::Hotbar, ClickKind::QuickMove, 0, Clicked::Entry(39)),
+        ],
+        entries: &[
+            stacks::at(10, Item::Stone, 10),
+            stacks::empty(38),
+            stacks::empty(39),
+        ],
+        cursor: stacks::held(Item::Dirt, 3),
+        ..row(
+            "a shift double click on the hotbar row of an items tab deletes each alike hotbar stack",
             NATURAL_BLOCKS_TAB,
         )
     },
@@ -713,7 +794,7 @@ fn add_input(app: &mut App) {
         scale: GUI_SCALE,
         ..GuiConfig::default()
     })
-    .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
+    .insert_resource(corpus_language().clone())
     .init_resource::<SentActions>()
     .init_resource::<JustPressed>()
     .add_systems(Update, record_just_pressed)
@@ -780,7 +861,7 @@ fn play(app: &mut App, frame: &[Event]) {
             }
             Event::Creative(flag) => {
                 let mut abilities = world
-                    .query_filtered::<&mut Abilities, With<Player>>()
+                    .query_filtered::<&mut Abilities, With<LocalPlayer>>()
                     .single_mut(world)
                     .unwrap();
                 abilities.instant_build = flag == CreativeFlag::On;

@@ -2,11 +2,11 @@ use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_protocol::{Decode, Encode, Result};
 use std::io::Write;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameEventKind {
     NoRespawnBlockAvailable,
-    EndRaining,
     BeginRaining,
+    EndRaining,
     ChangeGameMode(GameMode),
     WinGame(EnterCredits),
     DemoEvent(DemoMessage),
@@ -20,13 +20,19 @@ pub enum GameEventKind {
     LevelChunksLoadStart,
 }
 
+impl GameEventKind {
+    pub const CHANGE_GAME_MODE_ID: i8 = 3;
+}
+
 impl Encode for GameEventKind {
     fn encode(&self, mut w: impl Write) -> Result<()> {
         let a = match self {
             GameEventKind::NoRespawnBlockAvailable => (0, 0f32),
-            GameEventKind::EndRaining => (1, 0f32),
-            GameEventKind::BeginRaining => (2, 0f32),
-            GameEventKind::ChangeGameMode(mode) => (3, f32::from(*mode as u8)),
+            GameEventKind::BeginRaining => (1, 0f32),
+            GameEventKind::EndRaining => (2, 0f32),
+            GameEventKind::ChangeGameMode(mode) => {
+                (Self::CHANGE_GAME_MODE_ID, f32::from(*mode as u8))
+            }
             GameEventKind::WinGame(credits) => (
                 4,
                 match credits {
@@ -67,9 +73,9 @@ impl<'a> Decode<'a> for GameEventKind {
         let param = f32::decode(r)?;
         match event_id {
             0 => Ok(GameEventKind::NoRespawnBlockAvailable),
-            1 => Ok(GameEventKind::EndRaining),
-            2 => Ok(GameEventKind::BeginRaining),
-            3 => {
+            1 => Ok(GameEventKind::BeginRaining),
+            2 => Ok(GameEventKind::EndRaining),
+            Self::CHANGE_GAME_MODE_ID => {
                 let mode = match param as i32 {
                     0 => GameMode::Survival,
                     1 => GameMode::Creative,

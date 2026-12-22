@@ -54,7 +54,7 @@ mcrs says "section" and "column" and avoids a bare "chunk", because "chunk" does
 
 In the engine, each of the three levels is an ECS entity with a marker component that tags what the entity is. The markers `Section` and `Column` are in `mcrs_minecraft_engine_section`, and the marker `Dimension` is in `mcrs_minecraft_engine_dimension`. The position types `BlockPos`, `SectionPos` and `ColumnPos` are coordinate types in `mcrs_voxel`. Block data inside a section uses a palette.
 
-By default, each dimension has one cell with its own Bevy world and tick. With several static cells, each cell has its own world, and a local query sees only that cell's entities. [Cells and the road to many nodes](/docs/en/concepts/scaling/) builds on this, and so do the dimension plugins you write in [Dimensions are separate worlds](/docs/en/plugins/dimensions/).
+Each dimension has its own Bevy world and tick, and a local query sees only the entities of that dimension. [The road to many nodes](/docs/en/concepts/scaling/) builds on this, and so do the dimension plugins you write in [Dimensions are separate worlds](/docs/en/plugins/dimensions/).
 
 ## Tickets decide what is hot
 

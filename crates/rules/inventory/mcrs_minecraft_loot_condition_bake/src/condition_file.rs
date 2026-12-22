@@ -4,7 +4,9 @@ use core::num::NonZeroI64;
 
 use mcrs_minecraft_codec::NonEmpty;
 use mcrs_minecraft_enchantment::level_based_value::{DispatchedLevelBasedValue, LevelBasedValue};
-use mcrs_minecraft_environment_attribute::{AttributeType, AttributeValue, default_value, info};
+use mcrs_minecraft_environment_attribute::{
+    AttributeType, AttributeValue, PlainValue, default_value, info,
+};
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 use mcrs_minecraft_location_predicate::LocationPredicate;
 use mcrs_minecraft_loot_condition::{AttributeCheck, EnvironmentNumber, EnvironmentRead};
@@ -520,7 +522,9 @@ fn int_environment<'de, D: Deserializer<'de>>(
 ) -> Result<EnvironmentRead<i32>, D::Error> {
     let attribute = EnvironmentAttribute::deserialize(deserializer)?;
     match (info(attribute).kind, default_value(attribute)) {
-        (AttributeType::Integer, AttributeValue::Integer(default)) => Ok(read(attribute, default)),
+        (AttributeType::Integer, AttributeValue::Plain(PlainValue::Integer(default))) => {
+            Ok(read(attribute, default))
+        }
         _ => Err(not_a_number()),
     }
 }
@@ -530,12 +534,13 @@ fn float_environment<'de, D: Deserializer<'de>>(
 ) -> Result<EnvironmentRead<EnvironmentNumber>, D::Error> {
     let attribute = EnvironmentAttribute::deserialize(deserializer)?;
     let default = match (info(attribute).kind, default_value(attribute)) {
-        (AttributeType::Integer, AttributeValue::Integer(default)) => {
+        (AttributeType::Integer, AttributeValue::Plain(PlainValue::Integer(default))) => {
             EnvironmentNumber::Int(default)
         }
-        (AttributeType::Float | AttributeType::AngleDegrees, AttributeValue::Float(default)) => {
-            EnvironmentNumber::Float(default)
-        }
+        (
+            AttributeType::Float | AttributeType::AngleDegrees,
+            AttributeValue::Plain(PlainValue::Float(default)),
+        ) => EnvironmentNumber::Float(default),
         _ => return Err(not_a_number()),
     };
     Ok(read(attribute, default))

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::Real;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTab, VisibleTabs};
 use mcrs_minecraft_engine_item::{ItemCommandsExt, StackCommandsExt};
 use mcrs_minecraft_item_stack::Count;
@@ -81,7 +81,7 @@ fn hover_point(app: &mut App, target: Target) -> IVec2 {
         Target::Hotbar(name) => {
             let world = app.world_mut();
             let player = world
-                .query_filtered::<Entity, With<Player>>()
+                .query_filtered::<Entity, With<LocalPlayer>>()
                 .single(world)
                 .unwrap();
             let stack = ItemStack::new(item(name), Count::new(1).unwrap());

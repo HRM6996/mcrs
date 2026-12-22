@@ -773,16 +773,16 @@ The key arguments come in the order of the column. Each key argument is a plain 
   and `snbt.parser.expected_float_type`. The grammar of section 2 cannot reach them. The keys
   `argument.nbt.expected.key`, `argument.nbt.expected.value`, `argument.nbt.list.mixed` and
   `argument.nbt.array.*` are in the language file, but the read does not raise them.
-- **A key without a text:** the language file of the client has `snbt.parser.undescore_not_allowed`,
-  not `snbt.parser.underscore_not_allowed`. The vanilla client thus shows the key itself for this
-  error. The server sends the key `snbt.parser.underscore_not_allowed`.
+- **A key with a new name:** the server sends the key `snbt.parser.underscore_not_allowed`. The file
+  `en_us.json` has its text under an old name of the key. The client renames the key at the load
+  (RPL-DEPR-002 of `resource-pack-layers.md`), so it shows the text.
 
 Provenance: `source_suggested` (the language file `en_us.json` of the client jar, lines 367–377,
 424 and 7196–7216). Kind: wire for the keys and the arguments, client agreement for the
 positions, unspecified for the message text. Confidence: medium. Experiment: run
 `data merge storage t:s {a:foo(1)}`. The chat line reads "No such operation: foo/1". Run
-`data modify storage t:s v set value [B;0x1_]`. The chat line shows the key
-`snbt.parser.underscore_not_allowed`.
+`data modify storage t:s v set value [B;0x1_]`. The chat line reads "Underscore characters are not
+allowed at the start or end of a number".
 
 ### SNBT-ERR-004: Examples
 
@@ -1197,9 +1197,6 @@ trailing data".
 - **The order of the records.** SNBT-ERR-004 follows from the grammar. No case of it has been
   run in the game. Experiment: run each case of the table in the vanilla client and on a
   vanilla server. Compare the key and the context text.
-- **The key `snbt.parser.underscore_not_allowed`.** A later snapshot can correct the key or the
-  language file. Experiment: in each new snapshot, compare the key in the reference with the
-  language file.
 
 ---
 

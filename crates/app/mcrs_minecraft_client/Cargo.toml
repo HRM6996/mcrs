@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 mcrs_minecraft_client_connection.workspace = true
 mcrs_minecraft_client_session.workspace = true
+mcrs_minecraft_client_world_time.workspace = true
 mcrs_minecraft_entity_type_key.workspace = true
 mcrs_minecraft_resource.workspace = true
 mcrs_minecraft_resource_id.workspace = true
@@ -51,6 +52,7 @@ mcrs_minecraft_client_local_world.workspace = true
 mcrs_minecraft_client_column.workspace = true
 mcrs_minecraft_client_terrain.workspace = true
 mcrs_minecraft_client_entity.workspace = true
+mcrs_minecraft_client_mob_effect.workspace = true
 mcrs_minecraft_client_headless.workspace = true
 mcrs_minecraft_client_camera.workspace = true
 mcrs_minecraft_client_sky.workspace = true
@@ -150,6 +152,7 @@ control = ["dep:mcrs_minecraft_client_control"]
 test-support = ["mcrs_minecraft_client_local_server?/test-support"]
 
 [dev-dependencies]
+mcrs_schedule_fixtures.workspace = true
 mcrs_minecraft_gui_fixtures.workspace = true
 mcrs_minecraft_engine_packet_events.workspace = true
 mcrs_minecraft_game_registries.workspace = true
@@ -175,6 +178,7 @@ mcrs_minecraft_text.workspace = true
 mcrs_minecraft_resource_set = { workspace = true, features = ["test-support"] }
 mcrs_minecraft_resource_pack.workspace = true
 mcrs_minecraft_registry_fixtures.workspace = true
+mcrs_minecraft_client_session_fixtures.workspace = true
 mcrs_minecraft_registry_receive.workspace = true
 bytes.workspace = true
 mcrs_minecraft_fixtures.workspace = true

@@ -17,6 +17,7 @@ pub use draw_targets::DrawTargets;
 pub use entity_gpu::{EntityGpu, PassQueries};
 pub use figure_targets::FigureTargets;
 pub use frame_uniform::FrameUniform;
+pub use gpu_buffers::fitting_capacities;
 pub use gpu_layouts::{passes_fit, tables_fit};
 pub use height_threshold::{FULL_RIG_CAP, HeightThreshold};
 pub use rig_view::{ComputePass, RigBuffer};

@@ -16,9 +16,6 @@ use mcrs_minecraft_network::RawConnection;
 use mcrs_minecraft_network::join::{Join, join};
 use mcrs_minecraft_network::packet_io::PacketIo;
 use mcrs_minecraft_protocol::uuid::Uuid;
-
-const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets");
-
 pub struct RunningServer {
     pub address: SocketAddr,
     stop: Arc<AtomicBool>,
@@ -32,7 +29,13 @@ impl RunningServer {
         app.add_plugins((
             ServerCorePlugin {
                 owns_task_pools: false,
-                asset_path: Some(ASSETS.to_owned()),
+                asset_path: Some(
+                    std::fs::canonicalize("../../../..")
+                        .unwrap()
+                        .join("assets")
+                        .display()
+                        .to_string(),
+                ),
                 data_pack: DataPack::Directory(
                     mcrs_minecraft_client_jar::vanilla_dir()
                         .expect("the vanilla data pack is installed")

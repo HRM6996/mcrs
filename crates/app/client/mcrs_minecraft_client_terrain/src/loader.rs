@@ -960,12 +960,6 @@ pub(crate) mod tests {
     pub(crate) const TINT_SIZE: [std::num::NonZero<u32>; 2] =
         [std::num::NonZero::new(512).unwrap(); 2];
 
-    #[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-    pub(crate) enum PackState {
-        #[default]
-        Ready,
-    }
-
     pub(crate) const HYSTERESIS: f32 = super::HYSTERESIS;
 
     pub(crate) fn budget() -> Budget {
@@ -1603,7 +1597,6 @@ pub(crate) mod tests {
                 per_frame: 1,
                 in_flight: 1,
             },
-            PackState::Ready,
         ))
         .init_resource::<ColumnStore>()
         .insert_resource(Blocks(Arc::clone(
@@ -1636,7 +1629,6 @@ pub(crate) mod tests {
                 per_frame: 1,
                 in_flight: 1,
             },
-            PackState::Ready,
         ))
         .insert_resource(CaveCull::new(1 << 8, true))
         .add_message::<mcrs_minecraft_client_connection::ConnectionEnded>();

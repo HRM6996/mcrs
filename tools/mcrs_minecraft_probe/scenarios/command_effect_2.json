@@ -1,0 +1,113 @@
+{
+  "target": {
+    "operators": [
+      "effectspecopera"
+    ]
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "join": "effectspecopera"
+    },
+    {
+      "id": "join-b",
+      "join": "effectspecplayb"
+    },
+    {
+      "id": "prepare",
+      "console": {
+        "lines": [
+          "difficulty peaceful",
+          "kill @e[type=!player]",
+          "summon minecraft:skeleton_horse ~ ~ ~ {NoAI:1b,Tags:[\"t\"]}",
+          "tag @a add t",
+          "effect clear @a"
+        ]
+      }
+    },
+    {
+      "id": "give-self-haste",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:haste 100 0"
+      }
+    },
+    {
+      "id": "give-one-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:haste 1 0"
+      }
+    },
+    {
+      "id": "give-none-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:haste 1 0"
+      }
+    },
+    {
+      "id": "clear-self-haste",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @s minecraft:haste"
+      }
+    },
+    {
+      "id": "clear-specific-one-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @a minecraft:haste"
+      }
+    },
+    {
+      "id": "clear-self-all",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @s"
+      }
+    },
+    {
+      "id": "give-b-speed",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give effectspecplayb minecraft:speed"
+      }
+    },
+    {
+      "id": "clear-all-one-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @a"
+      }
+    },
+    {
+      "id": "give-immune-and-players",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e[tag=t] minecraft:poison 5 0"
+      }
+    },
+    {
+      "id": "give-immune-and-players-again",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e[tag=t] minecraft:poison 5 0"
+      }
+    },
+    {
+      "id": "clear-all-tagged",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @e[tag=t]"
+      }
+    },
+    {
+      "id": "give-immune-only-luck",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e[type=minecraft:skeleton_horse] minecraft:luck"
+      }
+    }
+  ]
+}

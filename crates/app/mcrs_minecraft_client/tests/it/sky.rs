@@ -1,16 +1,13 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_session::CurrentDimension;
 use mcrs_minecraft_client_sky::SkyFrame;
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_environment::{ClockTime, WorldClock, WorldClocks};
 use mcrs_minecraft_fog::FogRamp;
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_render_layout::SkyUniform;
 use mcrs_minecraft_render_terrain::{RenderDistance, WorldFog};
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 use mcrs_minecraft_resource_id::Id;
 
 use crate::boot::{boot, receive_registries, received_id};
@@ -19,16 +16,17 @@ use mcrs_minecraft_dimension_key::registry_keys::DimensionType;
 
 fn sky(app: &App) -> Option<(SkyUniform, String)> {
     let environment = app.world().get_resource::<SkyEnvironment>()?;
-    let uniform = environment.uniform(app.world().resource::<SkyFrame>(), 0.0);
-    Some((uniform, format!("{:?}", environment.key())))
+    let frame = app.world().get_resource::<SkyFrame>()?;
+    Some((frame.uniform, format!("{:?}", environment.key())))
 }
 
 fn join(app: &mut App, connection: Entity, dimension: &str, dimension_type: Id<DimensionType>) {
     app.world_mut()
         .entity_mut(connection)
         .insert(CurrentDimension {
-            key: ResourceKeyBuf::from_location(ResourceLocationBuf::read(dimension).unwrap()),
+            key: dimension.parse().unwrap(),
             dimension_type,
+            is_flat: false,
         });
     app.update();
 }
@@ -36,11 +34,7 @@ fn join(app: &mut App, connection: Entity, dimension: &str, dimension_type: Id<D
 #[test]
 fn a_dimension_named_unlike_its_type_gets_its_types_sky() {
     let mut app = boot(|app| {
-        app.add_plugins(SkyPlugin {
-            ready: VanillaAssets::Ready,
-        })
-        .init_resource::<ClearColor>()
-        .insert_resource(WeatherLevel::default());
+        app.add_plugins(SkyPlugin).init_resource::<ClearColor>();
     });
 
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
@@ -59,6 +53,7 @@ fn a_dimension_named_unlike_its_type_gets_its_types_sky() {
         .insert(CurrentDimension {
             key: mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD.into(),
             dimension_type: nether,
+            is_flat: false,
         });
     app.update();
     let overworld_named_nether_typed = sky(&app).expect("the login's type resolves to a sky");
@@ -116,12 +111,9 @@ fn the_fog_of_a_frame_reaches_the_clear_colour_the_world_and_the_sky() {
         },
     ];
     let mut app = boot(|app| {
-        app.add_plugins(SkyPlugin {
-            ready: VanillaAssets::Ready,
-        })
-        .init_resource::<ClearColor>()
-        .init_resource::<WorldClocks>()
-        .insert_resource(WeatherLevel::default());
+        app.add_plugins(SkyPlugin)
+            .init_resource::<ClearColor>()
+            .init_resource::<WorldClocks>();
     });
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
     receive_registries(&mut app, connection, |_| {});

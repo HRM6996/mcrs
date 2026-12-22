@@ -43,4 +43,6 @@ pub enum OptionsError {
         end = MENU_BACKGROUND_BLUR_RANGE.end()
     )]
     MenuBackgroundBlur(u8),
+    #[error("text_background_opacity is {0}, expected 0 to 1")]
+    TextBackgroundOpacity(f32),
 }

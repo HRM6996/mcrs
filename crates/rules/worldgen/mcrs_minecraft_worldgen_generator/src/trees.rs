@@ -1,16 +1,11 @@
-use mcrs_minecraft_block::definition::FluidState;
-use mcrs_minecraft_block_predicate::state_properties::{StatePropertiesPredicate, ValueMatcher};
 use mcrs_minecraft_registries::{Named, Ref};
 use rustc_hash::FxHashMap as HashMap;
 use std::sync::Arc;
 
-use fixedbitset::FixedBitSet;
 use mcrs_minecraft_block::block_schema::PropertyValue;
-use mcrs_minecraft_block::block_schema::{PlacementCondition, PlacementRule};
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry};
+use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::block_tag_keys;
-use mcrs_minecraft_block_key::fluid_tag_keys;
 use mcrs_minecraft_block_predicate::provider::{
     BlockStateProvider, DirectBlockStateProvider, TypedBlockStateProvider,
 };
@@ -19,12 +14,10 @@ use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_noise::normal as normal_noise;
 use mcrs_minecraft_random::legacy::LegacyRandom;
 use mcrs_minecraft_resource_id::Id;
-use mcrs_minecraft_voxel_shape::{FACE_MASK_FULL, VoxelShape};
 use mcrs_minecraft_worldgen_feature::compile::{
     FeatureCompileError, StateQuery, compile_predicate,
 };
 use mcrs_minecraft_worldgen_feature::placer::{StateMask, WorldStates};
-use mcrs_minecraft_worldgen_feature::placer::{SurviveFamily, SurviveRule, family_of};
 use mcrs_minecraft_worldgen_feature::tree::{
     RootPlacer as ProtoRootPlacer, TreeConfig, TreeDecorator as ProtoDecorator,
     TrunkPlacer as ProtoTrunk,
@@ -39,16 +32,14 @@ use mcrs_minecraft_worldgen_tree_place::root::{AboveRootPlacement, MangroveRoots
 use mcrs_minecraft_worldgen_tree_place::tree::CompiledTree;
 use mcrs_minecraft_worldgen_tree_place::tree_tables::{LeafDistances, TreePalette, TreeTables};
 use mcrs_minecraft_worldgen_tree_place::trunk::{TreeStates, Trunk};
-use mcrs_voxel::BlockStateId;
 
 use crate::resolver::{
-    FaceSupport, Resolver, empty_mask, face_support, missing, set, state_of, union_masks,
-    voxel_state, with_property,
+    Resolver, empty_mask, missing, state_of, union_masks, voxel_state, with_property,
 };
 
 type Compiled<T> = Result<T, FeatureCompileError>;
 
-pub fn build_tree_tables(resolver: &Resolver<'_>, world: &WorldStates) -> Compiled<TreeTables> {
+pub fn build_tree_tables(resolver: &Resolver<'_>) -> Compiled<TreeTables> {
     let blocks = resolver.blocks();
     let air = block_mask(resolver, &[Block::Air])?;
     let logs = resolver.tag_mask(block_tag_keys::LOGS)?;
@@ -96,7 +87,6 @@ pub fn build_tree_tables(resolver: &Resolver<'_>, world: &WorldStates) -> Compil
         states,
         palette,
         leaf_distance: leaf_distances(blocks, resolver)?,
-        survive: survive_rules(resolver, world)?,
     })
 }
 
@@ -175,234 +165,6 @@ fn leaf_distances(blocks: &BlockDefinitions, resolver: &Resolver<'_>) -> Compile
         table.insert(state, 0, [state; 7]);
     }
     Ok(table)
-}
-
-pub(crate) fn survive_rules(
-    resolver: &Resolver<'_>,
-    world: &WorldStates,
-) -> Compiled<HashMap<Id<Block>, SurviveRule>> {
-    let blocks = resolver.blocks();
-    let mut rules = HashMap::default();
-    let faces = face_support(blocks);
-    let not_air = {
-        let mut mask = empty_mask(blocks);
-        mask.insert_range(..blocks.state_count());
-        mask.difference_with(&world.air_states);
-        mask
-    };
-    for entry in blocks.blocks() {
-        let Some(block) = blocks.block_index(entry.default_state_id) else {
-            continue;
-        };
-        if family_of(entry.identifier.as_str()).is_none()
-            && let Some(conditions) = short_form(blocks, entry.default_state_id)
-        {
-            let rule =
-                placement_rule(resolver, conditions).map_err(|e| e.within(&entry.identifier))?;
-            rules.insert(block, rule);
-            continue;
-        }
-        let Some(family) = family_of(entry.identifier.as_str()) else {
-            continue;
-        };
-        let rule = match rule_of(resolver, world, entry, family, &faces, &not_air) {
-            Ok(rule) => rule,
-            Err(error) if error.is_unsupported() => {
-                tracing::warn!(block = entry.identifier.as_str(), %error, "no canSurvive rule");
-                continue;
-            }
-            Err(error) => return Err(error.within(&entry.identifier)),
-        };
-        rules.insert(block, rule);
-    }
-    Ok(rules)
-}
-
-pub(crate) fn short_form(
-    blocks: &BlockDefinitions,
-    state: BlockStateId,
-) -> Option<&[PlacementCondition]> {
-    match &blocks.placement_filter(state)?.rule {
-        PlacementRule::Conditions(conditions) => Some(conditions),
-        PlacementRule::Predicate(_) => None,
-    }
-}
-
-fn placement_rule(
-    resolver: &Resolver<'_>,
-    conditions: &[PlacementCondition],
-) -> Compiled<SurviveRule> {
-    let unsupported = |what: &str| {
-        FeatureCompileError::Unsupported(format!("minecraft:placement_filter: {what}"))
-    };
-    let [condition] = conditions else {
-        return Err(unsupported("exactly one condition is read"));
-    };
-    let offset_y = match condition.allowed_faces.as_slice() {
-        [Direction::Up] => -1,
-        [Direction::Down] => 1,
-        _ => return Err(unsupported("allowed_faces must be [\"up\"] or [\"down\"]")),
-    };
-    let mut supports = empty_mask(resolver.blocks());
-    for entry in &condition.block_filter {
-        let query = if entry.tag {
-            StateQuery::BlockTag(&entry.id)
-        } else {
-            StateQuery::Block(&entry.id)
-        };
-        supports.union_with(resolver.mask(query)?.as_ref());
-    }
-    Ok(SurviveRule::SupportedBy { offset_y, supports })
-}
-
-fn rule_of(
-    resolver: &Resolver<'_>,
-    world: &WorldStates,
-    entry: &BlockEntry,
-    family: SurviveFamily,
-    faces: &FaceSupport,
-    not_air: &FixedBitSet,
-) -> Compiled<SurviveRule> {
-    let tag = |key| resolver.tag_mask(key).map(|mask| mask.as_ref().clone());
-    let below = |supports: FixedBitSet| SurviveRule::SupportedBy {
-        offset_y: -1,
-        supports,
-    };
-    Ok(match family {
-        SurviveFamily::Mushroom => {
-            let mut supports = tag(block_tag_keys::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT)?;
-            supports.union_with(&faces.center_up);
-            below(supports)
-        }
-        SurviveFamily::SnowLayer => {
-            let snow = resolver.block_of(Block::Snow.id())?;
-            let mut supports = faces.sturdy_up.clone();
-            supports.union_with(&tag(block_tag_keys::SUPPORT_OVERRIDE_SNOW_LAYER)?);
-            supports.insert(usize::from(
-                set(snow, snow.default_state_id, "layers", "8")?.number(),
-            ));
-            supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SNOW_LAYER)?);
-            below(supports)
-        }
-        SurviveFamily::OnFacingFace => on_facing_face(resolver.blocks(), entry)?,
-        SurviveFamily::OnAnythingBelow => below(not_air.clone()),
-        SurviveFamily::OnSturdyFaceBelow => below(faces.sturdy_up.clone()),
-        SurviveFamily::SeaPickle => below(faces.any_up.clone()),
-        SurviveFamily::Seagrass => {
-            let mut supports = faces.sturdy_up.clone();
-            supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SEAGRASS)?);
-            below(supports)
-        }
-        SurviveFamily::TallSeagrass => {
-            let mut supports = faces.sturdy_up.clone();
-            supports.difference_with(&tag(block_tag_keys::CANNOT_SUPPORT_SEAGRASS)?);
-            let full = fluid_state_is(FluidState::LEVEL, &FluidState::FULL.to_string());
-            let mut not_full_water = not_air.clone();
-            not_full_water.union_with(&world.air_states);
-            let full_water = resolver.fluid_tag_mask(fluid_tag_keys::WATER, &full)?;
-            not_full_water.difference_with(&full_water);
-            SurviveRule::SupportedByUnless {
-                offset_y: -1,
-                supports,
-                blocked: not_full_water,
-            }
-        }
-        SurviveFamily::SmallDripleaf => SurviveRule::SmallDripleaf {
-            supports: tag(block_tag_keys::SUPPORTS_SMALL_DRIPLEAF)?,
-            wet_supports: tag(block_tag_keys::SUPPORTS_VEGETATION)?,
-            water: world.water_source.as_ref().clone(),
-        },
-        SurviveFamily::SporeBlossom => {
-            let mut supports = faces.center_down.clone();
-            supports.difference_with(&tag(block_tag_keys::UNSTABLE_BOTTOM_CENTER)?);
-            SurviveRule::SupportedByUnless {
-                offset_y: 1,
-                supports,
-                blocked: world.water_fluid.as_ref().clone(),
-            }
-        }
-        SurviveFamily::LilyPad => {
-            let mut supports = tag(block_tag_keys::SUPPORTS_LILY_PAD)?;
-            let sources = fluid_state_is(FluidState::SOURCE, "true");
-            let fluids = resolver.fluid_tag_mask(fluid_tag_keys::SUPPORTS_LILY_PAD, &sources)?;
-            supports.union_with(&fluids);
-            SurviveRule::SupportedByUnless {
-                offset_y: -1,
-                supports,
-                blocked: world.any_fluid.as_ref().clone(),
-            }
-        }
-        SurviveFamily::SugarCane => SurviveRule::SugarCane {
-            sugar_cane: block_mask(resolver, &[Block::SugarCane])?.as_ref().clone(),
-            supports: tag(block_tag_keys::SUPPORTS_SUGAR_CANE)?,
-            adjacent: {
-                let mut adjacent = tag(block_tag_keys::SUPPORTS_SUGAR_CANE_ADJACENTLY)?;
-                let fluids = resolver.fluid_tag_mask(
-                    fluid_tag_keys::SUPPORTS_SUGAR_CANE_ADJACENTLY,
-                    &StatePropertiesPredicate::ANY,
-                )?;
-                adjacent.union_with(&fluids);
-                adjacent
-            },
-        },
-        SurviveFamily::Cactus => {
-            let mut blocked = world.sturdy_up.as_ref().clone();
-            blocked.union_with(&world.lava_fluid);
-            let mut supports = tag(block_tag_keys::SUPPORTS_CACTUS)?;
-            let cactus = block_mask(resolver, &[Block::Cactus])?;
-            supports.union_with(&cactus);
-            SurviveRule::Cactus {
-                supports,
-                blocked,
-                liquid: {
-                    let mut liquid = world.water_fluid.as_ref().clone();
-                    liquid.union_with(&world.lava_fluid);
-                    liquid
-                },
-            }
-        }
-    })
-}
-
-fn on_facing_face(blocks: &BlockDefinitions, entry: &BlockEntry) -> Compiled<SurviveRule> {
-    let facing = (0..entry.state_count)
-        .filter_map(|offset| entry.state_at(offset))
-        .map(|state| {
-            match entry.value_of(state, "facing") {
-                Some(PropertyValue::Str(name)) => Direction::ALL
-                    .into_iter()
-                    .find(|direction| direction.name() == name.as_ref()),
-                _ => None,
-            }
-            .ok_or_else(|| {
-                FeatureCompileError::Unsupported(format!(
-                    "{}: a state without a facing",
-                    entry.identifier
-                ))
-            })
-        })
-        .collect::<Compiled<Vec<_>>>()?;
-    let mut sturdy: [FixedBitSet; 6] = std::array::from_fn(|_| empty_mask(blocks));
-    let mut answers: HashMap<u32, [bool; 6]> = HashMap::default();
-    for state in blocks.states() {
-        let shape = blocks.state(state).collision_shape;
-        let answer = *answers.entry(shape.0).or_insert_with(|| {
-            let voxels = VoxelShape::from_boxes(blocks.shape(shape));
-            Direction::ALL.map(|direction| *voxels.face_mask(direction) == FACE_MASK_FULL)
-        });
-        for direction in Direction::ALL {
-            if answer.get(direction as usize).copied().unwrap_or(false)
-                && let Some(mask) = sturdy.get_mut(direction as usize)
-            {
-                mask.insert(state.index());
-            }
-        }
-    }
-    Ok(SurviveRule::OnFacingFace {
-        base: entry.base_state_id.number(),
-        facing,
-        sturdy,
-    })
 }
 
 pub fn compile_tree(
@@ -625,13 +387,6 @@ pub(super) fn compile_decorator(
     )?))
 }
 
-fn fluid_state_is(property: &str, value: &str) -> StatePropertiesPredicate {
-    StatePropertiesPredicate(vec![(
-        property.to_owned(),
-        ValueMatcher::Exact(value.to_owned()),
-    )])
-}
-
 #[cfg(test)]
 mod tests {
     use mcrs_minecraft_registry_fixtures::biome_registry;
@@ -639,68 +394,8 @@ mod tests {
     use mcrs_minecraft_resource::ResourceLocationBuf;
     use mcrs_minecraft_worldgen_feature::proto::Feature;
     use mcrs_minecraft_worldgen_fixtures::registry;
-    use mcrs_minecraft_worldgen_generator_fixtures::feature_programs::block_state_of;
     use mcrs_minecraft_worldgen_generator_fixtures::feature_programs::corpus_features;
-    use std::collections::{BTreeMap, BTreeSet};
-    #[test]
-    fn a_survival_rule_reads_the_water_condition_its_block_names() {
-        use mcrs_minecraft_block_key::block_keys::Block;
-        use mcrs_voxel::BlockPos;
-
-        let registries = biome_registry(&["minecraft:plains"]).unwrap();
-        let providers = std::collections::BTreeMap::new();
-        let resolver = crate::resolver::Resolver::new(&blocks().0, &registries, 0, &[], &providers)
-            .expect("the corpus resolves");
-        let resolver = &resolver;
-        let rules = crate::trees::survive_rules(
-            resolver,
-            mcrs_minecraft_worldgen_generator_fixtures::fill_contexts::world_states(),
-        )
-        .expect("the survival rules compile");
-        let water = |level: &str| {
-            resolver
-                .resolve(&block_state_of("water", &[("level", level)]))
-                .expect("a corpus block state")
-        };
-        let air = resolver
-            .resolve(&block_state_of("air", &[]))
-            .expect("a corpus block state");
-        let stone = resolver
-            .resolve(&block_state_of("stone", &[]))
-            .expect("a corpus block state");
-        let dirt = resolver
-            .resolve(&block_state_of("dirt", &[]))
-            .expect("a corpus block state");
-        let sand = resolver
-            .resolve(&block_state_of("sand", &[]))
-            .expect("a corpus block state");
-        for (block, below, at, above, survives) in [
-            (Block::LilyPad, water("0"), air, air, true),
-            (Block::LilyPad, water("1"), air, air, false),
-            (Block::SporeBlossom, air, air, stone, true),
-            (Block::SporeBlossom, air, water("1"), stone, false),
-            (Block::SmallDripleaf, dirt, water("0"), air, true),
-            (Block::SmallDripleaf, dirt, water("1"), air, false),
-            (Block::TallSeagrass, sand, water("8"), water("0"), true),
-            (Block::TallSeagrass, sand, water("5"), water("0"), false),
-        ] {
-            let rule = rules
-                .get(&block.id())
-                .expect("the block has a survival rule");
-            let origin = BlockPos::new(0, 64, 0);
-            let survived = rule.test(air, origin, |pos| match pos.y - origin.y {
-                -1 if pos.x == 0 && pos.z == 0 => below,
-                0 if pos.x == 0 && pos.z == 0 => at,
-                1 if pos.x == 0 && pos.z == 0 => above,
-                _ => air,
-            });
-            assert_eq!(
-                survived, survives,
-                "{block:?} over {below:?} in {at:?} under {above:?}"
-            );
-        }
-    }
-
+    use std::collections::BTreeMap;
     fn id(name: &str) -> ResourceLocationBuf {
         ResourceLocationBuf::read(name).unwrap()
     }
@@ -770,104 +465,5 @@ mod tests {
                 "{name} compiled to {compiled:?}"
             );
         }
-    }
-
-    fn nested_simple_blocks(value: &serde_json::Value) -> Vec<&serde_json::Value> {
-        let mut out = Vec::new();
-        match value {
-            serde_json::Value::Object(map) => {
-                if map.get("type").and_then(|kind| kind.as_str()) == Some("minecraft:simple_block")
-                {
-                    out.push(value);
-                }
-                out.extend(map.values().flat_map(nested_simple_blocks));
-            }
-            serde_json::Value::Array(items) => {
-                out.extend(items.iter().flat_map(nested_simple_blocks));
-            }
-            _ => {}
-        }
-        out
-    }
-
-    fn simple_block_states(to_place: &serde_json::Value, out: &mut BTreeSet<String>) {
-        match to_place {
-            serde_json::Value::String(name) => {
-                if blocks().0.block(name).is_some() {
-                    out.insert(name.clone());
-                } else if let Ok(provider) = ResourceLocationBuf::read(name)
-                    && let Some(provider) =
-                        registry::<serde_json::Value>("block_state_provider").get(&provider)
-                {
-                    simple_block_states(provider, out);
-                }
-            }
-            serde_json::Value::Object(map) => match map.get("Name").or_else(|| map.get("id")) {
-                Some(serde_json::Value::String(name)) => {
-                    out.insert(name.clone());
-                }
-                _ => {
-                    for value in map.values() {
-                        simple_block_states(value, out);
-                    }
-                }
-            },
-            serde_json::Value::Array(items) => {
-                for item in items {
-                    simple_block_states(item, out);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    #[test]
-    fn every_simple_block_state_is_decided() {
-        use mcrs_minecraft_worldgen_feature::placer::family_of;
-
-        let mut by_default = BTreeSet::new();
-        for (_, value) in registry::<serde_json::Value>("feature") {
-            let mut states = BTreeSet::new();
-            for simple_block in nested_simple_blocks(&value) {
-                simple_block_states(&simple_block["to_place"], &mut states);
-            }
-            for state in states {
-                let entry = blocks().0.block(&state);
-                let by_definition = entry.is_some_and(|block| {
-                    crate::trees::short_form(&blocks().0, block.default_state_id).is_some()
-                });
-                let every_state = entry.is_some_and(|block| {
-                    (0..block.state_count)
-                        .filter_map(|offset| block.state_at(offset))
-                        .all(|id| crate::trees::short_form(&blocks().0, id).is_some())
-                });
-                match (by_definition, family_of(&state)) {
-                    (true, Some(_)) if every_state => panic!("{state} is decided twice"),
-                    (false, None) => {
-                        by_default.insert(state);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        let overrides_nothing = [
-            "minecraft:basalt",
-            "minecraft:brain_coral_block",
-            "minecraft:bubble_coral_block",
-            "minecraft:fire_coral_block",
-            "minecraft:horn_coral_block",
-            "minecraft:melon",
-            "minecraft:potent_sulfur",
-            "minecraft:pumpkin",
-            "minecraft:sculk_catalyst",
-            "minecraft:sculk_shrieker",
-            "minecraft:tube_coral_block",
-            "minecraft:tuff",
-        ];
-        assert_eq!(
-            by_default,
-            overrides_nothing.map(str::to_owned).into(),
-            "a block outside every family survives anywhere, which only the blocks that override nothing do"
-        );
     }
 }

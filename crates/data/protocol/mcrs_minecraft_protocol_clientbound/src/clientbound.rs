@@ -3,6 +3,8 @@ use crate::advancement::{AdvancementProgress, PositionedAdvancement};
 use crate::chat::{ChatTypeId, CompletionAction, FilterMask, PackedSignature};
 use crate::chunk::ChunkBlockUpdateEntry;
 use crate::game_event::GameEventKind;
+use crate::kept_player_data::KeptPlayerData;
+use crate::mob_effect_flags::MobEffectFlags;
 use crate::player_list::{PlayerListActions, PlayerListEntry};
 use crate::recipe::{RecipeBookEntry, RecipeBookSettings, RecipePropertySet, SelectableRecipe};
 use crate::trade::MerchantOffer;
@@ -13,12 +15,14 @@ use mcrs_minecraft_core::LookAnchor;
 use mcrs_minecraft_core::{BlockStateNumber, Look};
 use mcrs_minecraft_entity_attribute::AttributeSnapshot;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_game_mode::{Abilities, GameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode};
 use mcrs_minecraft_item_equipment::EquipmentSlot;
 use mcrs_minecraft_item_stack_wire::WireStack;
 use mcrs_minecraft_menu_key::menu_keys::MenuType;
+use mcrs_minecraft_mob_effect_key::mob_effect_keys::MobEffect;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_particle::ParticleOptions;
+use mcrs_minecraft_protocol::common::ClientboundPayload;
 use mcrs_minecraft_protocol::{Bounded, Result, VarInt, VarLong};
 use mcrs_minecraft_protocol_field::entity::Metadata;
 use mcrs_minecraft_protocol_field::player::*;
@@ -137,6 +141,9 @@ pub struct ClientboundContainerSetSlot {
     pub slot: i16,
     pub item: WireStack,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct ClientboundCustomPayload<'a>(pub ClientboundPayload<'a>);
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct ClientboundDamageEvent {
@@ -513,18 +520,15 @@ pub struct ClientboundPlayerAbilities {
 
 impl ClientboundPlayerAbilities {
     #[must_use]
-    pub fn new(mode: GameMode, requested_flying: bool) -> Self {
+    pub fn new(mode: GameMode, speeds: AbilitySpeeds, was_flying: bool) -> Self {
         let abilities = Abilities::new(mode);
         Self {
             invulnerable: abilities.invulnerable,
-            flying: match mode {
-                GameMode::Spectator => true,
-                _ => requested_flying && abilities.may_fly,
-            },
+            flying: mode.flying_after_change(was_flying),
             may_fly: abilities.may_fly,
             instant_build: abilities.instant_build,
-            flying_speed: abilities.flying_speed,
-            walking_speed: abilities.walking_speed,
+            flying_speed: speeds.flying,
+            walking_speed: speeds.walking,
         }
     }
 }
@@ -591,15 +595,16 @@ pub struct ClientboundRemoveEntities {
     pub entity_ids: Vec<VarInt>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct ClientboundRemoveMobEffect {
+    pub entity_id: VarInt,
+    pub effect: MobEffect,
+}
+
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct ClientboundRespawn {
     pub player_spawn_info: PlayerSpawnInfo,
-    pub data_to_keep: u8,
-}
-
-impl ClientboundRespawn {
-    pub const KEEP_ATTRIBUTE_MODIFIERS: u8 = 0x01;
-    pub const KEEP_ENTITY_DATA: u8 = 0x02;
+    pub data_to_keep: KeptPlayerData,
 }
 
 #[derive(Clone, Debug, Encode, Decode)]
@@ -744,6 +749,15 @@ pub struct ClientboundUpdateAdvancements {
         AdvancementProgress,
     )>,
     pub show_advancements: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct ClientboundUpdateMobEffect {
+    pub entity_id: VarInt,
+    pub effect: MobEffect,
+    pub amplifier: VarInt,
+    pub duration: VarInt,
+    pub flags: MobEffectFlags,
 }
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]

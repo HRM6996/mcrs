@@ -18,17 +18,19 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_atlas::SpriteLimits;
 
 pub static ATLAS: LazyLock<GuiAtlasParts> = LazyLock::new(|| gui_atlas(&StitchRequests::default()));
 
 pub static TABLE: LazyLock<ItemTable> = LazyLock::new(test_item_table);
 
 pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
-    bake_all(
-        ResourceSet::corpus().unwrap(),
-        &mut SpriteRegistry::default(),
-    )
-    .unwrap()
+    let pack = ResourceSet::corpus().unwrap();
+    let mut sprites = SpriteRegistry::default();
+    sprites.load_atlases(pack, SpriteLimits::default());
+    let baked = bake_all(pack, &mut sprites).unwrap();
+    assert!(baked.problems.is_empty(), "{:?}", baked.problems);
+    baked.models
 });
 
 pub const GUI: GuiExtent = GuiExtent::new(427, 240);
@@ -39,8 +41,8 @@ pub fn gui_atlas(requests: &StitchRequests) -> GuiAtlasParts {
         ResourceSet::corpus().unwrap().files(),
         corpus_font(),
         requests,
+        2048,
     )
-    .unwrap()
 }
 
 #[must_use]
@@ -73,8 +75,11 @@ pub fn corpus_font() -> &'static Font {
 
 #[must_use]
 pub fn corpus_language() -> &'static ClientLanguage {
-    static LANGUAGE: LazyLock<ClientLanguage> =
-        LazyLock::new(|| ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap());
+    static LANGUAGE: LazyLock<ClientLanguage> = LazyLock::new(|| {
+        ClientLanguage::load(ResourceSet::corpus().unwrap().files())
+            .unwrap()
+            .language
+    });
     &LANGUAGE
 }
 

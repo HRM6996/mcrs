@@ -1,0 +1,247 @@
+{
+  "types": {
+    "boolean": "plain",
+    "tri_state": "plain",
+    "float": "plain",
+    "angle_degrees": "plain",
+    "integer": "plain",
+    "rgb_color": "plain",
+    "argb_color": "plain",
+    "moon_phase": "plain",
+    "activity": "plain",
+    "bed_rule": "heap",
+    "particle": "heap",
+    "background_music": "heap",
+    "ambient_sounds": "heap",
+    "mob_spawn_settings": "heap",
+    "ambient_particles": "heap"
+  },
+  "attributes": {
+    "minecraft:visual/fog_color": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/fog_start_distance": {
+      "type": "float",
+      "scope": "blended"
+    },
+    "minecraft:visual/fog_end_distance": {
+      "type": "float",
+      "range": "non_negative",
+      "scope": "blended"
+    },
+    "minecraft:visual/sky_fog_end_distance": {
+      "type": "float",
+      "range": "non_negative",
+      "scope": "blended"
+    },
+    "minecraft:visual/cloud_fog_end_distance": {
+      "type": "float",
+      "range": "non_negative",
+      "scope": "blended"
+    },
+    "minecraft:visual/water_fog_color": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/water_fog_start_distance": {
+      "type": "float",
+      "scope": "blended"
+    },
+    "minecraft:visual/water_fog_end_distance": {
+      "type": "float",
+      "range": "non_negative",
+      "scope": "blended"
+    },
+    "minecraft:visual/sky_color": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/sunrise_sunset_color": {
+      "type": "argb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/cloud_color": {
+      "type": "argb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/cloud_height": {
+      "type": "float",
+      "scope": "blended"
+    },
+    "minecraft:visual/sun_angle": {
+      "type": "angle_degrees",
+      "scope": "blended"
+    },
+    "minecraft:visual/moon_angle": {
+      "type": "angle_degrees",
+      "scope": "blended"
+    },
+    "minecraft:visual/star_angle": {
+      "type": "angle_degrees",
+      "scope": "blended"
+    },
+    "minecraft:visual/moon_phase": {
+      "type": "moon_phase",
+      "scope": "positional"
+    },
+    "minecraft:visual/star_brightness": {
+      "type": "float",
+      "range": "unit",
+      "scope": "blended"
+    },
+    "minecraft:visual/has_sky_occluder": {
+      "type": "boolean",
+      "scope": "positional"
+    },
+    "minecraft:visual/block_light_tint": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/sky_light_color": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/sky_light_factor": {
+      "type": "float",
+      "range": "unit",
+      "scope": "blended"
+    },
+    "minecraft:visual/night_vision_color": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/ambient_light_color": {
+      "type": "rgb_color",
+      "scope": "blended"
+    },
+    "minecraft:visual/default_dripstone_particle": {
+      "type": "particle",
+      "scope": "positional"
+    },
+    "minecraft:visual/ambient_particles": {
+      "type": "ambient_particles",
+      "scope": "positional"
+    },
+    "minecraft:audio/background_music": {
+      "type": "background_music",
+      "scope": "positional"
+    },
+    "minecraft:audio/music_volume": {
+      "type": "float",
+      "range": "unit",
+      "scope": "positional"
+    },
+    "minecraft:audio/ambient_sounds": {
+      "type": "ambient_sounds",
+      "scope": "positional"
+    },
+    "minecraft:audio/firefly_bush_sounds": {
+      "type": "boolean",
+      "scope": "positional"
+    },
+    "minecraft:gameplay/sky_light_level": {
+      "type": "float",
+      "range": {
+        "min": 0.0,
+        "max": 15.0
+      },
+      "scope": "global"
+    },
+    "minecraft:gameplay/can_start_raid": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/water_evaporates": {
+      "type": "boolean",
+      "scope": "positional"
+    },
+    "minecraft:gameplay/bed_rule": {
+      "type": "bed_rule",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/straw_bed_rule": {
+      "type": "bed_rule",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/respawn_anchor_works": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/nether_portal_spawns_piglin": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/fast_lava": {
+      "type": "boolean",
+      "scope": "global"
+    },
+    "minecraft:gameplay/increased_fire_burnout": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/eyeblossom_open": {
+      "type": "tri_state",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/turtle_egg_hatch_chance": {
+      "type": "float",
+      "range": "unit",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/piglins_zombify": {
+      "type": "boolean",
+      "scope": "positional"
+    },
+    "minecraft:gameplay/snow_golem_melts": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/creaking_active": {
+      "type": "boolean",
+      "scope": "positional"
+    },
+    "minecraft:gameplay/surface_slime_spawn_chance": {
+      "type": "float",
+      "range": "unit",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/cat_waking_up_gift_chance": {
+      "type": "float",
+      "range": "unit",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/bees_stay_in_hive": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/monsters_burn": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/can_pillager_patrol_spawn": {
+      "type": "boolean",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/natural_mob_spawns": {
+      "type": "mob_spawn_settings",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": {
+      "type": "float",
+      "range": {
+        "min": 0.0,
+        "max": 0.9999999
+      },
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/villager_activity": {
+      "type": "activity",
+      "scope": "server_only"
+    },
+    "minecraft:gameplay/baby_villager_activity": {
+      "type": "activity",
+      "scope": "server_only"
+    }
+  }
+}

@@ -11,6 +11,8 @@ mod click_event;
 mod color;
 mod data_source;
 mod discriminator;
+pub mod field_name;
+mod format_code;
 mod into_text;
 mod item_hover;
 mod object_info;
@@ -22,9 +24,12 @@ mod text_types;
 pub use click_event::{ClickEvent, is_allowed_chat_character};
 pub use color::{Color, ColorError, NamedColor, RgbColor};
 pub use data_source::{DataSource, ScoreboardValueContent};
+pub use format_code::FormatCode;
 pub use into_text::IntoText;
 pub use item_hover::{DialogRef, ItemHover};
 pub use object_info::ObjectInfo;
 pub use raw_text::RawText;
-pub use text::{HoverEvent, Style, Text, TextContent, TextNode, TranslateArg};
+pub use text::{
+    HoverEvent, Style, Text, TextContent, TextNode, TranslateArg, parse_hyphenated_uuid,
+};
 pub use text_types::{Serde, TextMap, TextSerde, TextTypes, Value};

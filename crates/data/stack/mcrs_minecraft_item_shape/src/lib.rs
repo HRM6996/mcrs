@@ -16,6 +16,8 @@ mod value_ref;
 mod wire_check;
 mod wire_sink;
 
+pub use historical_shapes::SHAPES_773;
+pub use historical_shapes::SHAPES_774;
 pub use historical_shapes::SHAPES_775;
 pub use historical_shapes::SHAPES_776;
 pub use historical_shapes::SHAPES_777;
@@ -55,4 +57,6 @@ pub use wire_check::WireSink;
 pub use wire_sink::Cut;
 pub use wire_sink::IdForm;
 pub use wire_sink::Patch;
+pub use wire_sink::PatchEntry;
+pub use wire_sink::Section;
 pub use wire_sink::Token;

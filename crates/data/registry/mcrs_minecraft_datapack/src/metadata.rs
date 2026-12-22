@@ -1,39 +1,57 @@
 use std::fmt;
 
+use mcrs_minecraft_codec::ObjectOnly;
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use serde::de::{self, IgnoredAny, Visitor};
 use serde::{Deserialize, Deserializer};
 
-use crate::PackDiagnostic;
 use crate::filter::FilterSection;
 use crate::json::read_json;
 use crate::lenient::Lenient;
+use crate::{PackDiagnostic, PackType};
 
-const LAST_LEGACY_FORMAT: u32 = 81;
+const MIN_STATED_PACK_FORMAT: u32 = 15;
+
+fn last_legacy(pack_type: PackType) -> u32 {
+    match pack_type {
+        PackType::Data => 81,
+        PackType::Resource => 64,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Format(u32, u32);
 
-fn current() -> Format {
-    Format(
-        VERSION.pack_version.data_major,
-        VERSION.pack_version.data_minor,
-    )
+fn current(pack_type: PackType) -> Format {
+    let version = &VERSION.pack_version;
+    match pack_type {
+        PackType::Data => Format(version.data_major, version.data_minor),
+        PackType::Resource => Format(version.resource_major, version.resource_minor),
+    }
 }
 
 pub(crate) struct Metadata {
     pub(crate) features: Vec<ResourceLocationBuf>,
-    pub(crate) filter: Option<Lenient<FilterSection>>,
+    pub(crate) filter: Option<Lenient<ObjectOnly<FilterSection>>>,
     pub(crate) overlays: Vec<String>,
 }
 
 #[derive(Deserialize)]
 struct Root {
-    pack: PackSection,
-    features: Option<FeaturesSection>,
-    filter: Option<Lenient<FilterSection>>,
-    overlays: Option<OverlaysSection>,
+    pack: ObjectOnly<PackSection>,
+    #[serde(default, deserialize_with = "not_null")]
+    features: Option<ObjectOnly<FeaturesSection>>,
+    #[serde(default, deserialize_with = "not_null")]
+    filter: Option<Lenient<ObjectOnly<FilterSection>>>,
+    #[serde(default, deserialize_with = "not_null")]
+    overlays: Option<ObjectOnly<OverlaysSection>>,
+}
+
+fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -53,7 +71,7 @@ struct FeaturesSection {
 
 #[derive(Deserialize)]
 struct OverlaysSection {
-    entries: Vec<OverlayEntry>,
+    entries: Vec<ObjectOnly<OverlayEntry>>,
 }
 
 #[derive(Deserialize)]
@@ -101,14 +119,15 @@ struct OverlayDirectory(String);
 impl<'de> Deserialize<'de> for OverlayDirectory {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let name = String::deserialize(deserializer)?;
-        let valid = name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        let valid = !matches!(name.as_str(), "" | "..")
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
         if valid {
             Ok(Self(name))
         } else {
             Err(de::Error::custom(format!(
-                "overlay directory {name:?} is not over [-_a-zA-Z0-9.]"
+                "overlay directory {name:?} is not a name over [-_a-zA-Z0-9.]"
             )))
         }
     }
@@ -158,7 +177,7 @@ enum Legacy {
 }
 
 impl Legacy {
-    fn range(&self) -> (Format, Format) {
+    fn range(&self, name: &str) -> Result<(Format, Format), String> {
         let (low, high) = match *self {
             Legacy::One(major) => (major, major),
             Legacy::Pair([low, high]) => (low, high),
@@ -167,91 +186,158 @@ impl Legacy {
                 max_inclusive,
             } => (min_inclusive, max_inclusive),
         };
-        (Format(low, 0), Format(high, u32::MAX))
+        if low <= high {
+            Ok((Format(low, 0), Format(high, u32::MAX)))
+        } else {
+            Err(format!("the bounds of {name} are in reverse order"))
+        }
     }
 }
 
-fn bounded(
+fn declared_range(
     min: &Option<Lenient<Bound>>,
     max: &Option<Lenient<Bound>>,
+    legacy: Option<&Legacy>,
+    legacy_name: &str,
+    last_legacy: u32,
 ) -> Result<Option<(Format, Format)>, String> {
     let min = Lenient::get(min, "min_format")?;
     let max = Lenient::get(max, "max_format")?;
+    let legacy = legacy.map(|legacy| legacy.range(legacy_name)).transpose()?;
     match (min, max) {
         (Some(min), Some(max)) => {
             let (low, high) = (min.lower()?, max.upper()?);
-            if low <= high {
-                Ok(Some((low, high)))
-            } else {
-                Err("min_format is above max_format".to_owned())
+            if low > high {
+                return Err("min_format is above max_format".to_owned());
             }
+            if let Some((from, to)) = legacy {
+                if from.0 != low.0 {
+                    return Err(format!("{legacy_name} does not start at min_format"));
+                }
+                if to.0 != high.0 && to.0 != last_legacy {
+                    return Err(format!(
+                        "{legacy_name} ends at neither max_format nor format {last_legacy}"
+                    ));
+                }
+            }
+            Ok(Some((low, high)))
         }
-        (None, None) => Ok(None),
+        (None, None) => match legacy {
+            Some((_, high)) if high.0 > last_legacy => Err(format!(
+                "{legacy_name} alone cannot go above format {last_legacy}"
+            )),
+            range => Ok(range),
+        },
         _ => Err("min_format and max_format must be given together".to_owned()),
     }
 }
 
-fn pack_range(section: &PackSection) -> Result<(Format, Format), String> {
+fn check_pack_formats(section: &PackSection, last_legacy: u32) -> Result<(), String> {
     let legacy = Lenient::get(&section.supported_formats, "supported_formats")?;
     let pack_format = Lenient::get(&section.pack_format, "pack_format")?.copied();
-    match bounded(&section.min_format, &section.max_format)? {
-        Some((low, high)) => {
-            if low.0 <= LAST_LEGACY_FORMAT {
-                if legacy.is_none() || pack_format.is_none() {
-                    return Err(format!(
-                        "a range reaching format {LAST_LEGACY_FORMAT} needs supported_formats and pack_format"
-                    ));
-                }
-            } else if legacy.is_some() {
-                return Err(format!(
-                    "supported_formats is not allowed above format {LAST_LEGACY_FORMAT}"
-                ));
-            }
-            if let Some(pack_format) = pack_format
-                && !(low.0..=high.0).contains(&pack_format)
-            {
-                return Err(format!("pack_format {pack_format} is outside the range"));
-            }
-            Ok((low, high))
-        }
-        None => match pack_format {
+    let declared = declared_range(
+        &section.min_format,
+        &section.max_format,
+        legacy,
+        "supported_formats",
+        last_legacy,
+    )?;
+    let Some((low, high)) = declared else {
+        return match pack_format {
             None => Err("no format is declared".to_owned()),
-            Some(pack_format) if pack_format > LAST_LEGACY_FORMAT => Err(format!(
-                "pack_format above {LAST_LEGACY_FORMAT} needs min_format and max_format"
+            Some(pack_format) if pack_format > last_legacy => Err(format!(
+                "pack_format above {last_legacy} needs min_format and max_format"
             )),
-            Some(pack_format) => Ok(legacy.map_or(
-                (Format(pack_format, 0), Format(pack_format, u32::MAX)),
-                Legacy::range,
-            )),
-        },
+            Some(_) => Ok(()),
+        };
+    };
+    if low.0 > last_legacy {
+        if legacy.is_some() {
+            return Err(format!(
+                "supported_formats is not allowed above format {last_legacy}"
+            ));
+        }
+    } else if legacy.is_none() || pack_format.is_none() {
+        return Err(format!(
+            "a range reaching format {last_legacy} needs supported_formats and pack_format"
+        ));
+    }
+    match pack_format {
+        Some(pack_format) if !(low.0..=high.0).contains(&pack_format) => {
+            Err(format!("pack_format {pack_format} is outside the range"))
+        }
+        Some(pack_format) if pack_format < MIN_STATED_PACK_FORMAT => Err(format!(
+            "pack_format {pack_format} is below {MIN_STATED_PACK_FORMAT}"
+        )),
+        _ => Ok(()),
     }
 }
 
-fn overlay_range(entry: &OverlayEntry) -> Result<(Format, Format), String> {
-    match bounded(&entry.min_format, &entry.max_format)? {
-        Some(range) => Ok(range),
-        None => Lenient::get(&entry.formats, "formats")?
-            .map(Legacy::range)
-            .ok_or_else(|| "no format is declared".to_owned()),
+struct Overlays {
+    applied: Vec<String>,
+    skipped: Vec<String>,
+}
+
+fn overlays(
+    entries: Vec<ObjectOnly<OverlayEntry>>,
+    pack_type: PackType,
+) -> Result<Overlays, String> {
+    let last_legacy = last_legacy(pack_type);
+    let mut declared = Vec::new();
+    let mut skipped = Vec::new();
+    for ObjectOnly(entry) in entries {
+        let name = &entry.directory.0;
+        let formats = Lenient::get(&entry.formats, "formats")
+            .map_err(|reason| format!("overlay {name}: {reason}"))?;
+        let range = declared_range(
+            &entry.min_format,
+            &entry.max_format,
+            formats,
+            "formats",
+            last_legacy,
+        )
+        .map_err(|reason| format!("overlay {name}: {reason}"))?;
+        match range {
+            Some(range) => declared.push((entry, range)),
+            None => skipped.push(entry.directory.0),
+        }
     }
+
+    let legacy = declared.iter().any(|(_, (low, _))| low.0 <= last_legacy);
+    let current = current(pack_type);
+    let mut applied = Vec::new();
+    for (entry, (low, high)) in declared {
+        let name = entry.directory.0;
+        match (legacy, entry.formats.is_some()) {
+            (true, false) => {
+                return Err(format!(
+                    "overlay {name}: formats is required when an overlay reaches format {last_legacy}"
+                ));
+            }
+            (false, true) => {
+                return Err(format!(
+                    "overlay {name}: formats is not allowed above format {last_legacy}"
+                ));
+            }
+            _ => {}
+        }
+        if (low..=high).contains(&current) {
+            applied.push(name);
+        }
+    }
+    Ok(Overlays { applied, skipped })
 }
 
 pub(crate) fn read(
+    pack_type: PackType,
     pack: &str,
     bytes: &[u8],
     known_features: &[ResourceLocationBuf],
     diagnostics: &mut Vec<PackDiagnostic>,
 ) -> Result<Metadata, String> {
-    let root: Root = read_json(bytes).map_err(|e| e.message)?;
+    let ObjectOnly(root): ObjectOnly<Root> = read_json(bytes).map_err(|e| e.message)?;
 
-    if let Err(reason) = pack_range(&root.pack) {
-        diagnostics.push(PackDiagnostic::UnknownCompatibility {
-            pack: pack.to_owned(),
-            reason,
-        });
-    }
-
-    let features = root.features.map(|f| f.enabled).unwrap_or_default();
+    let features = root.features.map(|f| f.0.enabled).unwrap_or_default();
     let unknown: Vec<&str> = features
         .iter()
         .filter(|feature| !known_features.contains(feature))
@@ -261,24 +347,26 @@ pub(crate) fn read(
         return Err(format!("unknown features {}", unknown.join(", ")));
     }
 
-    let mut overlays = Vec::new();
-    for entry in root.overlays.map(|o| o.entries).unwrap_or_default() {
-        match overlay_range(&entry) {
-            Ok((low, high)) if (low..=high).contains(&current()) => {
-                overlays.push(entry.directory.0);
-            }
-            Ok(_) => {}
-            Err(reason) => diagnostics.push(PackDiagnostic::OverlaySkipped {
-                pack: pack.to_owned(),
-                directory: entry.directory.0,
-                reason,
-            }),
-        }
+    let entries = root.overlays.map(|o| o.0.entries).unwrap_or_default();
+    let overlays = overlays(entries, pack_type)?;
+
+    if let Err(reason) = check_pack_formats(&root.pack.0, last_legacy(pack_type)) {
+        diagnostics.push(PackDiagnostic::UnknownCompatibility {
+            pack: pack.to_owned(),
+            reason,
+        });
     }
+    diagnostics.extend(overlays.skipped.into_iter().map(|directory| {
+        PackDiagnostic::OverlaySkipped {
+            pack: pack.to_owned(),
+            directory,
+            reason: "no format is declared".to_owned(),
+        }
+    }));
 
     Ok(Metadata {
         features,
         filter: root.filter,
-        overlays,
+        overlays: overlays.applied,
     })
 }

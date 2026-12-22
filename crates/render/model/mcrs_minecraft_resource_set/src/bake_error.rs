@@ -3,8 +3,6 @@ use std::fmt;
 
 use mcrs_minecraft_model_file::face_bake_error::FaceBakeError;
 
-use crate::sprite_error::SpriteError;
-
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum BakeError {
@@ -13,7 +11,6 @@ pub enum BakeError {
     NoFluid { block: String },
     PastQuads,
     PastSprites,
-    Sprite(SpriteError),
 }
 
 impl fmt::Display for BakeError {
@@ -26,15 +23,8 @@ impl fmt::Display for BakeError {
             BakeError::PastSprites => {
                 f.write_str("a quad names a sprite past the baked model's table")
             }
-            BakeError::Sprite(error) => error.fmt(f),
         }
     }
 }
 
 impl Error for BakeError {}
-
-impl From<SpriteError> for BakeError {
-    fn from(error: SpriteError) -> Self {
-        BakeError::Sprite(error)
-    }
-}

@@ -12,18 +12,16 @@ use bevy::math::{IVec2, UVec2};
 use bevy::prelude::*;
 use bevy::time::Real;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_menu::{Menu, MenuPlugin};
 use mcrs_minecraft_gui_scene::{GuiConfig, GuiPointer, GuiSize};
 use mcrs_minecraft_gui_screen::{GuiScreenPlugin, TopScreen, WorldShown};
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_widget_kernel::WidgetId;
 
 use mcrs_minecraft_gui_primitives::gui_test_assets::{self, ATLAS, GUI};
 
 pub fn menu_app() -> App {
     let mut app = menu_app_without_assets();
-    app.insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap());
+    app.insert_resource(gui_test_assets::corpus_language().clone());
     gui_test_assets::insert_gui_assets(app.world_mut(), &ATLAS);
     app
 }

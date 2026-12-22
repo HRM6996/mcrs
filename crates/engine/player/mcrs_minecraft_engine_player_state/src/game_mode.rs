@@ -5,7 +5,7 @@ use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_shared::{AnnounceOpLevel, AnswerOpLevel, PlayerFlying, PlayerOpLevel};
-use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
 use mcrs_minecraft_protocol_clientbound::GameEventKind;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundPlayerAbilities,
@@ -19,6 +19,37 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 )]
 pub struct ListedGameMode(pub GameMode);
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct SentAbilities {
+    pub speeds: AbilitySpeeds,
+    pub flying: PlayerFlying,
+}
+
+impl From<&ClientboundPlayerAbilities> for SentAbilities {
+    fn from(packet: &ClientboundPlayerAbilities) -> Self {
+        Self {
+            speeds: AbilitySpeeds {
+                flying: packet.flying_speed,
+                walking: packet.walking_speed,
+            },
+            flying: PlayerFlying(packet.flying),
+        }
+    }
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeGameMode {
+    #[event_target]
+    pub player: Entity,
+    pub mode: GameMode,
+}
+
+#[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameModeChanged {
+    #[event_target]
+    pub player: Entity,
+}
+
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GameModeSendSet;
 
@@ -26,24 +57,43 @@ pub struct GameModePlugin;
 
 impl Plugin for GameModePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(handle_change_game_mode)
+        app.add_observer(change_game_mode)
+            .add_observer(handle_change_game_mode)
             .add_observer(handle_player_abilities);
         app.configure_sets(
             Update,
             GameModeSendSet.after(AnnounceOpLevel).after(AnswerOpLevel),
         );
-        app.add_systems(Update, send_game_mode.in_set(GameModeSendSet));
+        app.add_systems(Update, send_abilities.in_set(GameModeSendSet));
     }
+}
+
+fn change_game_mode(
+    change: On<ChangeGameMode>,
+    mut players: Query<(&mut PlayerGameMode, &mut PlayerFlying)>,
+    mut commands: Commands,
+) {
+    let &ChangeGameMode { player, mode } = change.event();
+    let Ok((mut current, mut flying)) = players.get_mut(player) else {
+        return;
+    };
+    if !current.set_if_neq(PlayerGameMode(mode)) {
+        return;
+    }
+    let flies = mode.flying_after_change(flying.0);
+    flying.set_if_neq(PlayerFlying(flies));
+    commands.trigger(GameModeChanged { player });
 }
 
 fn handle_change_game_mode(
     event: On<Received<ServerboundChangeGameMode>>,
-    mut players: Query<(&PlayerOpLevel, &mut PlayerGameMode, Option<&Health>), With<Owner>>,
+    players: Query<(&PlayerOpLevel, Option<&Health>), With<Owner>>,
+    mut commands: Commands,
 ) {
     let Some(pkt) = event.packet() else {
         return;
     };
-    let Ok((op_level, mut current_mode, health)) = players.get_mut(event.entity) else {
+    let Ok((op_level, health)) = players.get(event.entity) else {
         return;
     };
     if health.is_some_and(|health| !health.has_health()) {
@@ -57,51 +107,74 @@ fn handle_change_game_mode(
         );
         return;
     }
-    current_mode.set_if_neq(PlayerGameMode(pkt.mode));
+    commands.trigger(ChangeGameMode {
+        player: event.entity,
+        mode: pkt.mode,
+    });
 }
 
 fn handle_player_abilities(
     event: On<Received<ServerboundPlayerAbilities>>,
-    mut players: Query<(&PlayerGameMode, &mut PlayerFlying, Option<&Health>), With<Owner>>,
+    mut players: Query<
+        (
+            &PlayerGameMode,
+            &mut PlayerFlying,
+            &mut SentAbilities,
+            Option<&Health>,
+        ),
+        With<Owner>,
+    >,
 ) {
     let Some(pkt) = event.packet() else {
         return;
     };
-    if let Ok((mode, mut flying, health)) = players.get_mut(event.entity)
+    if let Ok((mode, mut flying, sent, health)) = players.get_mut(event.entity)
         && health.is_none_or(Health::has_health)
     {
-        flying.set_if_neq(PlayerFlying(pkt.flying && Abilities::new(mode.0).may_fly));
+        let accepted = PlayerFlying(pkt.flying && Abilities::new(mode.0).may_fly);
+        flying.set_if_neq(accepted);
+        sent.map_unchanged(|sent| &mut sent.flying)
+            .set_if_neq(accepted);
     }
 }
 
-fn send_game_mode(
+fn send_abilities(
     mut players: Populated<
         (
             &PlayerGameMode,
             &mut ListedGameMode,
+            &AbilitySpeeds,
+            &mut SentAbilities,
             &mut PlayerFlying,
             &Owner,
         ),
-        Changed<PlayerGameMode>,
+        Or<(
+            Changed<PlayerGameMode>,
+            Changed<AbilitySpeeds>,
+            Changed<PlayerFlying>,
+        )>,
     >,
     mut writer: MessageWriter<OutboundPlayerPacket>,
 ) {
-    for (mode, listed, mut flying, &Owner(session)) in &mut players {
-        if !listed
+    for (mode, listed, &speeds, mut sent, mut flying, &Owner(session)) in &mut players {
+        let mode_changed = listed
             .map_unchanged(|listed| &mut listed.0)
-            .set_if_neq(mode.0)
-        {
+            .set_if_neq(mode.0);
+        let packet = ClientboundPlayerAbilities::new(mode.0, speeds, flying.0);
+        flying.set_if_neq(PlayerFlying(packet.flying));
+        let abilities_changed = sent.set_if_neq(SentAbilities::from(&packet));
+        if !mode_changed && !abilities_changed {
             continue;
         }
-        let abilities = ClientboundPlayerAbilities::new(mode.0, flying.0);
-        flying.set_if_neq(PlayerFlying(abilities.flying));
-        writer.write(to(
-            session,
-            PacketPayload::GameEvent(ClientboundGameEvent {
-                game_event: GameEventKind::ChangeGameMode(mode.0),
-            }),
-        ));
-        writer.write(to(session, PacketPayload::PlayerAbilities(abilities)));
+        if mode_changed {
+            writer.write(to(
+                session,
+                PacketPayload::GameEvent(ClientboundGameEvent {
+                    game_event: GameEventKind::ChangeGameMode(mode.0),
+                }),
+            ));
+        }
+        writer.write(to(session, PacketPayload::PlayerAbilities(packet)));
     }
 }
 
@@ -124,6 +197,7 @@ mod tests {
                     Owner(PlayerSession(1)),
                     PlayerOpLevel(PlayerOpLevel::MAX),
                     PlayerGameMode(GameMode::Survival),
+                    PlayerFlying(false),
                 ))
                 .id();
             spawn_health(world.commands().entity(player), InitialHealth::new(health));
@@ -154,6 +228,7 @@ mod tests {
                     Owner(PlayerSession(1)),
                     PlayerGameMode(GameMode::Creative),
                     PlayerFlying(false),
+                    SentAbilities::default(),
                 ))
                 .id();
             spawn_health(world.commands().entity(player), InitialHealth::new(health));

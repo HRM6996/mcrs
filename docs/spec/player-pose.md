@@ -162,7 +162,10 @@ the server sets the swim state:
 - A player not in the swim state gets it when all are true: the sprint state is on, the eye
   position is in a fluid with the tag `swimmable`, the player is not a passenger, and the fluid
   at the block of the position has the tag `swimmable`.
-- In all other cases, the swim state is off.
+- In all other cases, the swim state is off. It is also off when the flight state is on.
+
+`entity-fluids.md`, FLD-DET-002 and FLD-EYE-001, states when a player and its eyes are in a fluid. A
+spectator does not swim. The client uses this rule for its own player.
 
 Bit 4 of the shared flags is the swim state. Recording: `pose_e2_3_swim`. The sprint under water
 gives bit 3, then bits 3 and 4 with the pose `swimming` one tick later. When the sprint stops, bit
@@ -406,7 +409,10 @@ uses its own pose for these results:
 - the box of its moves (PHY-BOX-001);
 - the eye height of the target ray (CBK-TGT-002) and of the camera (CCAM-EYE-001);
 - the sneak speed while it crouches or crawls (PHY-INP-001, step 5);
-- the crouch of its model in a third-person view, which follows the crouch state of PHY-INP-010.
+- the crouch of its model in a third-person view, which follows the crouch state of PHY-INP-010;
+- the swimming rotation, swim amount, in-water flag and limb animation of its model in a
+  third-person view, which follow POSE-REN-003, POSE-REN-006 and POSE-REN-008 using its own pose,
+  its own in-water flag (CENTS-FLAG-002) and its own swim amount.
 
 **POSE-CLI-004** (`source_suggested`, semantic, confidence: medium). A client never selects the pose
 of a remote player. The pose of a remote player is the last value of index 6 (CENTS-DATA-001). The
@@ -418,10 +424,12 @@ for the values of section 5: the swim amount, the fall-fly ticks and the in-wate
 sleeping position for an entity, and a block with the tag `beds` is at that position, it moves the
 entity to the point of POSE-SRV-006, step 2.
 
-## 5. Drawing of a remote player
+## 5. Drawing of a player model
 
-These rules extend CEREN-PLACE-002 for a player. `C` is the age of the entity plus `pt`. `pitch`
-is the frame value of the pitch. `s` is the scale of CEREN-PLACE-002.
+POSE-REN-001 to POSE-REN-008 apply to each player model that the client draws, including the local
+player in a third-person view (POSE-CLI-003). POSE-REN-009 applies to a remote player only. These
+rules extend CEREN-PLACE-002 for a player. `C` is the age of the entity plus `pt`. `pitch` is the
+frame value of the pitch. `s` is the scale of CEREN-PLACE-002.
 
 **POSE-REN-001** (`source_suggested`, client agreement, confidence: medium). Step 4 of
 CEREN-PLACE-002 uses the pose rotation `M = M_base · M_player`. `M_base` is the first case of this

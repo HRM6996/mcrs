@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use mcrs_minecraft_resource::{ResourceLocationBuf, rl};
@@ -5,8 +6,24 @@ use mcrs_minecraft_resource::{ResourceLocationBuf, rl};
 use crate::PackDiagnostic;
 use crate::Typed;
 use crate::filter::Filter;
+use crate::pattern_error::PatternError;
 
 pub const VANILLA_PACK: &str = "vanilla";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackType {
+    Data,
+    Resource,
+}
+
+impl PackType {
+    fn content_root(self) -> &'static str {
+        match self {
+            PackType::Data => "data",
+            PackType::Resource => "assets",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PackKind {
@@ -57,11 +74,11 @@ impl AvailablePack {
         }
     }
 
-    pub fn embedded(id: impl Into<String>) -> Self {
+    pub fn embedded(id: impl Into<String>, metadata: Option<Vec<u8>>) -> Self {
         Self {
             id: id.into(),
             kind: PackKind::Embedded,
-            metadata: None,
+            metadata,
         }
     }
 
@@ -114,6 +131,8 @@ pub struct KnownPack {
 pub struct PackIndex(u16);
 
 impl PackIndex {
+    pub const LOWEST: Self = Self(0);
+
     pub fn index(self) -> usize {
         usize::from(self.0)
     }
@@ -147,15 +166,28 @@ impl StackedPack {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct PackStack {
+    pub(crate) pack_type: PackType,
     pub(crate) packs: Vec<StackedPack>,
     pub(crate) enabled_features: Vec<ResourceLocationBuf>,
 }
 
 pub enum PackContent<'f> {
-    Bytes(&'f [u8]),
+    Bytes(Cow<'f, [u8]>),
     Value(Typed),
+}
+
+pub struct PackListing<'f> {
+    pub visible: Vec<PackFile<'f>>,
+    pub hidden: Vec<HiddenFile<'f>>,
+    pub diagnostics: Vec<PackDiagnostic>,
+}
+
+pub struct HiddenFile<'f> {
+    pub namespace: &'f str,
+    pub relative: &'f str,
+    pub by: PackIndex,
 }
 
 pub struct PackFile<'f> {
@@ -183,19 +215,20 @@ impl PackStack {
         &self.enabled_features
     }
 
-    pub fn files<'f>(&self, files: &'f mut PackFiles) -> (Vec<PackFile<'f>>, Vec<PackDiagnostic>) {
+    pub fn files<'f>(&self, files: &'f mut PackFiles) -> PackListing<'f> {
         let mut by_pack: HashMap<&str, &'f mut BTreeMap<String, Content>> = files
             .packs
             .iter_mut()
             .map(|(pack, contents)| (pack.as_str(), contents))
             .collect();
+        let content_root = self.pack_type.content_root();
         let mut out = Vec::new();
         for (pack_index, pack) in (0..=u16::MAX).map(PackIndex).zip(&self.packs) {
             let Some(contents) = by_pack.remove(pack.id()) else {
                 continue;
             };
-            let roots: Vec<String> = std::iter::once("data/".to_owned())
-                .chain(pack.overlays.iter().map(|o| format!("{o}/data/")))
+            let roots: Vec<String> = std::iter::once(format!("{content_root}/"))
+                .chain(pack.overlays.iter().map(|o| format!("{o}/{content_root}/")))
                 .collect();
             let mut merged = Merged::new();
             for (path, content) in contents.iter_mut() {
@@ -206,10 +239,20 @@ impl PackStack {
                 });
                 match content {
                     Content::Bytes(bytes) => {
-                        let bytes: &'f [u8] = bytes;
-                        for (rank, key) in under {
-                            keep(&mut merged, key, (rank, path, PackContent::Bytes(bytes)));
+                        let Some((rank, key)) = under.next() else {
+                            continue;
+                        };
+                        let rest: Vec<_> = under.collect();
+                        let content = if rest.is_empty() {
+                            Cow::Owned(std::mem::take(bytes))
+                        } else {
+                            Cow::Borrowed(bytes.as_slice())
+                        };
+                        for (rank, key) in rest {
+                            let content = PackContent::Bytes(content.clone());
+                            keep(&mut merged, key, (rank, path, content));
                         }
+                        keep(&mut merged, key, (rank, path, PackContent::Bytes(content)));
                     }
                     Content::Value(value) => {
                         if let Some((rank, key)) = under.next_back() {
@@ -234,42 +277,53 @@ impl PackStack {
         self.filtered(out)
     }
 
-    fn filtered<'f>(&self, files: Vec<PackFile<'f>>) -> (Vec<PackFile<'f>>, Vec<PackDiagnostic>) {
-        let mut hidden = vec![false; files.len()];
+    fn filtered<'f>(&self, files: Vec<PackFile<'f>>) -> PackListing<'f> {
+        let mut hidden_by = vec![None; files.len()];
         let mut diagnostics = Vec::new();
-        for (above, pack) in self.packs.iter().enumerate() {
+        for (above, pack) in (0..=u16::MAX).map(PackIndex).zip(&self.packs) {
             let Some(filter) = &pack.filter else {
                 continue;
             };
-            let below = files
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| f.pack.index() < above);
-            let hides: Result<Vec<usize>, String> = below
+            let below = files.iter().enumerate().filter(|(_, f)| f.pack < above);
+            let hides: Result<Vec<usize>, PatternError> = below
                 .filter_map(
                     |(at, file)| match filter.hides(file.namespace, file.relative) {
                         Ok(true) => Some(Ok(at)),
                         Ok(false) => None,
-                        Err(reason) => Some(Err(reason)),
+                        Err(error) => Some(Err(error)),
                     },
                 )
                 .collect();
             match hides {
                 Ok(hides) => {
                     for at in hides {
-                        if let Some(flag) = hidden.get_mut(at) {
-                            *flag = true;
+                        if let Some(by) = hidden_by.get_mut(at) {
+                            *by = Some(above);
                         }
                     }
                 }
-                Err(reason) => diagnostics.push(PackDiagnostic::FilterIgnored {
+                Err(error) => diagnostics.push(PackDiagnostic::FilterIgnored {
                     pack: pack.id().to_owned(),
-                    reason,
+                    reason: error.to_string(),
                 }),
             }
         }
-        let visible = files.into_iter().zip(hidden).filter(|(_, hidden)| !hidden);
-        (visible.map(|(file, _)| file).collect(), diagnostics)
+        let mut listing = PackListing {
+            visible: Vec::with_capacity(files.len()),
+            hidden: Vec::new(),
+            diagnostics,
+        };
+        for (file, by) in files.into_iter().zip(hidden_by) {
+            match by {
+                None => listing.visible.push(file),
+                Some(by) => listing.hidden.push(HiddenFile {
+                    namespace: file.namespace,
+                    relative: file.relative,
+                    by,
+                }),
+            }
+        }
+        listing
     }
 }
 

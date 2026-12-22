@@ -155,7 +155,7 @@ impl CreativeScreenState {
         width: &impl Fn(&str) -> i32,
         out: &mut impl FnMut(EditBoxPart<'a, &'a [Span]>),
     ) {
-        self.search.draw(frame, width, &[], out);
+        self.search.draw(frame, width, out);
     }
 
     #[must_use]

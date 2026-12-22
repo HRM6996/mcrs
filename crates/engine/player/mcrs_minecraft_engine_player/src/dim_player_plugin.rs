@@ -19,13 +19,13 @@ use mcrs_minecraft_engine_player_flow::{
     InboundPlayerDespawnSet, InboundPlayerSpawnSet, PlayerFlowPlugin,
 };
 use mcrs_minecraft_engine_player_state::{
-    ClientInfoPlugin, GameModePlugin, GameModeSendSet, LoadedClientPlugin, MovementPlugin,
-    OwnAttributesSet, PlayerMotionSet, PlayerSprintingPlugin, ShiftKeyPlugin,
+    ClientInfoPlugin, GameModePlugin, GameModeSendSet, LoadedClientPlugin, LoadedClientTickSet,
+    MovementPlugin, OwnAttributesSet, PlayerMotionSet, PlayerSprintingPlugin, ShiftKeyPlugin,
 };
-use mcrs_minecraft_engine_player_swing::PlayerSwingPlugin;
+use mcrs_minecraft_engine_player_swing::{PlayerSwingPlugin, SwingSimulateSet};
 use mcrs_minecraft_engine_session::DimPlayerIndex;
 use mcrs_minecraft_engine_shared::{
-    DimInboxDrain, InboundPlayerDespawn, InboundPlayerPacket, OpLevelAnnounced,
+    DimInboxDrain, InboundPlayerDespawn, InboundPlayerPacket, PlayerEnteredWorld,
 };
 use mcrs_minecraft_engine_tick::{GameTickSystems, TickSet};
 use mcrs_minecraft_pose::Pose;
@@ -64,9 +64,11 @@ impl Plugin for DimPlayerPlugin {
                     .in_set(TickSet::Project)
                     .after(DamageSet::Clamp)
                     .before(OwnAttributesSet),
+                SwingSimulateSet.after(LoadedClientTickSet),
             ),
         );
         app.add_message::<AttributeChanged>();
+        app.add_message::<PlayerEnteredWorld>();
         app.configure_sets(FixedUpdate, OwnAttributesSet.after(AttributeEdits));
         app.configure_sets(
             FixedPostUpdate,
@@ -92,7 +94,7 @@ impl Plugin for DimPlayerPlugin {
         app.add_systems(
             FixedUpdate,
             send_own_attributes
-                .run_if(on_message::<AttributeChanged>.or_else(on_message::<OpLevelAnnounced>))
+                .run_if(on_message::<AttributeChanged>.or_else(on_message::<PlayerEnteredWorld>))
                 .in_set(TickSet::Project)
                 .in_set(OwnAttributesSet),
         );

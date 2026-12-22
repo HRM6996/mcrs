@@ -10,6 +10,7 @@ use bevy::log::{BoxedLayer, LogPlugin};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::render_resource::WgpuFeatures;
+use bevy::render::renderer::RenderDevice;
 use bevy::render::settings::WgpuSettings;
 use bevy::transform::TransformSystems;
 use bevy::window::ExitCondition;
@@ -20,25 +21,24 @@ use bevy::winit::WinitPlugin;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_inventory_menu::Menus;
-use mcrs_minecraft_environment::{AdvanceTime, WorldClocks};
+use mcrs_minecraft_font::Font;
 use mcrs_minecraft_game_mode::Abilities;
+use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_in_world::PauseScreen;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_resource_id::Id;
+use mcrs_minecraft_render::texture_side;
 
 use mcrs_minecraft_assets::packs::PackRoots;
 use mcrs_minecraft_client::config::{Knobs, MAX_VIEW_DISTANCE, TerrainLimits};
-use mcrs_minecraft_client::vanilla::VanillaAssets;
 use mcrs_minecraft_client::{
     ClientPlugins, ClientTerrainPlugin, CullKeys, config,
     game_directory::{GameDirectory, Platform},
     vanilla, window_options,
 };
-use mcrs_minecraft_client_capture::{OFFSCREEN_FRAME, OffscreenPlugin, ScreenshotPlugin};
+use mcrs_minecraft_client_capture::{OffscreenPlugin, ScreenshotPlugin};
 use mcrs_minecraft_client_chat::ClientChatPlugin;
 use mcrs_minecraft_client_connection::JoinRequest;
 use mcrs_minecraft_client_headless::ClientCorePlugins;
@@ -48,7 +48,7 @@ use mcrs_minecraft_client_local_world::{WorldList, WorldStoreError};
 use mcrs_minecraft_client_player::{LookOverride, PositionOverride};
 #[cfg(feature = "scene")]
 use mcrs_minecraft_client_scene_capture::SceneCapturePlugin;
-use mcrs_minecraft_client_session::{ClientRegistriesPlugin, Player, asset_source};
+use mcrs_minecraft_client_session::{ClientRegistriesPlugin, LocalPlayer, asset_source};
 use mcrs_minecraft_client_sky::SkyPlugin;
 use mcrs_minecraft_environment::WorldClock;
 use mcrs_minecraft_gui_in_world::{DeathScreenPlugin, PausePlugin};
@@ -59,6 +59,7 @@ use mcrs_minecraft_gui_screen::WorldShown;
 use mcrs_minecraft_gui_session::{SessionScreensPlugin, TitlePlugin};
 use mcrs_minecraft_gui_worlds::WorldsPlugin;
 use mcrs_minecraft_mesh_format::pack::SECTION_SIZE;
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 
 #[cfg(feature = "telemetry-tracy")]
 #[global_allocator]
@@ -109,7 +110,6 @@ pub fn run() -> AppExit {
     let game_directory = game_directory();
     let knobs = knobs(game_directory.as_ref());
     knobs.validate_screen();
-    let frozen_at = knobs.frozen_time();
     let resolution = knobs.resolution();
     let scene = scene_dir(&knobs);
     let offscreen = scene.is_none().then(|| knobs.offscreen()).flatten();
@@ -158,7 +158,7 @@ pub fn run() -> AppExit {
             vanilla: data_pack.clone(),
         }),
     );
-    vanilla::register(&mut app);
+    vanilla::register(&mut app, Vec::new());
     let defaults = DefaultPlugins
         .set(bevy::app::TaskPoolPlugin { task_pool_options })
         .set(AssetPlugin {
@@ -212,21 +212,18 @@ pub fn run() -> AppExit {
             .disable::<WinitPlugin>()
             .add(ScheduleRunnerPlugin::default())
     } else if offscreen.is_some() {
-        defaults
-            .disable::<WinitPlugin>()
-            .add(ScheduleRunnerPlugin::run_loop(OFFSCREEN_FRAME))
+        defaults.disable::<WinitPlugin>()
     } else {
         defaults
     })
     .add_plugins({
         let plugins = ClientPlugins(knobs.clone())
             .build()
-            .add_before::<SkyPlugin<VanillaAssets>>(mcrs_minecraft_gui_slots::SlotIconPlugin)
-            .add_before::<SkyPlugin<VanillaAssets>>(knobs.gui())
-            .add_before::<SkyPlugin<VanillaAssets>>(mcrs_minecraft_gui_screen::GuiScreenPlugin);
+            .add_before::<SkyPlugin>(mcrs_minecraft_gui_slots::SlotIconPlugin)
+            .add_before::<SkyPlugin>(knobs.gui())
+            .add_before::<SkyPlugin>(mcrs_minecraft_gui_screen::GuiScreenPlugin);
         if scene.is_none() {
-            plugins
-                .add_before::<SkyPlugin<VanillaAssets>>(mcrs_minecraft_gui_render::GuiRenderPlugin)
+            plugins.add_before::<SkyPlugin>(mcrs_minecraft_gui_render::GuiRenderPlugin)
         } else {
             plugins
         }
@@ -235,22 +232,17 @@ pub fn run() -> AppExit {
             capture: knobs.capture_path(),
         })
     })
-    .init_resource::<mcrs_minecraft_gui_atlas::StitchRequests>()
+    .init_resource::<StitchRequests>()
     .add_systems(
         First,
-        show_world
-            .run_if(any_match_filter::<Added<Player>>.or_else(any_component_removed::<Player>)),
+        show_world.run_if(
+            any_match_filter::<Added<LocalPlayer>>.or_else(any_component_removed::<LocalPlayer>),
+        ),
     )
+    .add_systems(Update, load_gui_atlas.run_if(resource_added::<Font>))
     .add_systems(
         Update,
-        mcrs_minecraft_client_terrain::block_catalog::load_gui_atlas.run_if(not(
-            resource_exists::<mcrs_minecraft_gui_atlas::GuiAtlasLayout>,
-        )),
-    )
-    .add_systems(
-        Update,
-        (log_registry_counts, log_seeded_resources)
-            .run_if(resource_exists_and_changed::<CurrentRegistries>),
+        log_registry_counts.run_if(resource_exists_and_changed::<CurrentRegistries>),
     )
     .add_systems(
         PostStartup,
@@ -270,7 +262,9 @@ pub fn run() -> AppExit {
     }
 
     if offscreen.is_some() {
-        app.add_plugins(OffscreenPlugin);
+        app.add_plugins(OffscreenPlugin {
+            frame_period: knobs.offscreen_frame(),
+        });
     }
 
     let username = knobs.username();
@@ -365,8 +359,6 @@ pub fn run() -> AppExit {
             singleplayer: cfg!(feature = "singleplayer"),
         },
     ));
-    app.insert_resource(AdvanceTime(frozen_at.is_none()))
-        .insert_resource(WeatherLevel::default());
 
     app.add_plugins(ClientTerrainPlugin {
         limits: terrain_limits(MAX_VIEW_DISTANCE),
@@ -578,6 +570,17 @@ fn world_folder(path: PathBuf) -> PathBuf {
     path
 }
 
+fn load_gui_atlas(
+    pack: Res<ActiveResourceSet>,
+    font: Res<Font>,
+    requests: Res<StitchRequests>,
+    device: Option<Res<RenderDevice>>,
+    commands: Commands,
+) {
+    let limit = texture_side(device.as_deref());
+    mcrs_minecraft_gui_atlas::load_gui_atlas(pack.files(), &font, &requests, limit, commands);
+}
+
 fn log_registry_counts(registries: Res<CurrentRegistries>) {
     fn count<V: mcrs_minecraft_resource::RegistryValue + Send + Sync + 'static>(
         registries: &CurrentRegistries,
@@ -596,7 +599,7 @@ fn log_registry_counts(registries: Res<CurrentRegistries>) {
 }
 
 fn log_spawned_transforms(
-    player: Single<(&Transform, &PhysicsTransform), With<Player>>,
+    player: Single<(&Transform, &PhysicsTransform), With<LocalPlayer>>,
     camera: Single<&GlobalTransform, With<mcrs_minecraft_client_camera::PlayerCamera>>,
 ) {
     let (transform, physics) = player.into_inner();
@@ -609,37 +612,13 @@ fn log_spawned_transforms(
     );
 }
 
-fn log_seeded_resources(
-    clocks: Res<WorldClocks>,
-    registries: Res<CurrentRegistries>,
-    advance_time: Res<AdvanceTime>,
-    weather: Res<WeatherLevel>,
-) {
-    let names = registries.registry::<WorldClock>();
-    info!(
-        clocks = ?clocks
-            .iter()
-            .map(|(id, state)| {
-                let name = names.and_then(|names| {
-                    names.name(Id::checked(id.number(), names.len())?)
-                });
-                (name.map(ToString::to_string), state.total_ticks)
-            })
-            .collect::<Vec<_>>(),
-        advance_time = advance_time.0,
-        rain = weather.rain,
-        thunder = weather.thunder,
-        "seeded resources from save"
-    );
-}
-
 fn open_start_pause(mut commands: Commands) {
     commands.spawn(PauseScreen);
 }
 
 fn open_start_inventory(
     add: On<Add<Menus>>,
-    players: Query<(&Menus, Option<&Abilities>), With<Player>>,
+    players: Query<(&Menus, Option<&Abilities>), With<LocalPlayer>>,
     mut commands: Commands,
 ) {
     let Ok((menus, abilities)) = players.get(add.entity) else {
@@ -664,7 +643,7 @@ fn decline_app_nap() {
     std::mem::forget(activity);
 }
 
-fn show_world(players: Query<(), With<Player>>, mut shown: ResMut<WorldShown>) {
+fn show_world(players: Query<(), With<LocalPlayer>>, mut shown: ResMut<WorldShown>) {
     shown.set_if_neq(if players.is_empty() {
         WorldShown::Hidden
     } else {

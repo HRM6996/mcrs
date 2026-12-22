@@ -1,4 +1,5 @@
 use core::mem;
+use core::ops::Range;
 use core::time::Duration;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab, modifiers};
 use std::collections::VecDeque;
@@ -10,7 +11,7 @@ use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_click::{Clicked, Gesture};
 use mcrs_minecraft_container_gesture::{
     DragPreview, GestureClick, GestureFrame, MenuGesture, Modifiers, PointerMotion,
@@ -183,7 +184,7 @@ pub struct LocalStacks<'w, 's> {
             &'static Menus,
             Option<&'static Abilities>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     menus: Query<'w, 's, (&'static MenuLayout, &'static MenuParts)>,
     holders: Query<'w, 's, &'static Slots>,
@@ -214,8 +215,9 @@ impl OpenMenu<'_> {
     pub fn read_targets<'t>(
         self,
         targets: Option<&'t mut MenuTargets>,
+        shown: Option<Range<u16>>,
     ) -> Option<MenuTargetView<'t>> {
-        targets?.read(self.viewer, self.cursor())
+        targets?.read(self.viewer, self.cursor(), shown)
     }
 }
 

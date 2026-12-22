@@ -114,6 +114,15 @@ const fn on(area: Area, kind: ClickKind, entry: u16) -> Action {
     }
 }
 
+const fn hotbar_drag(button: u8, clicked: Clicked) -> Action {
+    Action {
+        area: Area::Hotbar,
+        kind: ClickKind::Drag,
+        button,
+        clicked,
+    }
+}
+
 const fn at(entry: u16, item: Item, count: u8) -> Entry {
     Entry {
         entry,
@@ -322,6 +331,21 @@ const ROWS: &[Row] = &[
         ],
         sent: &[sent(39, Item::EnchantedBook, 1)],
         entries: &[at(39, Item::EnchantedBook, 1)],
+        cursor: None,
+    },
+    Row {
+        name: "a drag on the hotbar row gives items only to the hotbar row",
+        game_mode: GameMode::Creative,
+        actions: &[
+            grid(Item::Stone, ClickKind::QuickMove, 0),
+            hotbar_drag(0, Clicked::Outside),
+            hotbar_drag(1, Clicked::Entry(10)),
+            hotbar_drag(1, Clicked::Entry(36)),
+            hotbar_drag(1, Clicked::Entry(37)),
+            hotbar_drag(2, Clicked::Outside),
+        ],
+        sent: &[sent(36, Item::Stone, 32), sent(37, Item::Stone, 32)],
+        entries: &[at(36, Item::Stone, 32), at(37, Item::Stone, 32)],
         cursor: None,
     },
 ];

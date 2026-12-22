@@ -6,6 +6,7 @@ use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_entity_key::EntityUuid;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_protocol::uuid::Uuid;
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use tracing::error;
 
@@ -107,8 +108,8 @@ impl CarriedPlayer {
         persistence::game_mode(&self.snapshot).0
     }
 
-    pub fn flying(&self) -> PlayerFlying {
-        persistence::flying(&self.snapshot)
+    pub fn abilities(&self) -> ClientboundPlayerAbilities {
+        persistence::abilities_packet(&self.snapshot)
     }
 
     pub fn op_level(&self) -> PlayerOpLevel {
@@ -179,7 +180,8 @@ mod tests {
     fn a_registered_player_component_crosses_a_dimension() {
         let mut app = App::new();
         app.add_plugins(PlayerPersistencePlugin);
-        app.register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly);
+        app.register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly)
+            .unwrap();
         app.insert_resource(GameTime(42));
         let world = app.world_mut();
         let mut tracker = mcrs_minecraft_swing::SwingTracker::default();
@@ -247,7 +249,9 @@ mod tests {
         let dir = temp_world_dir().unwrap();
         let path = player_dat_path(&dir, test_profile().id);
         let mut source = app_saving_to(&dir);
-        source.register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly);
+        source
+            .register_persisted::<CarriedMarker>(&["TestCarried"], PersistScope::TravelOnly)
+            .unwrap();
         let world = source.world_mut();
         let old = world
             .spawn((player_bundle(), test_profile(), CarriedMarker(9)))

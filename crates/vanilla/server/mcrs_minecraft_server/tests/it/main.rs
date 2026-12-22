@@ -30,12 +30,14 @@ mod bridge {
     mod bridge_outbound;
     mod bus_e2e;
     mod channel_overload;
+    mod custom_payload;
 }
 mod command {
     mod attribute_command;
     pub(crate) mod chat;
     mod command_effects;
     pub(crate) mod commands;
+    mod effect_command;
     mod environment_attribute_command;
     mod hostile_commands;
     mod teleport_commands;
@@ -73,6 +75,7 @@ mod mob {
 mod player {
     mod death_drops;
     mod death_messages;
+    mod flight;
     mod inventory;
     mod own_attributes;
     mod player_attack;
@@ -105,4 +108,6 @@ mod world {
 mod host_app;
 #[path = "common/mock_connection.rs"]
 mod mock_connection;
+#[path = "common/packet_viewer.rs"]
+mod packet_viewer;
 mod support;

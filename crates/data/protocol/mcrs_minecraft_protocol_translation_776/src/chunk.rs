@@ -1,71 +1,85 @@
 use alloc::vec::Vec;
+use mcrs_minecraft_protocol::RawBytes;
 use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v776 as clientbound_v776;
+use mcrs_minecraft_protocol_translation_rules::Handled;
+use mcrs_minecraft_protocol_translation_rules::chunk_sections;
 
-use mcrs_minecraft_chunk::direct_bits;
-use mcrs_minecraft_chunk::section::{Blocks, SectionKind};
+use mcrs_minecraft_chunk::section::Blocks;
+use mcrs_minecraft_chunk::{
+    BIT_SET_WORD_BYTES, BLOCK_ENTITY_HEADER_BYTES, DirectWidth, LIGHT_BIT_SETS, MapError,
+    POSITION_BYTES, SECTION_COUNTS_BYTES, WireContainer, direct_bits,
+};
 use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_protocol::nbt::without_nbt_budget;
 
-use mcrs_minecraft_protocol_translation_core::ids::{v776, v777};
 use mcrs_minecraft_protocol_translation_core::{
-    Cursor, Domain, HopContext, Malformed, Records, Remap, SECTION_COUNTS_BYTES, SessionState,
-    TranslateError, copy_biomes, map_block_states, take,
+    Domain, Editor, Frame, HopContext, MALFORMED, Remap, TranslateError,
 };
+use mcrs_minecraft_protocol_translation_rules::Ctx;
+use mcrs_minecraft_protocol_translation_rules::copy_biomes;
 
 use crate::block_entity;
-
-const CELLS: usize = Blocks::ENTRY_COUNT;
-
-const BLOCK_ENTITY_HEADER_BYTES: usize = 3;
-
-const POSITION_BYTES: usize = 8;
-
-const WORD_BYTES: usize = 8;
-
-const MAX_DIRECT_BITS: u32 = 16;
+use crate::state::State;
 
 const END_TAG: u8 = 0;
 
-const BIT_SETS: usize = 4;
+pub(crate) fn level_chunk_packet(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let hop = c.hop;
+    let session = &mut *c.session;
+    let width = state_width(hop)?;
+    let mut sections = core::mem::take(&mut session.scratch);
+    let degraded = &mut session.counters.degraded;
+    let written = c.out.edit(
+        &mut session.edits,
+        clientbound_v776::play_clientbound::LEVEL_CHUNK_WITH_LIGHT,
+        frame.body,
+        |e| level_chunk(e, &mut sections, &hop.down.block_state, width, degraded),
+    );
+    session.scratch = sections;
+    written?;
+    Ok(Handled::Done)
+}
 
-pub(crate) fn down(
-    hop: &HopContext,
-    session: &mut SessionState,
-    id: i32,
-    body: &[u8],
-    out: &mut Records<'_>,
-) -> Result<bool, TranslateError> {
-    match id {
-        v777::play_clientbound::LEVEL_CHUNK_WITH_LIGHT => {
-            let width = state_width(hop)?;
-            let mut sections = core::mem::take(&mut session.scratch);
-            let degraded = &mut session.counters.degraded;
-            let written = out.rewrite(v776::play_clientbound::LEVEL_CHUNK_WITH_LIGHT, body, |c| {
-                level_chunk(c, &mut sections, &hop.down.block_state, width, degraded)
-            });
-            session.scratch = sections;
-            written?;
-            Ok(true)
-        }
-        v777::play_clientbound::LIGHT_UPDATE => {
-            out.rewrite(v776::play_clientbound::LIGHT_UPDATE, body, |c| {
-                c.var_int()?;
-                c.var_int()?;
-                light(c)
-            })?;
-            Ok(true)
-        }
-        v777::play_clientbound::BLOCK_ENTITY_DATA => {
-            out.rewrite(v776::play_clientbound::BLOCK_ENTITY_DATA, body, |c| {
-                c.bytes(POSITION_BYTES)?;
-                c.var_int()?;
-                nbt(c, &mut session.counters.degraded)
-            })?;
-            Ok(true)
-        }
-        _ => Ok(false),
-    }
+pub(crate) fn light_update(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    c.out.edit(
+        &mut c.session.edits,
+        clientbound_v776::play_clientbound::LIGHT_UPDATE,
+        frame.body,
+        |e| {
+            e.read::<VarInt>()?;
+            e.read::<VarInt>()?;
+            light(e)
+        },
+    )?;
+    Ok(Handled::Done)
+}
+
+pub(crate) fn block_entity_data(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let session = &mut *c.session;
+    let degraded = &mut session.counters.degraded;
+    c.out
+        .edit_changed(
+            &mut session.edits,
+            clientbound_v776::play_clientbound::BLOCK_ENTITY_DATA,
+            frame.body,
+            |e| {
+                e.bytes(POSITION_BYTES)?;
+                e.read::<VarInt>()?;
+                nbt(e, degraded)
+            },
+        )
+        .map(Handled::edited)
 }
 
 fn state_width(hop: &HopContext) -> Result<u32, TranslateError> {
@@ -78,139 +92,88 @@ fn state_width(hop: &HopContext) -> Result<u32, TranslateError> {
 }
 
 fn level_chunk(
-    c: &mut Cursor<'_, '_>,
+    e: &mut Editor<'_, '_>,
     sections: &mut Vec<u8>,
     states: &Remap,
     width: u32,
     degraded: &mut u64,
 ) -> Result<(), TranslateError> {
-    c.bytes(2 * size_of::<i32>())?;
-    for _ in 0..c.length()? {
-        c.var_int()?;
-        let longs = c.length()?;
-        c.bytes(longs.checked_mul(8).ok_or_else(malformed)?)?;
-    }
-    let at = c.at();
-    let data_len = c.length()?;
-    let mut data = c.bytes(data_len)?;
-    c.cut(at)?;
+    let data = chunk_sections(e)?;
+    let mut input = *data.value();
     sections.clear();
-    while !data.is_empty() {
-        sections.extend_from_slice(take(&mut data, SECTION_COUNTS_BYTES)?);
-        block_states(&mut data, sections, states, width)?;
-        copy_biomes(&mut data, sections)?;
+    while !input.is_empty() {
+        let (counts, rest) = input
+            .split_at_checked(SECTION_COUNTS_BYTES)
+            .ok_or(MALFORMED)?;
+        input = rest;
+        sections.extend_from_slice(counts);
+        map_block_states_direct(&mut input, sections, states, width)?;
+        copy_biomes(&mut input, sections)?;
     }
-    c.put_encoded(&VarInt(
-        i32::try_from(sections.len()).map_err(|_| malformed())?,
-    ))?;
-    c.put(sections)?;
-    for _ in 0..c.length()? {
-        c.bytes(BLOCK_ENTITY_HEADER_BYTES)?;
-        c.var_int()?;
-        nbt(c, degraded)?;
+    let len = i32::try_from(sections.len()).map_err(|_| MALFORMED)?;
+    e.replace(&data, &(VarInt(len), RawBytes(sections)))?;
+    for _ in 0..*e.length()?.value() {
+        e.bytes(BLOCK_ENTITY_HEADER_BYTES)?;
+        e.read::<VarInt>()?;
+        nbt(e, degraded)?;
     }
-    light(c)
+    light(e)
 }
 
-fn block_states(
+fn map_block_states_direct(
     input: &mut &[u8],
     out: &mut Vec<u8>,
     states: &Remap,
-    width: u32,
+    direct_bits: u32,
 ) -> Result<(), TranslateError> {
-    let declared = u32::from(*input.first().ok_or_else(malformed)?);
-    if declared > Blocks::MAX_INDIRECT_BITS {
-        return direct_block_states(input, out, declared, width, states);
-    }
-    map_block_states(input, out, states)
+    WireContainer::read::<Blocks>(input, DirectWidth::Declared)
+        .map_err(|_| MALFORMED)?
+        .write_mapped_direct(out, direct_bits, |id| states.map_cell(id))
+        .map_err(|error| match error {
+            MapError::Map(error) => error,
+            MapError::Container(_) => TranslateError::Internal,
+        })
 }
 
-fn direct_block_states(
-    input: &mut &[u8],
-    out: &mut Vec<u8>,
-    declared: u32,
-    width: u32,
-    states: &Remap,
-) -> Result<(), TranslateError> {
-    if declared > MAX_DIRECT_BITS {
-        return Err(malformed());
-    }
-    take(input, 1)?;
-    let source_per_long = usize::try_from(u64::BITS / declared).map_err(|_| malformed())?;
-    let longs = CELLS
-        .checked_add(source_per_long.saturating_sub(1))
-        .and_then(|cells| cells.checked_div(source_per_long))
-        .ok_or_else(malformed)?;
-    let words = take(input, longs.checked_mul(WORD_BYTES).ok_or_else(malformed)?)?;
-    let mask = (1u64 << declared) - 1;
-    let target_per_long = usize::try_from(
-        u64::BITS
-            .checked_div(width)
-            .ok_or(TranslateError::Internal)?,
-    )
-    .map_err(|_| TranslateError::Internal)?;
-    out.push(u8::try_from(width).map_err(|_| TranslateError::Internal)?);
-    let mut packed = 0u64;
-    let mut slot = 0usize;
-    for cell in 0..CELLS {
-        let word = words
-            .get(cell / source_per_long * WORD_BYTES..)
-            .and_then(|rest| rest.first_chunk::<WORD_BYTES>())
-            .ok_or_else(malformed)?;
-        let shift = u32::try_from(cell % source_per_long).map_err(|_| malformed())? * declared;
-        let id = u16::try_from((u64::from_be_bytes(*word) >> shift) & mask)
-            .map_err(|_| TranslateError::Internal)?;
-        let slot_shift = u32::try_from(slot).map_err(|_| TranslateError::Internal)? * width;
-        packed |= u64::from(states.map_cell(id)?) << slot_shift;
-        slot += 1;
-        if slot == target_per_long || cell + 1 == CELLS {
-            out.extend_from_slice(&packed.to_be_bytes());
-            packed = 0;
-            slot = 0;
-        }
-    }
-    Ok(())
-}
-
-fn nbt(c: &mut Cursor<'_, '_>, degraded: &mut u64) -> Result<(), TranslateError> {
-    let mut rest = c.rest();
+fn nbt(e: &mut Editor<'_, '_>, degraded: &mut u64) -> Result<(), TranslateError> {
+    let mut rest = e.rest();
     if rest.first() == Some(&END_TAG) {
-        return c.bytes(1).map(drop);
+        return e.bytes(1).map(drop);
     }
-    let at = c.at();
     let mut compound =
-        without_nbt_budget(|| NbtCompound::decode(&mut rest)).map_err(|_| malformed())?;
-    c.seek(rest)?;
-    c.cut(at)?;
+        without_nbt_budget(|| NbtCompound::decode(&mut rest)).map_err(|_| MALFORMED)?;
+    let field = e.read_to(rest)?;
     *degraded = degraded.saturating_add(block_entity::down(&mut compound));
-    c.put_encoded(&compound)
+    e.replace_changed(&field, &compound)
 }
 
-fn light(c: &mut Cursor<'_, '_>) -> Result<(), TranslateError> {
-    for _ in 0..BIT_SETS {
-        bit_set(c)?;
+fn light(e: &mut Editor<'_, '_>) -> Result<(), TranslateError> {
+    for _ in 0..LIGHT_BIT_SETS {
+        bit_set(e)?;
     }
     Ok(())
 }
 
-pub(crate) fn bit_set(c: &mut Cursor<'_, '_>) -> Result<(), TranslateError> {
-    let at = c.at();
-    let bytes = usize::try_from(c.var_int()?).map_err(|_| malformed())?;
-    let set = c.bytes(bytes)?;
-    c.cut(at)?;
-    c.put_encoded(&VarInt(
-        i32::try_from(set.chunks(WORD_BYTES).count()).map_err(|_| malformed())?,
-    ))?;
-    for word in set.chunks(WORD_BYTES) {
-        let mut little = [0u8; WORD_BYTES];
-        for (slot, byte) in little.iter_mut().zip(word) {
+pub(crate) fn bit_set(e: &mut Editor<'_, '_>) -> Result<(), TranslateError> {
+    let length = e.read::<VarInt>()?;
+    let bytes = usize::try_from(length.value().0).map_err(|_| MALFORMED)?;
+    let words = bytes
+        .checked_div(BIT_SET_WORD_BYTES)
+        .zip(bytes.checked_rem(BIT_SET_WORD_BYTES))
+        .map(|(whole, part)| whole.saturating_add(usize::from(part != 0)))
+        .ok_or(MALFORMED)?;
+    e.replace(
+        &length,
+        &VarInt(i32::try_from(words).map_err(|_| MALFORMED)?),
+    )?;
+    for word in 0..words {
+        let remaining = bytes.saturating_sub(word.saturating_mul(BIT_SET_WORD_BYTES));
+        let word = e.bytes(remaining.min(BIT_SET_WORD_BYTES))?;
+        let mut little = [0u8; BIT_SET_WORD_BYTES];
+        for (slot, byte) in little.iter_mut().zip(*word.value()) {
             *slot = *byte;
         }
-        c.put(&u64::from_le_bytes(little).to_be_bytes())?;
+        e.replace(&word, &u64::from_le_bytes(little))?;
     }
     Ok(())
-}
-
-fn malformed() -> TranslateError {
-    TranslateError::Malformed(Malformed::Body)
 }

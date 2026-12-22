@@ -1,8 +1,6 @@
-use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::system::{Local, Query, ResMut};
-use bevy_ecs::world::Ref;
 use mcrs_engine_tile_delta::EntityEvent;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, Attributes};
@@ -14,13 +12,14 @@ use mcrs_minecraft_replication::{AttributeState, PlayerData};
 
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, send_own_entity_state};
 use mcrs_minecraft_engine_player_state::player_network_id;
-use mcrs_minecraft_engine_shared::{OpLevelAnnounced, Replicated, TileEvents};
+use mcrs_minecraft_engine_shared::{PlayerEnteredWorld, Replicated, TileEvents};
 
 type OwnPlayers<'w, 's> = Query<
     'w,
     's,
     (
-        Ref<'static, Attributes>,
+        Entity,
+        &'static Attributes,
         &'static Owner,
         Option<&'static Replicated>,
     ),
@@ -29,7 +28,7 @@ type OwnPlayers<'w, 's> = Query<
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Reason {
     Changed,
-    Announced,
+    Entered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -51,7 +50,7 @@ impl Owed {
 
 pub(crate) fn send_own_attributes(
     mut changes: MessageReader<AttributeChanged>,
-    mut announced: MessageReader<OpLevelAnnounced>,
+    mut entered: MessageReader<PlayerEnteredWorld>,
     players: OwnPlayers,
     mut writer: MessageWriter<OutboundPlayerPacket>,
     mut events: Option<ResMut<TileEvents>>,
@@ -63,20 +62,13 @@ pub(crate) fn send_own_attributes(
             owed.push(Owed::new(change.target, change.attribute, Reason::Changed));
         }
     }
-    for announcement in announced.read() {
-        let Ok((attributes, ..)) = players.get(announcement.player) else {
-            continue;
-        };
-        if !attributes.is_added() {
-            continue;
-        }
+    for (player, attributes, ..) in players
+        .iter_many(entered.read().map(|entry| entry.player))
+        .flatten()
+    {
         for instance in attributes.instances().set().instances() {
             if instance.attribute().definition().syncable {
-                owed.push(Owed::new(
-                    announcement.player,
-                    instance.attribute(),
-                    Reason::Announced,
-                ));
+                owed.push(Owed::new(player, instance.attribute(), Reason::Entered));
             }
         }
     }
@@ -89,7 +81,7 @@ pub(crate) fn send_own_attributes(
         let Some(&Owed { player, .. }) = entries.first() else {
             continue;
         };
-        let Ok((attributes, &Owner(session), _)) = players.get(player) else {
+        let Ok((_, attributes, &Owner(session), _)) = players.get(player) else {
             continue;
         };
         let instances = attributes.instances();
@@ -118,7 +110,7 @@ fn publish_changes(owed: &[Owed], players: &OwnPlayers, events: &mut TileEvents)
         if reason != Reason::Changed {
             continue;
         }
-        let Ok((attributes, _, Some(replicated))) = players.get(player) else {
+        let Ok((_, attributes, _, Some(replicated))) = players.get(player) else {
             continue;
         };
         let instance = attributes.instances().set().instance(attribute).cloned();

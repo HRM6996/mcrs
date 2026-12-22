@@ -158,7 +158,7 @@ fn plan_click(
             serial: RequestPurpose::Click.serial(),
         },
     };
-    let (request, view) = match clicks.plan(player, click, clicker) {
+    let (request, view) = match clicks.plan(player, click, clicker, None) {
         Ok(request) if request.ops().next().is_none() => (None, ViewChange::Claims),
         Ok(request) => (Some(request), ViewChange::Claims),
         Err(MenuClickError::NoOpenMenu | MenuClickError::NoMenuDrag) => return None,

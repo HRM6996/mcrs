@@ -1,10 +1,11 @@
+use crate::layouts_778;
+use mcrs_minecraft_protocol::{ConnectionState, PacketSide};
+use mcrs_minecraft_protocol_layout::layouts;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use mcrs_minecraft_item_shape::SHAPES_777;
 use mcrs_minecraft_item_shape::shapes::SHAPES;
-use mcrs_minecraft_item_shape::{SHAPES_776, SHAPES_777};
-use mcrs_minecraft_protocol_layout::LAYOUTS_772;
-use mcrs_minecraft_protocol_layout::LAYOUTS_778;
 use mcrs_minecraft_protocol_layout::LayoutError;
 use mcrs_minecraft_protocol_layout::Layouts;
 use mcrs_minecraft_protocol_layout::Walker;
@@ -67,7 +68,7 @@ struct Decoded {
 pub(crate) fn read_json(protocol: i32, file: &str) -> BTreeMap<String, Vec<String>> {
     let path = format!(
         "{}/assets/mcrs/protocol_translation/{protocol}/{file}",
-        env!("MCRS_WORKSPACE_ROOT")
+        std::fs::canonicalize("../../../..").unwrap().display()
     );
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
@@ -75,7 +76,7 @@ pub(crate) fn read_json(protocol: i32, file: &str) -> BTreeMap<String, Vec<Strin
 pub(crate) fn capture(protocol: i32) -> Vec<u8> {
     let path = format!(
         "{}/tests/fixtures/{protocol}-items.cap",
-        env!("CARGO_MANIFEST_DIR")
+        std::path::Path::new(".").display()
     );
     std::fs::read(path).unwrap()
 }
@@ -113,22 +114,28 @@ fn decode(protocol: i32, layouts: &Layouts) -> Decoded {
         let (mut packet, tail) = tail.split_at_checked(length).unwrap();
         rest = tail;
         assert_eq!(be(&head[10..14]), u32::try_from(protocol).unwrap());
-        let side = if head[8] == 0 {
-            "serverbound"
+        let (side, side_kind) = if head[8] == 0 {
+            ("serverbound", PacketSide::Serverbound)
         } else {
-            "clientbound"
+            ("clientbound", PacketSide::Clientbound)
         };
-        let state = ["handshake", "status", "login", "configuration", "play"][usize::from(head[9])];
+        let (state, state_kind) = [
+            ("handshake", ConnectionState::Handshaking),
+            ("status", ConnectionState::Status),
+            ("login", ConnectionState::Login),
+            ("configuration", ConnectionState::Configuration),
+            ("play", ConnectionState::Game),
+        ][usize::from(head[9])];
         let table = format!("{state}/{side}");
-        let id = usize::try_from(var_int(&mut packet)).unwrap();
-        let name = packets[&table][id].trim_start_matches("minecraft:");
+        let id = i32::try_from(var_int(&mut packet)).unwrap();
+        let name = packets[&table][usize::try_from(id).unwrap()].trim_start_matches("minecraft:");
         decoded.frames += 1;
         seen.clear();
         let result = layouts
-            .find(&table, name)
+            .packet(state_kind, side_kind, id)
             .ok_or(LayoutError::Undescribed("the packet"))
-            .and_then(|layout| {
-                Walker::new(layouts.stacks, |kind| seen.push(kind)).body(layout, packet)
+            .and_then(|described| {
+                Walker::new(layouts.stacks, |kind| seen.push(kind)).body(&described.layout, packet)
             });
         match result {
             Ok(()) => decoded.components.extend(
@@ -147,19 +154,11 @@ fn decode(protocol: i32, layouts: &Layouts) -> Decoded {
 
 #[test]
 fn every_item_stack_of_a_session_decodes_with_the_component_shapes_of_its_version() {
-    let layouts_776 = Layouts {
-        stacks: SHAPES_776,
-        tables: LAYOUTS_778.tables,
-    };
-    let layouts_777 = Layouts {
-        stacks: SHAPES_777,
-        tables: LAYOUTS_778.tables,
-    };
     for (protocol, layouts, expected) in [
-        (772, &LAYOUTS_772, COMPONENTS_772),
-        (776, &layouts_776, COMPONENTS_776),
-        (777, &layouts_777, COMPONENTS_777),
-        (778, &LAYOUTS_778, COMPONENTS_778),
+        (772, layouts_772(), COMPONENTS_772),
+        (776, layouts(776).unwrap(), COMPONENTS_776),
+        (777, layouts(777).unwrap(), COMPONENTS_777),
+        (778, layouts_778(), COMPONENTS_778),
     ] {
         let decoded = decode(protocol, layouts);
         assert!(decoded.frames > 0, "the fixture of {protocol} has frames");
@@ -173,12 +172,16 @@ fn every_item_stack_of_a_session_decodes_with_the_component_shapes_of_its_versio
 fn the_component_shapes_of_another_version_reject_the_stacks_of_a_session() {
     let crossed = Layouts {
         stacks: SHAPES,
-        tables: LAYOUTS_772.tables,
+        ..*layouts_772()
     };
     assert_ne!(decode(772, &crossed).failures, BTreeMap::new());
     let newer = Layouts {
         stacks: SHAPES_777,
-        tables: LAYOUTS_778.tables,
+        ..*layouts(776).unwrap()
     };
     assert_ne!(decode(776, &newer).failures, BTreeMap::new());
+}
+
+fn layouts_772() -> &'static Layouts {
+    layouts(772).unwrap()
 }

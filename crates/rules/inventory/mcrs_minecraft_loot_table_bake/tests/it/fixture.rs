@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use glam::DVec3;
 use mcrs_minecraft_block::definition::BlockDefinitions;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_enchantment::EnchantmentLevel;
 use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_environment_attribute::AttributeValue;
@@ -190,7 +191,7 @@ impl EnvironmentView for Around<'_> {
 }
 
 impl WeatherView for Around<'_> {
-    fn rain_strength(&self) -> Option<f32> {
+    fn weather(&self) -> Option<WeatherLevel> {
         None
     }
 }

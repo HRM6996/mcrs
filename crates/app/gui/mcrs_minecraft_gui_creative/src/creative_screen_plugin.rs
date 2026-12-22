@@ -15,7 +15,7 @@ use bevy::time::Real;
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::PermissionLevel;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_geometry::CreativeGeometry;
 use mcrs_minecraft_creative_geometry::CreativeTabKind;
@@ -131,8 +131,12 @@ struct CreativeSession<'w, 's> {
     enchantments: Res<'w, EnchantmentTooltips>,
     language: Option<Res<'w, ClientLanguage>>,
     options: Option<Res<'w, ClientOptions>>,
-    player:
-        Query<'w, 's, (Option<&'static Abilities>, Option<&'static PermissionLevel>), With<Player>>,
+    player: Query<
+        'w,
+        's,
+        (Option<&'static Abilities>, Option<&'static PermissionLevel>),
+        With<LocalPlayer>,
+    >,
 }
 
 impl CreativeSession<'_, '_> {

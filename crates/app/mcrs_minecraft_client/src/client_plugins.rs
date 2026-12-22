@@ -28,9 +28,6 @@ impl PluginGroup for ClientPlugins {
             .add(mcrs_minecraft_gui_debug::LightLevelsPlugin::<
                 mcrs_minecraft_client_camera::PlayerCamera,
             >::new(self.0.light_levels()))
-            .add(mcrs_minecraft_client_sky::SkyPlugin {
-                ready: vanilla::VanillaAssets::Ready,
-            })
-            .add(mcrs_minecraft_client_sky::FrozenClocksPlugin)
+            .add(mcrs_minecraft_client_sky::SkyPlugin)
     }
 }

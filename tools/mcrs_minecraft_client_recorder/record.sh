@@ -30,6 +30,7 @@ fetch_verified "$work/server.jar" \
 case "$1" in
     pose*) out="$recorder_here/recordings/pose" ;;
     inventory*) out="$recorder_here/recordings/inventory" ;;
+    fluid*) out="$recorder_here/recordings/fluid" ;;
     e*) out="$recorder_root/crates/rules/physics/mcrs_minecraft_player_tick/tests/fixtures/player" ;;
     *) out="$recorder_root/crates/rules/entity/mcrs_minecraft_move_predict/tests/fixtures/conformance" ;;
 esac

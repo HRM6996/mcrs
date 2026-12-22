@@ -21,6 +21,10 @@ impl CameraOrigin {
         }
     }
 
+    pub fn eye(&self) -> DVec3 {
+        self.section.as_dvec3() * SECTION_SIZE as f64 + self.offset.as_dvec3()
+    }
+
     pub fn relative(&self, block: IVec3) -> Vec3 {
         (block - self.section * SECTION_SIZE as i32).as_vec3()
     }

@@ -23,8 +23,8 @@ struct Camera {
     render_distance: u32,
     raster_viewport: vec2<f32>,
     fog_color: vec3<f32>,
-    fog_environmental: vec2<f32>,
-    fog_render_distance: vec2<f32>,
+    fog_environmental: vec3<f32>,
+    fog_render_distance: vec3<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;

@@ -37,6 +37,11 @@ impl ColumnTints {
         self.to_tint.push(pos);
     }
 
+    pub(crate) fn owe_all(&mut self, columns: impl IntoIterator<Item = ColumnPos>) {
+        self.to_tint.clear();
+        self.to_tint.extend(columns);
+    }
+
     pub(crate) fn forget(&mut self, pos: ColumnPos) {
         self.to_tint.retain(|queued| *queued != pos);
     }

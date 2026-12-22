@@ -5,9 +5,9 @@ use mcrs_minecraft_creative_content::BuiltCreativeContent;
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_content::SessionInputs;
 use mcrs_minecraft_creative_report::CreativeReport;
+use mcrs_minecraft_gui_primitives::gui_test_assets::MODELS;
 use mcrs_minecraft_item_icon::{IconMeshes, IconSources, ItemIcon, resolve};
 use mcrs_minecraft_item_model::item_model_asset::DisplayContext;
-use mcrs_minecraft_item_model::item_model_bake::{ItemModels, bake_all};
 use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_shape::NameLookup;
@@ -19,28 +19,18 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_table::StackWithTable;
 use mcrs_minecraft_registry_fixtures::{test_item_table, test_registries};
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-
-const CREATIVE_REPORT: &str = concat!(
-    env!("MCRS_WORKSPACE_ROOT"),
-    "/assets/mcrs/reports/creative_tabs.json"
-);
 
 pub static TABLE: LazyLock<ItemTable> = LazyLock::new(test_item_table);
-
-pub static MODELS: LazyLock<ItemModels> = LazyLock::new(|| {
-    bake_all(
-        ResourceSet::corpus().unwrap(),
-        &mut SpriteRegistry::default(),
-    )
-    .expect("the item models of the corpus bake")
-});
 
 pub static MESHES: LazyLock<IconMeshes> = LazyLock::new(|| IconMeshes::build(&MODELS));
 
 pub static SEARCH: LazyLock<Vec<ItemStack>> = LazyLock::new(|| {
-    let bytes = fs::read(CREATIVE_REPORT).expect("the creative report is in the assets");
+    let bytes = fs::read(
+        std::fs::canonicalize("../../../..")
+            .unwrap()
+            .join("assets/mcrs/reports/creative_tabs.json"),
+    )
+    .expect("the creative report is in the assets");
     let report = CreativeReport::read(&bytes).expect("the creative report is valid");
     let registries = test_registries();
     let vanilla = [ResourceLocation::read("minecraft:vanilla")

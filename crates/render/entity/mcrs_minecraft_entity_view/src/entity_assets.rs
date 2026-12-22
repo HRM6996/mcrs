@@ -10,7 +10,7 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::VariantId;
 use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_pack::{MISSING_SIZE, RgbaImage, missing_pixels, pack_path};
+use mcrs_minecraft_resource_pack::{MISSING_SIZE, PackError, missing_pixels, pack_path};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_molang::string_hash;
 use serde::Deserialize;
@@ -258,23 +258,23 @@ fn textures(resources: &ResourceSet, identifiers: BTreeSet<String>) -> Vec<Textu
             }
         };
         let path = pack_path(location, "textures", "png");
-        let Some(bytes) = resources.get(&path) else {
-            continue;
-        };
-        match RgbaImage::decode_png(bytes) {
-            Ok(image) => {
-                if let Some(width) = NonZero::new(image.width) {
-                    textures.push(TextureImage {
-                        identifier,
-                        width,
-                        height: image.height,
-                        rgba: image.rgba,
-                    });
-                } else {
-                    warn!("{path} is an entity texture of zero width");
-                }
+        let image = match resources.files().image(&path) {
+            Ok(image) => image,
+            Err(PackError::Missing { .. }) => continue,
+            Err(error) => {
+                warn!("{error}");
+                continue;
             }
-            Err(error) => warn!("cannot decode {path}: {error}"),
+        };
+        if let Some(width) = NonZero::new(image.width) {
+            textures.push(TextureImage {
+                identifier,
+                width,
+                height: image.height,
+                rgba: image.rgba,
+            });
+        } else {
+            warn!("{path} is an entity texture of zero width");
         }
     }
     textures

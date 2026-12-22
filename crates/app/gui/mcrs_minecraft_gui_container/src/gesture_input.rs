@@ -9,10 +9,10 @@ use mcrs_minecraft_container_gesture::{
 use mcrs_minecraft_engine_inventory_click::MenuTargetView;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_inventory_drag::{DragEntry, DragKind, DragSplit};
-use mcrs_minecraft_inventory_input::{CreativeClick, MenuAction, MenuInput};
+use mcrs_minecraft_inventory_input::{CreativeArea, CreativeClick, MenuAction, MenuInput};
 use mcrs_minecraft_item_stack::ItemStack;
 
-use crate::hover::{self, GridStacks, Hover, NoGrid};
+use crate::hover::{GridStacks, Hover, NoGrid, ScreenHover};
 use mcrs_minecraft_gui_slots::MenuStacks;
 
 pub(crate) fn gesture_button(button: MouseButton) -> Option<GestureButton> {
@@ -115,24 +115,27 @@ pub struct GestureInput<'a, 'w, 's, G: GridStacks = NoGrid> {
     pub frame: GestureFrame<'a, MenuStacksView<'a, 'w, 's>>,
     pub viewer: Entity,
     pub grid: Option<G>,
+    pub creative_area: Option<CreativeArea>,
     pub sent: &'a mut Vec<MenuInput>,
 }
 
 impl<G: GridStacks> GestureInput<'_, '_, '_, G> {
     fn wrap<H: Copy>(&mut self, hover: Hover<H>) {
         for click in self.frame.sent.drain(..) {
-            let action = match (click, hover) {
-                (GestureClick::Hit(click), Hover::Screen(screen)) => match screen.target {
-                    Some(target) => MenuAction::Creative(CreativeClick {
-                        area: target.creative_area(self.grid.as_ref()),
-                        click,
+            let area = match (click, hover) {
+                (
+                    GestureClick::Hit(_),
+                    Hover::Screen(ScreenHover {
+                        target: Some(target),
+                        ..
                     }),
-                    None => hover::inventory_click(click),
-                },
-                (GestureClick::Hit(click) | GestureClick::Menu(click), _) => match self.grid {
-                    Some(_) => hover::inventory_click(click),
-                    None => MenuAction::Click(click),
-                },
+                ) => Some(target.creative_area(self.grid.as_ref())),
+                _ => self.creative_area.clone(),
+            };
+            let (GestureClick::Hit(click) | GestureClick::Menu(click)) = click;
+            let action = match area {
+                Some(area) => MenuAction::Creative(CreativeClick { area, click }),
+                None => MenuAction::Click(click),
             };
             self.sent.push(MenuInput {
                 viewer: self.viewer,

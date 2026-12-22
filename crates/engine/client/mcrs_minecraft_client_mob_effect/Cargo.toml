@@ -1,0 +1,32 @@
+[package]
+name = "mcrs_minecraft_client_mob_effect"
+description = "The status effects that a Minecraft client holds from the packets of the server: the held effects, the client duration, the darkness blend and the night vision strength"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_app.workspace = true
+bevy_ecs.workspace = true
+mcrs_minecraft_client_entity.workspace = true
+mcrs_minecraft_client_session.workspace = true
+mcrs_minecraft_engine_entity_motion_state.workspace = true
+mcrs_minecraft_engine_packet_events.workspace = true
+mcrs_minecraft_entity_type_key.workspace = true
+mcrs_minecraft_entity_visual = { workspace = true, features = ["bevy"] }
+mcrs_minecraft_mob_effect = { workspace = true, features = ["bevy"] }
+mcrs_minecraft_mob_effect_key.workspace = true
+mcrs_minecraft_motion_state.workspace = true
+mcrs_minecraft_protocol.workspace = true
+mcrs_minecraft_protocol_clientbound.workspace = true
+mcrs_minecraft_registries = { workspace = true, features = ["bevy"] }
+
+[dev-dependencies]
+mcrs_minecraft_client_session_fixtures.workspace = true
+mcrs_minecraft_game_mode.workspace = true
+mcrs_minecraft_numeric.workspace = true

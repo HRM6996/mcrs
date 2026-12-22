@@ -19,7 +19,9 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 use serde::{Deserialize, Serialize};
 
 use crate::loaded_client::{LoadedClientTickSet, UnloadedClient};
-use crate::player_request::{PlayerMotionSet, PlayerRequest, apply_player_requests};
+use crate::player_request::{
+    LevelLoadStarts, PlayerMotionSet, PlayerRequest, apply_player_requests, send_level_packets,
+};
 use crate::teleport::{
     AcceptOutcome, MAX_XZ, MAX_Y, TeleportSync, landing, position_packet, teleport_to,
 };
@@ -42,6 +44,7 @@ impl Plugin for MovementPlugin {
         app.add_observer(handle_accept_teleportation);
         app.add_message::<PlayerMovement>();
         app.add_message::<PlayerRequest>();
+        app.add_message::<LevelLoadStarts>();
         if let Err(error) = app.try_register_required_components::<Player, ClientOnGround>() {
             tracing::error!("a player does not require its on-ground flag: {error}");
         }
@@ -65,8 +68,11 @@ impl Plugin for MovementPlugin {
         );
         app.add_systems(
             FixedPreUpdate,
-            apply_player_requests
-                .run_if(messages_pending::<PlayerRequest>)
+            (
+                apply_player_requests.run_if(messages_pending::<PlayerRequest>),
+                send_level_packets.run_if(on_message::<LevelLoadStarts>),
+            )
+                .chain()
                 .in_set(PlayerMotionSet::OrderRequests),
         );
         app.add_systems(
@@ -75,18 +81,27 @@ impl Plugin for MovementPlugin {
                 process_movement
                     .run_if(on_message::<PlayerMovement>)
                     .in_set(PlayerMotionSet::Movement),
-                apply_player_requests
-                    .run_if(messages_pending::<PlayerRequest>)
+                (
+                    apply_player_requests.run_if(messages_pending::<PlayerRequest>),
+                    send_level_packets.run_if(on_message::<LevelLoadStarts>),
+                )
+                    .chain()
                     .in_set(PlayerMotionSet::PacketRequests),
-                apply_player_requests
-                    .run_if(messages_pending::<PlayerRequest>)
+                (
+                    apply_player_requests.run_if(messages_pending::<PlayerRequest>),
+                    send_level_packets.run_if(on_message::<LevelLoadStarts>),
+                )
+                    .chain()
                     .in_set(PlayerMotionSet::Requests),
             ),
         );
         app.add_systems(
             CommandSettle,
-            apply_player_requests
-                .run_if(messages_pending::<PlayerRequest>)
+            (
+                apply_player_requests.run_if(messages_pending::<PlayerRequest>),
+                send_level_packets.run_if(on_message::<LevelLoadStarts>),
+            )
+                .chain()
                 .in_set(SettleSet::Player),
         );
         app.add_systems(FixedPostUpdate, teleport.in_set(PlayerMotionSet::Teleport));

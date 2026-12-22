@@ -1,7 +1,7 @@
 use crate::forceload::ForcedColumns;
 use crate::{
-    attribute, damage, data, environment_attribute, execute, fill, forceload, gamemode, kill,
-    summon, teleport,
+    attribute, damage, data, effect, environment_attribute, execute, fill, forceload, gamemode,
+    kill, summon, teleport,
 };
 use bevy_app::{App, Plugin};
 use mcrs_minecraft_command_effects::{AppCommandsExt, report_registration};
@@ -17,7 +17,8 @@ impl Plugin for VanillaCommandsPlugin {
             .add_command_effect(summon::apply_item)
             .add_command_effect(damage::apply)
             .add_command_effect(kill::apply)
-            .add_command_effect(attribute::apply);
+            .add_command_effect(attribute::apply)
+            .add_command_effect(effect::apply);
         report_registration(
             "execute",
             app.add_modifying_command(execute::build, execute::run, execute::modify),
@@ -35,6 +36,7 @@ impl Plugin for VanillaCommandsPlugin {
             "environmentattribute",
             app.add_command(environment_attribute::build, environment_attribute::run),
         );
+        report_registration("effect", app.add_command(effect::build, effect::run));
         report_registration("data", app.add_command(data::build, data::run));
         report_registration("fill", app.add_command(fill::build, fill::run));
         report_registration(

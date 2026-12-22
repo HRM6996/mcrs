@@ -87,8 +87,8 @@ In scope:
 Out of scope:
 
 - the hearts of a vehicle (the sprites `hud/heart/vehicle_*`);
-- the armor bar, the air bubbles and the experience bar. Their positions depend on the hearts and
-  on the food bar;
+- the air bubbles (`client-air-hud.md`, CAH-*);
+- the armor bar and the experience bar. Their positions depend on the hearts and on the food bar;
 - the hearts in the player list;
 - the hotbar (`client-hotbar.md`);
 - the death screen (`player-death.md`, PLD-SCR-004).

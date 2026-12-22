@@ -95,6 +95,14 @@ These tools run an experiment against the game:
   `tools/vanilla-client` plays.
 - `tools/vanilla-server` starts the vanilla server for a script.
 
+A confirmed label cites a recording or a fixture in this repository. A screenshot in a pull
+request is not an artefact.
+
+## One owner for each test
+
+One document owns each test, for example the test that an entity is in water. Other documents
+refer to its rule id and do not repeat the test.
+
 ## Unresolved
 
 A point that is not decided goes into the section "Unresolved" of the document. The label
@@ -110,6 +118,11 @@ A specification is ready when "Unresolved" is empty and no rule carries `source_
   parallelism, cost, "this server" or a plan for a parity test.
 - A status record, an issue row or a history.
 - A snapshot or protocol header row. The version is in `assets/minecraft/version.json`.
+
+## Names of the reference
+
+Before you finish, search the text for the names of the reference in each spelling: `fooBar`,
+`foo_bar` and "foo bar". Remove each one, as `docs/clean-room.md` states.
 
 ## Semantics, not accidents
 

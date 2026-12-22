@@ -176,7 +176,7 @@ fn read_nodes(
             let PackContent::Bytes(bytes) = file.content else {
                 continue;
             };
-            match read_json::<TagFile>(bytes) {
+            match read_json::<TagFile>(&bytes) {
                 Ok(tag_file) => {
                     exists = true;
                     valid.push((tag_file, file.pack));

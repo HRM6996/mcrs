@@ -50,7 +50,7 @@ There is no facade or API crate and none is planned. The public surface is the v
 
 The target is ten thousand players in one dimension with the unmodified vanilla client, with a bounded number visible to each client.[^181] The issue describes the shape of such a system. Clients talk only to an edge that holds each connection for the whole session. Simulation is split into shards that own related work. Nodes own chunks and their shards, and a coordinator owns the map of chunks to nodes and the global state. Results must not depend on thread count or shard layout.
 
-Today worlds tick as parallel cells behind a muxer thread with a shared data layer, on one machine.[^pr646] A setup across more than one machine does not exist, and no player count has been measured. Redstone is not built.
+Today each dimension is one world, and the worlds tick in parallel behind a muxer thread with a shared data layer, on one machine.[^pr646] A setup across more than one machine does not exist, and no player count has been measured. Redstone is not built.
 
 The work across processes and machines is the milestone "Multi-node". It starts after "Alpha core", because a handover can only be tested on real gameplay.
 
@@ -91,7 +91,7 @@ This page is refreshed by hand when a tag is cut.
 [^321]: <Status issue={321} /> Tracks making the protocol, network and game data crates ready to publish.
 [^437]: <Status issue={437} /> The decision that there is no facade or API crate, and the crates and plugins are the public surface.
 [^181]: <Status issue={181} /> The direction for one dimension on many nodes for thousands of players.
-[^pr646]: <Status pr={646} state="works" /> Worlds tick as parallel cells behind a muxer and a shared data layer.
+[^pr646]: <Status pr={646} state="works" /> Worlds tick in parallel behind a muxer and a shared data layer.
 [^182]: <Status issue={182} /> The direction for vanilla gameplay and behavior tests on the scaling architecture.
 [^566]: <Status issue={566} /> The direction for library code without shared ownership, locks, trait objects or hot-path allocation.
 [^m55]: The milestone [Alpha core](https://github.com/PfauLabs/mcrs/milestone/55).

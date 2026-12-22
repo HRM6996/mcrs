@@ -335,15 +335,12 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 ### LOOT-CND-014: `weather_check`
 
-- **Reads:** the weather of the dimension of the evaluation, as `command-weather.md` states it
-  (CMD-W-003).
+- **Reads:** the rain strength and the thunder strength of the dimension of the evaluation
+  (`command-weather.md`, CMD-W-003). It does not read the rain flag or the thunder flag of the
+  weather state. Thus the condition can differ from the flags while a strength moves.
 - **Result:**
-  - The dimension **has weather** when its dimension type has sky light, has no ceiling, and the
-    dimension is not `minecraft:the_end`.
-  - It **rains** in the dimension when the dimension has weather and its rain strength is more
-    than 0.2.
-  - It **thunders** in the dimension when the dimension has weather and the product of its
-    thunder strength and its rain strength is more than 0.9.
+  - "It rains" and "it thunders" in the dimension have the meaning of `command-weather.md`,
+    section 0. Neither is true in a dimension that is not a weather dimension.
   - When `raining` is present and differs from "it rains in the dimension", the condition fails.
   - When `thundering` is present and differs from "it thunders in the dimension", the condition
     fails.

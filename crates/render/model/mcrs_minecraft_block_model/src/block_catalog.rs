@@ -74,6 +74,12 @@ pub fn extend(
             }),
         }
     }
+    for error in models.take_lacking() {
+        let failure = CatalogFailure::Texture(error);
+        if !catalog.failures.contains(&failure) {
+            catalog.failures.push(failure);
+        }
+    }
     catalog
         .failures
         .extend(models.finish().into_iter().map(CatalogFailure::Content));
@@ -92,6 +98,11 @@ pub fn corpus_blocks() -> &'static mcrs_minecraft_block::definition::Blocks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mcrs_minecraft_core::Direction;
+    use mcrs_minecraft_resource_pack::{PackError, RgbaImage};
+    use mcrs_minecraft_resource_set::sprite_atlas::MISSING_SPRITE;
+    use mcrs_minecraft_resource_set::sprite_atlas::SpriteLimits;
+    use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
     #[test]
     fn a_global_state_id_names_the_block_and_every_property_it_stands_for() {
@@ -126,6 +137,98 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_texture_that_cannot_be_read_draws_the_missing_sprite_on_its_faces_only() {
+        const STONE: &str = "minecraft/textures/block/stone.png";
+        let corpus = corpus();
+        let log = corpus
+            .block("minecraft:oak_log")
+            .expect("the corpus has oak logs");
+        let states: Vec<u16> = (0..log.state_count)
+            .filter_map(|offset| log.state_at(offset))
+            .map(u16::from)
+            .collect();
+        let face = |texture: &str| format!(r##"{{"texture":"#{texture}","cullface":"up"}}"##);
+        let model = |lacking: &str| {
+            let faces: Vec<String> = Direction::ALL
+                .into_iter()
+                .map(|dir| {
+                    let slot = if dir == Direction::Up { "bad" } else { "good" };
+                    let name = dir.name();
+                    face(slot)
+                        .replace("\"up\"", &format!("\"{name}\""))
+                        .replacen('{', &format!("\"{name}\":{{"), 1)
+                })
+                .collect();
+            format!(
+                r#"{{"textures":{{"good":"block/stone","bad":"{lacking}"}},"elements":[{{"from":[0,0,0],"to":[16,16,16],"faces":{{{}}}}}]}}"#,
+                faces.join(",")
+            )
+        };
+        let cases = [
+            (
+                "block/absent",
+                SpriteError::NotInPack {
+                    path: "minecraft/textures/block/absent.png".to_owned(),
+                },
+            ),
+            (
+                "block/undecodable",
+                SpriteError::Pack(PackError::Image {
+                    path: "minecraft/textures/block/undecodable.png".to_owned(),
+                    pack: "vanilla".to_owned(),
+                    error: RgbaImage::decode_png(b"not a png").unwrap_err(),
+                }),
+            ),
+        ];
+        let stone = ResourceSet::corpus().unwrap().get(STONE).unwrap().to_vec();
+        for (texture, error) in cases {
+            let pack = ResourceSet::from_files(
+                [
+                    (STONE, stone.clone()),
+                    (
+                        "minecraft/textures/block/undecodable.png",
+                        b"not a png".to_vec(),
+                    ),
+                    (
+                        "minecraft/blockstates/oak_log.json",
+                        br#"{"variants":{"":{"model":"block/holed"}}}"#.to_vec(),
+                    ),
+                    (
+                        "minecraft/models/block/holed.json",
+                        model(texture).into_bytes(),
+                    ),
+                ]
+                .map(|(path, bytes)| (path.to_owned(), bytes)),
+            )
+            .unwrap();
+            let mut catalog = empty();
+            extend(&pack, &mut catalog, corpus, &states);
+            extend(&pack, &mut catalog, corpus, &states);
+            assert_eq!(
+                catalog.failures,
+                [CatalogFailure::Texture(error)],
+                "{texture}"
+            );
+            let good = catalog
+                .sprites
+                .intern(&pack, "minecraft:block/stone")
+                .unwrap();
+            let missing = catalog.sprites.intern(&pack, MISSING_SPRITE).unwrap();
+            let drawn = states.iter().map(|&id| {
+                catalog.blocks[usize::from(id)]
+                    .cube
+                    .unwrap_or_else(|| panic!("{texture}: the state {id} is a cube"))
+                    .map(|face| face.sprite)
+            });
+            let expected =
+                Direction::ALL.map(|dir| if dir == Direction::Up { missing } else { good });
+            for sprites in drawn {
+                assert_eq!(sprites, expected, "{texture}");
+            }
+        }
+    }
+
     mod exhaustive {
         use super::*;
         use mcrs_minecraft_item_model::item_model_bake::bake_all;
@@ -135,8 +238,12 @@ mod tests {
             let (pack, definitions) = (ResourceSet::corpus().unwrap(), corpus());
             let mut catalog = empty();
             let states: Vec<u16> = (0..definitions.state_count() as u16).collect();
+            catalog.sprites.load_atlases(pack, SpriteLimits::default());
             extend(pack, &mut catalog, definitions, &states);
-            bake_all(pack, &mut catalog.sprites).unwrap();
+            assert_eq!(catalog.failures, []);
+            let baked = bake_all(pack, &mut catalog.sprites).unwrap();
+            assert!(baked.problems.is_empty(), "{:?}", baked.problems);
+            assert_eq!(baked.content_errors, []);
         }
     }
 }

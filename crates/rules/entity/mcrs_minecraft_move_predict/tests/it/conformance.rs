@@ -30,13 +30,13 @@ use mcrs_minecraft_player_motion_state::Teleport;
 use mcrs_minecraft_player_motion_state::apply_teleport;
 use mcrs_voxel::BlockPos;
 
-const HONEST: [&str; 2] = [
-    "tests/fixtures/conformance",
-    concat!(
-        env!("MCRS_WORKSPACE_ROOT"),
-        "/crates/rules/physics/mcrs_minecraft_player_tick/tests/fixtures/player"
-    ),
-];
+fn honest() -> [PathBuf; 2] {
+    [
+        PathBuf::from("tests/fixtures/conformance"),
+        std::path::Path::new("../../../..")
+            .join("crates/rules/physics/mcrs_minecraft_player_tick/tests/fixtures/player"),
+    ]
+}
 
 const PREDICTED_CHEATS: [&str; 5] = ["fly", "speed", "no_fall", "phase", "step"];
 
@@ -44,9 +44,10 @@ const UNPREDICTED_CHEATS: [&str; 1] = ["timer"];
 
 #[test]
 fn a_vanilla_client_raises_no_flag() {
-    let paths: Vec<PathBuf> = HONEST.iter().flat_map(|path| recordings(path)).collect();
+    let honest = honest();
+    let paths: Vec<PathBuf> = honest.iter().flat_map(|path| recordings(path)).collect();
     if paths.is_empty() {
-        println!("skipped: no recordings in {HONEST:?}");
+        println!("skipped: no recordings in {honest:?}");
         return;
     }
     let mut total = Tally::default();
@@ -87,7 +88,7 @@ fn a_vanilla_client_raises_no_flag() {
 fn each_recording_of_a_predicted_cheat_module_is_flagged() {
     let mut missed = Vec::new();
     for module in PREDICTED_CHEATS.iter().chain(&UNPREDICTED_CHEATS) {
-        let paths = recordings(&format!("tests/fixtures/cheats/{module}"));
+        let paths = recordings(&PathBuf::from(format!("tests/fixtures/cheats/{module}")));
         if paths.is_empty() {
             println!("{module}: skipped, no recordings");
             continue;
@@ -122,9 +123,9 @@ fn each_recording_of_a_predicted_cheat_module_is_flagged() {
     );
 }
 
-fn recordings(relative: &str) -> Vec<PathBuf> {
+fn recordings(directory: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    let mut directories = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)];
+    let mut directories = vec![directory.to_path_buf()];
     while let Some(directory) = directories.pop() {
         let Ok(entries) = fs::read_dir(&directory) else {
             continue;

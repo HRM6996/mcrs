@@ -14,6 +14,7 @@ use crate::layout::Layout;
 use crate::layout::Layouts;
 use crate::layout::LongCount;
 use crate::layout::POSITION;
+use crate::layout::PacketIndex;
 use crate::layout::PacketLayout;
 use crate::layout::PacketTable;
 use crate::layout::Palette;
@@ -21,59 +22,26 @@ use crate::layout::STRING;
 use crate::layout::TEXT;
 use crate::layout::UUID;
 use crate::layout::When;
+use crate::layout::argument_layouts;
+use crate::layout_773::LAYOUTS_773;
+use mcrs_minecraft_command_tree::COMMAND_ARGUMENTS_772;
+use mcrs_minecraft_item_component_key::data_component_predicate_type_keys::DATA_COMPONENT_PREDICATE_TYPE_772;
+use mcrs_minecraft_item_component_key::data_component_type_keys::DATA_COMPONENT_TYPE_772;
+use mcrs_minecraft_item_key::item_keys::ITEM_772;
 use mcrs_minecraft_item_shape::SHAPES_772;
+use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_protocol::PacketSide;
+use mcrs_minecraft_protocol::table::PacketNames;
+use mcrs_minecraft_protocol_clientbound::packet_ids::PACKET_NAMES_772 as CLIENTBOUND_NAMES;
+use mcrs_minecraft_protocol_field::ENTITY_DATA_772;
+use mcrs_minecraft_protocol_serverbound::packet_ids::PACKET_NAMES_772 as SERVERBOUND_NAMES;
 
 const VEC3: Layout = Layout::Repeat(3, &F64);
-const FLOAT3: Layout = Layout::Repeat(3, &F32);
 const GLOBAL_POS: Layout = Layout::Record(&[IDENTIFIER, POSITION]);
-
-const ENTITY_DATA_VALUES: [Layout; 35] = [
-    BYTE,
-    Layout::VarInt,
-    Layout::VarLong,
-    F32,
-    STRING,
-    TEXT,
-    Layout::Optional(&TEXT),
-    Layout::Stack,
-    Layout::Bool,
-    FLOAT3,
-    POSITION,
-    Layout::Optional(&POSITION),
-    Layout::VarInt,
-    Layout::Optional(&UUID),
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::Nbt,
-    Layout::Undescribed("the options of a particle"),
-    Layout::Undescribed("a list of particles"),
-    Layout::Repeat(3, &Layout::VarInt),
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::Optional(&GLOBAL_POS),
-    Layout::Holder(&Layout::Record(&[
-        Layout::VarInt,
-        Layout::VarInt,
-        IDENTIFIER,
-        Layout::Optional(&TEXT),
-        Layout::Optional(&TEXT),
-    ])),
-    Layout::VarInt,
-    Layout::VarInt,
-    FLOAT3,
-    Layout::Repeat(4, &F32),
-];
 
 const ENTITY_DATA: Layout = Layout::Terminated {
     end: 0xFF,
-    item: &Layout::Switch(&ENTITY_DATA_VALUES),
+    item: &Layout::EntityData(ENTITY_DATA_772),
 };
 
 const SLOT_DISPLAY: Layout = Layout::Switch(&SLOT_DISPLAYS);
@@ -149,82 +117,8 @@ const ADVANCEMENT: Layout = Layout::Record(&[
     Layout::Bool,
 ]);
 
-const BOUNDS_F32: Layout = Layout::Flags {
-    width: FlagWidth::Byte,
-    fields: &[When::set(0x01, F32), When::set(0x02, F32)],
-};
-const BOUNDS_F64: Layout = Layout::Flags {
-    width: FlagWidth::Byte,
-    fields: &[When::set(0x01, F64), When::set(0x02, F64)],
-};
-const BOUNDS_I32: Layout = Layout::Flags {
-    width: FlagWidth::Byte,
-    fields: &[When::set(0x01, I32), When::set(0x02, I32)],
-};
-const BOUNDS_I64: Layout = Layout::Flags {
-    width: FlagWidth::Byte,
-    fields: &[When::set(0x01, I64), When::set(0x02, I64)],
-};
-
-const ARGUMENT_PROPERTIES: [Layout; 57] = [
-    EMPTY,
-    BOUNDS_F32,
-    BOUNDS_F64,
-    BOUNDS_I32,
-    BOUNDS_I64,
-    Layout::VarInt,
-    BYTE,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    Layout::Bool,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    I32,
-    IDENTIFIER,
-    IDENTIFIER,
-    IDENTIFIER,
-    IDENTIFIER,
-    IDENTIFIER,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-];
+const ARGUMENT_PROPERTIES: [Layout; COMMAND_ARGUMENTS_772.count()] =
+    argument_layouts(&COMMAND_ARGUMENTS_772);
 
 const COMMAND_NODE: Layout = Layout::Flags {
     width: FlagWidth::Byte,
@@ -240,13 +134,6 @@ const COMMAND_NODE: Layout = Layout::Flags {
         When::set(0x10, IDENTIFIER),
     ],
 };
-
-const HASHED_STACK: Layout = Layout::Record(&[
-    Layout::VarInt,
-    Layout::VarInt,
-    Layout::List(&Layout::Record(&[Layout::VarInt, I32])),
-    Layout::List(&Layout::VarInt),
-]);
 
 const PROPERTY: Layout = Layout::Record(&[STRING, STRING, Layout::Optional(&STRING)]);
 
@@ -289,75 +176,12 @@ const LIGHT: Layout = Layout::Record(&[
     Layout::List(&Layout::Bytes),
 ]);
 
-const HANDSHAKE: &[PacketLayout] = &[PacketLayout::new(
-    "intention",
-    Layout::Record(&[Layout::VarInt, Layout::String(255), I16, Layout::VarInt]),
-)];
-
 const LOGIN_CLIENTBOUND: &[PacketLayout] = &[
     PacketLayout::new("login_compression", Layout::VarInt),
     PacketLayout::new(
         "login_finished",
         Layout::Record(&[UUID, Layout::String(16), Layout::List(&PROPERTY)]),
     ),
-];
-
-const LOGIN_SERVERBOUND: &[PacketLayout] = &[
-    PacketLayout::new("hello", Layout::Record(&[Layout::String(16), UUID])),
-    PacketLayout::new("login_acknowledged", EMPTY),
-];
-
-const CUSTOM_PAYLOAD: Layout = Layout::Record(&[IDENTIFIER, Layout::Rest]);
-const KNOWN_PACKS: Layout = Layout::List(&Layout::Record(&[STRING, STRING, STRING]));
-
-const CONFIGURATION_CLIENTBOUND: &[PacketLayout] = &[
-    PacketLayout::new("custom_payload", CUSTOM_PAYLOAD),
-    PacketLayout::new("finish_configuration", EMPTY),
-    PacketLayout::new(
-        "registry_data",
-        Layout::Record(&[
-            IDENTIFIER,
-            Layout::List(&Layout::Record(&[
-                IDENTIFIER,
-                Layout::Optional(&Layout::Nbt),
-            ])),
-        ]),
-    ),
-    PacketLayout::new("select_known_packs", KNOWN_PACKS),
-    PacketLayout::new(
-        "update_enabled_features",
-        Layout::Undescribed("update_enabled_features"),
-    ),
-    PacketLayout::new(
-        "update_tags",
-        Layout::List(&Layout::Record(&[
-            IDENTIFIER,
-            Layout::List(&Layout::Record(&[
-                IDENTIFIER,
-                Layout::List(&Layout::VarInt),
-            ])),
-        ])),
-    ),
-];
-
-const CONFIGURATION_SERVERBOUND: &[PacketLayout] = &[
-    PacketLayout::new(
-        "client_information",
-        Layout::Record(&[
-            Layout::String(16),
-            BYTE,
-            Layout::VarInt,
-            Layout::Bool,
-            BYTE,
-            Layout::VarInt,
-            Layout::Bool,
-            Layout::Bool,
-            Layout::VarInt,
-        ]),
-    ),
-    PacketLayout::new("custom_payload", CUSTOM_PAYLOAD),
-    PacketLayout::new("finish_configuration", EMPTY),
-    PacketLayout::new("select_known_packs", KNOWN_PACKS),
 ];
 
 const PLAY_CLIENTBOUND: &[PacketLayout] = &[
@@ -376,42 +200,14 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
         ]),
     ),
     PacketLayout::new("block_update", Layout::Record(&[POSITION, Layout::VarInt])),
-    PacketLayout::new("bundle_delimiter", EMPTY),
-    PacketLayout::new(
-        "change_difficulty",
-        Layout::Record(&[Layout::VarInt, Layout::Bool]),
-    ),
-    PacketLayout::new("chunk_batch_finished", Layout::VarInt),
-    PacketLayout::new("chunk_batch_start", EMPTY),
     PacketLayout::new(
         "commands",
         Layout::Record(&[Layout::List(&COMMAND_NODE), Layout::VarInt]),
     ),
     PacketLayout::new(
-        "container_set_content",
-        Layout::Record(&[
-            Layout::VarInt,
-            Layout::VarInt,
-            Layout::List(&Layout::Stack),
-            Layout::Stack,
-        ]),
-    ),
-    PacketLayout::new(
-        "container_set_slot",
-        Layout::Record(&[Layout::VarInt, Layout::VarInt, I16, Layout::Stack]),
-    ),
-    PacketLayout::new("disconnect", TEXT),
-    PacketLayout::new("entity_event", Layout::Record(&[I32, BYTE])),
-    PacketLayout::new(
         "entity_position_sync",
         Layout::Record(&[Layout::VarInt, VEC3, VEC3, F32, F32, Layout::Bool]),
     ),
-    PacketLayout::new("game_event", Layout::Record(&[BYTE, F32])),
-    PacketLayout::new(
-        "initialize_border",
-        Layout::Undescribed("initialize_border"),
-    ),
-    PacketLayout::new("keep_alive", I64),
     PacketLayout::new(
         "level_chunk_with_light",
         Layout::Record(&[
@@ -422,10 +218,6 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
             Layout::List(&BLOCK_ENTITY),
             LIGHT,
         ]),
-    ),
-    PacketLayout::new(
-        "level_event",
-        Layout::Record(&[I32, POSITION, I32, Layout::Bool]),
     ),
     PacketLayout::new(
         "light_update",
@@ -474,7 +266,6 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
         "move_entity_rot",
         Layout::Record(&[Layout::VarInt, ANGLE, ANGLE, Layout::Bool]),
     ),
-    PacketLayout::new("player_abilities", Layout::Record(&[BYTE, F32, F32])),
     PacketLayout::new(
         "player_info_update",
         Layout::Masked {
@@ -484,26 +275,10 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
         },
     ),
     PacketLayout::new(
-        "player_position",
-        Layout::Record(&[Layout::VarInt, VEC3, VEC3, F32, F32, I32]),
-    ),
-    PacketLayout::new(
         "recipe_book_add",
         Layout::Record(&[Layout::List(&RECIPE_BOOK_ENTRY), Layout::Bool]),
     ),
-    PacketLayout::new("recipe_book_settings", Layout::Repeat(8, &Layout::Bool)),
-    PacketLayout::new("remove_entities", Layout::List(&Layout::VarInt)),
-    PacketLayout::new("rotate_head", Layout::Record(&[Layout::VarInt, ANGLE])),
-    PacketLayout::new(
-        "section_blocks_update",
-        Layout::Record(&[I64, Layout::List(&Layout::VarLong)]),
-    ),
     PacketLayout::new("server_data", Layout::Undescribed("server_data")),
-    PacketLayout::new(
-        "set_chunk_cache_center",
-        Layout::Record(&[Layout::VarInt, Layout::VarInt]),
-    ),
-    PacketLayout::new("set_cursor_item", Layout::Stack),
     PacketLayout::new(
         "set_default_spawn_position",
         Layout::Record(&[POSITION, F32]),
@@ -516,23 +291,7 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
         "set_entity_motion",
         Layout::Record(&[Layout::VarInt, Layout::Repeat(3, &I16)]),
     ),
-    PacketLayout::new(
-        "set_equipment",
-        Layout::Record(&[Layout::VarInt, Layout::Continued(&Layout::Stack)]),
-    ),
-    PacketLayout::new(
-        "set_experience",
-        Layout::Record(&[F32, Layout::VarInt, Layout::VarInt]),
-    ),
-    PacketLayout::new("set_health", Layout::Record(&[F32, Layout::VarInt, F32])),
-    PacketLayout::new("set_held_slot", Layout::VarInt),
-    PacketLayout::new(
-        "set_player_inventory",
-        Layout::Record(&[Layout::VarInt, Layout::Stack]),
-    ),
     PacketLayout::new("set_time", Layout::Record(&[I64, I64, Layout::Bool])),
-    PacketLayout::new("ticking_state", Layout::Record(&[F32, Layout::Bool])),
-    PacketLayout::new("ticking_step", Layout::VarInt),
     PacketLayout::new(
         "update_advancements",
         Layout::Record(&[
@@ -547,17 +306,6 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
         ]),
     ),
     PacketLayout::new(
-        "update_attributes",
-        Layout::Record(&[
-            Layout::VarInt,
-            Layout::List(&Layout::Record(&[
-                Layout::VarInt,
-                F64,
-                Layout::List(&Layout::Record(&[IDENTIFIER, F64, Layout::VarInt])),
-            ])),
-        ]),
-    ),
-    PacketLayout::new(
         "update_recipes",
         Layout::Record(&[
             Layout::List(&Layout::Record(&[
@@ -569,63 +317,65 @@ const PLAY_CLIENTBOUND: &[PacketLayout] = &[
     ),
 ];
 
-const PLAY_SERVERBOUND: &[PacketLayout] = &[
-    PacketLayout::new("accept_teleportation", Layout::VarInt),
-    PacketLayout::new("chunk_batch_received", F32),
-    PacketLayout::new("client_tick_end", EMPTY),
-    PacketLayout::new(
-        "container_click",
-        Layout::Record(&[
-            Layout::VarInt,
-            Layout::VarInt,
-            I16,
-            BYTE,
-            Layout::VarInt,
-            Layout::List(&Layout::Record(&[I16, Layout::Optional(&HASHED_STACK)])),
-            Layout::Optional(&HASHED_STACK),
-        ]),
-    ),
-    PacketLayout::new("container_close", Layout::VarInt),
-    PacketLayout::new("move_player_pos", Layout::Record(&[VEC3, BYTE])),
-    PacketLayout::new(
-        "move_player_pos_rot",
-        Layout::Record(&[VEC3, F32, F32, BYTE]),
-    ),
-    PacketLayout::new("move_player_rot", Layout::Record(&[F32, F32, BYTE])),
-    PacketLayout::new("move_player_status_only", BYTE),
-    PacketLayout::new("player_loaded", EMPTY),
+const PLAY_SERVERBOUND: &[PacketLayout] =
+    &[PacketLayout::new("accept_teleportation", Layout::VarInt)];
+
+const NAMES: [&[PacketNames]; 2] = [CLIENTBOUND_NAMES, SERVERBOUND_NAMES];
+
+const TABLES: &[PacketTable] = &[
+    PacketTable {
+        state: ConnectionState::Login,
+        side: PacketSide::Clientbound,
+        packets: LOGIN_CLIENTBOUND,
+    },
+    PacketTable {
+        state: ConnectionState::Game,
+        side: PacketSide::Clientbound,
+        packets: PLAY_CLIENTBOUND,
+    },
+    PacketTable {
+        state: ConnectionState::Game,
+        side: PacketSide::Serverbound,
+        packets: PLAY_SERVERBOUND,
+    },
 ];
 
-pub static LAYOUTS_772: Layouts = Layouts {
+static INDEX: [Option<&PacketLayout>; PacketIndex::size(&NAMES)] =
+    PacketIndex::resolve(&NAMES, TABLES, Some(&LAYOUTS_773));
+
+pub(crate) static LAYOUTS_772: Layouts = Layouts {
+    protocol: 772,
+    command_arguments: &COMMAND_ARGUMENTS_772,
+    level_particles_head: Some(46),
+    particles: Some(&mcrs_minecraft_particle::PARTICLES_772),
+    base: Some(&LAYOUTS_773),
     stacks: SHAPES_772,
-    tables: &[
-        PacketTable {
-            key: "handshake/serverbound",
-            packets: HANDSHAKE,
-        },
-        PacketTable {
-            key: "login/clientbound",
-            packets: LOGIN_CLIENTBOUND,
-        },
-        PacketTable {
-            key: "login/serverbound",
-            packets: LOGIN_SERVERBOUND,
-        },
-        PacketTable {
-            key: "configuration/clientbound",
-            packets: CONFIGURATION_CLIENTBOUND,
-        },
-        PacketTable {
-            key: "configuration/serverbound",
-            packets: CONFIGURATION_SERVERBOUND,
-        },
-        PacketTable {
-            key: "play/clientbound",
-            packets: PLAY_CLIENTBOUND,
-        },
-        PacketTable {
-            key: "play/serverbound",
-            packets: PLAY_SERVERBOUND,
-        },
-    ],
+    entity_data: ENTITY_DATA_772,
+    items: Some(&ITEM_772),
+    data_component_types: Some(&DATA_COMPONENT_TYPE_772),
+    data_component_predicate_types: Some(&DATA_COMPONENT_PREDICATE_TYPE_772),
+    entity_types: Some(&mcrs_minecraft_entity_type_key::entity_type_keys::ENTITY_TYPE_772),
+    block_entity_types: Some(
+        &mcrs_minecraft_block_key::block_entity_type_keys::BLOCK_ENTITY_TYPE_772,
+    ),
+    particle_types: Some(&mcrs_minecraft_particle_key::particle_type_keys::PARTICLE_TYPE_772),
+    slot_displays: Some(&mcrs_minecraft_recipe_key::slot_display_keys::SLOT_DISPLAY_772),
+    attributes: Some(&mcrs_minecraft_attribute_key::attribute_keys::ATTRIBUTE_772),
+    environment_attributes: None,
+    test_environment_definition_types: Some(&mcrs_minecraft_game_registries::test_environment_definition_type_keys::TEST_ENVIRONMENT_DEFINITION_TYPE_772),
+    entity_sub_predicate_types: Some(&mcrs_minecraft_predicate_key::entity_sub_predicate_type_keys::ENTITY_SUB_PREDICATE_TYPE_772),
+    custom_stats: Some(&mcrs_minecraft_predicate_key::custom_stat_keys::CUSTOM_STAT_772),
+    enchantment_effect_component_types: Some(&mcrs_minecraft_enchantment_key::enchantment_effect_component_type_keys::ENCHANTMENT_EFFECT_COMPONENT_TYPE_772),
+    enchantment_entity_effect_types: Some(&mcrs_minecraft_enchantment_key::enchantment_entity_effect_type_keys::ENCHANTMENT_ENTITY_EFFECT_TYPE_772),
+    enchantment_level_based_value_types: Some(&mcrs_minecraft_enchantment_key::enchantment_level_based_value_type_keys::ENCHANTMENT_LEVEL_BASED_VALUE_TYPE_772),
+    enchantment_location_based_effect_types: Some(&mcrs_minecraft_enchantment_key::enchantment_location_based_effect_type_keys::ENCHANTMENT_LOCATION_BASED_EFFECT_TYPE_772),
+    enchantment_value_effect_types: Some(&mcrs_minecraft_enchantment_key::enchantment_value_effect_type_keys::ENCHANTMENT_VALUE_EFFECT_TYPE_772),
+    consume_effect_types: Some(
+        &mcrs_minecraft_item_component_key::consume_effect_type_keys::CONSUME_EFFECT_TYPE_772,
+    ),
+    decorated_pot_patterns: Some(&crate::registry_ids::v772::decorated_pot_pattern::KEYS),
+    default_patches: None,
+    component_defaults: None,
+    tables: TABLES,
+    index: PacketIndex::new(&NAMES, &INDEX),
 };

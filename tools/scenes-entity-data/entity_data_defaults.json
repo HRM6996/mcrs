@@ -1,0 +1,226 @@
+{
+ "name": "entity_data_defaults",
+ "description": "Baby flags, armor stand flags, interaction size and the defaults of the seat entries.",
+ "resolution": [
+  854,
+  480
+ ],
+ "world": {
+  "type": "flat_default",
+  "seed": "1",
+  "generate_structures": false,
+  "game_rules": {
+   "advance_time": false,
+   "advance_weather": false,
+   "spawn_mobs": false,
+   "mob_drops": false
+  }
+ },
+ "options": {
+  "renderDistance": "5",
+  "entityShadows": "false",
+  "renderClouds": "\"false\""
+ },
+ "script": [
+  {
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "time set 6000",
+    "weather clear",
+    "tick freeze"
+   ]
+  },
+  {
+   "wait": 10
+  },
+  {
+   "command": "summon minecraft:zombie 0.5 -60 0.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,1]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:husk 3.5 -60 0.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,2]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:drowned 6.5 -60 0.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,3]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:frostbite 9.5 -60 0.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,4]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:zombie_villager 12.5 -60 0.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,5]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:zombified_piglin 15.5 -60 0.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,6]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:zoglin 0.5 -60 3.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,7]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:piglin 3.5 -60 3.5 {IsBaby:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,8]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:piglin 6.5 -60 3.5 {IsImmuneToZombification:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,9]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:armor_stand 9.5 -60 3.5 {Small:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,10]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:armor_stand 12.5 -60 3.5 {Marker:1b,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,11]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:armor_stand 15.5 -60 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,12]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:interaction 0.5 -60 6.5 {width:2.0f,height:3.0f,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,13]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:interaction 3.5 -60 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,14]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:interaction 6.5 -60 6.5 {height:3.0f,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,15]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:phantom 9.5 -60 6.5 {size:0,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,16]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:phantom 12.5 -60 6.5 {size:3,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,17]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:slime 15.5 -60 6.5 {Size:0,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,18]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:slime 0.5 -60 9.5 {Size:2,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,19]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:magma_cube 3.5 -60 9.5 {Size:0,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,20]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:sulfur_cube 6.5 -60 9.5 {Size:0,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,21]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:shulker 9.5 -60 9.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,22]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:pufferfish 12.5 -60 9.5 {PuffState:0,NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,23]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:salmon 15.5 -60 9.5 {type:\"medium\",NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,24]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:salmon 0.5 -60 12.5 {type:\"small\",NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,25]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:sniffer 3.5 -60 12.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,26]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:camel 6.5 -60 12.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,27]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:polar_bear 9.5 -60 12.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,28]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "command": "summon minecraft:mannequin 12.5 -60 12.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,UUID:[I;0,0,1,29]}"
+  },
+  {
+   "wait": 2
+  },
+  {
+   "wait": 10
+  },
+  {
+   "capture": "overview",
+   "at": {
+    "position": [
+     8.5,
+     -50.0,
+     8.5
+    ],
+    "yaw": 0,
+    "pitch": 90
+   }
+  }
+ ]
+}

@@ -1,5 +1,5 @@
+use mcrs_minecraft_fixtures::workspace_root;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 use std::sync::LazyLock;
 
 use mcrs_minecraft_item_shape::NameLookup;
@@ -10,14 +10,13 @@ use mcrs_minecraft_reports::registries;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource::ResourceLocationBuf;
 use thiserror::Error;
-
-const REPORTS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets/mcrs/reports");
-
 static REPORT_NAMES: LazyLock<Result<ReportNames, ReportNamesError>> =
     LazyLock::new(ReportNames::read);
 
 #[derive(Debug, Error)]
 pub enum ReportNamesError {
+    #[error("no ancestor of the working directory holds assets/minecraft/version.json")]
+    NoWorkspace,
     #[error("registries.json is unusable: {0}")]
     Registries(ReportError),
     #[error("names.json is unusable: {0}")]
@@ -72,7 +71,9 @@ fn listed<'a>(
 
 impl ReportNames {
     fn read() -> Result<Self, ReportNamesError> {
-        let root = Path::new(REPORTS);
+        let root = workspace_root()
+            .ok_or(ReportNamesError::NoWorkspace)?
+            .join("assets/mcrs/reports");
         let report = registries::read(&root.join("registries.json"))
             .map_err(ReportNamesError::Registries)?;
         let names = Names::read(&root.join("names.json")).map_err(ReportNamesError::Names)?;

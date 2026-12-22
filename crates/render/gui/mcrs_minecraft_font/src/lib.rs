@@ -17,12 +17,13 @@ pub use font::{ClickEvent, Font, FontLoadFailure, Hover, LoadedFont, Span, span_
 pub use font_definition::{BitmapPage, FontOptions, Toggle};
 pub use font_error::FontError;
 pub use font_glyph::{
-    Glyph, GlyphImage, ImageSource, MISSING_GLYPH_SIZE, Weight, missing_glyph_pixels,
+    Glyph, GlyphImage, GlyphStyle, ImageSource, MISSING_GLYPH_SIZE, Slant, Weight,
+    missing_glyph_pixels,
 };
 pub use font_notice::FontNotice;
 pub use font_unihex::InflatedFile;
 pub use glyph_cache::{CELL, CELL_BYTES, COLUMNS, GlyphCache, ROWS, SLOTS, cell_origin};
-pub use language::{ClientLanguage, LanguageError};
+pub use language::{ClientLanguage, LanguageError, LoadedLanguage};
 pub use span_events::SpanEvents;
 pub use text::{Wrap, argb, row_texts, text_spans, text_spans_with_events, wrap};
 pub use unihex_error::UnihexError;

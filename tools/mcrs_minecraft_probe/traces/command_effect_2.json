@@ -1,0 +1,452 @@
+{
+  "version": {
+    "name": "26.4",
+    "protocol": 778
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "observed": "joined"
+    },
+    {
+      "id": "join-b",
+      "observed": "joined"
+    },
+    {
+      "id": "prepare",
+      "observed": {
+        "console": {
+          "output": [
+            "The difficulty has been set to Peaceful",
+            "Killed 9 entities",
+            "Summoned new Skeleton Horse",
+            "Added tag 't' to 2 entities",
+            "Target has no effects to remove"
+          ],
+          "chat": [
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.difficulty.success",
+                    "with": [
+                      {
+                        "translate": "options.difficulty.peaceful"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.kill.success.multiple",
+                    "with": [
+                      9
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.summon.success",
+                    "with": [
+                      {
+                        "translate": "entity.minecraft.skeleton_horse",
+                        "hover_event": {
+                          "action": "show_entity",
+                          "id": "minecraft:skeleton_horse",
+                          "uuid": [
+                            1301854037,
+                            -1433843294,
+                            -2055562562,
+                            1896924825
+                          ],
+                          "name": {
+                            "translate": "entity.minecraft.skeleton_horse"
+                          }
+                        },
+                        "insertion": "4d98b755-aa89-49a2-857a-9abe7110c699"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.tag.add.success.multiple",
+                    "with": [
+                      "t",
+                      2
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "give-self-haste",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-one-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecplayb",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecplayb "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      951934893,
+                      -839764244,
+                      -1587918260,
+                      -831347228
+                    ],
+                    "name": "effectspecplayb"
+                  },
+                  "insertion": "effectspecplayb"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-none-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecplayb",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecplayb "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      951934893,
+                      -839764244,
+                      -1587918260,
+                      -831347228
+                    ],
+                    "name": "effectspecplayb"
+                  },
+                  "insertion": "effectspecplayb"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-self-haste",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.specific.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-one-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.specific.failed.multiple",
+                  "with": [
+                    2
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-self-all",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.everything.failed"
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-b-speed",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecplayb",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecplayb "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      951934893,
+                      -839764244,
+                      -1587918260,
+                      -831347228
+                    ],
+                    "name": "effectspecplayb"
+                  },
+                  "insertion": "effectspecplayb"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-all-one-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.everything.success.single",
+              "with": [
+                {
+                  "text": "effectspecplayb",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecplayb "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      951934893,
+                      -839764244,
+                      -1587918260,
+                      -831347228
+                    ],
+                    "name": "effectspecplayb"
+                  },
+                  "insertion": "effectspecplayb"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-immune-and-players",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-immune-and-players-again",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-all-tagged",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.everything.success.multiple",
+              "with": [
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-immune-only-luck",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "translate": "entity.minecraft.skeleton_horse",
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:skeleton_horse",
+                    "uuid": [
+                      1301854037,
+                      -1433843294,
+                      -2055562562,
+                      1896924825
+                    ],
+                    "name": {
+                      "translate": "entity.minecraft.skeleton_horse"
+                    }
+                  },
+                  "insertion": "4d98b755-aa89-49a2-857a-9abe7110c699"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    }
+  ]
+}

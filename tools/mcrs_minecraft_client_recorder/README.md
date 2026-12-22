@@ -52,7 +52,9 @@ The second argument of `record.sh` is the output directory `<out>`. Without it, 
 of `e9` to `e23` go to `crates/rules/physics/mcrs_minecraft_player_tick/tests/fixtures/player`, the recordings of
 the scenarios `pose_*` (the experiments of `docs/spec/player-pose.md`, section 9) go to
 `recordings/pose` in this directory, the recordings of the scenarios `inventory_*` go to
-`recordings/inventory` in this directory, and the others go to
+`recordings/inventory` in this directory, the recordings of the scenarios `fluid_*` (the experiments
+of `docs/spec/entity-fluids.md`, section 8, and of `docs/spec/environment-damage.md`, section 12) go to
+`recordings/fluid` in this directory, and the others go to
 `crates/rules/entity/mcrs_minecraft_move_predict/tests/fixtures/conformance`.
 
 ## Capture raw frames of any release

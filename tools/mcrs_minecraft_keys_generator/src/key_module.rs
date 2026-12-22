@@ -25,7 +25,7 @@ pub(crate) fn has_typed_reader(registry: &str) -> bool {
     TYPED_READERS.contains(&registry)
 }
 
-fn by_protocol_id<'r>(
+pub(crate) fn by_protocol_id<'r>(
     registry: &str,
     report: &'r registries::Registry,
 ) -> Result<Vec<&'r str>, KeysError> {

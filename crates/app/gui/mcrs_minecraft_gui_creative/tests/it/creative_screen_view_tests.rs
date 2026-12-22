@@ -2,7 +2,7 @@ use bevy::input::InputPlugin;
 use bevy::math::{IRect, Rect};
 use bevy::prelude::*;
 use bevy::time::Real;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_container_gesture::DragPreview;
 use mcrs_minecraft_creative_geometry::CreativeTab;
 use mcrs_minecraft_engine_inventory_menu::Menus;
@@ -23,17 +23,15 @@ use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_table::StackWithTable;
 use mcrs_minecraft_player_holders::{PlayerHolders, PlayerHoldersPlugin, restore_holders};
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 use crate::creative_screen_tests::VANILLA;
 use crate::creative_test_app::{ATLAS, insert_gui_assets};
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_creative::creative_screen_plugin::CreativeScreenPlugin;
 use mcrs_minecraft_gui_creative::creative_screen_state::CreativeScreenState;
 use mcrs_minecraft_gui_creative::creative_tab_content::CreativeTabContent;
 use mcrs_minecraft_gui_primitives::Tooltip;
-use mcrs_minecraft_gui_primitives::gui_test_assets::{MODELS, TABLE};
+use mcrs_minecraft_gui_primitives::gui_test_assets::{MODELS, TABLE, corpus_language};
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiPointer;
@@ -170,7 +168,7 @@ pub(crate) fn creative_app() -> App {
             scale: 1,
             ..GuiConfig::default()
         })
-        .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
+        .insert_resource(corpus_language().clone())
         .add_plugins((InputPlugin, CreativeScreenPlugin))
         .insert_resource(VANILLA.clone())
         .init_resource::<Time<Real>>();
@@ -183,7 +181,7 @@ pub(crate) fn creative_app() -> App {
     world.flush();
     world
         .entity_mut(player)
-        .insert((Player, Abilities::new(GameMode::Creative)));
+        .insert((LocalPlayer, Abilities::new(GameMode::Creative)));
     for slot in [39, 9, 0, 40] {
         let stack = ItemStack::new(item("minecraft:stone"), Count::new(1).unwrap());
         world.commands().spawn_stack(stack).put_at(player, slot);
@@ -193,7 +191,7 @@ pub(crate) fn creative_app() -> App {
 }
 
 fn inventory_menu(world: &mut World) -> Entity {
-    let mut players = world.query_filtered::<&Menus, With<Player>>();
+    let mut players = world.query_filtered::<&Menus, With<LocalPlayer>>();
     players.single(world).unwrap().open().unwrap()
 }
 
@@ -504,7 +502,7 @@ fn a_drag_over_the_hotbar_previews_the_split_and_the_rest_of_the_carried_stack()
     let mut app = creative_app();
     let world = app.world_mut();
     let player = world
-        .query_filtered::<&PlayerHolders, With<Player>>()
+        .query_filtered::<&PlayerHolders, With<LocalPlayer>>()
         .single(world)
         .unwrap()
         .cursor;

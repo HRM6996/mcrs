@@ -71,6 +71,9 @@ architecture.
 - **World tick**: the part of a client tick that changes the world of the client: the time, the
   weather, the entities, the block entities, the particles and the timers of the HUD
   (MENU-PAUSE-012). The other part of a client tick runs the screens.
+- **Window focus**: the window has the focus while the system gives the keyboard input to it. A
+  click into another window, or a minimized window, removes the focus.
+- **Pause on Lost Focus**: the option of MENU-PAUSE-013.
 
 ### 0.2 Provenance, confidence and observer
 
@@ -95,7 +98,7 @@ Each example uses W = 427 and H = 240, with the window of 854 × 480 pixels and 
 
 | Prefix | Subject |
 |--------|---------|
-| `MENU-PAUSE` | the pause screen |
+| `MENU-PAUSE` | the pause screen, the pause of a local world, and the pause screen on a loss of the window focus |
 | `MENU-OPT` | the options screen |
 | `MENU-SUB` | the common rules of an option sub-screen |
 | `MENU-VID` | the "Video Settings" screen |
@@ -115,6 +118,7 @@ In scope:
 - the pause screen with no menu: the keys that open it, its text, its draw and the close;
 - the pause of a local world: when it starts and ends, what the client and the server of the
   local world do in it, and a leave of the world in it;
+- the option Pause on Lost Focus, and the pause screen that a loss of the window focus opens;
 - the options screen;
 - the option sub-screens "Video Settings" and "Accessibility Settings", for the order of their
   rows;
@@ -127,10 +131,10 @@ In scope:
 
 Out of scope:
 
-- the pause on a loss of the window focus;
 - the debug screen, the other keys of the debug modifier, and the release of the debug modifier
   in other cases than MENU-PAUSE-007 and MENU-PAUSE-010. `client-debug-keys.md` states the
-  chords in general, F3 + H, and the release of the debug modifier after a chord;
+  chords in general, F3 + H, F3 + A, F3 + D, F3 + N, F3 + P, and the release of the debug
+  modifier after a chord;
 - the screen of the key binding `key.friends`, "Friends". It can open over each form of the
   pause screen;
 - the title screen, and the screens between it and a world (`client-title-screen.md`);
@@ -157,6 +161,8 @@ Out of scope:
 | Pause screen: alignment of the grid in the screen | (0.5, 0.25) | MENU-PAUSE-003 |
 | Pause screen: icon button, gap of the icon row | 20 × 20, 4 | MENU-PAUSE-003 |
 | Pause screen with no menu: title top | 10 | MENU-PAUSE-008 |
+| Pause on Lost Focus: default, key in the vanilla options file | ON, `pauseOnLostFocus` | MENU-PAUSE-013 |
+| Pause on a loss of the window focus: time with no focus before the pause screen opens | more than 500 ms | MENU-PAUSE-014 |
 | Options screen: header height `hh` | 61 | MENU-OPT-002 |
 | Options screen: gap of the header column and of its row | 8, 8 | MENU-OPT-002 |
 | Options screen: padding `pl`, `pr`, `pb` of a grid cell | 4, 4, 4 | MENU-OPT-002 |
@@ -201,7 +207,7 @@ Out of scope:
      use. It sends `player_action` with the action 7 (`client-block-breaking.md`, CBK-INP-010).
 - **Postconditions:** the game releases the mouse pointer. No widget is focused, because the
   screen opens from the game (WID-FOC-002, postconditions). The item use stops.
-- **Edge cases:** the pause on a loss of the window focus is out of scope.
+- **Edge cases:** MENU-PAUSE-014 states the pause screen that a loss of the window focus opens.
 
 Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
@@ -507,6 +513,65 @@ for step 7. Confidence: medium.
 
 Provenance: `source_suggested`; `design` for the answers of step 3, because in the reference the
 host receives no `keep_alive` and no `ping`. Kind: semantic. Confidence: medium.
+
+### MENU-PAUSE-013: The option Pause on Lost Focus
+
+- **Observer:** the player, and the options file as the client reads it at the next start.
+- **Behavior:**
+  1. Pause on Lost Focus is an option with the values ON and OFF. The default is ON.
+  2. Pause on Lost Focus is one of the stored options. The client keeps it between two starts in
+     the options file.
+  3. No widget of the options screen or of an option sub-screen shows or changes it. Only the
+     chord F3 + P changes it (`client-debug-keys.md`, CDBG-CHD-004).
+  4. The vanilla options file stores it on the line `pauseOnLostFocus:true` or
+     `pauseOnLostFocus:false`. When the line is not in the file, the value is ON.
+  5. Pause on Lost Focus is not in `client_information`. A change of it sends no packet.
+- **Postconditions:** MENU-PAUSE-014 reads the option in each frame.
+- **Edge cases:** this document keeps the form of the options file out of scope. Step 4 states
+  the vanilla file only.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: start a vanilla
+client with a new game directory, open the options screen and close it. The options file holds
+the line `pauseOnLostFocus:true`.
+
+### MENU-PAUSE-014: The pause screen on a loss of the window focus
+
+- **Inputs:** in each frame: the window focus, Pause on Lost Focus, the current screen and the
+  wall clock.
+- **Behavior:**
+  1. Let `t0` be the time of the last frame in which the window had the focus or Pause on Lost
+     Focus was OFF.
+  2. In each frame, the client tests these conditions:
+     - Pause on Lost Focus is ON;
+     - the window does not have the focus;
+     - more than 500 ms passed since `t0`;
+     - no screen is open.
+  3. When all the conditions are true, the client opens the pause screen with its menu. The
+     open is the same as the open of MENU-PAUSE-001: the screen has no parent screen, and the
+     client cancels the use of an item (MENU-PAUSE-001, step 5).
+  4. The form is always the pause screen with its menu. This is also true in a local world that
+     is not open to LAN. MENU-PAUSE-009 states whether the game is paused.
+  5. The test is a test of a state in each frame. It is not a test of the event of the loss.
+     Thus, while the window stays without the focus, the pause screen also opens when a screen
+     closes. Examples:
+     - the server closes a container screen;
+     - the level loading screen ends at the join of a world.
+- **Postconditions:**
+  - The pause screen opens at most one frame after the time `t0` + 500 ms, when no screen is open.
+  - While a screen is open, a loss of the focus changes nothing. This includes both forms of the
+    pause screen (MENU-PAUSE-010, step 4), the chat screen and the game mode switcher.
+  - When the window gets the focus again, the pause screen stays open.
+  - With Pause on Lost Focus OFF, a loss of the focus opens no screen.
+  - Outside a world, a screen is always open, so the rule opens no screen.
+- **Edge cases:** when the window gets the focus for one frame or more, `t0` becomes the time of
+  that frame. Thus a short loss of the focus, of 500 ms or less, opens no screen.
+
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: join a local
+world, and click into another window. After about 0.5 s, the pause screen with its menu opens.
+Join a server, open a chest, and click into another window. From the server console, set the
+block of the chest to air. The container screen closes, and the pause screen with its menu opens.
+Join a world, and click into another window while the level loading screen shows. When the world
+shows, the pause screen is open.
 
 ---
 
@@ -1370,7 +1435,9 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
   3. after each change of Fullscreen by the key "Toggle Fullscreen", by a switch of the window
      that fails, or by the system (MENU-DISP-003, MENU-DISP-005);
   4. after each change of Advanced Tooltips by the chord F3 + H (`client-debug-keys.md`,
-     CDBG-TIP-002).
+     CDBG-TIP-002);
+  5. after each change of Pause on Lost Focus by the chord F3 + P (`client-debug-keys.md`,
+     CDBG-CHD-004).
 - **Postconditions:**
   - Each moment of this rule also sends `client_information` when its content changed
     (MENU-DIST-002).

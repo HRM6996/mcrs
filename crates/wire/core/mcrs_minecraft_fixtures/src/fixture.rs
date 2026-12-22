@@ -131,11 +131,8 @@ impl TryFrom<RawEntry> for Entry {
 }
 
 static TABLE: LazyLock<Vec<Entry>> = LazyLock::new(|| {
-    parse_table(include_str!(concat!(
-        env!("MCRS_WORKSPACE_ROOT"),
-        "/tools/fixtures.json"
-    )))
-    .unwrap_or_else(|e| panic!("{e}"))
+    parse_table(include_str!("../../../../../tools/fixtures.json"))
+        .unwrap_or_else(|e| panic!("{e}"))
 });
 
 fn parse_table(text: &str) -> Result<Vec<Entry>, FixtureError> {
@@ -150,11 +147,11 @@ pub fn table() -> &'static [Entry] {
 }
 
 pub fn entry(name: &str) -> Result<&'static Entry, FixtureError> {
-    Repository::workspace().entry(name)
+    Repository::workspace()?.entry(name)
 }
 
 fn try_fixture(name: &str) -> Result<Fixture, FixtureError> {
-    Repository::workspace().try_fixture(name)
+    Repository::workspace()?.try_fixture(name)
 }
 
 pub fn fixture(name: &str) -> Fixture {
@@ -174,8 +171,9 @@ impl<'a> Repository<'a> {
         }
     }
 
-    fn workspace() -> Repository<'static> {
-        Repository::at(env!("MCRS_WORKSPACE_ROOT"), table())
+    fn workspace() -> Result<Repository<'static>, FixtureError> {
+        let root = crate::workspace_root().ok_or(FixtureError::NoWorkspace)?;
+        Ok(Repository::at(root, table()))
     }
 
     pub(crate) fn manifest(&self) -> Result<Manifest, FixtureError> {

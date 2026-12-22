@@ -201,6 +201,8 @@ pack. Kind: layout. Confidence: medium.
   3. The glint texture has no mipmap levels.
 - **Postconditions:** the vanilla metadata has `blur` true and no `clamp`. Thus the vanilla glint
   uses linear filter, and the texture repeats on both axes.
+- **Edge cases:** RPL-TEX-008, item 4, of `resource-pack-layers.md` states the glint with a glint
+  texture that is unreadable or absent.
 
 Provenance: `source_suggested_black_box_confirmed`
 (`assets/minecraft/textures/misc/enchanted_glint_item.png.mcmeta` of the client jar). Kind:

@@ -1,19 +1,31 @@
-use alloc::format;
 use alloc::string::{String, ToString};
+use mcrs_minecraft_protocol::PROTOCOL_26_2;
+use mcrs_minecraft_protocol_translation_core::Schema;
+use mcrs_minecraft_text::field_name::COMPONENTS;
 
 use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
 
-use mcrs_minecraft_protocol_translation_core::{
-    ComponentDefaults, Hovers, KeySubstitute, apply_block_rules, child_mut, direct_sound,
+use mcrs_minecraft_protocol_translation_rules::any_uuid;
+use mcrs_minecraft_protocol_translation_rules::source_only_in;
+use mcrs_minecraft_protocol_translation_rules::{
+    Counting, HoverItem, Hovers, KeySubstitute, KeyWalk, ListSounds, ObjectContent, SoundIdKey,
+    SoundRule, apply_block_rules, child_mut, components_down, retain_counted,
 };
 
-use crate::data::registry_ids::v776 as older;
-use crate::data::registry_ids::v777 as newer;
-use crate::data::{BLOCK_RULES, HOVER_DEFAULTS, KEY_SUBSTITUTES, SOURCE_ONLY_SOUNDS};
+use crate::data::{BLOCK_RULES, KEY_SUBSTITUTES};
+use crate::renames;
+use mcrs_minecraft_particle_key::particle_type_keys::ParticleType;
+use mcrs_minecraft_protocol_layout::{KeyTable, LayoutPair};
+
+pub(crate) const DARKER_TRIM_ASSETS: [&str; 5] = ["iron", "netherite", "copper", "gold", "diamond"];
 
 pub(crate) static HOVERS: Hovers = Hovers {
+    layouts: LayoutPair::above(PROTOCOL_26_2),
     keys: &KEY_SUBSTITUTES,
-    components: hover_components,
+    item: hover_item,
+    uuid: any_uuid,
+    atlases: &[],
+    objects: ObjectContent::Keep,
 };
 
 const AIR: &str = "minecraft:air";
@@ -24,38 +36,32 @@ const INSTRUMENT: &str = "minecraft:instrument";
 const ENCHANTMENT: &str = "minecraft:enchantment";
 const BIOME: &str = "minecraft:worldgen/biome";
 const MAP_DECORATION_TYPE: &str = "minecraft:map_decoration_type";
-const NAMESPACE: &str = "minecraft:";
 const REMOVED: char = '!';
-const ATTACK_ANIMATION: &str = "minecraft:attack_animation";
-const SWING_ANIMATION: &str = "minecraft:swing_animation";
-const COMPONENTS: &str = "components";
 const ID: &str = "id";
 
-const DARKER_MATERIALS: [&str; 5] = ["iron", "netherite", "copper", "gold", "diamond"];
 const MIN_USE_DURATION: f32 = 0.05;
-const SOURCE_ONLY_ATTRIBUTES: [&str; 3] = [
-    "minecraft:gameplay/straw_bed_rule",
-    "minecraft:gameplay/natural_mob_spawns",
-    "minecraft:gameplay/creature_world_gen_spawn_probability",
-];
 
-struct PoplarLeaves {
-    key: &'static str,
-    color: i32,
+pub(crate) struct PoplarLeaves {
+    pub key: &'static str,
+    pub particle: ParticleType,
+    pub color: u32,
 }
 
-const POPLAR_LEAVES: [PoplarLeaves; 3] = [
+pub(crate) const POPLAR_LEAVES: [PoplarLeaves; 3] = [
     PoplarLeaves {
         key: "minecraft:red_poplar_leaves",
-        color: 0xFFFF_483Au32.cast_signed(),
+        particle: ParticleType::RedPoplarLeaves,
+        color: 0xFFFF_483A,
     },
     PoplarLeaves {
         key: "minecraft:orange_poplar_leaves",
-        color: 0xFFFF_761Bu32.cast_signed(),
+        particle: ParticleType::OrangePoplarLeaves,
+        color: 0xFFFF_761B,
     },
     PoplarLeaves {
         key: "minecraft:yellow_poplar_leaves",
-        color: 0xFFFF_A62Eu32.cast_signed(),
+        particle: ParticleType::YellowPoplarLeaves,
+        color: 0xFFFF_A62E,
     },
 ];
 
@@ -98,7 +104,7 @@ fn trim_material(body: &mut NbtTag) {
         return;
     };
     let name = palette.rsplit('/').next().unwrap_or(&palette).to_string();
-    if DARKER_MATERIALS.contains(&name.as_str()) {
+    if DARKER_TRIM_ASSETS.contains(&name.as_str()) {
         let mut overrides = NbtCompound::new();
         overrides.put_string(
             &alloc::format!("minecraft:{name}"),
@@ -129,11 +135,9 @@ fn biome(body: &mut NbtTag) -> u64 {
     let Some(NbtTag::Compound(attributes)) = child_mut(root, "attributes") else {
         return 0;
     };
-    let listed = attributes.child_tags.len();
-    attributes
-        .child_tags
-        .retain(|(name, _)| !SOURCE_ONLY_ATTRIBUTES.contains(&name.as_str()));
-    let pruned = listed.saturating_sub(attributes.child_tags.len());
+    let pruned = retain_counted(&mut attributes.child_tags, |(name, _)| {
+        !source_only_attribute(name)
+    });
     for (_, value) in &mut attributes.child_tags {
         let NbtTag::Compound(modifier) = value else {
             continue;
@@ -145,7 +149,7 @@ fn biome(body: &mut NbtTag) -> u64 {
             *value = argument;
         }
     }
-    u64::try_from(pruned).unwrap_or(u64::MAX)
+    pruned
 }
 
 fn enchantment(tag: &mut NbtTag) {
@@ -235,54 +239,39 @@ pub(crate) fn block_state(mut source: NbtCompound) -> NbtCompound {
     state
 }
 
+static WALK: KeyWalk<Preferred> = KeyWalk {
+    keys: substitute,
+    hint: preferred,
+    list_hint: |hint| hint,
+    sound: SoundRule::of(
+        Schema::of(PROTOCOL_26_2),
+        0,
+        ListSounds::AnyDirectsAll,
+        SoundIdKey::Substitute,
+    ),
+};
+
 pub(crate) fn keys(tag: &mut NbtTag, hint: Preferred) -> u64 {
+    WALK.tag(tag, hint, &mut compound_keys)
+}
+
+fn compound_keys(compound: &mut NbtCompound) -> u64 {
+    poplar_leaves(compound);
+    apply_block_rules(compound, &BLOCK_RULES);
+    let item = compound
+        .get(COMPONENTS)
+        .and(compound.get_string(ID))
+        .map(ToString::to_string)
+        .unwrap_or_default();
     let mut dropped = 0u64;
-    match tag {
-        NbtTag::Compound(compound) => {
-            poplar_leaves(compound);
-            apply_block_rules(compound, &BLOCK_RULES);
-            let item = compound
-                .get(COMPONENTS)
-                .and(compound.get_string(ID))
-                .map(ToString::to_string)
-                .unwrap_or_default();
-            for (name, child) in &mut compound.child_tags {
-                let lost = match child {
-                    NbtTag::String(key) if name != "sound_id" && source_only_sound(key) => {
-                        *child = direct_sound(core::mem::take(key));
-                        0
-                    }
-                    NbtTag::String(key) => {
-                        substitute(preferred(name), key);
-                        0
-                    }
-                    NbtTag::Compound(components) if name == COMPONENTS => {
-                        hover_components(&item, components)
-                    }
-                    _ => keys(child, preferred(name)),
-                };
-                dropped = dropped.saturating_add(lost);
+    for (name, child) in &mut compound.child_tags {
+        let lost = match child {
+            NbtTag::Compound(components) if name == COMPONENTS => {
+                hover_components(&item, components)
             }
-        }
-        NbtTag::List(list) => {
-            let direct = list.iter().any(|child| match child {
-                NbtTag::String(key) => source_only_sound(key),
-                _ => false,
-            });
-            for child in list {
-                match child {
-                    NbtTag::String(key) => {
-                        substitute(hint, key);
-                        if direct {
-                            *child = direct_sound(core::mem::take(key));
-                        }
-                    }
-                    _ => dropped = dropped.saturating_add(keys(child, hint)),
-                }
-            }
-        }
-        NbtTag::String(key) => substitute(hint, key),
-        _ => {}
+            _ => WALK.child(name, child, &mut compound_keys),
+        };
+        dropped = dropped.saturating_add(lost);
     }
     dropped
 }
@@ -302,11 +291,7 @@ fn poplar_leaves(compound: &mut NbtCompound) {
         return;
     };
     *key = TINTED_LEAVES.to_string();
-    compound.put_int("color", leaves.color);
-}
-
-fn source_only_sound(key: &str) -> bool {
-    SOURCE_ONLY_SOUNDS.binary_search(&key).is_ok()
+    compound.put_int("color", leaves.color.cast_signed());
 }
 
 pub(crate) fn map_decorations(root: &mut NbtCompound) {
@@ -349,38 +334,34 @@ fn substitute(preferred: Preferred, key: &mut String) {
     }
 }
 
+fn hover_item(_: &Hovers, item: &mut NbtCompound) -> HoverItem {
+    HoverItem::components(item, hover_components)
+}
+
 fn hover_components(item: &str, components: &mut NbtCompound) -> u64 {
     for (key, _) in &mut components.child_tags {
-        let (removed, name) = match key.strip_prefix(REMOVED) {
-            Some(name) => ("!", name),
-            None => ("", key.as_str()),
+        let kept = if key.starts_with(REMOVED) {
+            REMOVED.len_utf8()
+        } else {
+            0
         };
-        if same_key(name, ATTACK_ANIMATION) {
-            *key = format!("{removed}{SWING_ANIMATION}");
+        if let Some(older) = key.get(kept..).and_then(renames::older_name) {
+            key.truncate(kept);
+            key.push_str(older);
         }
     }
-    let mut dropped = 0u64;
-    components.child_tags.retain(|(key, _)| {
-        let name = key.strip_prefix(REMOVED).unwrap_or(key);
-        if !source_only_component(name) {
-            return true;
-        }
-        if ComponentDefaults::counted(&HOVER_DEFAULTS, item, key) {
-            dropped = dropped.saturating_add(1);
-        }
-        false
-    });
+    let mut dropped = components_down(
+        HOVERS.layouts,
+        Counting::Defaults(item),
+        components,
+        |_, _| true,
+    );
     for (_, value) in &mut components.child_tags {
         dropped = dropped.saturating_add(keys(value, Preferred::Item));
     }
     dropped
 }
 
-fn source_only_component(key: &str) -> bool {
-    let named = |known: &[&str]| known.iter().any(|known| same_key(known, key));
-    named(&newer::data_component_type::KEYS) && !named(&older::data_component_type::KEYS)
-}
-
-fn same_key(left: &str, right: &str) -> bool {
-    left.strip_prefix(NAMESPACE).unwrap_or(left) == right.strip_prefix(NAMESPACE).unwrap_or(right)
+fn source_only_attribute(name: &str) -> bool {
+    source_only_in(HOVERS.layouts, KeyTable::EnvironmentAttribute, name)
 }

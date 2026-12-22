@@ -217,6 +217,8 @@ impl From<&DimensionTypeFile> for NetworkDimensionType {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mcrs_minecraft_environment_attribute::info;
+    use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
     use mcrs_minecraft_worldgen_fixtures::{packs, vanilla_dir};
     use serde_json::Value;
     use std::path::PathBuf;
@@ -255,7 +257,7 @@ mod tests {
         assert!(!attributes.is_empty());
         for id in attributes.keys() {
             assert!(
-                mcrs_minecraft_environment_attribute::is_syncable(id),
+                EnvironmentAttribute::read(id).is_some_and(|attribute| info(attribute).syncable),
                 "{id} is not syncable"
             );
         }

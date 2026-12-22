@@ -90,3 +90,27 @@ fn every_png_layout_decodes_to_eight_bit_rgba() {
         );
     }
 }
+
+#[test]
+fn a_resize_takes_the_nearest_texel_on_both_axes() {
+    let texels = |values: &[u8]| values.iter().flat_map(|&texel| [texel; 4]).collect();
+    let image = RgbaImage {
+        rgba: texels(&[0, 1, 2, 3]),
+        width: 2,
+        height: 2,
+    };
+    for (width, height, expected) in [
+        (4, 4, &[0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3][..]),
+        (3, 2, &[0, 1, 1, 2, 3, 3]),
+        (1, 1, &[3]),
+    ] {
+        assert_eq!(
+            image.resized(width, height),
+            RgbaImage {
+                rgba: texels(expected),
+                width,
+                height,
+            }
+        );
+    }
+}

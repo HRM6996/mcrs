@@ -1,4 +1,3 @@
-use core::ops::Range;
 use mcrs_minecraft_gui_geometry::{GuiPoint, GuiRect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,19 +38,6 @@ impl EditBoxHint<'_> {
     pub const DEFAULT_COLOR: u32 = 0xFF55_5555;
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditBoxRun {
-    pub range: Range<usize>,
-    pub color: u32,
-}
-
-impl EditBoxRun {
-    #[must_use]
-    pub const fn new(range: Range<usize>, color: u32) -> Self {
-        Self { range, color }
-    }
-}
-
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditBoxPart<'a, H = EditBoxHint<'a>> {
@@ -62,6 +48,7 @@ pub enum EditBoxPart<'a, H = EditBoxHint<'a>> {
     Text {
         at: GuiPoint,
         text: &'a str,
+        start: usize,
         color: u32,
     },
     Hint {

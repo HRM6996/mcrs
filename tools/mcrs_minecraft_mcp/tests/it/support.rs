@@ -50,7 +50,10 @@ impl Drop for Sandbox {
 }
 
 pub fn fake_workdir() -> String {
-    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fake_workdir").to_owned()
+    std::fs::canonicalize("tests/it/fake_workdir")
+        .unwrap()
+        .display()
+        .to_string()
 }
 
 pub fn alive(pid: u64) -> bool {

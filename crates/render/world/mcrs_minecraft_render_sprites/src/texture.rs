@@ -20,10 +20,20 @@ pub struct AtlasSlot {
 }
 
 const FIRST_CAPACITY: u32 = 64;
+const FIRST_TEXELS: u32 = 1 << 20;
+const MAX_SPARE_TEXELS: u32 = 1 << 24;
+const MAX_STAGED_BYTES: u64 = 1 << 26;
 
 const ROW_ALIGNMENT: u32 = 256;
 
 const TEXEL_BYTES: NonZero<u32> = NonZero::new(4).unwrap();
+
+fn roomy(size: u32, needed: u32) -> u32 {
+    let layers = |texels: u32| texels.checked_div(size.saturating_mul(size)).unwrap_or(0);
+    let spare = needed.min(layers(MAX_SPARE_TEXELS));
+    let first = layers(FIRST_TEXELS).clamp(BLANK_LAYERS, FIRST_CAPACITY);
+    needed.saturating_add(spare).max(first)
+}
 
 fn atlas_texture(index: usize, size: u32, capacity: u32, device: &RenderDevice) -> Texture {
     device.create_texture(&TextureDescriptor {
@@ -84,6 +94,7 @@ pub(crate) struct AtlasWriter<'a> {
     pub belt: &'a mut wgpu::util::StagingBelt,
     pub staging: &'a mut Buffer,
     pub used: u64,
+    pub written: u64,
 }
 
 impl AtlasWriter<'_> {
@@ -95,6 +106,9 @@ impl AtlasWriter<'_> {
     ) -> Result<bool, TooManyLayers> {
         let needed = update.layers;
         let mut rebound = false;
+        if needed == 0 {
+            return Ok(rebound);
+        }
         if slot.size != update.size || needed > slot.capacity {
             let limit = self.device.limits().max_texture_array_layers;
             if needed > limit {
@@ -104,7 +118,7 @@ impl AtlasWriter<'_> {
                     limit,
                 });
             }
-            let capacity = needed.max(FIRST_CAPACITY).next_power_of_two().min(limit);
+            let capacity = roomy(update.size, needed).min(limit);
             let texture = atlas_texture(index, update.size, capacity, self.device);
             if slot.size == update.size {
                 self.carry(slot, &texture);
@@ -119,12 +133,15 @@ impl AtlasWriter<'_> {
         }
         debug_assert!(update.first <= slot.layers);
         if update.layers > update.first {
-            self.write(
-                slot,
-                &update.mips,
-                update.first,
-                update.layers - update.first,
-            );
+            let layer = staged_bytes(slot.size, update.mips.len(), 1);
+            let batch = MAX_STAGED_BYTES.checked_div(layer).unwrap_or(1).max(1);
+            let batch = u32::try_from(batch).unwrap_or(u32::MAX);
+            let mut first = update.first;
+            while first < update.layers {
+                let layers = batch.min(update.layers - first);
+                self.write(slot, &update.mips, first - update.first, first, layers);
+                first += layers;
+            }
         }
         slot.layers = update.layers;
         Ok(rebound)
@@ -159,10 +176,17 @@ impl AtlasWriter<'_> {
         }
     }
 
-    fn write(&mut self, slot: &AtlasSlot, mips: &[Vec<u8>], first_layer: u32, layers: u32) {
+    fn write(
+        &mut self,
+        slot: &AtlasSlot,
+        mips: &[Vec<u8>],
+        skipped: u32,
+        first_layer: u32,
+        layers: u32,
+    ) {
         let bytes = staged_bytes(slot.size, mips.len(), layers);
         if self.used + bytes > self.staging.size() {
-            *self.staging = atlas_staging((self.used + bytes).next_power_of_two(), self.device);
+            *self.staging = atlas_staging(bytes.next_power_of_two(), self.device);
             self.used = 0;
         }
         let sides =
@@ -179,6 +203,9 @@ impl AtlasWriter<'_> {
             let mut view = self
                 .belt
                 .write_buffer(self.encoder, self.staging, offset, size);
+            let data = data
+                .get(skipped as usize * row * side_texels..)
+                .unwrap_or_default();
             let whole_layers = (data.len() / (row * side_texels)).min(layers as usize);
             let rows = data
                 .as_chunks::<4>()
@@ -219,6 +246,7 @@ impl AtlasWriter<'_> {
                 },
             );
             self.used += size.get();
+            self.written += size.get();
         }
     }
 }

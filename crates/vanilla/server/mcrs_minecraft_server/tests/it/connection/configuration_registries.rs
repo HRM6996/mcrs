@@ -30,7 +30,9 @@ use mcrs_minecraft_server::MinecraftServerPlugins;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub(crate) const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets");
+pub(crate) fn assets() -> std::path::PathBuf {
+    std::fs::canonicalize("../../../..").unwrap().join("assets")
+}
 
 fn served(root: &Path, local_pack: &str) -> (Registries, NetworkSnapshot) {
     let mut app = App::new();
@@ -83,7 +85,7 @@ impl Drop for RemovedOnDrop {
 
 #[cfg(unix)]
 fn assets_with_pack(pack: &str, files: &[(&str, &str)]) -> RemovedOnDrop {
-    let assets = Path::new(ASSETS).canonicalize().unwrap();
+    let assets = assets().canonicalize().unwrap();
     let root =
         RemovedOnDrop(std::env::temp_dir().join(format!("mcrs_{pack}_{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&root.0);
@@ -169,7 +171,7 @@ pub(crate) struct ShippedPack {
 }
 
 pub(crate) fn shipped_packs() -> Vec<ShippedPack> {
-    let assets = Path::new(ASSETS);
+    let assets = assets();
     let mut packs = vec![ShippedPack {
         id: VANILLA_PACK.to_owned(),
         namespaces: vec![(

@@ -5,7 +5,7 @@ use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, eye_height};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
@@ -19,8 +19,7 @@ use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_visual::{ClientEntity, Living, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
-use mcrs_minecraft_volume::{BlockVolume, Unavailable};
-use mcrs_voxel::{BlockPos, BlockStateId};
+use mcrs_voxel::BlockPos;
 
 use mcrs_minecraft_gui_scene::DebugOverlay;
 use mcrs_minecraft_gui_scene::GuiBand;
@@ -75,10 +74,10 @@ impl Plugin for CrosshairPlugin {
                             .or_else(resource_exists_and_changed::<HudVisibility>)
                             .or_else(resource_exists_and_changed::<CameraMode>)
                             .or_else(resource_changed::<CrosshairAim>)
-                            .or_else(any_match_filter::<Added<Player>>)
+                            .or_else(any_match_filter::<Added<LocalPlayer>>)
                             .or_else(
                                 any_match_filter::<(
-                                    With<Player>,
+                                    With<LocalPlayer>,
                                     Or<(
                                         Changed<PlayerGameMode>,
                                         Changed<AttackCounter>,
@@ -87,7 +86,7 @@ impl Plugin for CrosshairPlugin {
                                 )>,
                             )
                             .or_else(resource_changed::<GuiTick>.and_then(charging))
-                            .or_else(any_component_removed::<Player>)
+                            .or_else(any_component_removed::<LocalPlayer>)
                             .or_else(any_component_removed::<PlayerGameMode>)
                             .or_else(any_component_removed::<AttackCounter>)
                             .or_else(any_component_removed::<Attributes>),
@@ -132,7 +131,7 @@ fn aim_crosshair(
             Option<&Slots>,
             Option<&Selected>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
     entities: Query<(&ClientEntity, &SyncedData, Has<Living>)>,
     cats: Query<(&ClientEntity, &SyncedData, &Motion)>,
@@ -170,12 +169,7 @@ fn aim_crosshair(
         && match (target, entity) {
             (Some(Target::Entity(_)), Some((client, ..))) => carries_chest(client.kind),
             (Some(Target::Block(hit)), _) => blocks.zip(store).is_some_and(|(blocks, store)| {
-                let block_at = |pos| match store.block(pos) {
-                    Ok(state) => state,
-                    Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => {
-                        BlockStateId::AIR
-                    }
-                };
+                let block_at = |pos| store.block_or_air(pos);
                 let sitting_cat_above = |pos: BlockPos| sitting_cat_in_box_above(&cats, pos);
                 table.is_target(&blocks.0, hit.pos, block_at, sitting_cat_above)
             }),
@@ -273,7 +267,10 @@ fn push_crosshair(size: GuiSize, indicator: Indicator, quads: &mut impl QuadSink
 }
 
 fn draw_crosshair(
-    player: Query<(&PlayerGameMode, Option<&AttackCounter>, Option<&Attributes>), With<Player>>,
+    player: Query<
+        (&PlayerGameMode, Option<&AttackCounter>, Option<&Attributes>),
+        With<LocalPlayer>,
+    >,
     tick: Option<Res<GuiTick>>,
     aim: Res<CrosshairAim>,
     hides_hud: Query<(), With<HidesHud>>,
@@ -418,7 +415,7 @@ mod tests {
         let player = app
             .world_mut()
             .spawn((
-                Player,
+                LocalPlayer,
                 FrameTarget::default(),
                 AttackCounter::default(),
                 PlayerGameMode(GameMode::Survival),
@@ -646,28 +643,29 @@ mod tests {
         }
     }
 
-    fn press_f1(app: &mut App) {
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.clear();
-        keys.release(KeyCode::F1);
-        keys.press(KeyCode::F1);
-        app.update();
-    }
-
     #[test]
     fn chr_show_001_the_key_f1_hides_the_crosshair_and_shows_it_again() {
         let (mut app, _) = crosshair_app();
-        app.add_plugins(HudVisibilityPlugin)
-            .init_resource::<ButtonInput<KeyCode>>();
+        app.add_plugins((bevy::input::InputPlugin, HudVisibilityPlugin));
         app.world_mut().resource_mut::<GuiTick>().0 = 13;
         app.update();
         let shown_crosshair = drawn(480, 270, Indicator::Hidden);
         assert_eq!(shown(&mut app), shown_crosshair);
 
-        press_f1(&mut app);
+        mcrs_minecraft_gui_fixtures::gui_test_app::press(
+            &mut app,
+            KeyCode::F1,
+            bevy::input::keyboard::Key::F1,
+            None,
+        );
         assert_eq!(shown(&mut app), []);
 
-        press_f1(&mut app);
+        mcrs_minecraft_gui_fixtures::gui_test_app::press(
+            &mut app,
+            KeyCode::F1,
+            bevy::input::keyboard::Key::F1,
+            None,
+        );
         assert_eq!(shown(&mut app), shown_crosshair);
     }
 

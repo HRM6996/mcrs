@@ -62,6 +62,7 @@ extension of it. The character order that matters is:
 | `REG-NET` | what is sent to the client |
 | `REG-RELOAD` | behaviour on `/reload` |
 | `REG-SAVE` | what reaches disk |
+| `REG-DEV` | intentional deviations |
 
 ### 0.6 Scope
 
@@ -360,9 +361,9 @@ Provenance: `source_suggested`. Confidence: medium.
 - **Inputs:** an optional `filter` section in a pack's `pack.mcmeta`: `{"filter": {"block": [{"namespace": <regex>?, "path": <regex>?}, ...]}}`.
 - **Relevant state:** the pack stack. The filter of pack P affects only packs below P.
 - **Behavior:**
-  - A missing `namespace` or `path` matches anything.
+  - A missing `namespace` or `path` matches anything. A field with the value `null` is a missing field.
   - The patterns use the regular-expression syntax of the Java platform's standard library, with default flags. That syntax includes backreferences (`\1`), look-ahead and look-behind (`(?=…)`, `(?<=…)`), possessive quantifiers (`a*+`), atomic groups (`(?>…)`) and inline flags (`(?i)`). A conforming implementation accepts every pattern that syntax accepts and matches it the same way. A pattern it cannot evaluate faithfully must be treated as an invalid pattern (next rule), never matched approximately.
-  - When any pattern of the section does not compile, or the `filter` section is malformed, the pack's whole filter is ignored: an error naming the pack is logged, the pack still loads, and it hides nothing. The section is read only when the stack's files are assembled, not when packs are discovered, so a broken filter never removes the pack from the available list.
+  - When any pattern of the section does not compile, or the `filter` section is malformed, the pack's whole filter is ignored: an error naming the pack is logged, the pack still loads, and it hides nothing. The section is read only when the stack's files are assembled, not when packs are discovered, so a broken filter never removes the pack from the available list. A malformed section includes `null`, a section without `block`, `block` with the value `null`, and a `null` in the list `block`.
   - A regex matches when it matches any substring. It is not anchored.
   - The path tested is the file path inside the namespace, including directories and the extension, for example `worldgen/biome/plains.json` or `tags/block/logs.json`.
   - A file at `(ns, path)` in a pack below P is hidden when both of these hold:
@@ -381,13 +382,16 @@ Provenance: `source_suggested`. Confidence: medium.
 - **Experiment:** use a pack with filter `{"block":[{"path":"cat_variant/black"}]}`. The vanilla `cat_variant/all_black.json` is not hidden, because `cat_variant/black` does not occur in `cat_variant/all_black.json`. `cat_variant/black.json` is hidden. No vanilla tag names `minecraft:black` in `cat_variant` (there are no `cat_variant` tags at this version), so stage 1 loads. The advancement `minecraft:husbandry/complete_catalogue` names the cat variant `minecraft:black` in a criterion; that reference goes to an earlier stage, so the advancement fails to decode and startup fails, naming `minecraft:advancement` and `minecraft:husbandry/complete_catalogue` (REG-REF-002, REG-ERR-001). That is the first expected outcome. (`husbandry/whole_pack.json` also names `minecraft:black`, but as a wolf variant, which the filter does not touch.) Then add a second block entry `{"path":"advancement/husbandry/complete_catalogue"}` to the filter. The server starts; count the `minecraft:cat_variant` entries in a capture of the registry data packet: 10 instead of 11 (`names.json` lists 11). See OQ-07.
 - **Experiment (dialect):** the stack `[vanilla, file/a, file/b]`; `file/a` adds `t:damage_type/arrow2.json` and `t:damage_type/x.json`; `file/b` has the filter `{"block":[{"namespace":"^t$","path":"^damage_type/(?!arrow)"}]}`. Expected: `t:arrow2` remains and `t:x` is hidden. A regex engine without look-ahead cannot express this filter.
 
-Provenance: `source_suggested`. Confidence: medium (low for the cross-pattern
+Provenance: `source_suggested`, except the outcome of a malformed section and of a `null`
+(`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`, step 22, for both
+pack types). Confidence: high for that part, medium for the others (low for the cross-pattern
 case; see OQ-07).
 
 ### REG-PACK-005: `pack.mcmeta`
 
 - **Inputs:** the `pack.mcmeta` file at the root of a pack, parsed as strict JSON (REG-ENTRY-002). Its root must be an object.
 - **Relevant state:** the current data pack format. Its major is `data_major` and its minor is `data_minor` of `assets/minecraft/version.json`. This specification states no number for it.
+- **Constants:** the last legacy format is 81 for a data pack and 64 for a resource pack (RPL-FMT-001 of `resource-pack-layers.md`). A range is legacy when the major of its lowest format is at or below the last legacy format. The other rules for the format fields are the same for both pack types.
 - **Preconditions:** the pack was found as a directory holding `pack.mcmeta` or as a `.zip` file (REG-PACK-002).
 - **Behavior:**
   - **`pack` section** (required):
@@ -397,10 +401,17 @@ case; see OQ-07).
 | `description` | text component | yes | shown in pack lists |
 | `min_format` | integer `M`, or array `[M]` or `[M, m]` | with `max_format` | lowest supported format; a missing minor is 0 |
 | `max_format` | same shapes | with `min_format` | highest supported format; a missing minor means every minor |
-| `pack_format` | integer | no | if present, must lie within the majors of `[min_format, max_format]` |
-| `supported_formats` | integer, `[min, max]` or `{"min_inclusive", "max_inclusive"}` | no | an error when the range lies above format 81 |
+| `pack_format` | integer | for a legacy range | one major of the range; format rules 3 to 7 |
+| `supported_formats` | integer, `[min, max]` or `{"min_inclusive", "max_inclusive"}` | for a legacy range, except with `pack_format` alone | the majors of the range; format rules 3 to 7 |
 
-    The format fields are checked together: `min_format` and `max_format` must both be present or both absent; `min_format` must not exceed `max_format`; a pack whose range is above 81 must use `min_format`/`max_format` and not `supported_formats`; `pack_format` alone, above 81, is an error. A pack whose range reaches 81 or below also needs `supported_formats` and `pack_format`.
+  - **Format rules of the `pack` section:**
+    1. `min_format` and `max_format` must both be present or both be absent. `min_format` must not exceed `max_format`.
+    2. At least one format field must be present. Each format field must have a type of the table, and a range must not have its bounds in reverse order.
+    3. When `min_format` and `max_format` are absent, `supported_formats` states the range. When it is absent too, `pack_format` alone states the range. Such a range must not go above the last legacy format.
+    4. When the range is not legacy, `supported_formats` must be absent. `pack_format` can be present.
+    5. When `min_format` and `max_format` state a legacy range, `supported_formats` and `pack_format` must be present. When only `supported_formats` states the range, `pack_format` must be present.
+    6. When `min_format` and `supported_formats` are both present, the lower bound of `supported_formats` must be the major of `min_format`. Its upper bound must be the major of `max_format` or the last legacy format.
+    7. When `pack_format` is present with another format field, it must lie within the majors of the range, and it must be 15 or more. The lowest format of the range can be below 15. A pack with `pack_format` alone has no such minimum.
   - **Outcome of the `pack` section:**
 
 | Situation | Outcome |
@@ -409,31 +420,51 @@ case; see OQ-07).
 | `pack.mcmeta` missing, zip pack | pack not available; warning naming the pack |
 | not valid JSON, or root not an object | pack not available; warning naming the pack |
 | valid JSON without `pack` | pack not available; warning naming the pack |
-| `pack` present but its format fields break the rules above | pack available, with only its `description` read and its compatibility unknown; a warning is logged |
+| `pack` present but its format fields break a format rule | pack available, with only its `description` read and its compatibility unknown; a warning is logged |
 | `description` itself invalid | pack not available; warning naming the pack |
 
+  - **A format field with the value `null`:** `min_format`, `max_format`, `pack_format`, `supported_formats` and `formats` with the value `null` are absent fields. The format rules then apply as for an absent field. A `null` inside an array is a value of a wrong type. A required field (`description`, `directory`), or the section `pack`, `overlays` or `features`, with the value `null` is malformed. The pack is then not available. The section `filter` with the value `null` is also malformed, but the pack stays available without a filter (REG-PACK-004).
   - **Compatibility:** formats compare by major, then minor. A pack whose `max_format` is below the current format is too old; one whose `min_format` is above it is too new; otherwise it is compatible. A dedicated server does not act on this: an incompatible pack is listed, appended and loaded like a compatible one (REG-PACK-002).
-  - **`features` section** (optional): `{"enabled": [<feature id>...]}`, the features the pack requests (REG-PACK-002). A feature id the game does not know makes the pack unavailable, with a warning naming the pack. A malformed section has the same outcome.
+  - **`features` section** (optional): `{"enabled": [<feature id>...]}`, the features the pack requests (REG-PACK-002). A feature id the game does not know makes the pack unavailable, with a warning naming the pack. A malformed section has the same outcome. This includes `null`, a section without `enabled`, and `enabled` with the value `null`. An empty list `enabled` is valid.
   - **`filter` section** (optional): REG-PACK-004.
-  - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` is over `[-_a-zA-Z0-9.]` and the format fields follow the `pack` rules (with `formats` in place of `supported_formats`, and no `pack_format`). Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. An entry with no usable format information is skipped with a warning. A malformed section makes the pack unavailable. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
+  - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` has one or more characters of `[-_a-zA-Z0-9.]`. The empty name and the name `..` are not valid (REG-DEV-001). An entry can also have `formats`, with the type of `supported_formats`. Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
+  - **Format rules of the `overlays` section:** format rules 1, 2, 3 and 6 of the `pack` section apply to each entry, with `formats` in place of `supported_formats`. An entry has no `pack_format`, and that field is ignored. These rules apply to the list:
+    1. When the range of one entry is legacy, each entry must have `formats`. This includes an entry whose own range is not legacy.
+    2. When no entry has a legacy range, no entry can have `formats`.
+    3. No format rule applies to an entry without `min_format`, `max_format` and `formats`.
+  - **Outcome of the `overlays` section:**
+
+| Situation | Outcome |
+|-----------|---------|
+| an entry without `min_format`, `max_format` and `formats`, but with a valid `directory` | only that entry is skipped, with a warning; the pack and the other entries stay |
+| an entry breaks a format rule, also when its range does not contain the current format | pack not available; warning naming the pack |
+| `directory` absent or not a valid name, also in an entry without a format field | pack not available; warning naming the pack |
+| the section is malformed in another way | pack not available; warning naming the pack |
+
   - Fields that the game does not name are ignored, in every section (REG-ENTRY-003).
 - **Ordering constraints:** `pack.mcmeta` is read when packs are discovered, before the stack is built; the `filter` section is read later, when the stack's files are assembled (REG-PACK-004).
 - **Numeric semantics:** a format is a pair (major, minor) of non-negative integers; a bare integer `M` is `(M, 0)` as a minimum and `(M, every minor)` as a maximum.
 - **Postconditions:** a pack that is not available cannot be in the stack. If `level.dat` lists it in `Enabled`, it is dropped as a missing pack (REG-PACK-002).
 - **Edge cases:**
   - The built-in `vanilla` pack has no `pack.mcmeta` of its own; it behaves as one that declares the default features and no filter or overlays. Its format range is the current major, from minor 0 to every minor.
-  - The shipped feature packs declare `"min_format": 124`, `"max_format": 124` and one feature each (`data/minecraft/datapacks/*/pack.mcmeta`).
+  - The overlay name `.` is valid. It reads the base tree of the pack again, so it changes no file.
+  - The shipped feature packs declare the current data major, `data_major`, as `min_format` and as `max_format`. Each pack declares one feature (`data/minecraft/datapacks/*/pack.mcmeta`).
 - **Invariants:** whether a pack is available depends only on its own `pack.mcmeta`, never on other packs or on the world.
-- **Conformance tests:**
+- **Conformance tests:** `D` is `data_major` of `assets/minecraft/version.json`.
   - A world pack with `{"pack":{"description":"x","min_format":[100],"max_format":[110]}}` is available and loads, although it is too old.
-  - A world pack with `{"pack":{"description":"x","min_format":[124,0]}}` (no `max_format`) is available, and a warning is logged.
-  - A world pack with `{"pack":{"description":"x","min_format":124,"max_format":124},"features":{"enabled":["t:none"]}}` is not available.
-  - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, where `D` is `data_major`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file.
+  - A world pack with `{"pack":{"description":"x","min_format":[D,0]}}` (no `max_format`) is available, and a warning is logged.
+  - A world pack with `{"pack":{"description":"x","min_format":D,"max_format":D},"features":{"enabled":["t:none"]}}` is not available.
+  - A world pack with `{"pack":{"description":"x","min_format":14,"max_format":D,"supported_formats":[14,81],"pack_format":15}}` is compatible. With `"pack_format":14`, its compatibility is unknown.
+  - A compatible world pack whose `overlays` lists `{"directory":"q","formats":[15,81]}` and `{"directory":"o","min_format":D,"max_format":D}` is not available. With `"formats":D` in the second entry, the pack is available and `o` is applied.
+  - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file. With the `directory` `""` or `".."`, the pack is not available.
 
 Provenance: `source_suggested`, except the shipped feature pack fields
-(`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`). Kind: semantic. Confidence:
-medium. Experiment: the conformance tests above on a vanilla dedicated server,
-checking the server log and, for the overlay case, the `message_id` of `t:x` in a
+(`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`), and the format rules, the
+compatibility, the outcomes of the sections `pack` and `overlays`, and a malformed `features`
+(`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`), and the name `..`
+(`design`, REG-DEV-001). Kind: semantic, and deviation for the name `..`.
+Confidence: high for the confirmed parts, medium for the others. Experiment: the conformance
+tests above on a vanilla dedicated server, checking the server log and, for the overlay case, the `message_id` of `t:x` in a
 registry data packet captured with an empty negotiated set.
 
 ---
@@ -1386,3 +1417,16 @@ vanilla biome id, and restart. Existing chunks keep their biomes (check with
 - **OQ-08: Reference cycles between entries** (REG-REF-002).
   - **Question:** is an entry that references itself, directly or through other entries of the same registry (for example density functions), rejected at load, or only when it is used?
   - **Experiment:** a pack with `worldgen/density_function/t/a.json` = `"t:t/b"` and `t/b.json` = `"t:t/a"`, and a second pack with the self-reference `t/a.json` = `"t:t/a"`. Start the server, then create a world whose noise settings reference `t:t/a`.
+
+---
+
+## 12. Intentional deviations
+
+### REG-DEV-001: The overlay name `..`
+
+- **Rule:** REG-PACK-005, the `overlays` section, for both pack types.
+- **Reference:** the name is valid. For a directory pack, the overlay reads the directory that holds the pack, so it reads files outside the pack. For a `.zip` pack, the overlay has no file. RPL-EXP-08 of `resource-pack-layers.md`, step 21, shows this.
+- **Reason:** a pack must not read a file outside its own root.
+- **Visible to the client:** yes, for a pack with such an overlay. With mcrs, the pack is not available.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare a pack with this overlay name.

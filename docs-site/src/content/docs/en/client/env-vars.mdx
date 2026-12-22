@@ -45,7 +45,7 @@ For display modes, scripted input and bot APIs, see [Automate the client](/docs/
 
 ## Client
 
-The native binary collects `MCRS_*` variables and removes the prefix. If a name appears twice, the first value counts. The browser build reads supported settings from lower-case query parameters, for example `?time=6000`, and ignores empty values. Native file, window and integrated-server settings do not configure the browser. The entry points are `crates/app/mcrs_minecraft_client/src/native.rs` and `web.rs`.
+The native binary collects `MCRS_*` variables and removes the prefix. If a name appears twice, the first value counts. The browser build reads supported settings from lower-case query parameters, for example `?view=8`, and ignores empty values. Native file, window and integrated-server settings do not configure the browser. The entry points are `crates/app/mcrs_minecraft_client/src/native.rs` and `web.rs`.
 
 Parsing depends on the setting. Invalid values for validated settings such as `VIEW`, `OPTIONS` or `RESOLUTION` stop the native client with a message on stderr. On/off settings accept lower-case `on`, `1`, `true`, `yes`, `off`, `0`, `false` and `no`; an invalid spelling logs a message and keeps the default. Numeric budgets such as `ASYNC`, `MESH`, `MESH_FLIGHT` and `UPLOAD` fall back to their defaults when parsing fails. A bad `STATS` or `CENSUS` interval becomes one second.
 
@@ -57,7 +57,7 @@ A native client built with `singleplayer` has an integrated server. It applies `
 | `MCRS_GAME_DIR` | the data folder of the platform | The game directory, which holds the worlds in `saves`, `options.json`, `command_history.txt` and the `ops.json` of the integrated server. Without the variable the client takes `~/Library/Application Support/mcrs` on macOS, `$XDG_DATA_HOME/mcrs` or `~/.local/share/mcrs` on Linux and `%APPDATA%\mcrs` on Windows. Without a game directory, automatic options and command-history paths are unavailable; `MCRS_OPTIONS` and `MCRS_HISTORY` can still supply explicit paths. | `game_directory.rs` |
 | `MCRS_USERNAME` | `Player` | Player name. | `config.rs` |
 | `MCRS_VIEW` | `32` | Render distance in columns, 2 to 96. Wins over the options file. | `config.rs` |
-| `MCRS_OPTIONS` | `options.json` in the game directory | Path to a JSON file with `fov`, `fov_effect_scale`, `smooth_light`, `clouds`, `brightness`, `view_distance`, `gui_scale`, `sensitivity`, `vsync`, `fullscreen`, `max_framerate`, `improved_transparency` and `operator_items_tab`. Unknown fields are an error. Without the variable, the client reads `options.json` in the game directory if it exists. The native client writes the options you change in the menus back to the file. | `options.rs` |
+| `MCRS_OPTIONS` | `options.json` in the game directory | Path to a JSON file with `fov`, `fov_effect_scale`, `smooth_light`, `clouds`, `brightness`, `view_distance`, `gui_scale`, `sensitivity`, `vsync`, `fullscreen`, `max_framerate`, `improved_transparency`, `improved_fog`, `simulation_distance`, `menu_background_blur`, `operator_items_tab`, `advanced_tooltips`, `pause_on_lost_focus` (on), `save_unsent_chats` (off), `auto_suggest_commands` (on) and `text_background_opacity` (0 to 1, default 0.5). A missing field takes its default. Unknown fields are an error. Without the variable, the client reads `options.json` in the game directory if it exists. The native client writes the options you change in the menus back to the file. | `options.rs` |
 | `MCRS_FULLSCREEN` | options file (off) | Take over a whole display. Wins over the options file. Ignored when `MCRS_RESOLUTION` is set. | `config.rs` |
 | `MCRS_OPEN_TO_LAN` | off | The integrated server listens on every interface and announces itself. There is no authentication, so anyone on the network can join under any name. | `config.rs` |
 | `MCRS_GUI_SCALE` | options file (`0`, auto) | Fixed GUI scale. Wins over the options file and the menu. | `config.rs` |
@@ -72,6 +72,7 @@ A native client built with `singleplayer` has an integrated server. It applies `
 | `MCRS_ARENA` | 192,640,512 (web: 32,208,80) | Base arena budgets in decimal MB for quads, models and faces, as `quads,models,faces`. The native entry point multiplies each budget by 4; the browser uses it as given. Buffers grow as needed. | `config.rs`, `native.rs`, `web.rs` |
 | `MCRS_CERT` | none | Certificate hash for a web client joining a server. Web build only. | `config.rs` |
 | `MCRS_OFFSCREEN` | none | Native: draw the world and GUI into an image of `<width>x<height>` pixels without an OS window. Both dimensions must be positive. Takes precedence over `MCRS_RESOLUTION`; scene capture with `MCRS_SCENE_DIR` takes precedence over it. | `offscreen.rs`, `native.rs` |
+| `MCRS_OFFSCREEN_FPS` | `60` (`1/60` s) | Native: off-screen frame rate as a positive number of frames per second. Values that are not positive and finite, or cannot convert to a non-zero `Duration`, log a message and fall back to `1/60` s. | `config.rs`, `offscreen.rs` |
 
 `operator_items_tab` defaults to `false`. Set it to `true` in the options file to allow the Operator Items tab when the player has operator permission. Controls has no button for this option yet.[^1033]
 
@@ -96,11 +97,10 @@ Do not set the variables in this section for normal play. They change on purpose
 | `MCRS_DRAWS` | all | `dev` only. Comma list of draw numbers to keep; invalid entries log a message and are skipped. |
 | `MCRS_SKY` | all | `dev` only. Comma list of sky passes to draw: `disc,twilight,celestial,stars,clouds`. |
 | `MCRS_FLY`, `MCRS_TURN` | none | Native, `dev` only. Scripted flight: the player flies forward at a sprint with this flying speed (the default ability is 0.05), and turns round once after `MCRS_TURN` seconds. |
-| `MCRS_TIME` | none | Pins every clock to a tick count. |
 | `MCRS_POS`, `MCRS_LOOK`, `MCRS_SCREEN`, `MCRS_CURSOR` | no override; `SCREEN=title` | Native capture settings: local start position `x,y,z` in blocks, view `yaw,pitch` in degrees, a screen (`title`, `inventory`, `pause`, `options`, `video` or `accessibility`) and cursor `x,y` in GUI units. `inventory` opens the inventory after joining. In the browser only `LOOK` is applied, and only to the sky-only view. |
 | `MCRS_MENU` | none | Native singleplayer build with `dev` only. Opens a sample container after joining: `generic_9x1` through `generic_9x6`, `generic_3x3` or `hopper`. |
 | `MCRS_PLAY` | off | Native singleplayer build with `dev` only. `1` starts the world folder given as the argument when it belongs to the game directory's `saves` list. |
-| `MCRS_CAPTURE` | none | Native only. Write one screenshot to a `.png` path after the scene settles and exit. Implies off-screen rendering at `MCRS_RESOLUTION`, or 1280x720 when it is unset; `MCRS_OFFSCREEN` takes precedence over both. The off-screen frame lasts 1/60 s. |
+| `MCRS_CAPTURE` | none | Native only. Write one screenshot to a `.png` path after the scene settles and exit. Implies off-screen rendering at `MCRS_RESOLUTION`, or 1280x720 when it is unset; `MCRS_OFFSCREEN` takes precedence over both. The off-screen frame defaults to 1/60 s and can be changed with `MCRS_OFFSCREEN_FPS`. |
 | `MCRS_SCREENSHOT_DIR` | `screenshots` | Native screenshot directory, relative to the working directory unless the path is absolute. |
 | `MCRS_SCENE_DIR`, `MCRS_SCENE_RECORD` | none | Native, `scene` only. Windowless scene capture directory, and a record of the vanilla client to take entities from. |
 

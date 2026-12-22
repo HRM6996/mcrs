@@ -15,8 +15,8 @@ states what a search must find, not how it finds it. It does not prescribe an ar
 - **Distance to the source**: the squared distance in three dimensions between the source
   block and a block position, in integers.
 - **Name text**: the text that names what the command found (CMD-LOC-005).
-- Provenance labels: `registry.md`, section 0.3. ID prefix: `CMD-LOC`. None of the experiments
-  has been run.
+- Provenance labels: `registry.md`, section 0.3. ID prefix: `CMD-LOC`. Only the
+  experiment of CMD-LOC-010 has been run.
 
 ---
 
@@ -42,9 +42,7 @@ The report sorts the children by name, so it does not show their order.
 
 - **Behavior:**
   1. Take the value that the parser read (`argument-resource.md`, ARG-RES-006): an entry gives
-     one structure; a tag gives its structures. The parser fails with `argument.resource.not_found`
-     or `argument.resource_tag.not_found` when the entry or the tag does not exist
-     (ARG-RES-006, ARG-RES-009). The command does not run then.
+     one structure; a tag gives its structures. CMD-LOC-010 states the errors of the parser.
   2. Search for a start of one of the structures, as CMD-LOC-006 states.
   3. If the search finds nothing, fail with `commands.locate.structure.not_found`, with the
      text of the value.
@@ -153,6 +151,35 @@ and the conditions of steps 1 and 2 are from the reference. The choice of the ne
 deviation (CMD-LOC-007). Experiment: in a new world, stand at `200000 64 0`, and run `locate
 structure minecraft:stronghold`. The search finds a stronghold near the origin, more than 170
 000 blocks away.
+
+### CMD-LOC-010: The errors of the three subcommands
+
+- **Behavior:** the errors are the same for `structure`, `biome` and `poi`, except for the key of
+  the last row. For the first three rows, the parser fails and the command does not run.
+
+| Input or result | Key | Arguments |
+|-----------------|-----|-----------|
+| the text is not an identifier, for example `a:b:c` | `argument.id.invalid` | none |
+| the entry is not in the registry | `argument.resource.not_found` | the identifier, the registry |
+| the tag is not in the registry | `argument.resource_tag.not_found` | the identifier without `#`, the registry |
+| the search finds nothing | `commands.locate.<subcommand>.not_found` | the text of the value |
+
+- **Details:**
+  - `<subcommand>` is `structure`, `biome` or `poi`.
+  - The registry is the identifier of CMD-LOC-001, for example `minecraft:worldgen/structure`.
+  - The text of the value is the identifier of the entry, or `#` and the identifier of the tag.
+  - ARG-RES-006 and ARG-RES-009 of `argument-resource.md` state the parser and the position of its
+    errors.
+- **Postconditions:** the command sends no other error of its own. The key
+  `commands.locate.structure.invalid` of an older version does not exist.
+
+Provenance: `source_suggested_black_box_confirmed`. Kind: wire. Confidence: high. Experiment: send
+these commands on the console of the server, and read the replies:
+
+1. `locate structure minecraft:nope`, `locate structure #minecraft:nope` and
+   `locate structure a:b:c`. Repeat the first two commands with `biome` and `poi`.
+2. In the overworld, `locate structure minecraft:end_city`, `locate biome minecraft:the_void`,
+   `locate biome #minecraft:is_nether`, and `locate poi minecraft:lodestone` in a new world.
 
 ---
 

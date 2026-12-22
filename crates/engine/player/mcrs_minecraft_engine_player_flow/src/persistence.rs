@@ -3,6 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{Component, Res, ResMut, Resource, With};
 use bevy_ecs::world::World;
+use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_engine_damage::{
     Dying, DyingCause, Health, HurtTimers, InitialHealth, player_max_health, spawn_health,
@@ -10,10 +11,12 @@ use mcrs_minecraft_engine_damage::{
 use mcrs_minecraft_engine_dimension::{InDimension, WorldSave};
 use mcrs_minecraft_engine_entity::{Player, Rotation, Transform};
 use mcrs_minecraft_engine_mob_attributes::{
-    Attributes, CarriedPlayerAttributes, SavedPlayerAttributes,
+    AttributeEdit, Attributes, CarriedPlayerAttributes, SavedPlayerAttributes,
 };
 use mcrs_minecraft_engine_session::{PlayerSession, PlayerViewDistance};
-use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
+use mcrs_minecraft_entity_attribute::InstanceEdit;
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode, PlayerGameMode};
+use mcrs_minecraft_mob_effect::ActiveEffects;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
@@ -32,7 +35,7 @@ use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_columns::SaveRequest;
 use mcrs_minecraft_engine_player_state::{
     ClientInfo, ClientOnGround, Ints, ListedGameMode, PlayerFileState, PlayerSprinting,
-    SavedTransform, ShiftKey, TeleportSync, player_state_keys,
+    SavedTransform, SentAbilities, ShiftKey, TeleportSync, player_state_keys,
 };
 use mcrs_minecraft_engine_shared::{
     BackgroundWriter, CaptureCause, GameProfile, OutboundPlayerReleased, PersistScope,
@@ -58,6 +61,7 @@ const SPRINTING_KEYS: &[&str] = &["mcrs:sprinting"];
 const SHIFT_KEY_KEYS: &[&str] = &["mcrs:shift_key"];
 const UUID_KEYS: &[&str] = &["UUID"];
 const ON_GROUND_KEYS: &[&str] = &["OnGround"];
+const ACTIVE_EFFECTS_KEYS: &[&str] = &["active_effects"];
 const HEALTH_KEY: &str = "Health";
 const HEALTH_KEYS: &[&str] = &[HEALTH_KEY, "AbsorptionAmount", "HurtTime", "DeathTime"];
 
@@ -65,55 +69,75 @@ pub struct PlayerPersistencePlugin;
 
 impl Plugin for PlayerPersistencePlugin {
     fn build(&self, app: &mut App) {
-        app.register_persisted_codec(POSE_KEYS, PersistScope::Persisted, capture_pose, apply_pose)
-            .register_persisted_codec(UUID_KEYS, PersistScope::Persisted, capture_uuid, apply_uuid)
-            .register_persisted::<PlayerFileState>(player_state_keys(), PersistScope::Persisted)
-            .register_persisted::<ClientOnGround>(ON_GROUND_KEYS, PersistScope::Persisted)
-            .register_persisted_as::<PlayerGameMode, GameType>(
+        for registered in [
+            app.register_persisted_codec(
+                POSE_KEYS,
+                PersistScope::Persisted,
+                capture_pose,
+                apply_pose,
+            ),
+            app.register_persisted_codec(
+                UUID_KEYS,
+                PersistScope::Persisted,
+                capture_uuid,
+                apply_uuid,
+            ),
+            app.register_persisted::<PlayerFileState>(player_state_keys(), PersistScope::Persisted),
+            app.register_persisted::<ClientOnGround>(ON_GROUND_KEYS, PersistScope::Persisted),
+            app.register_persisted_as::<PlayerGameMode, GameType>(
                 GAME_TYPE_KEYS,
                 PersistScope::Persisted,
-            )
-            .register_persisted_codec(
+            ),
+            app.register_persisted_codec(
                 ABILITIES_KEYS,
                 PersistScope::Persisted,
                 capture_abilities,
                 apply_abilities,
-            )
-            .register_persisted_codec(
+            ),
+            app.register_persisted_codec(
                 DIMENSION_KEYS,
                 PersistScope::Persisted,
                 capture_dimension,
                 |_, _, _| Ok(()),
-            )
-            .register_persisted::<PlayerOpLevel>(OP_LEVEL_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<ListedGameMode>(LISTED_GAME_MODE_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<AnnouncedOpLevel>(
+            ),
+            app.register_persisted::<PlayerOpLevel>(OP_LEVEL_KEYS, PersistScope::TravelOnly),
+            app.register_persisted::<ListedGameMode>(
+                LISTED_GAME_MODE_KEYS,
+                PersistScope::TravelOnly,
+            ),
+            app.register_persisted::<AnnouncedOpLevel>(
                 ANNOUNCED_OP_LEVEL_KEYS,
                 PersistScope::TravelOnly,
-            )
-            .register_persisted::<GameProfile>(PROFILE_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<ClientInfo>(CLIENT_INFO_KEYS, PersistScope::TravelOnly)
-            .register_persisted_as::<PlayerViewDistance, ViewDistance>(
+            ),
+            app.register_persisted::<GameProfile>(PROFILE_KEYS, PersistScope::TravelOnly),
+            app.register_persisted::<ClientInfo>(CLIENT_INFO_KEYS, PersistScope::TravelOnly),
+            app.register_persisted_as::<PlayerViewDistance, ViewDistance>(
                 VIEW_DISTANCE_KEYS,
                 PersistScope::TravelOnly,
-            )
-            .register_persisted::<TeleportSync>(TELEPORT_KEYS, PersistScope::TravelOnly)
-            .register_persisted_as::<Attributes, SavedPlayerAttributes>(
+            ),
+            app.register_persisted::<TeleportSync>(TELEPORT_KEYS, PersistScope::TravelOnly),
+            app.register_persisted_as::<Attributes, SavedPlayerAttributes>(
                 SAVED_ATTRIBUTES_KEYS,
                 PersistScope::Persisted,
-            )
-            .register_persisted_as::<Attributes, CarriedPlayerAttributes>(
+            ),
+            app.register_persisted_as::<Attributes, CarriedPlayerAttributes>(
                 CARRIED_ATTRIBUTES_KEYS,
                 PersistScope::TravelOnly,
-            )
-            .register_persisted_codec(
+            ),
+            app.register_persisted_codec(
                 HEALTH_KEYS,
                 PersistScope::Persisted,
                 capture_health,
                 apply_health,
-            )
-            .register_persisted::<PlayerSprinting>(SPRINTING_KEYS, PersistScope::TravelOnly)
-            .register_persisted::<ShiftKey>(SHIFT_KEY_KEYS, PersistScope::TravelOnly);
+            ),
+            app.register_persisted::<PlayerSprinting>(SPRINTING_KEYS, PersistScope::TravelOnly),
+            app.register_persisted::<ActiveEffects>(ACTIVE_EFFECTS_KEYS, PersistScope::Persisted),
+            app.register_persisted::<ShiftKey>(SHIFT_KEY_KEYS, PersistScope::TravelOnly),
+        ] {
+            if let Err(err) = registered {
+                error!("player codec not registered: {err}");
+            }
+        }
     }
 }
 
@@ -291,7 +315,7 @@ impl PersistedForm<PlayerViewDistance> for ViewDistance {
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Abilities {
+struct SavedAbilities {
     invulnerable: bool,
     flying: bool,
     mayfly: bool,
@@ -304,24 +328,30 @@ struct Abilities {
     walk_speed: f32,
 }
 
-impl Default for Abilities {
+impl Default for SavedAbilities {
     fn default() -> Self {
+        let speeds = AbilitySpeeds::default();
         Self {
             invulnerable: false,
             flying: false,
             mayfly: false,
             instabuild: false,
             may_build: true,
-            fly_speed: 0.05,
-            walk_speed: 0.1,
+            fly_speed: speeds.flying,
+            walk_speed: speeds.walking,
         }
     }
 }
 
-#[derive(Component, Clone, Copy)]
-struct ReadAbilities {
-    abilities: Abilities,
-    mode: Option<GameMode>,
+impl SavedAbilities {
+    fn speeds(&self) -> AbilitySpeeds {
+        let default = AbilitySpeeds::default();
+        let finite = |saved: f32, default| if saved.is_finite() { saved } else { default };
+        AbilitySpeeds {
+            flying: finite(self.fly_speed, default.flying),
+            walking: finite(self.walk_speed, default.walking),
+        }
+    }
 }
 
 fn capture_abilities(
@@ -335,21 +365,19 @@ fn capture_abilities(
     ) else {
         return Ok(None);
     };
-    let read = world.get::<ReadAbilities>(player).copied();
-    let derived = ClientboundPlayerAbilities::new(mode.0, flying.0);
-    let read_abilities = read.map_or_else(Abilities::default, |read| read.abilities);
-    let mayfly = match read {
-        Some(read) if read.mode == Some(mode.0) => read_abilities.mayfly || derived.may_fly,
-        _ => derived.may_fly,
-    };
-    mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&Abilities {
-        invulnerable: derived.invulnerable,
-        flying: derived.flying,
-        mayfly,
-        instabuild: derived.instant_build,
-        may_build: !mode.0.is_block_placing_restricted(),
-        fly_speed: read_abilities.fly_speed,
-        walk_speed: read_abilities.walk_speed,
+    let abilities = Abilities::new(mode.0);
+    let speeds = world
+        .get::<AbilitySpeeds>(player)
+        .copied()
+        .unwrap_or_default();
+    mcrs_minecraft_nbt_serde::tag_serializer::to_nbt_tag(&SavedAbilities {
+        invulnerable: abilities.invulnerable,
+        flying: mode.flying_after_change(flying.0),
+        mayfly: abilities.may_fly,
+        instabuild: abilities.instant_build,
+        may_build: abilities.may_build,
+        fly_speed: speeds.flying,
+        walk_speed: speeds.walking,
     })
     .map(Some)
     .map_err(|source| PersistedError::Encode {
@@ -359,15 +387,13 @@ fn capture_abilities(
 }
 
 fn apply_abilities(world: &mut World, player: Entity, tag: &NbtTag) -> Result<(), PersistedError> {
-    let abilities: Abilities = decode(ABILITIES_KEY, tag)?;
-    let mode = world.get::<PlayerGameMode>(player).map(|mode| mode.0);
+    let saved: SavedAbilities = decode(ABILITIES_KEY, tag)?;
+    let speeds = saved.speeds();
+    let flying = PlayerFlying(saved.flying);
     world
         .get_entity_mut(player)
         .map_err(|_| PersistedError::NoEntity(player))?
-        .insert((
-            PlayerFlying(abilities.flying),
-            ReadAbilities { abilities, mode },
-        ));
+        .insert((flying, speeds, SentAbilities { speeds, flying }));
     Ok(())
 }
 
@@ -645,21 +671,14 @@ impl PersistedSnapshotExt for PersistedSnapshot {
 }
 
 pub(crate) fn game_mode(snapshot: &PersistedSnapshot) -> PlayerGameMode {
-    saved_game_mode(snapshot)
-        .map(PlayerGameMode)
+    get_logged::<GameType>(snapshot, GAME_TYPE_KEYS)
+        .and_then(|form| form.into_value().ok())
         .unwrap_or_default()
 }
 
-pub(crate) fn saved_game_mode(snapshot: &PersistedSnapshot) -> Option<GameMode> {
-    get_logged::<GameType>(snapshot, GAME_TYPE_KEYS)
-        .and_then(|form| form.into_value().ok())
-        .map(|PlayerGameMode(mode)| mode)
-}
-
-pub(crate) fn flying(snapshot: &PersistedSnapshot) -> PlayerFlying {
-    PlayerFlying(
-        get_logged::<Abilities>(snapshot, ABILITIES_KEYS).is_some_and(|abilities| abilities.flying),
-    )
+pub(crate) fn abilities_packet(snapshot: &PersistedSnapshot) -> ClientboundPlayerAbilities {
+    let saved = get_logged::<SavedAbilities>(snapshot, ABILITIES_KEYS).unwrap_or_default();
+    ClientboundPlayerAbilities::new(game_mode(snapshot).0, saved.speeds(), saved.flying)
 }
 
 pub(crate) fn op_level(snapshot: &PersistedSnapshot) -> PlayerOpLevel {
@@ -740,9 +759,28 @@ pub fn apply_join_snapshot(world: &mut World, player: Entity, snapshot: &Persist
     };
     let result = registry.apply(world, player, snapshot);
     world.insert_resource(registry);
+    set_movement_speed_base(world, player);
     if let Err(err) = result {
         error!(?player, "player data not loaded, never saving it: {err}");
         world.entity_mut(player).insert(UnreadablePlayerDat);
+    }
+}
+
+fn set_movement_speed_base(world: &mut World, player: Entity) {
+    let Some(speeds) = world.get::<AbilitySpeeds>(player) else {
+        return;
+    };
+    let walking = f64::from(speeds.walking);
+    let differs = world
+        .get::<Attributes>(player)
+        .and_then(|attributes| attributes.instances().base(Attribute::MovementSpeed))
+        .is_some_and(|base| base != walking);
+    if differs {
+        world.write_message(AttributeEdit::instance(
+            player,
+            Attribute::MovementSpeed,
+            InstanceEdit::SetBase(walking),
+        ));
     }
 }
 
@@ -902,7 +940,8 @@ mod tests {
     fn persistence_test_app(dir: &std::path::Path) -> App {
         let mut app = App::new();
         app.add_plugins(PlayerPersistencePlugin);
-        app.register_persisted::<Marker>(&["TestMarker"], PersistScope::Persisted);
+        app.register_persisted::<Marker>(&["TestMarker"], PersistScope::Persisted)
+            .unwrap();
         app.insert_resource(WorldSave(dir.to_owned()));
         app
     }
@@ -1014,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn abilities_without_a_server_rule_reload_and_mode_change_updates_rest() {
+    fn the_file_keeps_the_speeds_and_takes_the_other_abilities_from_the_game_mode() {
         let dir = temp_world_dir().unwrap();
         let mut dat = PlayerDat::default();
         dat.root.child_tags.clear();
@@ -1052,7 +1091,7 @@ mod tests {
         assert_eq!(
             written(&mut app),
             (
-                Some(1),
+                Some(0),
                 Some(0),
                 Some(NbtTag::Float(0.2)),
                 Some(NbtTag::Float(0.3))
@@ -1324,7 +1363,7 @@ mod tests {
 
     #[test]
     fn a_departing_player_hands_the_running_write_of_its_file_to_the_destination() {
-        use mcrs_minecraft_engine_entity::ChangeDimensionRequest;
+        use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause};
 
         let dir = temp_world_dir().unwrap();
         let mut app = persistence_test_app(&dir);
@@ -1338,6 +1377,7 @@ mod tests {
                     .unwrap(),
             ),
             transform: Transform::default(),
+            cause: DimensionChangeCause::Travel,
         });
         let write = hold_a_running_write(world);
 
@@ -1460,12 +1500,12 @@ mod tests {
     }
 
     #[test]
-    fn the_saved_game_mode_is_absent_without_a_game_type() {
+    fn a_snapshot_without_a_game_type_gives_the_default_game_mode() {
         let mut snapshot = PersistedSnapshot::default();
-        assert_eq!(saved_game_mode(&snapshot), None);
+        assert_eq!(game_mode(&snapshot), PlayerGameMode::default());
 
         snapshot.put(GAME_TYPE_KEYS, &2).unwrap();
 
-        assert_eq!(saved_game_mode(&snapshot), Some(GameMode::ALL[2]));
+        assert_eq!(game_mode(&snapshot), PlayerGameMode(GameMode::ALL[2]));
     }
 }

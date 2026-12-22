@@ -48,6 +48,9 @@ When an answer comes from memory of 0.13-0.16, check it against this table first
 - **Run conditions are read-only systems** (`SystemCondition` requires
   `ReadOnlySystem`) and are written without call parentheses:
   `run_if(on_message::<M>)`, `run_if(resource_exists::<R>)`.
+- **A set condition runs once per schedule run**, before the first system of
+  the set. A change of its input by a later system or by a system between
+  the members is not seen until the next run.
 - **Ambiguity detection defaults to `LogLevel::Ignore`.** Nothing reports an
   unordered conflicting pair unless you turn it on.
 - **`Single<D>` requires `D: IterQueryData`**; nested queries use

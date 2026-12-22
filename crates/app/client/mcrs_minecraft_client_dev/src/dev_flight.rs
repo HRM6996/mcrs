@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_player::{LocalMotion, MovementInput, PlayerLoad};
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_engine_entity::{Rotation, Transform as PhysicsTransform};
-use mcrs_minecraft_game_mode::Abilities;
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds};
 
 const CLIMB_BLOCKS: f64 = 80.0;
 const CEILING_HEIGHT: f64 = 280.0;
@@ -26,13 +26,14 @@ pub(crate) fn fly_scripted(
         (
             &mut PhysicsTransform,
             &mut Abilities,
-            &mut LocalMotion,
+            &mut AbilitySpeeds,
+            &LocalMotion,
             &PlayerLoad,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
 ) {
-    let (mut transform, mut abilities, motion, load) = player.into_inner();
+    let (mut transform, mut abilities, speeds, motion, load) = player.into_inner();
     if *load != PlayerLoad::Loaded {
         return;
     }
@@ -51,16 +52,23 @@ pub(crate) fn fly_scripted(
     }
     let flying = Abilities {
         may_fly: true,
-        flying_speed: scripted.flying_speed,
         ..*abilities
     };
     abilities.set_if_neq(flying);
-    motion
-        .map_unchanged(|motion| &mut motion.0.flight0)
-        .set_if_neq(true);
+    speeds
+        .map_unchanged(|speeds| &mut speeds.flying)
+        .set_if_neq(scripted.flying_speed);
+    if !motion.0.flight0 {
+        input.set_if_neq(MovementInput {
+            jump: !motion.0.jump0,
+            ..MovementInput::EMPTY
+        });
+        return;
+    }
+    let press_keeps_flight = motion.0.jump0 || motion.0.jump_timer == 0;
     input.set_if_neq(MovementInput {
         forward: !climbing,
-        jump: climbing || blocked,
+        jump: (climbing || blocked) && press_keeps_flight,
         sprint: !climbing,
         ..MovementInput::EMPTY
     });

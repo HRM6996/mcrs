@@ -1,24 +1,23 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, futures::check_ready};
+use bevy::render::renderer::RenderDevice;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_model::block_catalog::{self, Catalog};
-use mcrs_minecraft_font::{ClientLanguage, Font, FontOptions};
-use mcrs_minecraft_gui_atlas::StitchRequests;
-use mcrs_minecraft_gui_atlas::inflate_zip;
-use mcrs_minecraft_item_model::item_model_bake::{ItemModels, bake_all as bake_items};
+use mcrs_minecraft_block_model::catalog_failure::CatalogFailure;
+use mcrs_minecraft_item_model::item_model_bake::{BakedItems, ItemModels, bake_all as bake_items};
 use mcrs_minecraft_item_model::item_model_error::ItemBakeError;
 use mcrs_minecraft_mesh_block::block::BlockInfo;
 use mcrs_minecraft_render_layout::SpriteEntry;
 use mcrs_minecraft_render_sprites::{Animation, AtlasUpdate, STILL, SpriteUpload};
 use mcrs_minecraft_render_terrain::{Upload, Uploads};
+use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 use mcrs_minecraft_resource_set::atlas::SpriteMark;
-use mcrs_minecraft_resource_set::resource_set::{LoadedResourceSet, PackLoadError, ResourceSet};
+use mcrs_minecraft_resource_set::sprite_atlas::SpriteLimits;
 
 #[derive(Resource)]
 pub struct BlockCatalog {
-    pack: PackLoad,
     catalog: Option<Catalog>,
     blocks: Arc<Vec<BlockInfo>>,
     baked: Vec<bool>,
@@ -28,13 +27,6 @@ pub struct BlockCatalog {
     failures: usize,
     sprite_mark: SpriteMark,
     items_baked: bool,
-}
-
-enum PackLoad {
-    Pending,
-    Loading(Task<Result<LoadedResourceSet, PackLoadError>>),
-    Ready(Arc<ResourceSet>),
-    Failed,
 }
 
 struct Baked {
@@ -50,59 +42,9 @@ enum ItemBake {
     Failed(ItemBakeError),
 }
 
-pub fn load_gui_atlas(
-    catalog: Res<BlockCatalog>,
-    requests: Res<StitchRequests>,
-    mut failed: Local<bool>,
-    mut commands: Commands,
-) {
-    if *failed {
-        return;
-    }
-    if let Some(pack) = catalog.pack()
-        && let Err(reason) = load_gui(pack, &requests, commands.reborrow())
-    {
-        *failed = true;
-        error!("cannot load the GUI, so it stays off: {reason}");
-    }
-}
-
-fn load_gui(
-    pack: &ResourceSet,
-    requests: &StitchRequests,
-    mut commands: Commands,
-) -> Result<(), String> {
-    let pack = pack.files();
-    let loaded = Font::load(pack, FontOptions::default(), inflate_zip).map_err(|failure| {
-        for notice in &failure.notices {
-            warn!("{notice}");
-        }
-        format!("the font: {}", failure.error)
-    })?;
-    for notice in &loaded.notices {
-        warn!("{notice}");
-    }
-    let font = loaded.font;
-    mcrs_minecraft_gui_atlas::load_gui_atlas(pack, &font, requests, commands.reborrow())
-        .map_err(|error| error.to_string())?;
-    let language =
-        ClientLanguage::load(pack).map_err(|error| format!("the translations: {error}"))?;
-    commands.insert_resource(font);
-    commands.insert_resource(language);
-    Ok(())
-}
-
 impl BlockCatalog {
-    pub fn pack(&self) -> Option<&Arc<ResourceSet>> {
-        match &self.pack {
-            PackLoad::Ready(pack) => Some(pack),
-            _ => None,
-        }
-    }
-
     pub(crate) fn new() -> Self {
         Self {
-            pack: PackLoad::Pending,
             catalog: Some(block_catalog::empty()),
             blocks: Arc::new(Vec::new()),
             baked: Vec::new(),
@@ -129,11 +71,6 @@ impl BlockCatalog {
     pub(crate) fn catch_up(&mut self) {
         self.blocks = Arc::new(vec![BlockInfo::default()]);
         self.to_bake.clear();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn ready_pack(&mut self, pack: Arc<ResourceSet>) {
-        self.pack = PackLoad::Ready(pack);
     }
 
     pub(crate) fn caught_up(&self) -> bool {
@@ -165,42 +102,11 @@ impl BlockCatalog {
         }
     }
 
-    fn poll_pack(&mut self, assets: &AssetServer) -> Option<Arc<ResourceSet>> {
-        match &mut self.pack {
-            PackLoad::Pending => {
-                let assets = assets.clone();
-                self.pack = PackLoad::Loading(
-                    IoTaskPool::get().spawn(async move { ResourceSet::load(&assets).await }),
-                );
-                None
-            }
-            PackLoad::Loading(task) => {
-                let loaded = match check_ready(task)? {
-                    Ok(loaded) => loaded,
-                    Err(reason) => {
-                        error!("cannot read the resource pack, so no terrain is drawn: {reason}");
-                        self.pack = PackLoad::Failed;
-                        return None;
-                    }
-                };
-                let pack = loaded.set;
-                info!(files = pack.len(), "read the resource pack");
-                for error in &loaded.block_entity_errors {
-                    warn!("block entity content error: {error}");
-                }
-                let pack = Arc::new(pack);
-                self.pack = PackLoad::Ready(pack.clone());
-                Some(pack)
-            }
-            PackLoad::Ready(pack) => Some(pack.clone()),
-            PackLoad::Failed => None,
-        }
-    }
-
     fn start_baking(
         &mut self,
-        pack: &Arc<ResourceSet>,
+        pack: &ActiveResourceSet,
         definitions: &Blocks,
+        limits: SpriteLimits,
         pool: &'static AsyncComputeTaskPool,
     ) {
         let Some(mut catalog) = self.catalog.take() else {
@@ -213,11 +119,28 @@ impl BlockCatalog {
         let bake_items_too = !self.items_baked;
         self.items_baked = true;
         self.baking = Some(pool.spawn(async move {
+            if bake_items_too {
+                catalog.sprites.load_atlases(&pack, limits);
+            }
             block_catalog::extend(&pack, &mut catalog, &definitions, &states);
             let items = if bake_items_too {
                 let started = bevy::platform::time::Instant::now();
                 match bake_items(&pack, &mut catalog.sprites) {
-                    Ok(items) => {
+                    Ok(BakedItems {
+                        models: items,
+                        problems,
+                        content_errors,
+                        colormap_errors,
+                    }) => {
+                        for problem in &problems {
+                            warn!("{problem}");
+                        }
+                        for error in &content_errors {
+                            warn!("content error: {error}");
+                        }
+                        for error in &colormap_errors {
+                            warn!("{error}");
+                        }
                         info!(items = items.by_id.len(), elapsed = ?started.elapsed(), "baked the item models");
                         ItemBake::Baked(Box::new(items))
                     }
@@ -226,6 +149,9 @@ impl BlockCatalog {
             } else {
                 ItemBake::Skipped
             };
+            for notice in catalog.sprites.take_notices() {
+                warn!("{notice}");
+            }
             let blocks = catalog.blocks.clone();
             let sprites = catalog
                 .sprites
@@ -279,7 +205,11 @@ impl BlockCatalog {
             uploads.push(sprites);
         }
         for failure in baked.catalog.failures.iter().skip(self.failures) {
-            warn!("no model for {failure}");
+            if let CatalogFailure::Texture(_) = failure {
+                warn!("{failure}");
+            } else {
+                warn!("no model for {failure}");
+            }
         }
         self.failures = baked.catalog.failures.len();
         self.catalog = Some(baked.catalog);
@@ -306,12 +236,12 @@ impl BlockCatalog {
 pub(crate) fn bake_catalog(
     mut catalog: ResMut<BlockCatalog>,
     uploads: Res<Uploads>,
-    assets: Res<AssetServer>,
+    pack: Res<ActiveResourceSet>,
     definitions: Res<Blocks>,
+    device: Option<Res<RenderDevice>>,
     mut commands: Commands,
 ) {
     let catalog = &mut *catalog;
-    let pack = catalog.poll_pack(&assets);
     if let Some(task) = catalog.baking.as_mut()
         && let Some(baked) = check_ready(task)
     {
@@ -320,11 +250,15 @@ pub(crate) fn bake_catalog(
             commands.insert_resource(items);
         }
     }
-    if let Some(pack) = pack
-        && catalog.baking.is_none()
-        && (!catalog.to_bake.is_empty() || !catalog.items_baked)
-    {
-        catalog.start_baking(&pack, &definitions, AsyncComputeTaskPool::get());
+    if catalog.baking.is_none() && (!catalog.to_bake.is_empty() || !catalog.items_baked) {
+        let limits = device.map_or_else(SpriteLimits::default, |device| {
+            let limits = device.limits();
+            SpriteLimits {
+                side: limits.max_texture_dimension_2d,
+                layers: limits.max_texture_array_layers as usize,
+            }
+        });
+        catalog.start_baking(&pack, &definitions, limits, AsyncComputeTaskPool::get());
     }
 }
 

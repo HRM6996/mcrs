@@ -27,7 +27,7 @@ use crate::model_stack_ext::ModelStackExt;
 use crate::potion_contents::PotionContents;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_item_table::StackWithTable;
-use mcrs_minecraft_resource_set::colormap::colormap_rgba;
+use mcrs_minecraft_resource_set::colormap::{Colormap, ColormapKind};
 
 fn opaque(color: i32) -> u32 {
     color as u32 | 0xFF00_0000
@@ -37,7 +37,7 @@ pub struct Evaluator<'a> {
     pub stack: StackWithTable<'a, ItemTable>,
     pub registries: Option<&'a Registries>,
     pub links: Option<&'a CaseLinks>,
-    pub grass_colormap: Option<&'a [u8]>,
+    pub grass_colormap: Option<&'a Colormap>,
     pub context: ItemModelContext,
 }
 
@@ -96,10 +96,11 @@ fn potion(contents: PotionContents<'_>, default: RgbInt) -> i32 {
     .map_or(default.0, u32::cast_signed)
 }
 
-fn grass(colormap: Option<&[u8]>, temperature: f32, downfall: f32) -> u32 {
-    colormap_rgba(colormap, temperature, downfall).map_or(0xFFFF_00FF, |[r, g, b, _]| {
-        0xFF00_0000 | ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8 | (b * 255.0) as u32
-    })
+fn grass(colormap: Option<&Colormap>, temperature: f32, downfall: f32) -> u32 {
+    0xFF00_0000
+        | colormap.map_or(ColormapKind::Grass.default_color(), |colormap| {
+            colormap.sample(temperature, downfall)
+        })
 }
 
 fn position<T, V: ?Sized>(cases: &[Case<T>], value: &V) -> Option<usize>

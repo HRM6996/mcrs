@@ -1,8 +1,6 @@
 use mcrs_minecraft_item_component_key::component_type::ComponentType;
 use mcrs_minecraft_nbt::MAX_DEPTH;
-use mcrs_minecraft_wire::Decode;
 use mcrs_minecraft_wire::ErrorKind;
-use mcrs_minecraft_wire::VarInt;
 
 use crate::name_table::NameTable;
 use crate::shape::ArrayForm;
@@ -22,9 +20,14 @@ use crate::shape::Tag;
 use crate::shape::Wire;
 use crate::shape::Write;
 use crate::shape_error::ShapeError;
+use crate::tape::read_byte;
+use crate::tape::read_bytes;
+use crate::tape::read_var_int;
 use crate::wire_sink::Cut;
 use crate::wire_sink::IdForm;
 use crate::wire_sink::Patch;
+use crate::wire_sink::PatchEntry;
+use crate::wire_sink::Section;
 use crate::wire_sink::Token;
 
 pub trait WireSink<'a> {
@@ -65,6 +68,14 @@ pub trait WireSink<'a> {
     fn cut(&mut self, from: &'a [u8], to: &'a [u8], kind: Cut) -> Result<(), ShapeError>;
 
     fn text(&mut self, _token: Token<'a>) -> Result<(), ShapeError> {
+        Ok(())
+    }
+
+    fn walked(&mut self, entry: PatchEntry<'a>) -> Result<Patch, ShapeError> {
+        Ok(Patch::Keep(i32::from(entry.component.0)))
+    }
+
+    fn saved(&mut self, _node: NodeId, _nbt: Token<'a>) -> Result<(), ShapeError> {
         Ok(())
     }
 }
@@ -113,7 +124,7 @@ const BYTES_PER_CHAR: u64 = 3;
 pub struct WireCheck<'t> {
     nodes: &'t [Shape],
     components: &'t [Root],
-    predicate_count: usize,
+    predicates: &'t [NodeId],
     root: RootId,
 }
 
@@ -121,13 +132,13 @@ impl<'t> WireCheck<'t> {
     pub(crate) fn new(
         nodes: &'t [Shape],
         components: &'t [Root],
-        predicate_count: usize,
+        predicates: &'t [NodeId],
         component: ComponentType,
     ) -> Self {
         Self {
             nodes,
             components,
-            predicate_count,
+            predicates,
             root: RootId::Component(component),
         }
     }
@@ -255,7 +266,11 @@ impl<'t> WireCheck<'t> {
                 self.nbt(input, level.saturating_sub(1))?;
                 sink.text(token(at, input))
             }
-            Shape::SavedNbt(_) => self.nbt(input, level.saturating_sub(1)),
+            Shape::SavedNbt(inner) => {
+                let at = *input;
+                self.nbt(input, level.saturating_sub(1))?;
+                sink.saved(*inner, token(at, input))
+            }
             Shape::Nbt(NbtForm::Compound) if input.first() != Some(&10) => Err(self.bad()),
             Shape::Nbt(_) => self.nbt(input, level.saturating_sub(1)),
             Shape::TypedNbt(table) => {
@@ -490,7 +505,7 @@ impl<'t> WireCheck<'t> {
         for _ in 0..count {
             let patch = match roots {
                 Roots::Component => self.component_value(input, inner, sink)?,
-                Roots::Predicate => self.predicate(input, sink)?,
+                Roots::Predicate | Roots::PredicateOnly => self.predicate(roots, input, sink)?,
             };
             if let Patch::Keep(_) = patch {
                 kept = kept.checked_add(1).ok_or(self.bad())?;
@@ -564,9 +579,10 @@ impl<'t> WireCheck<'t> {
     ) -> Result<Patch, ShapeError> {
         let start = *input;
         let raw = frame_var_int(input)?;
-        let patch = sink.component(raw, token(start, input))?;
-        let (Patch::Keep(id) | Patch::Drop(id)) = patch;
-        let component = self.component_type(id)?;
+        let id = token(start, input);
+        let patch = sink.component(raw, id)?;
+        let (Patch::Keep(kept) | Patch::Drop(kept)) = patch;
+        let component = self.component_type(kept)?;
         let root = self.root(component).ok_or_else(|| self.bad())?;
         let walk = self.of(component);
         match patch {
@@ -577,18 +593,28 @@ impl<'t> WireCheck<'t> {
             Patch::Drop(_) => {
                 walk.value(root, input, level, &mut CheckOnly)?;
                 sink.cut(start, input, Cut::Value)?;
+                return Ok(patch);
             }
         }
-        Ok(patch)
+        sink.walked(PatchEntry {
+            section: Section::Values,
+            component,
+            id,
+            end: input,
+        })
     }
 
     fn predicate<'a, S: WireSink<'a>>(
         &self,
+        roots: Roots,
         input: &mut &'a [u8],
         sink: &mut S,
     ) -> Result<Patch, ShapeError> {
         let start = *input;
-        let typed = self.boolean(input)?;
+        let typed = match roots {
+            Roots::PredicateOnly => true,
+            Roots::Component | Roots::Predicate => self.boolean(input)?,
+        };
         let at = *input;
         let id = i32::try_from(self.count(input)?).map_err(|_| self.bad())?;
         let (patch, registry) = if typed {
@@ -598,17 +624,24 @@ impl<'t> WireCheck<'t> {
                 IdForm::Plain,
                 token(at, input),
             )?;
-            (Patch::Keep(id), self.predicate_count)
+            (Patch::Keep(id), self.predicates.len())
         } else {
             (sink.component(id, token(at, input))?, self.components.len())
         };
         let (Patch::Keep(id) | Patch::Drop(id)) = patch;
-        if usize::try_from(id).map_err(|_| self.bad())? >= registry {
+        let index = usize::try_from(id).map_err(|_| self.bad())?;
+        if index >= registry {
             return Err(self.bad());
         }
+        let nbt = *input;
         self.nbt(input, 0)?;
-        if let Patch::Drop(_) = patch {
-            sink.cut(start, input, Cut::Entry)?;
+        match (patch, typed) {
+            (Patch::Drop(_), _) => sink.cut(start, input, Cut::Entry)?,
+            (Patch::Keep(_), true) => {
+                let root = self.predicates.get(index).ok_or_else(|| self.bad())?;
+                sink.saved(*root, token(nbt, input))?;
+            }
+            (Patch::Keep(_), false) => {}
         }
         Ok(patch)
     }
@@ -677,10 +710,18 @@ impl<'t> WireCheck<'t> {
         for _ in 0..removals {
             let at = *input;
             let raw = frame_var_int(input)?;
-            match sink.component(raw, token(at, input))? {
-                Patch::Keep(id) => {
-                    self.component_type(id)?;
-                    removed = removed.checked_add(1).ok_or(ShapeError::Malformed)?;
+            let id = token(at, input);
+            match sink.component(raw, id)? {
+                Patch::Keep(kept) => {
+                    let entry = PatchEntry {
+                        section: Section::Removals,
+                        component: self.component_type(kept)?,
+                        id,
+                        end: input,
+                    };
+                    if let Patch::Keep(_) = sink.walked(entry)? {
+                        removed = removed.checked_add(1).ok_or(ShapeError::Malformed)?;
+                    }
                 }
                 Patch::Drop(id) => {
                     let component = self.component_type(id)?;
@@ -701,12 +742,7 @@ impl<'t> WireCheck<'t> {
     }
 
     fn var_int(&self, input: &mut &[u8]) -> Result<i32, ShapeError> {
-        VarInt::decode(input)
-            .map(|VarInt(value)| value)
-            .map_err(|error| match error.kind() {
-                ErrorKind::UnexpectedEnd => ShapeError::UnexpectedEnd,
-                _ => self.bad(),
-            })
+        read_var_int(input, || self.bad())
     }
 
     fn count(&self, input: &mut &[u8]) -> Result<u32, ShapeError> {
@@ -714,14 +750,11 @@ impl<'t> WireCheck<'t> {
     }
 
     fn boolean(&self, input: &mut &[u8]) -> Result<bool, ShapeError> {
-        let (byte, rest) = input.split_first().ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        Ok(*byte != 0)
+        read_byte(input).map(|byte| byte != 0)
     }
 
     fn bytes(&self, input: &mut &[u8], count: usize) -> Result<(), ShapeError> {
-        *input = input.get(count..).ok_or(ShapeError::UnexpectedEnd)?;
-        Ok(())
+        read_bytes(input, count).map(drop)
     }
 
     fn string(&self, input: &mut &[u8], max: u32) -> Result<(), ShapeError> {
@@ -766,12 +799,7 @@ fn enter(level: u32) -> Result<u32, ShapeError> {
 }
 
 fn frame_var_int(input: &mut &[u8]) -> Result<i32, ShapeError> {
-    VarInt::decode(input)
-        .map(|VarInt(value)| value)
-        .map_err(|error| match error.kind() {
-            ErrorKind::UnexpectedEnd => ShapeError::UnexpectedEnd,
-            _ => ShapeError::Malformed,
-        })
+    read_var_int(input, || ShapeError::Malformed)
 }
 
 fn frame_count(input: &mut &[u8]) -> Result<u32, ShapeError> {

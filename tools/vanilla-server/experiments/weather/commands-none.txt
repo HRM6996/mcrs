@@ -1,0 +1,6 @@
+# Console lines for ../translation-776/run.sh 26.4 with and without DATAPACK=pack-no-weather. With
+# the data pack, the dimension minecraft:overworld has the type minecraft:overworld_caves, so the
+# world has no weather dimension. The bot "Bot" joins in the Overworld.
+weather rain 600
+JOIN
+WAIT 15

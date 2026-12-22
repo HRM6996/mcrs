@@ -1,3 +1,4 @@
+use crate::remembered_vehicle::RememberedVehicle;
 use rustc_hash::FxHashMap;
 
 use bevy_ecs::entity::Entity;
@@ -35,7 +36,9 @@ impl NetworkEntities {
 
 pub(crate) fn clear_network_entities(
     mut entities: ResMut<NetworkEntities>,
+    mut remembered: ResMut<RememberedVehicle>,
     mut commands: Commands,
 ) {
+    remembered.forget();
     entities.despawn_all(commands.reborrow());
 }

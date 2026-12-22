@@ -271,6 +271,8 @@ Provenance: `source_suggested`. Kind: layout. Confidence: medium.
 
 - **Postconditions:** the two parts of `generic_9xR` touch. The second part holds the label of
   the player inventory and the player part.
+- **Edge cases:** RPL-TEX-008, items 3 and 5, of `resource-pack-layers.md` states a texture that is
+  unreadable or absent, and a texture of another size.
 
 Provenance: `source_suggested`; `black_box_confirmed` for the size of the three textures in the
 client jar. Kind: layout. Confidence: medium.

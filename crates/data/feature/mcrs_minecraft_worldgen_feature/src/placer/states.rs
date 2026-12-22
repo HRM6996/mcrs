@@ -37,6 +37,7 @@ pub struct WorldStates {
     pub solid: StateMask,
     pub solid_render: StateMask,
     pub sturdy_up: StateMask,
+    pub support_up: StateMask,
     pub center_down: StateMask,
     pub empty_collision: StateMask,
     pub bedrock: StateMask,

@@ -1,6 +1,7 @@
 use std::fmt;
 
 use bevy::math::{IRect, IVec2, Rect};
+use mcrs_minecraft_codec::ObjectOnly;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -39,12 +40,12 @@ pub enum Scaling {
 
 #[derive(Deserialize)]
 struct Meta {
-    gui: Option<GuiSection>,
+    gui: Option<ObjectOnly<GuiSection>>,
 }
 
 #[derive(Deserialize)]
 struct GuiSection {
-    scaling: Option<ScalingRepr>,
+    scaling: Option<ObjectOnly<ScalingRepr>>,
 }
 
 #[derive(Deserialize)]
@@ -130,8 +131,9 @@ impl Scaling {
         let Some(bytes) = mcmeta else {
             return Ok(Self::Stretch);
         };
-        let meta: Meta = serde_json::from_slice(bytes).map_err(ScalingError::Json)?;
-        let Some(scaling) = meta.gui.and_then(|gui| gui.scaling) else {
+        let ObjectOnly(meta): ObjectOnly<Meta> =
+            serde_json::from_slice(bytes).map_err(ScalingError::Json)?;
+        let Some(ObjectOnly(scaling)) = meta.gui.and_then(|ObjectOnly(gui)| gui.scaling) else {
             return Ok(Self::Stretch);
         };
         Ok(match scaling {
@@ -240,6 +242,9 @@ mod tests {
         }
         for json in [
             "{",
+            "[]",
+            r#"{"gui": []}"#,
+            r#"{"gui": {"scaling": ["stretch"]}}"#,
             r#"{"gui": {"scaling": {"type": "repeat"}}}"#,
             r#"{"gui": {"scaling": {"type": "tile", "width": 16}}}"#,
             r#"{"gui": {"scaling": {"type": "tile", "width": 0, "height": 8}}}"#,

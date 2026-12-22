@@ -1,4 +1,4 @@
-use crate::atlas_quad::AtlasQuad;
+use crate::atlas_quad::{AtlasQuad, ClipVertex};
 use crate::batch_glint::BatchGlint;
 use crate::gui_batch::{GLINT_BIT, GUI_ATLAS_BIT, GuiBatch, GuiDraw, GuiDrawKind};
 use bevy::math::{IRect, IVec2};
@@ -17,32 +17,24 @@ use mcrs_minecraft_gui_scene::WHITE;
 use mcrs_minecraft_gui_screen::GuiFade;
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_item_icon::{GuiVertex, IconLayer, IconMeshes, ItemIcon, Overlays};
-use mcrs_minecraft_resource_set::atlas::rgba;
+use mcrs_minecraft_resource_set::sprite_image::rgba;
 
-pub(crate) fn push_quad(vertices: &mut Vec<GuiVertex>, quad: AtlasQuad, sprite: u32) {
-    let AtlasQuad { rect, uv, colors } = quad;
-    let corners = [
-        [rect.min.x, rect.min.y, 0.0],
-        [rect.max.x, rect.min.y, 0.0],
-        [rect.max.x, rect.max.y, 0.0],
-        [rect.min.x, rect.max.y, 0.0],
-    ];
-    let vertex = |pos: [f32; 3], uv: [f32; 2], color: u32| GuiVertex {
-        pos,
-        uv,
-        color: rgba(color),
+fn push_polygon(vertices: &mut Vec<GuiVertex>, poly: &[ClipVertex], sprite: u32) {
+    let Some((&first, rest)) = poly.split_first() else {
+        return;
+    };
+    let to_vertex = |v: ClipVertex| GuiVertex {
+        pos: [v.pos.x, v.pos.y, 0.0],
+        uv: v.uv,
+        color: rgba(v.argb()),
         sprite,
     };
-    let [c0, c1, c2, c3] = corners;
-    let [u0, u1, u2, u3] = uv;
-    let [k0, k1, k2, k3] = colors;
-    let (a, b, c, d) = (
-        vertex(c0, u0, k0),
-        vertex(c1, u1, k1),
-        vertex(c2, u2, k2),
-        vertex(c3, u3, k3),
-    );
-    push_triangles(vertices, [a, b, c, d]);
+    let first = to_vertex(first);
+    for pair in rest.windows(2) {
+        if let [p0, p1] = *pair {
+            vertices.extend([first, to_vertex(p0), to_vertex(p1)]);
+        }
+    }
 }
 
 fn push_triangles(vertices: &mut Vec<GuiVertex>, [a, b, c, d]: [GuiVertex; 4]) {
@@ -387,42 +379,28 @@ pub(crate) fn push_flat_quad(
             rect,
             region,
             color,
-        } => AtlasQuad {
-            rect: rect.as_rect(),
-            uv: atlas.uv(atlas.region(region)),
-            colors: [color; 4],
-        },
-        GuiQuad::Fill { rect, color } => AtlasQuad {
-            rect: rect.as_rect(),
-            uv: blank,
-            colors: [color; 4],
-        },
+        } => AtlasQuad::from_rect(rect.as_rect(), atlas.uv(atlas.region(region)), [color; 4]),
+        GuiQuad::Fill { rect, color } => AtlasQuad::from_rect(rect.as_rect(), blank, [color; 4]),
         GuiQuad::Texels {
             rect,
             texels,
             color,
-        } => AtlasQuad {
-            rect: rect.as_rect(),
-            uv: atlas.texel_uv(texels),
-            colors: [color; 4],
-        },
-        GuiQuad::FillGradient { rect, top, bottom } => AtlasQuad {
-            rect: rect.as_rect(),
-            uv: blank,
-            colors: [top, top, bottom, bottom],
-        },
+        } => AtlasQuad::from_rect(rect.as_rect(), atlas.texel_uv(texels), [color; 4]),
+        GuiQuad::FillGradient { rect, top, bottom } => {
+            AtlasQuad::from_rect(rect.as_rect(), blank, [top, top, bottom, bottom])
+        }
         GuiQuad::Glyph {
             pen,
             glyph,
             image,
             color,
-            weight,
+            style,
         } => {
             let Some(texels) = atlas.glyph_texels(image.source, glyph, cache) else {
                 return;
             };
             AtlasQuad {
-                rect: image.strike(pen, weight),
+                corners: image.corners(pen, style),
                 uv: atlas.texel_uv(texels),
                 colors: [color; 4],
             }
@@ -434,13 +412,7 @@ pub(crate) fn push_flat_quad(
         | GuiQuad::EndClip
         | GuiQuad::Figure { .. } => return,
     };
-    let clipped = match clip {
-        Some(clip) => flat.clip(clip),
-        None => Some(flat),
-    };
-    if let Some(flat) = clipped {
-        push_quad(vertices, flat, GUI_ATLAS_BIT);
-    }
+    push_polygon(vertices, flat.clip(clip).as_slice(), GUI_ATLAS_BIT);
 }
 
 #[cfg(test)]
@@ -640,5 +612,36 @@ mod tests {
                 (GuiDrawKind::Flat, 18..24),
             ]
         );
+    }
+
+    #[test]
+    fn an_italic_glyph_draws_its_sheared_corners() {
+        let font = corpus_font();
+        let image = font.glyph('A').image.unwrap();
+        let pen = Vec2::new(10.0, 20.0);
+        let style = mcrs_minecraft_font::GlyphStyle {
+            slant: mcrs_minecraft_font::Slant::Italic,
+            ..default()
+        };
+        let mut layer = GuiLayer::new(GuiBand::Hud, 0);
+        layer.push(GuiQuad::Glyph {
+            pen,
+            glyph: 'A',
+            image,
+            color: WHITE,
+            style,
+        });
+        let mut world = World::new();
+        world.spawn(layer);
+        insert_batch_inputs(&mut world);
+        world.run_system_once(build_gui_batch).unwrap();
+        let positions: Vec<Vec2> = world
+            .resource::<GuiBatch>()
+            .vertices
+            .iter()
+            .map(|vertex| Vec2::new(vertex.pos[0], vertex.pos[1]))
+            .collect();
+        let [a, b, c, d] = image.corners(pen, style);
+        assert_eq!(positions, [a, b, c, a, c, d]);
     }
 }

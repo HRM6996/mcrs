@@ -495,7 +495,7 @@ section 13, experiment 4.
 - **Inputs:** the box is active, focused, editable and in edit mode.
 - **Behavior:**
   1. While all four conditions are true, the screen and the game do not act on a key binding.
-     Examples: `key.inventory`, `key.hotbar.1` to `key.hotbar.9`, `key.socialInteractions`.
+     Examples: `key.inventory`, `key.hotbar.1` to `key.hotbar.9`, `key.friends`.
   2. Escape, `key.fullscreen` and `key.screenshot` still act.
 - **Postconditions:** in the search of the creative inventory, a typed `e` goes into the value.
   The inventory stays open.

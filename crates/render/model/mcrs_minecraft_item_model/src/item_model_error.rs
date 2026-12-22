@@ -29,7 +29,6 @@ impl Error for ClientItemError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ModelBakeError {
-    Sprite(SpriteError),
     Face(FaceBakeError),
     NotBaked(ModelId),
     NoTextureArray(String),
@@ -40,7 +39,6 @@ pub enum ModelBakeError {
 impl fmt::Display for ModelBakeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Sprite(error) => write!(formatter, "{error}"),
             Self::Face(error) => write!(formatter, "{error}"),
             Self::NotBaked(model) => write!(formatter, "{model:?} is not baked"),
             Self::NoTextureArray(sprite) => write!(formatter, "{sprite} names no texture array"),
@@ -56,12 +54,6 @@ impl fmt::Display for ModelBakeError {
 
 impl Error for ModelBakeError {}
 
-impl From<SpriteError> for ModelBakeError {
-    fn from(error: SpriteError) -> Self {
-        Self::Sprite(error)
-    }
-}
-
 impl From<FaceBakeError> for ModelBakeError {
     fn from(error: FaceBakeError) -> Self {
         Self::Face(error)
@@ -71,24 +63,54 @@ impl From<FaceBakeError> for ModelBakeError {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ItemBakeError {
-    Atlas(SpriteError),
-    Colormap(SpriteError),
     Missing(ModelBakeError),
-    Asset { id: String, error: ClientItemError },
-    Item { id: String, error: ModelBakeError },
-    InvalidId(InvalidResourceLocation),
 }
 
 impl fmt::Display for ItemBakeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Atlas(error) | Self::Colormap(error) => write!(formatter, "{error}"),
             Self::Missing(error) => write!(formatter, "the missing model: {error}"),
-            Self::Asset { id, error } => write!(formatter, "items/{id}: {error}"),
-            Self::Item { id, error } => write!(formatter, "items/{id}: {error}"),
-            Self::InvalidId(error) => write!(formatter, "{error}"),
         }
     }
 }
 
 impl Error for ItemBakeError {}
+
+#[derive(Debug)]
+pub struct ItemProblem {
+    pub id: String,
+    pub cause: ItemProblemCause,
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ItemProblemCause {
+    InvalidId(InvalidResourceLocation),
+    File(ClientItemError),
+    Model(ModelBakeError),
+    Texture(SpriteError),
+}
+
+impl fmt::Display for ItemProblemCause {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidId(error) => error.fmt(formatter),
+            Self::File(error) => error.fmt(formatter),
+            Self::Model(error) => error.fmt(formatter),
+            Self::Texture(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl fmt::Display for ItemProblem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { id, cause } = self;
+        let outcome = match cause {
+            ItemProblemCause::Texture(_) => "draws the missing sprite",
+            _ => "is not loaded",
+        };
+        write!(formatter, "items/{id} {outcome}: {cause}")
+    }
+}
+
+impl Error for ItemProblem {}

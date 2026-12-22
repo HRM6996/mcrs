@@ -1,4 +1,4 @@
-use crate::edit_box_draw::{EditBoxFrame, EditBoxHighlight, EditBoxPart, EditBoxRun};
+use crate::edit_box_draw::{EditBoxFrame, EditBoxHighlight, EditBoxPart};
 use crate::edit_box_look::EditBoxLook;
 use crate::length_unit::LengthUnit;
 use alloc::string::String;
@@ -380,7 +380,6 @@ impl EditBox {
         &'a self,
         frame: EditBoxFrame<'a, H>,
         width: &impl Fn(&str) -> i32,
-        runs: &[EditBoxRun],
         out: &mut impl FnMut(EditBoxPart<'a, H>),
     ) {
         let EditBoxFrame {
@@ -420,7 +419,12 @@ impl EditBox {
                 highlighted: self.editing || highlight == EditBoxHighlight::On,
             });
         }
-        self.draw_text(origin, visible, runs, color, width, out);
+        out(EditBoxPart::Text {
+            at: origin,
+            text: shown,
+            start: first,
+            color,
+        });
         if let Some(hint) = hint
             && self.text.is_empty()
             && !self.editing
@@ -473,38 +477,6 @@ impl EditBox {
                     color,
                 });
             }
-        }
-    }
-
-    fn draw_text<'a, H>(
-        &'a self,
-        origin: GuiPoint,
-        visible: Range<usize>,
-        runs: &[EditBoxRun],
-        color: u32,
-        width: &impl Fn(&str) -> i32,
-        out: &mut impl FnMut(EditBoxPart<'a, H>),
-    ) {
-        if runs.is_empty() {
-            out(EditBoxPart::Text {
-                at: origin,
-                text: self.text.get(visible.clone()).unwrap_or_default(),
-                color,
-            });
-            return;
-        }
-        for run in runs {
-            let from = run.range.start.max(visible.start);
-            let to = run.range.end.min(visible.end);
-            let Some(text) = self.text.get(from..to).filter(|text| !text.is_empty()) else {
-                continue;
-            };
-            let before = self.text.get(visible.start..from).unwrap_or_default();
-            out(EditBoxPart::Text {
-                at: GuiPoint::new(origin.x.saturating_add(width(before)), origin.y),
-                text,
-                color: run.color,
-            });
         }
     }
 

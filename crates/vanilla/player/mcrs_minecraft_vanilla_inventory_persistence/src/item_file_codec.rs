@@ -2,7 +2,9 @@ use alloc::vec::Vec;
 use bevy_app::App;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use mcrs_minecraft_engine_shared::{CaptureCause, PersistScope, PersistedAppExt, PersistedError};
+use mcrs_minecraft_engine_shared::{
+    CaptureCause, PersistScope, PersistedAppExt, PersistedError, PersistedRegistrationError,
+};
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack_saved::SlotStack;
@@ -18,13 +20,13 @@ const ENDER_SLOTS: u8 = 27;
 
 const ENDER_ITEMS: &str = "EnderItems";
 
-pub(crate) fn register_ender_items(app: &mut App) {
+pub(crate) fn register_ender_items(app: &mut App) -> Result<(), PersistedRegistrationError> {
     app.register_persisted_codec(
         &[ENDER_ITEMS],
         PersistScope::Persisted,
         capture_ender_items,
         apply_ender_items,
-    );
+    )
 }
 
 fn slot_stacks(

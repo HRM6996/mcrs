@@ -28,12 +28,18 @@ except where this file or `AGENTS.md` says otherwise. `AGENTS.md` wins on a conf
   dependency that needs `std`. A crate under `crates/{base,wire,network,data,rules}` is in
   the no-Bevy check without an edit. A crate elsewhere that must stay free of Bevy goes in
   `NO_BEVY_OUTSIDE_LAYERS` in `xtask/src/checks.rs`.
+- A system function is never `pub` only so that another crate can order against it. Export a
+  `SystemSet` and put the system in it. A public system is a promise that a caller can add it
+  without the plugin, with every resource and message it reads.
 
 ## Types and names
 
 - A `bool` parameter that does not say what `true` means is an enum, or two named functions.
 - No magic values: no `Option<Result<T, ()>>`, no `Option<Option<T>>`, no `char` or `u8` codes,
   and no `bool` field that picks a variant. Give the states names.
+- A value type with `pub` fields has no setter that validates a field. Validate the value
+  where it enters from outside (a packet field, a file, a command argument), and assign
+  the field after that.
 - A returned tuple that is not a pair by nature is a struct. A tuple inside a table row, a
   `Vec` or an `Option` on a packet is a struct.
 
@@ -50,7 +56,12 @@ Search these crates before you write a helper.
 - Default check for serde: `mcrs_minecraft_codec`; `is_default`.
 - Directions and axes: `mcrs_minecraft_core`; `Direction`, `Axis`.
 - Block, section, local and column positions: `mcrs_voxel`; `BlockPos`, `SectionPos`, `LocalPos`, `ColumnPos`. The chunk position type is `ColumnPos`.
-- Resource location parsing: `mcrs_minecraft_resource`; `ResourceLocation::read`.
+- Resource location and resource key parsing: `mcrs_minecraft_resource`; `ResourceLocation::read`, `str::parse` into `ResourceKeyBuf`.
 - Var-int: `mcrs_minecraft_wire`; `VarInt`.
 - Random sources: `mcrs_minecraft_random`; `Random`.
 - Atomic file write: `mcrs_atomic_file`; `write_atomic`.
+- Format codes after a section sign: `mcrs_minecraft_text`; `FormatCode::from_char`.
+
+A table of the wire level (format codes, colour names, key names) has one parser in its
+canonical home. A crate that reads the same characters matches on that type and never lists
+the characters again.

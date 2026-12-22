@@ -3,12 +3,10 @@ use bevy::math::{DVec3, Vec3};
 use bevy::prelude::*;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
-use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_world::block_target::{Reach, Target, target};
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_entity_attribute::AttributeInstances;
-use mcrs_minecraft_volume::{BlockVolume, Unavailable};
 use mcrs_minecraft_voxel_shape::Aabb;
 use mcrs_voxel::BlockPos;
 
@@ -103,16 +101,17 @@ impl ThirdPerson<'_> {
     }
 }
 
+pub(crate) fn near_plane_half_height(field_of_view: f32) -> f32 {
+    NEAR_PLANE * (field_of_view.to_radians() / 2.0).tan()
+}
+
 fn visual_shape_at<'s>(
     blocks: &'s BlockDefinitions,
     shapes: &VisualShapes,
     store: &ColumnStore,
     pos: BlockPos,
 ) -> &'s [Aabb] {
-    let state = match store.block(pos) {
-        Ok(state) => state,
-        Err(Unavailable::Outside | Unavailable::Unloaded | Unavailable::Foreign) => AIR,
-    };
+    let state = store.block_or_air(pos);
     let data = blocks.state(state);
     let visual = blocks
         .block_index(state)
@@ -154,7 +153,7 @@ pub(crate) fn distance_limit(instances: Option<&AttributeInstances>) -> f32 {
 #[must_use]
 pub(crate) fn corner_offset(field_of_view: f32, option_fov: u8, aspect_ratio: f32) -> f64 {
     let widest = field_of_view.max(f32::from(option_fov));
-    let half_height = NEAR_PLANE * (widest.to_radians() / 2.0).tan();
+    let half_height = near_plane_half_height(widest);
     let half_width = half_height * aspect_ratio;
     let length =
         (NEAR_PLANE * NEAR_PLANE + half_height * half_height + half_width * half_width).sqrt();

@@ -1,5 +1,6 @@
 use mcrs_minecraft_block::block_schema::PropertySet;
 use mcrs_minecraft_core::Direction;
+use mcrs_minecraft_volume::{Denied, Unavailable};
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,7 +24,6 @@ pub struct Placement {
 pub enum WriteKind {
     Set,
     Adapt { listed: PropertySet },
-    FollowUp { range: WriteIdRange },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,7 +63,6 @@ impl WriteIdRange {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteResult {
     Written { state: BlockStateId, changed: bool },
-    Updated { positions: u32 },
     Refused(WriteRefusal),
 }
 
@@ -75,4 +74,24 @@ pub enum WriteRefusal {
     Unsupported,
     Obstructed,
     NotWritable,
+}
+
+impl From<Unavailable> for WriteRefusal {
+    fn from(why: Unavailable) -> Self {
+        match why {
+            Unavailable::Outside => Self::OutsideWorld,
+            Unavailable::Unloaded => Self::Unloaded,
+            Unavailable::Foreign => Self::NotWritable,
+        }
+    }
+}
+
+impl From<Denied> for WriteRefusal {
+    fn from(why: Denied) -> Self {
+        match why {
+            Denied::Outside => Self::OutsideWorld,
+            Denied::Unloaded => Self::Unloaded,
+            Denied::Foreign | Denied::ReadOnly => Self::NotWritable,
+        }
+    }
 }

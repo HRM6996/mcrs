@@ -32,6 +32,19 @@ paths:
 (section 2) and of determinism (section 18). Simulation schedules are tested with ambiguity
 detection set to error.
 
+## Mirrored state
+
+- **A server state that a client mirrors has one projection into packets.** The join, the
+  respawn, the dimension change and each later change use that projection. A projection that
+  runs only at the join is a defect: the client keeps a stale value after the next change.
+- **The server never stores a value that the game mode gives.** It stores the game mode and
+  derives the value where a packet, a rule or the player file needs it.
+- **A component that records what the client knows covers every field of its packet.** Each path
+  that sends the packet or accepts the value from the client updates it.
+- **`ChangeGameMode` changes the game mode of a player.** A direct write of `PlayerGameMode` sets a
+  state, as a load does: the client gets the packets, but no observer of
+  `GameModeChanged` runs.
+
 ## Ticks and budgets
 
 - **Generation and light results apply at the start of a tick, never between ticks.** Applying

@@ -18,7 +18,6 @@ mcrs_minecraft_block = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_block_entity.workspace = true
 mcrs_minecraft_block_key.workspace = true
 mcrs_minecraft_client_camera.workspace = true
-mcrs_minecraft_client_terrain.workspace = true
 mcrs_minecraft_client_player.workspace = true
 mcrs_minecraft_client_column_cache.workspace = true
 mcrs_minecraft_client_column.workspace = true
@@ -36,7 +35,6 @@ mcrs_minecraft_motion_state = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_entity_visual_frame = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_font = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_game_mode = { workspace = true, features = ["bevy"] }
-mcrs_minecraft_gui_atlas.workspace = true
 mcrs_minecraft_gui_figure.workspace = true
 mcrs_minecraft_gui_primitives.workspace = true
 mcrs_minecraft_gui_scene.workspace = true
@@ -50,6 +48,8 @@ mcrs_minecraft_protocol.workspace = true
 mcrs_minecraft_protocol_clientbound.workspace = true
 mcrs_minecraft_registries = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_render.workspace = true
+mcrs_minecraft_resource_pack.workspace = true
+mcrs_minecraft_resource_set.workspace = true
 mcrs_minecraft_skin_textures.workspace = true
 mcrs_minecraft_text.workspace = true
 mcrs_minecraft_volume.workspace = true

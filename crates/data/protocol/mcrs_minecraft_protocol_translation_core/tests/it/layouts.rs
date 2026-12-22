@@ -1,16 +1,16 @@
+use mcrs_minecraft_protocol::{ConnectionState, PacketSide};
+use mcrs_minecraft_protocol_layout::layouts;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use mcrs_minecraft_protocol_layout::LAYOUTS_772;
-use mcrs_minecraft_protocol_layout::LAYOUTS_778;
 use mcrs_minecraft_protocol_layout::LayoutError;
 use mcrs_minecraft_protocol_layout::Layouts;
 use mcrs_minecraft_protocol_layout::Walker;
 use mcrs_minecraft_protocol_translation_core::Schema;
 
-use crate::packet_names;
-use crate::reports;
+use crate::wire_names;
 
+const OLDEST_CAPTURE: i32 = 772;
 const MAGIC: &[u8] = b"MCRSCAP\x01";
 
 #[derive(Default)]
@@ -23,7 +23,7 @@ struct Decoded {
 fn capture(protocol: i32) -> Vec<u8> {
     let path = format!(
         "{}/tests/fixtures/{protocol}.cap",
-        env!("CARGO_MANIFEST_DIR")
+        std::path::Path::new(".").display()
     );
     std::fs::read(path).unwrap()
 }
@@ -49,7 +49,7 @@ fn var_int(input: &mut &[u8]) -> u32 {
 
 fn decode(bytes: &[u8], protocol: i32, layouts: &Layouts) -> Decoded {
     let schema = Schema::of(protocol).unwrap();
-    let names = packet_names::of(schema);
+    let names = wire_names::of(schema, "packets.json");
     let mut decoded = Decoded::default();
     let mut walker = Walker::new(layouts.stacks, |_| {});
     let mut rest = bytes.strip_prefix(MAGIC).unwrap();
@@ -59,21 +59,27 @@ fn decode(bytes: &[u8], protocol: i32, layouts: &Layouts) -> Decoded {
         let (mut packet, tail) = tail.split_at_checked(length).unwrap();
         rest = tail;
         assert_eq!(be(&head[10..14]), u32::try_from(protocol).unwrap());
-        let side = if head[8] == 0 {
-            "serverbound"
+        let (side, side_kind) = if head[8] == 0 {
+            ("serverbound", PacketSide::Serverbound)
         } else {
-            "clientbound"
+            ("clientbound", PacketSide::Clientbound)
         };
-        let state = ["handshake", "status", "login", "configuration", "play"][usize::from(head[9])];
+        let (state, state_kind) = [
+            ("handshake", ConnectionState::Handshaking),
+            ("status", ConnectionState::Status),
+            ("login", ConnectionState::Login),
+            ("configuration", ConnectionState::Configuration),
+            ("play", ConnectionState::Game),
+        ][usize::from(head[9])];
         let table = format!("{state}/{side}");
-        let id = usize::try_from(var_int(&mut packet)).unwrap();
-        let name = names[&table][id].trim_start_matches("minecraft:");
+        let id = i32::try_from(var_int(&mut packet)).unwrap();
+        let name = names[&table][usize::try_from(id).unwrap()].trim_start_matches("minecraft:");
         let key = format!("{table} {name}");
         *decoded.frames.entry(key.clone()).or_default() += 1;
         let result = layouts
-            .find(&table, name)
+            .packet(state_kind, side_kind, id)
             .ok_or(LayoutError::Undescribed("the packet"))
-            .and_then(|layout| walker.body(layout, packet));
+            .and_then(|described| walker.body(&described.layout, packet));
         match result {
             Ok(()) => {}
             Err(LayoutError::Undescribed(_)) => {
@@ -87,21 +93,26 @@ fn decode(bytes: &[u8], protocol: i32, layouts: &Layouts) -> Decoded {
     decoded
 }
 
-fn undescribed() -> BTreeSet<String> {
+fn undescribed(extra: &[&str]) -> BTreeSet<String> {
     [
         "configuration/clientbound update_enabled_features",
         "play/clientbound initialize_border",
-        "play/clientbound server_data",
     ]
-    .map(String::from)
-    .into()
+    .iter()
+    .chain(extra)
+    .map(|key| String::from(*key))
+    .collect()
 }
 
 #[test]
 fn every_frame_of_a_session_walks_to_its_end_with_the_layouts_of_its_version() {
-    for (protocol, layouts) in [
-        (reports::oldest().protocol(), &LAYOUTS_772),
-        (Schema::native().protocol(), &LAYOUTS_778),
+    for (protocol, layouts, extra) in [
+        (
+            OLDEST_CAPTURE,
+            layouts_772(),
+            &["play/clientbound server_data"][..],
+        ),
+        (Schema::native().protocol(), layouts_778(), &[][..]),
     ] {
         let decoded = decode(&capture(protocol), protocol, layouts);
         assert!(
@@ -109,16 +120,20 @@ fn every_frame_of_a_session_walks_to_its_end_with_the_layouts_of_its_version() {
             "the fixture of {protocol} has frames"
         );
         assert_eq!(decoded.failures, BTreeMap::new(), "{protocol}");
-        assert_eq!(decoded.undescribed, undescribed(), "{protocol}");
+        assert_eq!(decoded.undescribed, undescribed(extra), "{protocol}");
     }
 }
 
 #[test]
 fn the_native_layouts_reject_a_session_of_the_oldest_version() {
-    let decoded = decode(
-        &capture(reports::oldest().protocol()),
-        reports::oldest().protocol(),
-        &LAYOUTS_778,
-    );
+    let decoded = decode(&capture(OLDEST_CAPTURE), OLDEST_CAPTURE, layouts_778());
     assert_ne!(decoded.failures, BTreeMap::new());
+}
+
+fn layouts_772() -> &'static Layouts {
+    layouts(772).unwrap()
+}
+
+fn layouts_778() -> &'static Layouts {
+    layouts(778).unwrap()
 }

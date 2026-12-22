@@ -16,9 +16,7 @@ const OVERWORLD_CLOCK: &str = "minecraft:overworld";
 fn overworld_clock(app: &App) -> Id<WorldClock> {
     app.world()
         .resource::<CurrentRegistries>()
-        .id(&ResourceKeyBuf::from_location(
-            OVERWORLD_CLOCK.parse().unwrap(),
-        ))
+        .id(&OVERWORLD_CLOCK.parse().unwrap())
         .expect("the overworld clock is registered")
 }
 
@@ -55,7 +53,7 @@ pub fn every_dimension_builds_its_environment_from_its_tag(app: &App) {
         DimensionAttributes::of_dimension(
             set,
             &dimension,
-            set.id::<DimensionType>(&ResourceKeyBuf::from_location(name.parse().unwrap()))
+            set.id::<DimensionType>(&name.parse().unwrap())
                 .unwrap_or_else(|error| panic!("{name}: {error}")),
         )
         .ok()
@@ -73,11 +71,11 @@ pub fn every_dimension_builds_its_environment_from_its_tag(app: &App) {
     let overworld = environment("minecraft:overworld").unwrap();
     assert_eq!(overworld.clocks(), [overworld_clock(app)]);
 
-    let sky_light = mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute::GameplaySkyLightLevel;
-    assert!(overworld.stack(sky_light).unwrap().is_dynamic());
+    let sky_light = mcrs_minecraft_environment_attribute::PlainAttribute::GameplaySkyLightLevel;
+    assert!(overworld.plain_stack(sky_light).is_dynamic());
 
     let nether = environment("minecraft:the_nether").unwrap();
-    assert!(!nether.stack(sky_light).unwrap().is_dynamic());
+    assert!(!nether.plain_stack(sky_light).is_dynamic());
 }
 
 pub fn the_dimension_timelines_tag_round_trips_to_the_string_the_asset_holds(app: &App) {

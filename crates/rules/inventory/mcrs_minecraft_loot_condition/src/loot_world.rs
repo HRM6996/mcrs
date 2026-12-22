@@ -1,4 +1,5 @@
 use glam::DVec3;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_environment_attribute::AttributeValue;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
 use mcrs_minecraft_environment_key::registry_keys::WorldClock;
@@ -122,15 +123,11 @@ impl<F, E> EnvironmentView for BlockHost<F, E> {
 }
 
 pub trait WeatherView {
-    fn rain_strength(&self) -> Option<f32>;
-
-    fn thunder_strength(&self) -> Option<f32> {
-        None
-    }
+    fn weather(&self) -> Option<WeatherLevel>;
 }
 
 impl<F, E> WeatherView for BlockHost<F, E> {
-    fn rain_strength(&self) -> Option<f32> {
+    fn weather(&self) -> Option<WeatherLevel> {
         None
     }
 }

@@ -27,22 +27,66 @@ pub(crate) fn apply_creative_set(
     players: Query<Option<&PlayerGameMode>, With<PlayerHolders>>,
     table: Res<ItemTable>,
     requests: Option<Res<InventoryRequests>>,
+    commands: Commands,
+) {
+    let Ok(game_mode) = players.get(player) else {
+        return;
+    };
+    if !is_creative(game_mode) {
+        return;
+    }
+    submit_set(
+        player,
+        slot,
+        stack,
+        RequestPurpose::Creative,
+        &table,
+        requests.as_deref(),
+        commands,
+    );
+}
+
+pub(crate) fn apply_set_slot(
+    In((player, slot, stack)): In<(Entity, SlotRef, Option<ItemStack>)>,
+    players: Query<(), With<PlayerHolders>>,
+    table: Res<ItemTable>,
+    requests: Option<Res<InventoryRequests>>,
+    commands: Commands,
+) {
+    if players.get(player).is_err() {
+        return;
+    }
+    submit_set(
+        player,
+        slot,
+        stack,
+        RequestPurpose::SetSlot,
+        &table,
+        requests.as_deref(),
+        commands,
+    );
+}
+
+fn submit_set(
+    player: Entity,
+    slot: SlotRef,
+    stack: Option<ItemStack>,
+    purpose: RequestPurpose,
+    table: &ItemTable,
+    requests: Option<&InventoryRequests>,
     mut commands: Commands,
 ) {
     let Some(requests) = requests else {
         return;
     };
-    let Ok(game_mode) = players.get(player) else {
-        return;
-    };
-    if !is_creative(game_mode) || !fits(stack.as_ref(), &table) {
+    if !fits(stack.as_ref(), table) {
         return;
     }
     let count = stack.as_ref().map_or(0, |stack| stack.count().get());
     let spawned = stack.map(|stack| commands.spawn_stack(stack).id());
     let id = RequestId {
         source: requests.source,
-        serial: RequestPurpose::Creative.serial(),
+        serial: purpose.serial(),
     };
     commands
         .entity(player)
@@ -66,10 +110,13 @@ pub(crate) fn fits(stack: Option<&ItemStack>, table: &ItemTable) -> bool {
 
 pub(crate) fn despawn_if_rejected(world: &mut World, player: Entity, stack: Entity, id: RequestId) {
     let rejected = (world.get_resource::<Messages<RequestResult>>())
-        .and_then(|results| results.iter_current_update_messages().last())
-        .is_some_and(|result| {
-            result.holder == player && result.id == id && result.outcome.is_err()
-        });
+        .and_then(|results| {
+            results
+                .iter_current_update_messages()
+                .filter(|result| result.holder == player && result.id == id)
+                .last()
+        })
+        .is_some_and(|result| result.outcome.is_err());
     if rejected {
         world.despawn(stack);
     }

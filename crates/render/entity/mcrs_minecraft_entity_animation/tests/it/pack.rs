@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mcrs_minecraft_entity_animation::{ClipLibrary, Rig};
 use mcrs_minecraft_entity_geometry::GeometryFile;
@@ -6,7 +6,9 @@ use mcrs_minecraft_entity_model::BakedGeometry;
 use mcrs_minecraft_pack_file::ClientEntityFile;
 
 pub fn entity_pack() -> PathBuf {
-    Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets/mcrs/entity")
+    std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("assets/mcrs/entity")
 }
 
 pub fn read(path: &str) -> String {

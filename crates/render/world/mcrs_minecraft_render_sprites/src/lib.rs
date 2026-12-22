@@ -9,7 +9,6 @@ mod texture;
 mod words;
 
 pub use render_sprites_plugin::RenderSpritesPlugin;
-pub use sprite_animations::PinnedTick;
 pub use sprite_upload::{Animation, AtlasUpdate, STILL, SpriteUpload};
 pub use sprites::{SpriteBudget, Sprites, SpritesSystems, tint_texel};
 pub use staging::Staging;

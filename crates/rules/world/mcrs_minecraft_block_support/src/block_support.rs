@@ -2,9 +2,10 @@ use core::convert::Infallible;
 use core::fmt;
 
 use fixedbitset::FixedBitSet;
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags};
+use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags, FluidState};
 use mcrs_minecraft_block::placement_filter::{
-    FaceShape, PlacementCondition, PlacementRule, StateMatch, SupportPredicate, ValueMatch,
+    FaceShape, FaceTest, Offset, PlacementCondition, PlacementRule, StateMatch, SupportPredicate,
+    ValueMatch,
 };
 use mcrs_minecraft_block_behaviour::{BlockBehaviour, StepBlocks, StepSchedule};
 use mcrs_minecraft_block_key::block_keys::Block;
@@ -15,10 +16,9 @@ use mcrs_minecraft_registries::{Registries, TagEntry, Tags};
 use mcrs_minecraft_resource::{ResourceLocationBuf, TagKey};
 use mcrs_minecraft_resource_id::Id;
 use mcrs_minecraft_scheduled_tick::Kinds;
-use mcrs_minecraft_volume::Unavailable;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
-use crate::face_test;
+use crate::{code_rules, face_test};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockSupport {
@@ -78,7 +78,7 @@ struct Program {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Node {
     True,
-    Leaf { at: Option<Direction>, set: usize },
+    Leaf { at: Offset, set: usize },
     Not(Box<Node>),
     AnyOf(Box<[Node]>),
     AllOf(Box<[Node]>),
@@ -118,7 +118,7 @@ impl BlockSupport {
     #[must_use]
     pub fn inert(definitions: &BlockDefinitions) -> Self {
         Self {
-            subjects: vec![None; definitions.state_count()].into_boxed_slice(),
+            subjects: Box::default(),
             programs: Vec::new(),
             sets: Vec::new(),
             air: definitions.default_state_of(Block::Air.id()),
@@ -139,7 +139,8 @@ impl BlockSupport {
             issues: Vec::new(),
             block: None,
         };
-        let mut programs: Vec<(&PlacementRule, Option<DirectionSet>, Program)> = Vec::new();
+        let mut programs: Vec<(Option<&PlacementRule>, Option<DirectionSet>, Program)> = Vec::new();
+        let mut code_programs: Vec<(Id<Block>, usize)> = Vec::new();
         let mut subjects = vec![None; definitions.state_count()].into_boxed_slice();
         for entry in definitions.blocks() {
             baker.block = Some(entry.identifier.clone());
@@ -156,10 +157,23 @@ impl BlockSupport {
                     .placement_filter(state)
                     .or_else(|| lower().and_then(|lower| definitions.placement_filter(lower)));
                 let Some(filter) = filter else {
+                    let program = definitions.block_index(state).and_then(|block| {
+                        code_program(&mut baker, &mut programs, &mut code_programs, block)
+                    });
+                    if let (Some(program), Some(slot)) = (
+                        program.and_then(|program| u16::try_from(program).ok()),
+                        subjects.get_mut(state.index()),
+                    ) {
+                        *slot = Some(Subject {
+                            program,
+                            part: part_of(entry, state),
+                            block: definitions.block_index(state),
+                        });
+                    }
                     continue;
                 };
                 let known = programs.iter().position(|(rule, tested, _)| {
-                    *rule == &filter.rule && *tested == filter.tested_directions
+                    *rule == Some(&filter.rule) && *tested == filter.tested_directions
                 });
                 let program = if let Some(index) = known {
                     index
@@ -169,7 +183,7 @@ impl BlockSupport {
                         .tested_directions
                         .unwrap_or_else(|| directions_of(&node));
                     programs.push((
-                        &filter.rule,
+                        Some(&filter.rule),
                         filter.tested_directions,
                         Program { node, tested },
                     ));
@@ -199,12 +213,12 @@ impl BlockSupport {
         (support, baker.issues)
     }
 
-    pub fn can_stay(
+    pub fn can_stay<E>(
         &self,
         state: BlockStateId,
         at: BlockPos,
-        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, Unavailable>,
-    ) -> Result<bool, Unavailable> {
+        mut read: impl FnMut(BlockPos) -> Result<BlockStateId, E>,
+    ) -> Result<bool, E> {
         let Some(subject) = self.subject(state) else {
             return Ok(true);
         };
@@ -302,7 +316,7 @@ impl BlockSupport {
         match node {
             Node::True => true,
             Node::Leaf { at: offset, set } => {
-                let pos = offset.map_or(at, |direction| at + direction.normal());
+                let pos = at + offset.vector();
                 let state = match (walk.read)(pos) {
                     Ok(state) => state,
                     Err(error) => {
@@ -351,6 +365,36 @@ struct Walk<'a, R, E> {
     failed: Option<E>,
 }
 
+fn code_program(
+    baker: &mut Baker<'_>,
+    programs: &mut Vec<(Option<&PlacementRule>, Option<DirectionSet>, Program)>,
+    code_programs: &mut Vec<(Id<Block>, usize)>,
+    block: Id<Block>,
+) -> Option<usize> {
+    if let Some((_, program)) = code_programs.iter().find(|(owner, _)| *owner == block) {
+        return Some(*program);
+    }
+    let leaves = code_rules::rule_of(baker.definitions, block)?;
+    let nodes = leaves
+        .into_iter()
+        .map(|(at, set)| Node::Leaf {
+            at,
+            set: baker.intern(set),
+        })
+        .collect();
+    let node = Node::AnyOf(nodes);
+    programs.push((
+        None,
+        None,
+        Program {
+            node,
+            tested: DirectionSet::all(),
+        },
+    ));
+    code_programs.push((block, programs.len() - 1));
+    Some(programs.len() - 1)
+}
+
 fn part_of(entry: &BlockEntry, state: BlockStateId) -> Part {
     match entry.value_of(state, "half") {
         Some(value) if value.renders_to("lower") => Part::Lower,
@@ -365,11 +409,11 @@ fn directions_of(node: &Node) -> DirectionSet {
     while let Some(node) = stack.pop() {
         match node {
             Node::True => {}
-            Node::Leaf { at, .. } => {
-                if let Some(direction) = at {
-                    set.insert(*direction);
-                }
-            }
+            Node::Leaf { at, .. } => match (at.0, at.direction()) {
+                ([0, 0, 0], _) => {}
+                (_, Some(direction)) => set.insert(direction),
+                (_, None) => return DirectionSet::all(),
+            },
             Node::Not(node) => stack.push(node),
             Node::AnyOf(nodes) | Node::AllOf(nodes) => stack.extend(nodes.iter()),
         }
@@ -405,7 +449,7 @@ impl Baker<'_> {
             for entry in &condition.block_filter {
                 let set = self.blocks(core::slice::from_ref(entry), &StateMatch::default());
                 leaves.push(Node::Leaf {
-                    at: Some(face.opposite()),
+                    at: Offset(face.opposite().normal().to_array()),
                     set,
                 });
             }
@@ -414,8 +458,7 @@ impl Baker<'_> {
     }
 
     fn predicate(&mut self, predicate: &SupportPredicate) -> Node {
-        let leaf =
-            |at: &mcrs_minecraft_block::placement_filter::Offset, set| Node::Leaf { at: at.0, set };
+        let leaf = |at: &Offset, set| Node::Leaf { at: *at, set };
         match predicate {
             SupportPredicate::MatchingBlocks {
                 offset,
@@ -433,9 +476,11 @@ impl Baker<'_> {
                     self.blocks(core::slice::from_ref(&entry), &StateMatch::default()),
                 )
             }
-            SupportPredicate::MatchingFluids { offset, fluids } => {
-                leaf(offset, self.fluids(fluids))
-            }
+            SupportPredicate::MatchingFluids {
+                offset,
+                fluids,
+                state,
+            } => leaf(offset, self.fluids(fluids, state)),
             SupportPredicate::HasSturdyFace {
                 offset,
                 direction,
@@ -445,6 +490,9 @@ impl Baker<'_> {
                 let definitions = self.definitions;
                 let set = self.states(|state| {
                     let shape = match shape {
+                        FaceShape::Support if matches!(face_test, FaceTest::Full) => {
+                            return definitions.full_faces(state).contains(*direction);
+                        }
                         FaceShape::Support => definitions.support_shape(state),
                         FaceShape::Collision => definitions.state(state).collision_shape,
                     };
@@ -512,7 +560,7 @@ impl Baker<'_> {
         })
     }
 
-    fn fluids(&mut self, entries: &[TagEntry]) -> usize {
+    fn fluids(&mut self, entries: &[TagEntry], matcher: &StateMatch) -> usize {
         let mut members: Vec<Id<Fluid>> = Vec::new();
         let registries = self.registries;
         for entry in entries {
@@ -536,12 +584,9 @@ impl Baker<'_> {
             }
         }
         let definitions = self.definitions;
-        self.states(|state| {
-            let fluid = definitions
-                .state(state)
-                .fluid
-                .map_or(Fluid::Empty.id(), |fluid| fluid.fluid);
-            members.contains(&fluid)
+        self.states(|state| match definitions.state(state).fluid {
+            Some(fluid) => members.contains(&fluid.fluid) && matches_fluid(&fluid, matcher),
+            None => members.contains(&Fluid::Empty.id()) && matcher.0.is_empty(),
         })
     }
 
@@ -555,16 +600,44 @@ impl Baker<'_> {
     }
 
     fn states(&mut self, matches: impl Fn(BlockStateId) -> bool) -> usize {
-        let mut set = FixedBitSet::with_capacity(self.definitions.state_count());
-        for state in self.definitions.states().filter(|state| matches(*state)) {
-            set.insert(state.index());
-        }
+        let set = code_rules::state_set(self.definitions, matches);
+        self.intern(set)
+    }
+
+    fn intern(&mut self, set: FixedBitSet) -> usize {
         if let Some(index) = self.sets.iter().position(|known| *known == set) {
             return index;
         }
         self.sets.push(set);
         self.sets.len() - 1
     }
+}
+
+fn matches_fluid(fluid: &FluidState, matcher: &StateMatch) -> bool {
+    matcher.0.iter().all(|(property, wanted)| {
+        let value = match property.as_str() {
+            FluidState::LEVEL => i32::from(fluid.level),
+            FluidState::SOURCE => i32::from(fluid.source),
+            _ => return false,
+        };
+        let number = |text: &str| match text {
+            "true" => Some(1),
+            "false" => Some(0),
+            text => text.parse::<i32>().ok(),
+        };
+        match wanted {
+            ValueMatch::Exact(text) => number(text) == Some(value),
+            ValueMatch::Range { min, max } => {
+                let within = |bound: &Option<String>, inside: fn(i32, i32) -> bool| {
+                    bound
+                        .as_deref()
+                        .is_none_or(|bound| number(bound).is_some_and(|bound| inside(value, bound)))
+                };
+                within(min, |value, bound| value >= bound)
+                    && within(max, |value, bound| value <= bound)
+            }
+        }
+    })
 }
 
 fn matches_state(entry: &BlockEntry, state: BlockStateId, matcher: &StateMatch) -> bool {

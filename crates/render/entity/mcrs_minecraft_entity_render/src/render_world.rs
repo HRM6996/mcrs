@@ -12,9 +12,9 @@ use mcrs_minecraft_render_frame::{PassSlot, PassTimestamps, TerrainShade, WorldF
 
 use mcrs_minecraft_entity_gpu::{
     DrawTargets, EntityGpu, FULL_RIG_CAP, FigureTargets, FrameUniform, HeightThreshold,
-    PassQueries, tables_fit,
+    PassQueries, fitting_capacities, tables_fit,
 };
-use mcrs_minecraft_entity_library::{Capacities, EntityLibrary};
+use mcrs_minecraft_entity_library::EntityLibrary;
 use mcrs_minecraft_entity_view::{
     EntityAssets, EntityClock, FigureFrame, FigureView, SCATTER_FRESH, SkinSlots, SkinUpload,
     SlotArena, SlotUpload,
@@ -147,23 +147,24 @@ pub(crate) fn prepare_entities(
         return;
     };
     if let Some(library) = state.library.take() {
-        let unfit = !tables_fit(&library, &device.limits());
+        let limits = device.limits();
+        let capacities = fitting_capacities(&library, FULL_RIG_CAP, &limits);
+        let unfit = !tables_fit(&library, &limits) || capacities.is_none();
         if state.unfit != unfit {
             state.unfit = unfit;
         }
-        if unfit {
+        let Some(capacities) = capacities.filter(|_| !unfit) else {
             warn!(
                 models = library.models.len(),
                 bones = library.bones.len(),
                 variants = library.variants.len(),
-                "the entity tables exceed the uniform buffers of this device: entities are not drawn"
+                "the entity buffers exceed the uniform or storage limits of this device: entities are not drawn"
             );
             state.gpu = None;
             std::mem::take(&mut state.pending);
             state.pending_skins.clear();
             return;
-        }
-        let capacities = Capacities::for_cap(&library, FULL_RIG_CAP);
+        };
         let slots = state.pending.slot_capacity.max(1024);
         state.gpu = Some(EntityGpu::new(
             device.wgpu_device(),
@@ -243,7 +244,7 @@ pub(crate) fn draw_entities(
         warn!("{error}");
     }
     if let Some(counts) = taken.counts {
-        threshold.update(counts.full_rigs, FULL_RIG_CAP);
+        threshold.update(counts.full_rigs, gpu.capacities().full_rigs);
     }
     let encoder = ctx.command_encoder();
     gpu.upload(

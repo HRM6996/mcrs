@@ -1,0 +1,388 @@
+use alloc::vec::Vec;
+use mcrs_minecraft_item_stack_wire::{add_lengths, strip_lengths};
+use mcrs_minecraft_protocol::Decode;
+use mcrs_minecraft_protocol::RawBytes;
+use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol::nbt::WireNbt;
+use mcrs_minecraft_protocol::wire::MAX_NESTING;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778::play_clientbound;
+use mcrs_minecraft_protocol_translation_core::Editor;
+use mcrs_minecraft_protocol_translation_core::Edits;
+use mcrs_minecraft_protocol_translation_core::MALFORMED;
+use mcrs_minecraft_protocol_translation_core::Plans;
+use mcrs_minecraft_protocol_translation_core::Records;
+use mcrs_minecraft_protocol_translation_core::TranslateError;
+use mcrs_minecraft_recipe_key::recipe_display_keys::RecipeDisplayType;
+
+use crate::stack::AdvancementPosition;
+use crate::stack::StackRules;
+use crate::stack::Stacks;
+
+const ADVANCEMENT_BACKGROUND: i32 = 1;
+const ADVANCEMENT_POSITION: usize = 8;
+const MERCHANT_OFFER_TAIL: usize = 25;
+const MORE_EQUIPMENT: u8 = 0x80;
+const SLOT_LEN: usize = 2;
+
+type ItemWalk = fn(&StackRules, &mut Stacks<'_>, &mut Editor<'_, '_>) -> Result<(), TranslateError>;
+
+#[derive(Clone, Copy)]
+enum ItemPacket {
+    MerchantOffers,
+    Walk(ItemWalk),
+}
+
+#[derive(Clone, Copy)]
+pub struct ItemRoute {
+    packet: ItemPacket,
+    target: i32,
+}
+
+pub fn item_route(plans: &Plans, id: i32) -> Result<Option<ItemRoute>, TranslateError> {
+    let Ok(native) = plans.native_play().renumber(id) else {
+        return Ok(None);
+    };
+    let packet = match native {
+        play_clientbound::MERCHANT_OFFERS => ItemPacket::MerchantOffers,
+        play_clientbound::SET_CURSOR_ITEM => ItemPacket::Walk(cursor_item),
+        play_clientbound::SET_PLAYER_INVENTORY => ItemPacket::Walk(player_inventory),
+        play_clientbound::SET_EQUIPMENT => ItemPacket::Walk(equipment),
+        play_clientbound::CONTAINER_SET_CONTENT => ItemPacket::Walk(container_content),
+        play_clientbound::CONTAINER_SET_SLOT => ItemPacket::Walk(container_slot),
+        play_clientbound::UPDATE_RECIPES => ItemPacket::Walk(recipes),
+        play_clientbound::RECIPE_BOOK_ADD => ItemPacket::Walk(recipe_book_add),
+        play_clientbound::PLACE_GHOST_RECIPE => ItemPacket::Walk(ghost_recipe),
+        play_clientbound::UPDATE_ADVANCEMENTS => ItemPacket::Walk(advancements),
+        _ => return Ok(None),
+    };
+    let target = plans.play_down().renumber(id)?;
+    Ok(Some(ItemRoute { packet, target }))
+}
+
+pub fn item_packet(
+    rules: &StackRules,
+    route: ItemRoute,
+    stacks: &mut Stacks<'_>,
+    edits: &mut Edits,
+    scratch: &mut Vec<u8>,
+    body: &[u8],
+    out: &mut Records<'_>,
+) -> Result<(), TranslateError> {
+    out.edit(edits, route.target, body, |e| match route.packet {
+        ItemPacket::MerchantOffers => merchant_offers(rules, stacks, e, scratch),
+        ItemPacket::Walk(walk) => walk(rules, stacks, e),
+    })
+}
+
+pub(crate) fn clears_creative_slot(body: &[u8]) -> Result<bool, TranslateError> {
+    let mut stack = body.get(SLOT_LEN..).ok_or(MALFORMED)?;
+    match VarInt::decode(&mut stack).map_err(|_| MALFORMED)?.0 {
+        0 if stack.is_empty() => Ok(true),
+        0 => Err(MALFORMED),
+        count if count < 0 => Err(MALFORMED),
+        _ => Ok(false),
+    }
+}
+
+pub(crate) fn creative_slot(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    edits: &mut Edits,
+    scratch: &mut Vec<u8>,
+    packet: i32,
+    body: &[u8],
+    out: &mut Records<'_>,
+) -> Result<(), TranslateError> {
+    let (slot, stack) = body.split_at_checked(SLOT_LEN).ok_or(MALFORMED)?;
+    scratch.clear();
+    scratch.extend_from_slice(slot);
+    let remaps = stacks.remaps();
+    strip_lengths(&remaps.from.stacks, stack, scratch)?;
+    let start = out.buf.len();
+    out.edit(edits, packet, scratch, |e| {
+        e.bytes(SLOT_LEN)?;
+        rules.up(stacks, e)?;
+        if e.rest().is_empty() {
+            Ok(())
+        } else {
+            Err(MALFORMED)
+        }
+    })?;
+    out.rewrite(start, scratch, |bare, out| {
+        let (slot, stack) = bare.split_at_checked(SLOT_LEN).ok_or(MALFORMED)?;
+        out.extend_from_slice(slot);
+        add_lengths(&remaps.to.stacks, stack, out).map_err(TranslateError::from)
+    })
+}
+
+fn cursor_item(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    rules.down(stacks, e)
+}
+
+fn player_inventory(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    e.read::<VarInt>()?;
+    rules.down(stacks, e)
+}
+
+fn container_slot(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    e.read::<VarInt>()?;
+    e.read::<VarInt>()?;
+    e.bytes(SLOT_LEN)?;
+    rules.down(stacks, e)
+}
+
+fn ghost_recipe(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    e.read::<VarInt>()?;
+    recipe_display(rules, stacks, e)
+}
+
+pub fn advancements(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    e.bytes(1)?;
+    let added = e.read::<VarInt>()?.value().0;
+    for _ in 0..added {
+        e.read::<&[u8]>()?;
+        if *e.read::<u8>()?.value() != 0 {
+            e.read::<&[u8]>()?;
+        }
+        let displayed = *e.read::<u8>()?.value() != 0;
+        if displayed {
+            let title = e.span(|e| e.read::<WireNbt>().map(drop))?;
+            let title = (rules.text)(e, &title)?;
+            let description = e.span(|e| e.read::<WireNbt>().map(drop))?;
+            let description = (rules.text)(e, &description)?;
+            stacks.count(title.saturating_add(description));
+            rules.template_down(stacks, e)?;
+            e.read::<VarInt>()?;
+            if e.read::<i32>()?.value() & ADVANCEMENT_BACKGROUND != 0 {
+                e.read::<&[u8]>()?;
+            }
+            if rules.advancement == AdvancementPosition::InDisplay {
+                e.bytes(ADVANCEMENT_POSITION)?;
+            }
+        }
+        match rules.advancement {
+            AdvancementPosition::InDisplay => {
+                requirements(e)?;
+                e.bytes(1)?;
+                continue;
+            }
+            AdvancementPosition::KeptAfterRequirements => {
+                requirements(e)?;
+                e.bytes(1)?;
+                e.bytes(ADVANCEMENT_POSITION)?;
+                continue;
+            }
+            AdvancementPosition::AfterRequirements => {}
+        }
+        let before = e.here();
+        requirements(e)?;
+        e.bytes(1)?;
+        let position = e.bytes(ADVANCEMENT_POSITION)?;
+        if displayed {
+            e.insert(&before, &RawBytes(position.bytes()))?;
+        }
+        e.remove(&position)?;
+    }
+    Ok(())
+}
+
+fn requirements(e: &mut Editor<'_, '_>) -> Result<(), TranslateError> {
+    let requirements = e.read::<VarInt>()?.value().0;
+    for _ in 0..requirements {
+        let alternatives = e.read::<VarInt>()?.value().0;
+        for _ in 0..alternatives {
+            e.read::<&[u8]>()?;
+        }
+    }
+    Ok(())
+}
+
+pub fn equipment(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    e.read::<VarInt>()?;
+    loop {
+        let slot = *e.read::<u8>()?.value();
+        rules.down(stacks, e)?;
+        if slot & MORE_EQUIPMENT == 0 {
+            return Ok(());
+        }
+    }
+}
+
+pub fn container_content(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    e.read::<VarInt>()?;
+    e.read::<VarInt>()?;
+    let slots = e.read::<VarInt>()?.value().0;
+    for _ in 0..slots {
+        rules.down(stacks, e)?;
+    }
+    rules.down(stacks, e)
+}
+
+pub fn merchant_offers(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+    scratch: &mut Vec<u8>,
+) -> Result<(), TranslateError> {
+    e.read::<VarInt>()?;
+    let offers = e.read::<VarInt>()?.value().0;
+    for _ in 0..offers {
+        cost(rules, stacks, e, scratch)?;
+        rules.down(stacks, e)?;
+        if *e.read::<u8>()?.value() != 0 {
+            cost(rules, stacks, e, scratch)?;
+        }
+        e.bytes(MERCHANT_OFFER_TAIL)?;
+    }
+    Ok(())
+}
+
+fn cost(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+    scratch: &mut Vec<u8>,
+) -> Result<(), TranslateError> {
+    e.map_var_int(&stacks.remaps().item)?;
+    e.read::<VarInt>()?;
+    rules.required(stacks, e, scratch)
+}
+
+pub fn recipes(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    let sets = e.read::<VarInt>()?.value().0;
+    for _ in 0..sets {
+        e.read::<&[u8]>()?;
+        let items = e.read::<VarInt>()?.value().0;
+        for _ in 0..items {
+            e.map_var_int(&stacks.remaps().item)?;
+        }
+    }
+    let recipes = e.read::<VarInt>()?.value().0;
+    for _ in 0..recipes {
+        e.holder_set(&stacks.remaps().item)?;
+        (rules.slot_display)(rules, stacks, e, MAX_NESTING)?;
+    }
+    Ok(())
+}
+
+pub fn recipe_book_add(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    let entries = e.read::<VarInt>()?.value().0;
+    for _ in 0..entries {
+        e.read::<VarInt>()?;
+        recipe_display(rules, stacks, e)?;
+        e.read::<VarInt>()?;
+        e.read::<VarInt>()?;
+        if *e.read::<u8>()?.value() != 0 {
+            let ingredients = e.read::<VarInt>()?.value().0;
+            for _ in 0..ingredients {
+                e.holder_set(&stacks.remaps().item)?;
+            }
+        }
+        e.bytes(1)?;
+    }
+    Ok(())
+}
+
+pub fn recipe_display(
+    rules: &StackRules,
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    let kind = u16::try_from(e.read::<VarInt>()?.value().0)
+        .ok()
+        .and_then(RecipeDisplayType::from_protocol_id)
+        .ok_or(MALFORMED)?;
+    let slots = match kind {
+        RecipeDisplayType::CraftingShapeless => e.read::<VarInt>()?.value().0.saturating_add(2),
+        RecipeDisplayType::CraftingShaped => {
+            e.read::<VarInt>()?;
+            e.read::<VarInt>()?;
+            e.read::<VarInt>()?.value().0.saturating_add(2)
+        }
+        RecipeDisplayType::Furnace => 4,
+        RecipeDisplayType::Stonecutter => 3,
+        RecipeDisplayType::Smithing => 5,
+    };
+    for _ in 0..slots {
+        (rules.slot_display)(rules, stacks, e, MAX_NESTING)?;
+    }
+    if kind == RecipeDisplayType::Furnace {
+        e.read::<VarInt>()?;
+        e.bytes(4)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowEnd {
+    Stays,
+    Closes,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct HiddenWindows {
+    windows: Vec<i32>,
+}
+
+impl HiddenWindows {
+    pub fn clear(&mut self) {
+        self.windows.clear();
+    }
+
+    pub fn hide(&mut self, window: i32) {
+        if !self.windows.contains(&window) {
+            self.windows.push(window);
+        }
+    }
+
+    pub fn show(&mut self, window: i32) {
+        self.windows.retain(|hidden| *hidden != window);
+    }
+
+    pub(crate) fn swallows(&mut self, body: &[u8], end: WindowEnd) -> Result<bool, TranslateError> {
+        let window = VarInt::decode(&mut &*body).map_err(|_| MALFORMED)?.0;
+        if !self.windows.contains(&window) {
+            return Ok(false);
+        }
+        if end == WindowEnd::Closes {
+            self.show(window);
+        }
+        Ok(true)
+    }
+}

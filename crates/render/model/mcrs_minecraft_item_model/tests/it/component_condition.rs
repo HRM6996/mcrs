@@ -1,11 +1,9 @@
 use std::fs;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use mcrs_minecraft_item_model::item_model_asset::ClientItem;
 use mcrs_minecraft_item_model::item_model_asset::DisplayContext;
 use mcrs_minecraft_item_model::item_model_bake::BakedNode;
-use mcrs_minecraft_item_model::item_model_bake::bake_all;
 use mcrs_minecraft_item_model::item_model_context::ItemModelContext;
 use mcrs_minecraft_item_model::item_model_eval::Evaluator;
 use mcrs_minecraft_item_shape::NameLookup;
@@ -19,10 +17,11 @@ use mcrs_minecraft_item_table::bake;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_registry_fixtures::{RegistryLookup, test_registries};
 use mcrs_minecraft_resource::ResourceLocation;
-use mcrs_minecraft_resource_set::atlas::SpriteRegistry;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use mcrs_minecraft_resource_set::vanilla_source::resource_files;
 use serde::Deserialize;
+
+use crate::pack_models::pack_models;
 
 fn item(fields: &str) -> String {
     format!(
@@ -210,8 +209,9 @@ fn expected_true_for(condition: &ExperimentCondition) -> Vec<&str> {
 }
 
 fn experiment() -> Experiment {
-    let path =
-        Path::new(env!("MCRS_WORKSPACE_ROOT")).join("docs/spec/fixtures/item-model-component.json");
+    let path = std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("docs/spec/fixtures/item-model-component.json");
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -254,7 +254,7 @@ fn a_component_condition_follows_the_experiment_imd_cond_001_to_004_imd_test_001
             loaded.push(condition);
         }
     }
-    let models = bake_all(&pack, &mut SpriteRegistry::default()).unwrap();
+    let models = pack_models(&pack);
     let links = models.link(&RegistryLookup, test_registries());
     let stacks: Vec<(&str, ItemStack)> = experiment
         .stacks

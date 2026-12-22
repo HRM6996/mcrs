@@ -1,7 +1,11 @@
 use alloc::vec::Vec;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777 as clientbound_v777;
+use mcrs_minecraft_protocol_translation_rules::Handled;
 
 use mcrs_minecraft_chunk::section::{Biomes, Blocks, NoiseBiomes};
-use mcrs_minecraft_chunk::{DirectWidth, SectionKind, WireContainer, direct_bits, encode_cells};
+use mcrs_minecraft_chunk::{
+    DirectWidth, SECTION_COUNTS_BYTES, SectionKind, WireContainer, direct_bits, encode_cells,
+};
 use mcrs_minecraft_protocol::configuration::ClientboundRegistryData;
 use mcrs_minecraft_protocol::{Decode, Encode, VarInt};
 use mcrs_minecraft_random::QuartPos;
@@ -9,112 +13,63 @@ use mcrs_minecraft_random::zoom::{FiddleCache, cell_corners};
 use mcrs_voxel::BlockPos;
 
 use mcrs_minecraft_protocol_translation_core::Remap;
-use mcrs_minecraft_protocol_translation_core::ids::{v777, v778};
-use mcrs_minecraft_protocol_translation_core::{
-    Cursor, Dimensions, HopContext, Records, SECTION_COUNTS_BYTES, SessionState, map_block_states,
-    map_section_updates, read_i32, read_var_int, take,
-};
-use mcrs_minecraft_protocol_translation_core::{Malformed, TranslateError};
+use mcrs_minecraft_protocol_translation_core::{Dimensions, Editor, Frame, SessionState};
+use mcrs_minecraft_protocol_translation_core::{MALFORMED, TranslateError};
+use mcrs_minecraft_protocol_translation_rules::{Ctx, SectionCounts, map_sections_with};
+
+use crate::state::State;
 
 const CELLS: usize = Blocks::ENTRY_COUNT;
 
 const QUARTS: usize = NoiseBiomes::ENTRY_COUNT;
 
-const BLOCK_STATE_EVENTS: [i32; 3] = [2001, 2014, 3008];
-
-const LEVEL_EVENTS: [(i32, i32); 4] = [(1055, 1045), (1056, 1040), (1057, 1041), (1058, 1041)];
-
-pub(crate) fn configure(
-    dimensions: &mut Dimensions,
-    id: i32,
-    body: &[u8],
-) -> Result<(), TranslateError> {
-    if id != v778::configuration_clientbound::REGISTRY_DATA {
-        return Ok(());
-    }
+pub(crate) fn configure(dimensions: &mut Dimensions, body: &[u8]) -> Result<(), TranslateError> {
     dimensions.read_dimension_types(body)?;
     let mut name = body;
-    let registry = <&str>::decode(&mut name).map_err(|_| malformed())?;
+    let registry = <&str>::decode(&mut name).map_err(|_| MALFORMED)?;
     if registry == "minecraft:worldgen/biome" {
         let mut input = body;
-        let data = ClientboundRegistryData::decode(&mut input).map_err(|_| malformed())?;
+        let data = ClientboundRegistryData::decode(&mut input).map_err(|_| MALFORMED)?;
         dimensions.biome_count = Some(data.entries.len());
     }
     Ok(())
 }
 
-pub(crate) fn down(
-    hop: &HopContext,
-    session: &mut SessionState,
-    id: i32,
-    body: &[u8],
-    out: &mut Records<'_>,
-) -> Result<bool, TranslateError> {
-    let states = hop.down.block_state;
-    match id {
-        v778::play_clientbound::LOGIN => {
-            session.dimensions.enter_login(body)?;
-            Ok(false)
-        }
-        v778::play_clientbound::RESPAWN => {
-            session.dimensions.enter_respawn(body)?;
-            Ok(false)
-        }
-        v778::play_clientbound::LEVEL_CHUNK_WITH_LIGHT => {
-            let biomes = BiomeContext::of(session)?;
-            out.packet(v777::play_clientbound::LEVEL_CHUNK_WITH_LIGHT, |out| {
-                level_chunk(body, out, &states, biomes)
-            })?;
-            Ok(true)
-        }
-        v778::play_clientbound::CHUNKS_BIOMES => {
-            let biomes = BiomeContext::of(session)?;
-            let height = session
-                .dimensions
-                .level_height
-                .ok_or(TranslateError::Internal)?;
-            let sections = usize::try_from(height >> 4).map_err(|_| TranslateError::Internal)?;
-            out.packet(v777::play_clientbound::CHUNKS_BIOMES, |out| {
-                chunks_biomes(body, out, biomes, sections)
-            })?;
-            Ok(true)
-        }
-        v778::play_clientbound::BLOCK_UPDATE => {
-            out.rewrite(v777::play_clientbound::BLOCK_UPDATE, body, |c| {
-                c.array::<8>()?;
-                c.map_var_int(&states).map(drop)
-            })?;
-            Ok(true)
-        }
-        v778::play_clientbound::ADD_TRANSIENT_BLOCK => {
-            out.rewrite(v777::play_clientbound::ADD_TRANSIENT_BLOCK, body, |c| {
-                c.array::<8>()?;
-                c.map_var_int(&states).map(drop)
-            })?;
-            Ok(true)
-        }
-        v778::play_clientbound::SECTION_BLOCKS_UPDATE => {
-            out.rewrite(v777::play_clientbound::SECTION_BLOCKS_UPDATE, body, |c| {
-                map_section_updates(c, &states)
-            })?;
-            Ok(true)
-        }
-        v778::play_clientbound::BLOCK_EVENT => {
-            let blocks = hop.down.block;
-            out.rewrite(v777::play_clientbound::BLOCK_EVENT, body, |c| {
-                c.array::<10>()?;
-                c.map_var_int(&blocks).map(drop)
-            })?;
-            Ok(true)
-        }
-        v778::play_clientbound::LEVEL_EVENT => {
-            out.packet(v777::play_clientbound::LEVEL_EVENT, |out| {
-                level_event(body, out, &states)
-            })?;
-            Ok(true)
-        }
-        _ => Ok(false),
-    }
+pub(crate) fn level_chunk_packet(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let states = c.hop.down.block_state;
+    let biomes = BiomeContext::of(c.session)?;
+    let (sections, cache) = (&mut c.session.scratch, &mut c.state.fiddles);
+    c.out.edit(
+        &mut c.session.edits,
+        clientbound_v777::play_clientbound::LEVEL_CHUNK_WITH_LIGHT,
+        frame.body,
+        |e| level_chunk(e, &states, biomes, sections, cache),
+    )?;
+    Ok(Handled::Done)
+}
+
+pub(crate) fn chunks_biomes_packet(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let biomes = BiomeContext::of(c.session)?;
+    let height = c
+        .session
+        .dimensions
+        .level_height
+        .ok_or(TranslateError::Internal)?;
+    let sections = usize::try_from(height >> 4).map_err(|_| TranslateError::Internal)?;
+    let (containers, cache) = (&mut c.session.scratch, &mut c.state.fiddles);
+    c.out.edit(
+        &mut c.session.edits,
+        clientbound_v777::play_clientbound::CHUNKS_BIOMES,
+        frame.body,
+        |e| chunks_biomes(e, biomes, sections, containers, cache),
+    )?;
+    Ok(Handled::Done)
 }
 
 #[derive(Clone, Copy)]
@@ -164,93 +119,59 @@ struct Witness {
 }
 
 fn level_chunk(
-    body: &[u8],
-    out: &mut Cursor<'_, '_>,
+    e: &mut Editor<'_, '_>,
     states: &Remap,
     biomes: BiomeContext,
+    sections: &mut Vec<u8>,
+    cache: &mut FiddleCache,
 ) -> Result<(), TranslateError> {
-    let mut input = body;
-    let x = read_i32(&mut input)?;
-    let z = read_i32(&mut input)?;
-    out.put(&x.to_be_bytes())?;
-    out.put(&z.to_be_bytes())?;
-    let heightmaps = input;
-    for _ in 0..length(&mut input)? {
-        read_var_int(&mut input)?;
-        let longs = length(&mut input)?;
-        take(&mut input, longs.checked_mul(8).ok_or_else(malformed)?)?;
+    let x = *e.read::<i32>()?.value();
+    let z = *e.read::<i32>()?.value();
+    for _ in 0..*e.length()?.value() {
+        e.read::<VarInt>()?;
+        let longs = *e.length()?.value();
+        e.bytes(longs.checked_mul(8).ok_or(MALFORMED)?)?;
     }
-    out.put(
-        heightmaps
-            .get(..heightmaps.len().saturating_sub(input.len()))
-            .ok_or(TranslateError::Internal)?,
-    )?;
-    let data_len = length(&mut input)?;
-    let mut data = take(&mut input, data_len)?;
-    let mut sections = Vec::with_capacity(data.len());
-    let mut cache = FiddleCache::default();
+    let data = e.read::<&[u8]>()?;
+    sections.clear();
     let mut section_y = biomes.min_y >> 4;
-    while !data.is_empty() {
-        sections.extend_from_slice(take(&mut data, SECTION_COUNTS_BYTES)?);
-        map_block_states(&mut data, &mut sections, states)?;
-        let witness = biomes.witness(x, section_y, z, &mut cache);
-        section_biomes(
-            &mut data,
-            &mut sections,
-            witness,
-            &mut cache,
-            biomes.biome_count,
-        )?;
+    let counts = SectionCounts {
+        read: SECTION_COUNTS_BYTES,
+        kept: SECTION_COUNTS_BYTES,
+    };
+    map_sections_with(data.value(), sections, states, counts, |input, out| {
+        let witness = biomes.witness(x, section_y, z, cache);
         section_y = section_y.wrapping_add(1);
-    }
-    out.put_encoded(&VarInt(
-        i32::try_from(sections.len()).map_err(|_| malformed())?,
-    ))?;
-    out.put(&sections)?;
-    out.put(input)?;
-    Ok(())
+        section_biomes(input, out, witness, cache, biomes.biome_count)
+    })?;
+    e.replace(&data, &sections.as_slice())
 }
 
 fn chunks_biomes(
-    body: &[u8],
-    out: &mut Cursor<'_, '_>,
+    e: &mut Editor<'_, '_>,
     biomes: BiomeContext,
     sections: usize,
+    containers: &mut Vec<u8>,
+    cache: &mut FiddleCache,
 ) -> Result<(), TranslateError> {
-    let mut input = body;
-    let count = read_var_int(&mut input)?;
-    out.put_encoded(&VarInt(count))?;
-    let mut containers = Vec::new();
-    let mut cache = FiddleCache::default();
-    for _ in 0..usize::try_from(count).map_err(|_| malformed())? {
-        let z = read_i32(&mut input)?;
-        let x = read_i32(&mut input)?;
-        out.put(&z.to_be_bytes())?;
-        out.put(&x.to_be_bytes())?;
-        let data_len = length(&mut input)?;
-        let mut data = take(&mut input, data_len)?;
+    let count = *e.length()?.value();
+    for _ in 0..count {
+        let z = *e.read::<i32>()?.value();
+        let x = *e.read::<i32>()?.value();
+        let data = e.read::<&[u8]>()?;
+        let mut input = *data.value();
         containers.clear();
         let mut section_y = biomes.min_y >> 4;
         for _ in 0..sections {
-            let witness = biomes.witness(x, section_y, z, &mut cache);
-            section_biomes(
-                &mut data,
-                &mut containers,
-                witness,
-                &mut cache,
-                biomes.biome_count,
-            )?;
+            let witness = biomes.witness(x, section_y, z, cache);
+            section_biomes(&mut input, containers, witness, cache, biomes.biome_count)?;
             section_y = section_y.wrapping_add(1);
         }
-        if !data.is_empty() {
-            return Err(malformed());
+        if !input.is_empty() {
+            return Err(MALFORMED);
         }
-        out.put_encoded(&VarInt(
-            i32::try_from(containers.len()).map_err(|_| malformed())?,
-        ))?;
-        out.put(&containers)?;
+        e.replace(&data, &containers.as_slice())?;
     }
-    out.put(input)?;
     Ok(())
 }
 
@@ -262,7 +183,7 @@ fn section_biomes(
     biome_count: Option<usize>,
 ) -> Result<(), TranslateError> {
     let container =
-        WireContainer::read::<Biomes>(input, DirectWidth::Declared).map_err(|_| malformed())?;
+        WireContainer::read::<Biomes>(input, DirectWidth::Declared).map_err(|_| MALFORMED)?;
     if let Some(id) = container.single() {
         out.push(0);
         return VarInt(i32::from(id))
@@ -270,7 +191,7 @@ fn section_biomes(
             .map_err(|_| TranslateError::Internal);
     }
     let mut cells = [0u16; CELLS];
-    container.unpack(&mut cells).map_err(|_| malformed())?;
+    container.unpack(&mut cells).map_err(|_| MALFORMED)?;
     let mut quarts = [0u16; QUARTS];
     for (index, quart) in quarts.iter_mut().enumerate() {
         *quart = quart_biome(&cells, index, witness, cache)?;
@@ -337,38 +258,4 @@ fn quart_biome(
         }
     }
     cell(2, 2, 2)
-}
-
-fn level_event(
-    body: &[u8],
-    out: &mut Cursor<'_, '_>,
-    states: &Remap,
-) -> Result<(), TranslateError> {
-    let mut input = body;
-    let event = read_i32(&mut input)?;
-    let position = take(&mut input, 8)?;
-    let data = read_i32(&mut input)?;
-    let target = LEVEL_EVENTS
-        .iter()
-        .find(|(source, _)| *source == event)
-        .map_or(event, |(_, target)| *target);
-    let data = if BLOCK_STATE_EVENTS.contains(&event) {
-        let state = u32::try_from(data).map_err(|_| malformed())?;
-        i32::try_from(states.map(state)?).map_err(|_| TranslateError::Internal)?
-    } else {
-        data
-    };
-    out.put(&target.to_be_bytes())?;
-    out.put(position)?;
-    out.put(&data.to_be_bytes())?;
-    out.put(input)?;
-    Ok(())
-}
-
-fn length(input: &mut &[u8]) -> Result<usize, TranslateError> {
-    usize::try_from(read_var_int(input)?).map_err(|_| malformed())
-}
-
-fn malformed() -> TranslateError {
-    TranslateError::Malformed(Malformed::Body)
 }

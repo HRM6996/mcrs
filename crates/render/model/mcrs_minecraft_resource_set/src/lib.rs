@@ -1,11 +1,14 @@
+pub mod active_resource_set;
 pub mod anim;
 pub mod atlas;
+pub mod atlas_notice;
+mod atlas_sources;
 pub mod bake_error;
 pub mod block_entity_error;
 pub mod block_entity_model;
 pub mod colormap;
-pub mod is_resource;
 pub mod resource_set;
 pub mod sprite_atlas;
 pub mod sprite_error;
+pub mod sprite_image;
 pub mod vanilla_source;

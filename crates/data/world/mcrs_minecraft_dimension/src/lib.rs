@@ -1,3 +1,7 @@
+mod dimension_type_773;
+
+pub use dimension_type_773::{Effects773, VanillaFlags773, natural_773, vanilla_flags_773};
+
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_core::CardinalLight;
 use mcrs_minecraft_registries::IdSet;

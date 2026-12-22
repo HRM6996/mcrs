@@ -1,10 +1,11 @@
 use std::num::NonZeroU8;
 
 use glam::DVec3;
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_enchantment::EnchantmentLevel;
 use mcrs_minecraft_enchantment_key::registry_keys::Enchantment;
 use mcrs_minecraft_entity_data_key::registry_keys::DamageType;
-use mcrs_minecraft_environment_attribute::{AttributeType, AttributeValue};
+use mcrs_minecraft_environment_attribute::{AttributeType, AttributeValue, PlainValue};
 use mcrs_minecraft_item_key::item_keys::Item;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
 use mcrs_minecraft_item_shape::NoNames;
@@ -673,27 +674,28 @@ fn loot_cnd_014_weather_check_compares_each_present_field() {
     let dry = check(r#", "raining": false"#);
     let thundering = check(r#", "thundering": true"#);
     let calm = check(r#", "raining": true, "thundering": false"#);
+    let level = |rain, thunder| Some(WeatherLevel { rain, thunder });
+    let below = f32::from_bits(0.2f32.to_bits() - 1);
     let cases = [
-        (check(""), None, None, true),
-        (raining.clone(), None, None, false),
-        (dry.clone(), None, None, true),
-        (raining.clone(), Some(0.2), None, false),
-        (raining, Some(0.25), None, true),
-        (dry, Some(0.25), None, false),
-        (thundering.clone(), Some(1.0), Some(0.95), true),
-        (thundering.clone(), Some(0.9), Some(1.0), false),
-        (thundering, None, Some(1.0), false),
-        (calm.clone(), Some(1.0), Some(0.5), true),
-        (calm, Some(1.0), Some(1.0), false),
+        (check(""), None, true),
+        (raining.clone(), None, false),
+        (dry.clone(), None, true),
+        (raining.clone(), level(below, 0.0), false),
+        (raining, level(0.2, 0.0), true),
+        (dry, level(0.25, 0.0), false),
+        (thundering.clone(), level(1.0, 0.95), true),
+        (thundering.clone(), level(0.9, 1.0), false),
+        (thundering, level(0.0, 1.0), false),
+        (calm.clone(), level(1.0, 0.5), true),
+        (calm, level(1.0, 1.0), false),
     ];
-    for (json, rain, thunder, expected) in cases {
+    for (json, weather, expected) in cases {
         let host = Mobs {
-            rain,
-            thunder,
+            weather,
             ..Mobs::default()
         };
         let result = mob_test(&condition(&json), &mob_context(), &host);
-        assert_eq!(result, (expected, fresh()), "{json} {rain:?} {thunder:?}");
+        assert_eq!(result, (expected, fresh()), "{json} {weather:?}");
     }
 }
 
@@ -793,11 +795,11 @@ fn loot_cnd_019_environment_attribute_check_reads_by_position() {
     let fog_start = |value: &str| check("visual/fog_start_distance", value);
     let fast_lava = |value: &str| check("gameplay/fast_lava", value);
     let at = Some(DVec3::new(0.5, 64.5, 0.5));
-    let at_origin = [(at, AttributeValue::Float(8.0))];
-    let in_dimension = [(None, AttributeValue::Float(8.0))];
-    let negative_zero = [(at, AttributeValue::Float(-0.0))];
-    let zero = [(at, AttributeValue::Float(0.0))];
-    let lava_in_dimension = [(None, AttributeValue::Boolean(true))];
+    let at_origin = [(at, AttributeValue::Plain(PlainValue::Float(8.0)))];
+    let in_dimension = [(None, AttributeValue::Plain(PlainValue::Float(8.0)))];
+    let negative_zero = [(at, AttributeValue::Plain(PlainValue::Float(-0.0)))];
+    let zero = [(at, AttributeValue::Plain(PlainValue::Float(0.0)))];
+    let lava_in_dimension = [(None, AttributeValue::Plain(PlainValue::Boolean(true)))];
     let ash = |probability: f32| {
         let particle = NbtCompound::from_iter([("type".to_owned(), "minecraft:ash".into())]);
         let entry = NbtCompound::from_iter([

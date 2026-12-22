@@ -42,7 +42,8 @@ each mode changes.
 - **Attribute value**: the value of an attribute of the local player, from its base value and
   its modifiers (CCAM-FOV-002).
 - **Walking speed** (`w`): the value `walking speed` of the last packet
-  `minecraft:player_abilities`. The value is `0.1` before the first packet.
+  `minecraft:player_abilities` since the last `login` or `respawn` packet. The value is `0.1`
+  before that packet.
 - **Flying**: the value `flying` of the abilities of the local player. The packet
   `minecraft:player_abilities` sets it, and the input of the player changes it.
 - **Use ticks** (`u`): the number of ticks since the local player started to use the item in

@@ -1,7 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mcrs_minecraft_datapack::{
-    AvailablePack, Features, PackFiles, PackSelection, SelectedStack, StackMode, pack_stack,
+    AvailablePack, Features, PackFiles, PackSelection, PackType, SelectedStack, StackMode,
+    pack_stack,
 };
 use mcrs_minecraft_registries::{
     Declaration, Diagnostic, Diagnostics, IdSet, KeySet, Named, Namer, Ref, Registries,
@@ -22,7 +23,7 @@ pub fn rl(text: &str) -> ResourceLocationBuf {
 pub const META: &str = r#"{"pack":{"description":"x","min_format":122,"max_format":122}}"#;
 
 pub fn assets() -> PathBuf {
-    Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets")
+    std::fs::canonicalize("../../../..").unwrap().join("assets")
 }
 
 macro_rules! registries {
@@ -218,6 +219,7 @@ impl Packs {
 
     pub fn stack(&self) -> SelectedStack {
         pack_stack(
+            PackType::Data,
             &self.selection,
             &self.available,
             &self.features,

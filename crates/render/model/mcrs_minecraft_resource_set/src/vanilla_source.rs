@@ -1,23 +1,11 @@
 use std::path::Path;
 
-use bevy::app::App;
-use bevy::asset::AssetApp;
-use bevy::asset::io::memory::{Dir, MemoryAssetReader};
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
+use bevy::asset::io::memory::Dir;
 use mcrs_minecraft_client_jar::Files;
-
-pub const SOURCE: &str = "vanilla";
-
-pub fn register_source(app: &mut App, root: Dir) {
-    app.register_asset_source(
-        AssetSourceId::from(SOURCE),
-        AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
-    );
-}
 
 pub fn fill(root: &Dir, files: Files) {
     for (path, bytes) in files {
-        root.insert_asset(Path::new(&path), bytes);
+        root.insert_asset(&Path::new("assets").join(path), bytes);
     }
 }
 
@@ -29,7 +17,7 @@ pub fn fill(root: &Dir, files: Files) {
 pub fn resource_files() -> &'static Files {
     static FILES: std::sync::LazyLock<Files> = std::sync::LazyLock::new(|| {
         let mut files =
-            mcrs_minecraft_client_jar::resolve(crate::is_resource::is_resource).unwrap();
+            mcrs_minecraft_client_jar::resolve(mcrs_minecraft_client_jar::is_resource).unwrap();
         let layer = mcrs_minecraft_client_jar::index_assets(mcrs_minecraft_client_jar::OBJECTS);
         assert!(layer.failures.is_empty(), "{:?}", layer.failures);
         let layer = layer.files;

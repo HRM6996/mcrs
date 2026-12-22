@@ -128,6 +128,7 @@ impl<'a> ModelResolver<'a> {
             Err(error) => {
                 self.errors.push(ContentError {
                     path: id.to_owned(),
+                    pack: None,
                     kind: ContentErrorKind::Location(error),
                 });
                 self.files.insert(id.to_owned(), None);
@@ -135,19 +136,21 @@ impl<'a> ModelResolver<'a> {
             }
         };
         let path = pack_path(location, "models", "json");
-        let file = match self.pack.get(&path) {
+        let file = match self.pack.stack(&path).last() {
             None => {
                 self.errors.push(ContentError {
                     path,
+                    pack: None,
                     kind: ContentErrorKind::NoModel,
                 });
                 None
             }
-            Some(bytes) => match ModelFile::parse(bytes) {
+            Some(file) => match ModelFile::parse(&file.bytes) {
                 Ok(file) => Some(file),
                 Err(error) => {
                     self.errors.push(ContentError {
                         path,
+                        pack: Some(self.pack.pack_id(file).to_owned()),
                         kind: ContentErrorKind::Model(error),
                     });
                     None
@@ -177,6 +180,7 @@ impl<'a> ModelResolver<'a> {
             if chain.contains(&parent) {
                 self.errors.push(ContentError {
                     path: id.to_owned(),
+                    pack: None,
                     kind: ContentErrorKind::ModelCycle { parent },
                 });
                 return None;

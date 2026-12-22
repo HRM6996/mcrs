@@ -10,8 +10,9 @@ Version: see `assets/minecraft/version.json`. Source of the packet ids:
 This document states what occurs when a teleport moves an entity from one dimension to another.
 It states the packets that a player receives, in order, what other players observe, and what
 the server changes. The `teleport` command uses these rules (`command-teleport.md`,
-CMD-TP-005). It does not state portals, the respawn after death or the end credits. It does not
-prescribe an architecture.
+CMD-TP-005). It does not state portals, the respawn after death or the end credits. DIM-CHG-010
+states the level packets, which a join and a respawn also send. It does not prescribe an
+architecture.
 
 ## 0. Conventions
 
@@ -28,6 +29,8 @@ prescribe an architecture.
 - **Camera**: the entity through which a player sees the world. A spectator can take another
   entity as its camera.
 - **Network id**: the integer id of an entity on the wire.
+- **Level packets**: the packets that tell a player the state of the dimension that it enters.
+  DIM-CHG-010 gives their content and order.
 - Provenance labels: `registry.md`, section 0.3. ID prefix: `DIM-CHG`. The experiments are in
   section 3.
 
@@ -39,7 +42,9 @@ prescribe an architecture.
 
 - **Inputs:** a player mover, a destination.
 - **Behavior:** the mover keeps its network id, its UUID, its inventory, its game mode, its
-  attributes, its active effects, its experience, its health and its food. The server does not
+  attributes, its abilities with the two speeds, its active effects, its experience, its health and
+  its food. The base value of `movement_speed` is one of these attributes: the server does not set
+  it from the walking speed (`player-death.md`, PLD-RST-006). The server does not
   make a new player. The player list of the server does not change, and its order does not
   change.
 - **Postconditions:**
@@ -90,7 +95,7 @@ with `commands.ride.mount.failure.cant_ride_players`).
 | 8 | `initialize_border` | the world border of the new dimension |
 | 9 | `set_time` | the game time and the state of every clock (`command-time.md`) |
 | 10 | `set_default_spawn_position` | the respawn data of the new dimension |
-| 11 | `game_event` × 3 | only when it rains in the new dimension: event 1 (start rain) with 0; event 7 (rain strength) with the rain strength; event 8 (thunder strength) with the thunder strength |
+| 11 | `game_event` × 3 | only in the rain case of DIM-CHG-010: event 1 (start rain) with 0; event 7 (rain level change) with the rain strength; event 8 (thunder level change) with the thunder strength (DIM-CHG-010) |
 | 12 | `game_event` | event 13 (start of the chunk load) with 0 |
 | 13 | `ticking_state` | the tick rate and the frozen flag of the server |
 | 14 | `ticking_step` | the frozen ticks that remain |
@@ -100,6 +105,7 @@ with `commands.ride.mount.failure.cant_ride_players`).
 | 18 | `post_effects` | the list of post effects of the player |
 
 - Step 2 carries the fields of `difficulty.md`, DIFF-WIRE-001.
+- Steps 8 to 14 are the level packets of DIM-CHG-010, for the new dimension.
 - **Postconditions:**
   - Between step 4 and step 5, the mover can receive `remove_entities` for the entities of the
     old dimension (DIM-CHG-007). It can also receive `waypoint` packets that untrack the
@@ -239,6 +245,43 @@ Experiment DIM-CHG-E1, part 5: `Obs` spectates the mover. `Obs` receives the pac
 DIM-CHG-003 for the Nether, a second `player_position`, and `set_camera` with its own id. It
 ends at `0.5 64 0.5`.
 
+### DIM-CHG-010: The level packets
+
+- **Inputs:** a player and a target dimension.
+- **Behavior:** the server must send the level packets to the player in this order, in one tick:
+
+| Step | Packet | Content |
+|------|--------|---------|
+| 1 | `initialize_border` | the world border of the target dimension (`world-border.md`) |
+| 2 | `set_time` | the game time and the state of every clock (`command-time.md`, CMD-TIME-009) |
+| 3 | `set_default_spawn_position` | the respawn data of the target dimension |
+| 4 | `game_event` | event 1 (start rain) with 0. Only in the rain case |
+| 5 | `game_event` | event 7 (rain level change) with the rain strength of the target dimension. Only in the rain case |
+| 6 | `game_event` | event 8 (thunder level change) with the thunder strength of the target dimension (DIM-CHG-DEV-001). Only in the rain case |
+| 7 | `game_event` | event 13 (start of the chunk load) with 0 |
+| 8 | `ticking_state` | the tick rate and the frozen flag of the server (`command-tick.md`, CMD-TICK-013) |
+| 9 | `ticking_step` | the frozen ticks that remain |
+
+- **Rain case:** it rains in the target dimension (`command-weather.md`, section 0). The rain flag
+  of the weather state does not decide the rain case. Thus a dimension that is not a weather
+  dimension never gets steps 4 to 6.
+- **Values:** the rain strength and the thunder strength are the values of the target dimension
+  at the time of the send (`command-weather.md`, CMD-W-003). While a strength moves, the value
+  can be between 0 and 1. In the rain case with the thunder strength 0, step 6 carries 0.
+- **Occasions:** the server must send the level packets on each of these occasions:
+  1. A join. The target dimension is the dimension of the player. The level packets come after
+     `player_position` and the `player_info_update` packets of the join. They come before
+     `update_mob_effect`, `post_effects` and `container_set_content` of the join.
+  2. A dimension change. The target dimension is the new dimension (DIM-CHG-003, steps 8 to 14).
+  3. A respawn (`player-death.md`, PLD-NET-001, step 8). The target dimension is the respawn
+     dimension, also when it is the dimension of the player before the respawn.
+- **Postconditions:** on each occasion, steps 4 to 6 must come before event 13 of step 7.
+
+Provenance: `source_suggested_black_box_confirmed` for the order on a dimension change
+(DIM-CHG-E1, parts 1 and 4); `source_suggested` for the rain case, the values, the join and the
+respawn. Kind: wire for the order and the content; semantic for the rain case; deviation for the
+value of step 6 (DIM-CHG-DEV-001). Confidence: high.
+
 ---
 
 ## 2. An entity that is not a player
@@ -282,6 +325,25 @@ cannot exist in the new dimension and the rule for a command that holds the move
 The README of `tools/vanilla-server/experiments/dimension-change/` states the parts of each
 experiment and the command line.
 
-## 4. Unresolved
+## 4. Intentional deviations
+
+### DIM-CHG-DEV-001: The thunder value of the level packets
+
+- **Rule:** DIM-CHG-010, step 6.
+- **Reference:** step 6 carries the thunder strength multiplied by the rain strength. The events 8
+  of each tick (`command-weather.md`, CMD-W-003) carry the thunder strength without this
+  multiplication. The client multiplies the value that it stores by the rain strength again
+  (`client-weather-time.md`, CWT-INT-001).
+- **Reason:** the player that arrives must see the same thunder as the players that are already
+  in the dimension. With the reference value, the client shows a thunder strength that is too
+  low until the next change of the thunder strength.
+- **Visible to the client:** yes, only when the rain strength is more than 0.2 and less than 1,
+  and the thunder strength is not 0, at the time of the send. The sky of that player is less
+  dark. With the rain strength 1, the two values are equal.
+- **Bug reference:** `none`.
+- **Test:** a differential test sends the level packets only when the rain strength is 0 or 1.
+  Otherwise it ignores the value of event 8 in the level packets.
+
+## 5. Unresolved
 
 None.

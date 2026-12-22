@@ -636,8 +636,8 @@ moves. The entity view of the passenger is then the view of the vehicle plus the
 
 1. The seat offset is the seat position minus the position of the vehicle. It depends on the type,
    the scale and the state of the vehicle, the type of the passenger and the index of the
-   passenger in `set_passengers`. Examples are the passenger attachment points of ANIM-TYPE-002 of
-   `mob-animals.md`.
+   passenger in `set_passengers`. `client-entities.md`, CENTS-RIDE-008 to CENTS-RIDE-011, gives
+   it for each vehicle type.
 2. The client turns the horizontal part of the seat offset with the yaw of the vehicle. Thus the
    view of the passenger contains the seat offset at each yaw that the client can give the vehicle.
 3. A reader can use a wider set (CK-UNC-004). An example is `H(k)` of the vehicle, grown on `x` and

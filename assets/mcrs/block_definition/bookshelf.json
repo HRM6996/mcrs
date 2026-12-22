@@ -31,6 +31,8 @@
         "down": "bass"
       },
       "minecraft:flammable": {
+        "catch_chance_modifier": 30,
+        "destroy_chance_modifier": 20,
         "lava_flammable": "always"
       },
       "minecraft:destructible_by_mining": {

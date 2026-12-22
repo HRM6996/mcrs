@@ -1,3 +1,4 @@
+use crate::joined_game::JoinedGamePlugin;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,12 +16,13 @@ use mcrs_minecraft_client_connection::{
     close_connection_later, finish_configuration,
 };
 use mcrs_minecraft_datapack::{DirectoryPacks, PackSource, read_vanilla};
+use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_registries::{
     BlockLoadError, WorldClockPlugin, load_block_definitions, load_item_definitions, load_items,
 };
 use mcrs_minecraft_environment::Timeline;
-use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClock, WorldClocks};
+use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClocks};
 use mcrs_minecraft_game_registries::registries::Reports;
 use mcrs_minecraft_game_registries::registries::declarations;
 use mcrs_minecraft_inventory_client::InventoryClientPlugin;
@@ -37,7 +39,6 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateTags;
 use mcrs_minecraft_registries::{CurrentRegistries, Diagnostics, Registries, RegistriesBuilder};
 use mcrs_minecraft_registry_receive::{Received, receive};
 
-use crate::clock_sync;
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
 use crate::joined_game::CurrentDimension;
 use crate::receive_error::ReceiveError;
@@ -45,14 +46,8 @@ use crate::received::{received, received_tags};
 use crate::session::session_boundary;
 
 const REPORTS: Reports<'static> = Reports {
-    datapack: include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../../assets/mcrs/reports/datapack.json"
-    )),
-    registries: include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../../assets/mcrs/reports/registries.json"
-    )),
+    datapack: include_bytes!("../../../../../assets/mcrs/reports/datapack.json"),
+    registries: include_bytes!("../../../../../assets/mcrs/reports/registries.json"),
 };
 
 #[derive(Resource)]
@@ -98,6 +93,9 @@ impl Plugin for ClientRegistriesPlugin {
         if !app.is_plugin_added::<InventoryClientPlugin>() {
             app.add_plugins(InventoryClientPlugin);
         }
+        if !app.is_plugin_added::<JoinedGamePlugin>() {
+            app.add_plugins(JoinedGamePlugin);
+        }
         app.add_plugins(WorldClockPlugin)
             .init_resource::<ItemTableCache>()
             .add_message::<ConnectionEnded>()
@@ -114,11 +112,7 @@ impl Plugin for ClientRegistriesPlugin {
                     clear_derived_tables
                         .in_set(SessionSet::Clear)
                         .run_if(session_boundary),
-                    (
-                        derive_clock_markers,
-                        seed_session_clocks,
-                        build_collision_tables,
-                    )
+                    (derive_clock_markers, build_collision_tables)
                         .in_set(SessionSet::Derive)
                         .run_if(resource_exists_and_changed::<CurrentRegistries>),
                 ),
@@ -134,13 +128,6 @@ impl Plugin for ClientRegistriesPlugin {
                 ClientNetworkSystems::Deliver.run_if(resource_exists::<Blocks>),
             );
         crate::session::add_observers(app);
-        crate::clock_sync::add_systems(app);
-        app.add_systems(
-            Update,
-            clock_sync::reset_game_time
-                .in_set(SessionSet::Clear)
-                .run_if(session_boundary),
-        );
         crate::pong::add_observers(app);
     }
 
@@ -361,7 +348,9 @@ fn clear_derived_tables(
         *clocks = WorldClocks::default();
     }
     for connection in &dimensions {
-        commands.entity(connection).remove::<CurrentDimension>();
+        commands
+            .entity(connection)
+            .remove::<(CurrentDimension, WeatherLevel)>();
     }
 }
 
@@ -372,14 +361,6 @@ fn derive_clock_markers(registries: Res<CurrentRegistries>, mut commands: Comman
         return;
     };
     commands.insert_resource(ClockTimeMarkers::new(timelines.values()));
-}
-
-fn seed_session_clocks(mut clocks: ResMut<WorldClocks>, registries: Res<CurrentRegistries>) {
-    clocks.reconcile(
-        registries
-            .registry::<WorldClock>()
-            .map_or(0, mcrs_minecraft_registries::Registry::len),
-    );
 }
 
 #[cfg(test)]

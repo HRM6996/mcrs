@@ -8,5 +8,6 @@ pub mod player_killed;
 pub mod request_respawn;
 pub mod scripted_input;
 mod send_chat;
+pub mod wheel_input;
 pub use gui_tick::{GuiTick, GuiTickPlugin};
 pub use send_chat::SendChat;

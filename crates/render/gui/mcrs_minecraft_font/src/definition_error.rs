@@ -1,15 +1,12 @@
 use core::error::Error;
 use core::fmt;
 
-use mcrs_minecraft_resource::InvalidResourceLocation;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DefinitionError {
     Json {
         reason: String,
     },
-    InvalidId(InvalidResourceLocation),
     AscentAboveHeight {
         texture: String,
         ascent: i32,
@@ -23,13 +20,15 @@ pub enum DefinitionError {
         from: char,
         to: char,
     },
+    ShiftOutOfRange {
+        file: String,
+    },
 }
 
 impl fmt::Display for DefinitionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json { reason } => write!(formatter, "{reason}"),
-            Self::InvalidId(error) => write!(formatter, "{error}"),
             Self::AscentAboveHeight {
                 texture,
                 ascent,
@@ -45,6 +44,9 @@ impl fmt::Display for DefinitionError {
                 formatter,
                 "{hex_file}: an override from {from:?} is not below {to:?}"
             ),
+            Self::ShiftOutOfRange { file } => {
+                write!(formatter, "{file}: a shift is outside -512 to 512")
+            }
         }
     }
 }

@@ -13,10 +13,13 @@ use mcrs_minecraft_player_tick::Keys;
 use mcrs_minecraft_player_tick::PlayerFacts;
 use mcrs_minecraft_player_tick::PlayerInput;
 use mcrs_minecraft_player_tick::tick_player;
+use mcrs_minecraft_protocol::{ConnectionState, WritePacket};
+use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAbilities;
 
 use mcrs_minecraft_client_column_cache::{ClientBlocks, ColumnStore};
+use mcrs_minecraft_client_connection::ClientConnection;
 use mcrs_minecraft_client_player::{LocalMotion, MovementInput, Sprint};
-use mcrs_minecraft_client_session::{ClientPhysicsTables, Player};
+use mcrs_minecraft_client_session::{ClientPhysicsTables, LocalPlayer};
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
 
 #[derive(Default)]
@@ -42,8 +45,9 @@ pub(crate) fn walk(
             Option<&Health>,
             Option<&MoveRules>,
         ),
-        With<Player>,
+        With<LocalPlayer>,
     >,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
     let (mut motion, mut transform, mut velocity, mut sprint, game_mode, synced, health, rules) =
         player.into_inner();
@@ -65,7 +69,7 @@ pub(crate) fn walk(
     let start = motion.0;
     let mut next = start;
     let WalkBuffers { scratch, actions } = &mut *buffers;
-    tick_player(
+    let ticked = tick_player(
         View::new(&world, &NoBodies, tables),
         Side::OwnClient,
         &start,
@@ -75,6 +79,17 @@ pub(crate) fn walk(
         scratch,
     );
     actions.clear();
+    if let Some(connection) = connection
+        && let (mut connection, ConnectionState::Game) = connection.into_inner()
+    {
+        let mut told = start.flight0;
+        for flying in [ticked.flight1, next.flight0] {
+            if flying != told {
+                connection.write_packet(&ServerboundPlayerAbilities { flying });
+                told = flying;
+            }
+        }
+    }
     motion.set_if_neq(LocalMotion(next));
     if transform.translation != next.body.position {
         transform.translation = next.body.position;

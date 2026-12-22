@@ -9,7 +9,7 @@ use bevy_asset::io::AssetSourceId;
 use bevy_time::TimePlugin;
 use mcrs_minecraft_assets::packs::PackRoots;
 use mcrs_minecraft_client_connection::ClientNetworkPlugin;
-use mcrs_minecraft_client_player::{ClientPlayerPlugin, GameModePlugin};
+use mcrs_minecraft_client_player::ClientPlayerPlugin;
 use mcrs_minecraft_client_session::{ClientRegistriesPlugin, GAME_CLIENTBOUND, asset_source};
 use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_inventory_predict::InventoryPredictPlugin;
@@ -45,7 +45,6 @@ impl Plugin for HeadlessClientPlugin {
                 },
                 ClientPlayerPlugin,
                 InventoryPredictPlugin,
-                GameModePlugin,
             ));
     }
 }

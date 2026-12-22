@@ -7,6 +7,7 @@
 use mcrs_minecraft_datapack::{
     KnownPack, PackFiles, PackSource, RootPacks, SelectedStack, read_vanilla,
 };
+use mcrs_minecraft_fixtures::workspace_root;
 use mcrs_minecraft_registries::{
     Diagnostics, Namer, Origin, Registries, RegistriesBuilder, Resolve,
 };
@@ -46,7 +47,7 @@ pub fn load_received(
 
 pub fn test_packs() -> mcrs_minecraft_datapack::DirectoryPacks {
     mcrs_minecraft_datapack::DirectoryPacks::new(
-        assets(),
+        assets().expect("the working directory lies inside the workspace"),
         mcrs_minecraft_client_jar::vanilla_dir()
             .expect("the vanilla data pack is installed")
             .to_owned(),
@@ -168,12 +169,8 @@ pub fn registries_declaring(
     )
 }
 
-pub fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("MCRS_WORKSPACE_ROOT"))
-}
-
-pub fn assets() -> PathBuf {
-    workspace_root().join("assets")
+pub fn assets() -> Option<PathBuf> {
+    workspace_root().map(|root| root.join("assets"))
 }
 
 #[derive(Debug)]
@@ -220,7 +217,9 @@ pub struct DatapackReport {
 }
 
 pub fn datapack_report() -> DatapackReport {
-    let path = assets().join("mcrs/reports/datapack.json");
+    let path = assets()
+        .expect("the working directory lies inside the workspace")
+        .join("mcrs/reports/datapack.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
@@ -241,7 +240,9 @@ pub fn declared_registries(stability: Stability) -> BTreeSet<String> {
 }
 
 pub fn every_registry() -> BTreeSet<String> {
-    let path = assets().join("mcrs/reports/registries.json");
+    let path = assets()
+        .expect("the working directory lies inside the workspace")
+        .join("mcrs/reports/registries.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let report: BTreeMap<String, IgnoredAny> =
         serde_json::from_str(&text).expect("the registry report parses");

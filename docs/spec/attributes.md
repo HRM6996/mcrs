@@ -568,10 +568,17 @@ it again only in the next tick in which the local sprint state changes to on. Th
 the server made before it got the sprint input removes the modifier while the player sprints. The
 client then has no sprint modifier until an entry holds it or the sprint state changes again.
 
-A `login` packet and a `respawn` packet each make a new local player (ATR-CLI-005). The sprint
-state of the new local player is off. When the player holds the sprint input and can sprint, the
+A `login` packet and a `respawn` packet each make a new local player (ATR-CLI-005). After a
+`login` and after a `respawn` with the bit `0x02` of the data to keep clear, the sprint state of
+the new local player is off. When the player holds the sprint input and can sprint, the
 sprint state changes to on in the first player tick after the load (MVC-PKT-012 of
 `movement-checks.md`). In that tick the client adds the sprint modifier again.
+
+After a `respawn` with the bits `0x01` and `0x02` set, the new local player keeps the sprint state
+and the sprint modifier of the old one. A change of dimension sends this byte (DIM-CHG-004 of
+`dimension-change.md`). Thus a player that sprints at the change of dimension still sprints after the
+change. Provenance of this paragraph: `source_suggested`. Kind: client agreement. Confidence:
+medium.
 
 MVC-LAT-010 of `movement-checks.md` depends on this rule. The server uses the modifiers of each
 entry as the client applies them, with or without the sprint modifier.
@@ -580,15 +587,47 @@ Provenance of the second and the third paragraph: `design`. The owner decided on
 the client of this project does not keep or restore the sprint modifier. Kind: client agreement.
 Confidence: medium.
 
-**ATR-CLI-005** (`source_suggested`, client agreement, confidence: medium). For a `respawn`
-packet, the client makes a new local player. The bit `0x01` of the field "data to keep" selects
-what the new local player gets (DIM-CHG-004 of `dimension-change.md`).
+**ATR-CLI-005** (`source_suggested`, client agreement, confidence: medium). The client makes a
+new local player for a `login` packet and for each `respawn` packet. The instances of the new local
+player depend on the packet and on the bit `0x01` of the field "data to keep"
+(DIM-CHG-004 of `dimension-change.md`):
 
-- When the bit is set, the new local player gets each base value and each modifier of the old one.
-- When the bit is clear, it gets each base value of the old one, and no modifier.
+| Packet | Base values | Modifiers |
+|--------|-------------|-----------|
+| `login` | the base of the type (ATR-CLI-001) | none |
+| `respawn`, bit `0x01` clear | the base values of the old local player | none |
+| `respawn`, bit `0x01` set | the base values of the old local player | each modifier of the old local player, with its kind |
 
-For a `login` packet, the new local player has the instances of ATR-CLI-001. ATR-CLI-004 states
-the sprint modifier of the new local player.
+Thus a `respawn` keeps each base value that an earlier `update_attributes` set, also with the data
+to keep 0. A `login` does not keep them. For the instances, this is the only difference between a
+`login` and a `respawn` with the data to keep 0. A vanilla server sends the entries of ATR-NET-005
+in its first update after each of these packets. After those entries, the two packets give the
+same instances. A reader of the instances before those entries sees the difference, for example a
+library user.
+
+The client reads the data to keep as two separate bits:
+
+- The bit `0x01` selects the modifiers, as the table states.
+- The bit `0x02` selects the entity data of the player. The sprint state is a part of the entity
+  data (ATR-CLI-004).
+
+Each other bit of the byte has no effect. The client does not reject a byte with such a bit. For
+example, the byte `0x05` gives the result of the byte `0x01`, and the byte `0xFF` gives the result
+of the byte `0x03`. A vanilla server sends only these values:
+
+| Data to keep | Occasion |
+|--------------|----------|
+| 0 | the respawn after a death (PLD-NET-002 of `player-death.md`) |
+| 1 | the respawn after the player leaves the End through the exit portal |
+| 3 | a change of dimension (DIM-CHG-004) |
+
+With the data to keep 2, the new local player keeps the sprint state but gets no modifier. The
+sprint modifier after such a byte is of the kind unspecified, because a vanilla server does not
+send it.
+
+A vanilla server sends `login` only at the end of a configuration phase. The client removes its
+local player when a configuration phase starts. Thus the client has no local player at a `login`.
+A `login` while the client has a local player is of the kind unspecified.
 
 A recording of the packets does not show the instances of the client itself. In `a4_respawn.txt`
 the entries of ATR-NET-005 come in the client tick of the respawn. Thus no client tick reads the

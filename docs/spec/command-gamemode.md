@@ -148,7 +148,8 @@ question of `command-execute.md`, section 10.
 | `spectator` | true | true | true | false | false |
 
 - The mode does not change the flying speed and the walking speed. Their defaults are `0.05`
-  and `0.1`. A player keeps the two speeds in its saved data. No vanilla command changes them.
+  and `0.1`. A player keeps the two speeds in its saved data. No vanilla command changes them. A
+  respawn after a death sets the two speeds to their defaults (`player-death.md`, PLD-RST-006).
 - `flying` is the only ability that is not a function of the mode alone:
   - A change to `creative` keeps the old value. Then the ground rule of CMD-GM-003 can stop the
     flight. Only a player that was in `spectator` can fly before the change.
@@ -189,7 +190,11 @@ falls.
   other bits. The client sends this packet when it starts or stops a flight.
 - **On join** (kind: wire): the player receives clientbound `player_abilities` after `login`
   and `change_difficulty`, and before `set_held_slot`. A join without this packet is a
-  deviation. The player also receives it after each change of dimension.
+  deviation. The player also receives it at each change of dimension (`dimension-change.md`,
+  DIM-CHG-003) and at each respawn after a death (`player-death.md`, PLD-NET-006).
+- **On a change by the server** (`design`): when the server changes the flight state, the flying
+  speed or the walking speed of a player, the player receives `player_abilities` with the new
+  values. A serverbound `player_abilities` does not cause this packet.
 
 Provenance: `source_suggested`. Kind: wire. Confidence: medium. Experiment: join in survival
 mode with the default speeds. Capture the first `player_abilities`. Its bytes are
@@ -208,3 +213,25 @@ mode with the default speeds. Capture the first `player_abilities`. Its bytes ar
 - **Visible to the client:** no.
 - **Test:** a differential test does not compare the order of these packets. It does not
   require the first `player_abilities`.
+
+### CMD-GM-010: Colliders of the ground rule
+
+- **Rule:** CMD-GM-003, the ground rule.
+- **Reference:** each collider near the target stops the flight. An entity that collides, for
+  example a boat, is such a collider.
+- **mcrs:** only the collision shapes of blocks stop the flight.
+- **Visible to the client:** yes. A target less than 1 block above a boat continues its flight
+  when no block is near.
+- **Test:** a differential test of the ground rule uses blocks only.
+
+### CMD-GM-011: Packets of two changes in one tick
+
+- **Rule:** CMD-GM-003, packets.
+- **Reference:** each change sends its packets.
+- **mcrs:** each change applies CMD-GM-007 and the ground rule at once. The packets go once for
+  each tick, with the state after the last change. When the last mode is the mode from before the
+  first change, the target receives no `game_event`. It receives `player_abilities` when its
+  flight state is different.
+- **Visible to the client:** yes. The client does not see the mode between the two changes, so its
+  previous game mode can be different.
+- **Test:** a differential test puts each change in its own tick.

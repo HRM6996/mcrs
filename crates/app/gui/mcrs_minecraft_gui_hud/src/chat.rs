@@ -4,7 +4,7 @@ use bevy::time::Real;
 use mcrs_minecraft_chat_client::{
     ARGUMENT_COLOURS, ChatScreen, Highlight, Tag, Tooltip as SuggestionTooltip,
 };
-use mcrs_minecraft_edit_box::{EditBoxFrame, EditBoxRun};
+use mcrs_minecraft_edit_box::EditBoxFrame;
 
 use crate::chat_suggestions;
 use crate::chat_view::{
@@ -15,7 +15,7 @@ use mcrs_minecraft_client_chat::Chat;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_font::{ClientLanguage, Font, Hover, Span, SpanEvents, Wrap, text_spans, wrap};
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
-use mcrs_minecraft_gui_menu_draw::draw_edit_box_part;
+use mcrs_minecraft_gui_menu_draw::{EditBoxRun, draw_edit_box_part};
 use mcrs_minecraft_gui_primitives::Tooltip;
 use mcrs_minecraft_gui_primitives::{draw_centered_text, draw_tinted_text};
 use mcrs_minecraft_gui_scene::GuiBand;
@@ -220,7 +220,7 @@ fn hover_lines(
 fn input_runs(screen: &ChatScreen, runs: &mut Vec<EditBoxRun>) {
     let input = screen.input();
     if screen.is_draft() {
-        return runs.push(EditBoxRun::new(0..input.len(), GRAY));
+        return runs.push(EditBoxRun::new(0..input.len(), GRAY).italic());
     }
     let Some(highlights) = screen.command_highlights() else {
         return runs.push(EditBoxRun::new(0..input.len(), INPUT_TEXT));
@@ -266,8 +266,7 @@ fn input_box(
             ..EditBoxFrame::new(input_bounds(size), now_ms)
         },
         &|text| font.str_width(text),
-        runs,
-        &mut |part| draw_edit_box_part(atlas, font, part, out),
+        &mut |part| draw_edit_box_part(atlas, font, runs, part, out),
     );
 }
 
@@ -415,7 +414,7 @@ impl Plugin for ChatDrawPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcrs_minecraft_font::{Weight, row_texts};
+    use mcrs_minecraft_font::{GlyphStyle, row_texts};
     use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_font;
     use mcrs_minecraft_gui_primitives::gui_test_assets::corpus_language;
 
@@ -505,7 +504,6 @@ mod tests {
         #[test]
         fn the_closed_chat_hides_under_the_level_loading_screen_chb_hud_003() {
             use mcrs_minecraft_gui_primitives::gui_test_assets::{self, ATLAS};
-            use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
             let mut chat = Chat::default();
             chat.log.push(Text::text("hi"), 0, None);
@@ -518,9 +516,7 @@ mod tests {
                 .insert_resource(chat)
                 .insert_resource(lines)
                 .insert_resource(GuiTick(20))
-                .insert_resource(
-                    ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap(),
-                )
+                .insert_resource(corpus_language().clone())
                 .insert_resource(GuiConfig {
                     scale: 1,
                     ..GuiConfig::default()
@@ -591,26 +587,31 @@ mod tests {
                 rows.push(text_spans(text, corpus_language(), WHITE));
             });
             let mut app = App::new();
-            app.add_plugins((ChatDrawPlugin, HudVisibilityPlugin))
-                .init_resource::<ButtonInput<KeyCode>>()
-                .init_resource::<Time<Real>>()
-                .init_resource::<GuiPointer>()
-                .init_resource::<ClientLanguage>()
-                .insert_resource(GuiConfig {
-                    scale: 1,
-                    ..GuiConfig::default()
-                })
-                .insert_resource(GuiSize {
-                    width: 400,
-                    height: 240,
-                    scale: 1,
-                    framebuffer: UVec2::new(400, 240),
-                })
-                .insert_resource(GuiTick(1))
-                .insert_resource(chat)
-                .insert_resource(lines);
+            app.add_plugins((
+                bevy::input::InputPlugin,
+                ChatDrawPlugin,
+                HudVisibilityPlugin,
+            ))
+            .init_resource::<Time<Real>>()
+            .init_resource::<GuiPointer>()
+            .init_resource::<ClientLanguage>()
+            .insert_resource(GuiConfig {
+                scale: 1,
+                ..GuiConfig::default()
+            })
+            .insert_resource(GuiSize {
+                width: 400,
+                height: 240,
+                scale: 1,
+                framebuffer: UVec2::new(400, 240),
+            })
+            .insert_resource(GuiTick(1))
+            .insert_resource(chat)
+            .insert_resource(lines);
             app.insert_resource(ATLAS.layout.clone())
                 .insert_resource(corpus_font().clone());
+            app.world_mut()
+                .spawn(mcrs_minecraft_client_session::LocalPlayer);
             let drawn = |app: &mut App| {
                 app.update();
                 let mut layer = app
@@ -618,16 +619,20 @@ mod tests {
                     .query_filtered::<&GuiLayer, With<ChatLayer>>();
                 layer.single(app.world()).unwrap().quads().len()
             };
-            let press_f1 = |app: &mut App| {
-                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-                keys.clear();
-                keys.release(KeyCode::F1);
-                keys.press(KeyCode::F1);
-            };
             assert_ne!(drawn(&mut app), 0, "the line and the overlay show");
-            press_f1(&mut app);
+            mcrs_minecraft_gui_fixtures::gui_test_app::press(
+                &mut app,
+                KeyCode::F1,
+                bevy::input::keyboard::Key::F1,
+                None,
+            );
             assert_eq!(drawn(&mut app), 0, "the hidden HUD hides both");
-            press_f1(&mut app);
+            mcrs_minecraft_gui_fixtures::gui_test_app::press(
+                &mut app,
+                KeyCode::F1,
+                bevy::input::keyboard::Key::F1,
+                None,
+            );
             assert_ne!(drawn(&mut app), 0, "both show again");
         }
 
@@ -673,7 +678,7 @@ mod tests {
                     glyph: 'h',
                     image: font.glyph('h').image.unwrap(),
                     color: 0xFFFF_FFFF,
-                    weight: Weight::Regular,
+                    style: GlyphStyle::default(),
                 }),
                 "{out:?}"
             );

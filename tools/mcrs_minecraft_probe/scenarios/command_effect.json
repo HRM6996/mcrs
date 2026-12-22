@@ -1,0 +1,290 @@
+{
+  "target": {
+    "operators": [
+      "effectspecopera"
+    ]
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "join": "effectspecopera"
+    },
+    {
+      "id": "join-b",
+      "join": "effectspecplayb"
+    },
+    {
+      "id": "console-clear-no-entity",
+      "console": {
+        "lines": [
+          "effect clear"
+        ]
+      }
+    },
+    {
+      "id": "prepare",
+      "console": {
+        "lines": [
+          "difficulty peaceful",
+          "kill @e[type=!player]",
+          "summon minecraft:marker ~ ~ ~",
+          "summon minecraft:skeleton_horse ~ ~ ~ {NoAI:1b}",
+          "scoreboard objectives add r dummy",
+          "effect clear @a"
+        ]
+      }
+    },
+    {
+      "id": "give-default",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed"
+      }
+    },
+    {
+      "id": "give-not-changed",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed 1"
+      }
+    },
+    {
+      "id": "give-both-stronger",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:speed 1 1"
+      }
+    },
+    {
+      "id": "give-marker",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e[type=minecraft:marker] minecraft:speed"
+      }
+    },
+    {
+      "id": "give-self-haste",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:haste 100 0"
+      }
+    },
+    {
+      "id": "give-one-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:haste 100 0"
+      }
+    },
+    {
+      "id": "give-none-of-two",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a minecraft:haste 100 0"
+      }
+    },
+    {
+      "id": "give-players-and-marker",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e minecraft:luck 100 0"
+      }
+    },
+    {
+      "id": "give-store",
+      "command": {
+        "client": "effectspecopera",
+        "line": "execute store result score @s r run effect give @a minecraft:resistance 10 0"
+      }
+    },
+    {
+      "id": "give-store-get",
+      "command": {
+        "client": "effectspecopera",
+        "line": "scoreboard players get @s r"
+      }
+    },
+    {
+      "id": "give-instant",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:instant_health"
+      }
+    },
+    {
+      "id": "give-infinite",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:jump_boost infinite"
+      }
+    },
+    {
+      "id": "give-after-infinite",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:jump_boost 1000000"
+      }
+    },
+    {
+      "id": "give-infinite-again",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:jump_boost infinite 0 true"
+      }
+    },
+    {
+      "id": "give-seconds-low",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed 0"
+      }
+    },
+    {
+      "id": "give-seconds-high",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed 1000001"
+      }
+    },
+    {
+      "id": "give-amp-high",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed 10 256"
+      }
+    },
+    {
+      "id": "give-tag-missing",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s #minecraft:nope"
+      }
+    },
+    {
+      "id": "give-kind-missing",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:nope"
+      }
+    },
+    {
+      "id": "give-nobody",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @a[name=nobodyhere] minecraft:speed"
+      }
+    },
+    {
+      "id": "clear-specific-one",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @s minecraft:speed"
+      }
+    },
+    {
+      "id": "clear-specific-again",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @s minecraft:speed"
+      }
+    },
+    {
+      "id": "clear-specific-two-none",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @a minecraft:speed"
+      }
+    },
+    {
+      "id": "clear-specific-two-some",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @a minecraft:haste"
+      }
+    },
+    {
+      "id": "clear-specific-marker",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @e[type=minecraft:marker] minecraft:speed"
+      }
+    },
+    {
+      "id": "clear-all-store",
+      "command": {
+        "client": "effectspecopera",
+        "line": "execute store result score @s r run effect clear @a"
+      }
+    },
+    {
+      "id": "clear-all-store-get",
+      "command": {
+        "client": "effectspecopera",
+        "line": "scoreboard players get @s r"
+      }
+    },
+    {
+      "id": "clear-all-again",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @a"
+      }
+    },
+    {
+      "id": "clear-self-empty",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear"
+      }
+    },
+    {
+      "id": "give-for-clear-self",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @s minecraft:speed 10 0"
+      }
+    },
+    {
+      "id": "clear-self",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear"
+      }
+    },
+    {
+      "id": "clear-all-marker",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect clear @e[type=minecraft:marker]"
+      }
+    },
+    {
+      "id": "give-mixed-store",
+      "command": {
+        "client": "effectspecopera",
+        "line": "execute store result score @s r run effect give @s minecraft:strength 10 0"
+      }
+    },
+    {
+      "id": "give-mixed-store-get",
+      "command": {
+        "client": "effectspecopera",
+        "line": "scoreboard players get @s r"
+      }
+    },
+    {
+      "id": "give-immune",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e[type=minecraft:skeleton_horse] minecraft:poison"
+      }
+    },
+    {
+      "id": "give-immune-and-player",
+      "command": {
+        "client": "effectspecopera",
+        "line": "effect give @e[type=!minecraft:marker] minecraft:poison 5 0"
+      }
+    }
+  ]
+}

@@ -13,7 +13,7 @@ use mcrs_minecraft_biome::biome_climate;
 use mcrs_minecraft_biome_file::BiomeFile;
 use mcrs_minecraft_codec::HexRgb;
 use mcrs_minecraft_registries::Registries;
-use mcrs_minecraft_resource_set::colormap::{load_colormap, sample_colormap};
+use mcrs_minecraft_resource_set::colormap::{Colormap, ColormapKind};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 use mcrs_minecraft_mesh_format::tint::BIOME_TINTS;
@@ -83,10 +83,13 @@ pub fn derive_tints(
     registries: &Registries,
 ) -> Option<(BiomeTints, Vec<String>)> {
     let registry = registries.registry::<BiomeFile>()?;
-    let mut failures = Vec::new();
-    let grass_map = noted(load_colormap(pack, "grass"), &mut failures);
-    let foliage_map = noted(load_colormap(pack, "foliage"), &mut failures);
-    let dry_foliage_map = noted(load_colormap(pack, "dry_foliage"), &mut failures);
+    let mut unreadable = Vec::new();
+    let colormap = |kind, errors: &mut _| Colormap::load(pack, kind, errors);
+    let grass_map = colormap(ColormapKind::Grass, &mut unreadable);
+    unreadable.clear();
+    let foliage_map = colormap(ColormapKind::Foliage, &mut unreadable);
+    let dry_foliage_map = colormap(ColormapKind::DryFoliage, &mut unreadable);
+    let mut failures: Vec<String> = unreadable.iter().map(ToString::to_string).collect();
     let tints: Arc<[BiomeTint]> = registry
         .iter()
         .map(|(_, name, biome)| {
@@ -94,11 +97,9 @@ pub fn derive_tints(
                 (biome.temperature, biome.downfall, &biome.effects);
             let tint = effects
                 .water_color
-                .ok_or_else(|| format!("{name}: has no water colour"))
+                .ok_or_else(|| format!("no tint for {name}: has no water colour"))
                 .map(|water| {
-                    let from_map = |map: &Option<Vec<u8>>| {
-                        sample_colormap(map.as_deref(), temperature, downfall)
-                    };
+                    let from_map = |map: &Colormap| map.sample(temperature, downfall);
                     let base_grass = effects
                         .grass_color
                         .map_or_else(|| from_map(&grass_map), |HexRgb(c)| c);
@@ -120,21 +121,18 @@ pub fn derive_tints(
                         water: water.0,
                     }
                 });
-            noted(tint, &mut failures).unwrap_or(BiomeTint {
-                grass: Grass::Color(0xffffff),
-                foliage: 0xffffff,
-                dry_foliage: 0xffffff,
-                water: 0xffffff,
+            tint.unwrap_or_else(|failure| {
+                failures.push(failure);
+                BiomeTint {
+                    grass: Grass::Color(0xffffff),
+                    foliage: 0xffffff,
+                    dry_foliage: 0xffffff,
+                    water: 0xffffff,
+                }
             })
         })
         .collect();
     Some((BiomeTints(tints), failures))
-}
-
-fn noted<T, E: ToString>(result: Result<T, E>, failures: &mut Vec<String>) -> Option<T> {
-    result
-        .map_err(|reason| failures.push(reason.to_string()))
-        .ok()
 }
 
 pub fn tint_column(
@@ -286,13 +284,12 @@ mod tests {
     }
 
     fn dark_forest_grass_is_its_colormap_colour_pulled_toward_a_dark_green() {
-        let base = sample_colormap(
-            load_colormap(ResourceSet::corpus().unwrap(), "grass")
-                .ok()
-                .as_deref(),
-            0.7,
-            0.8,
-        );
+        let base = Colormap::load(
+            ResourceSet::corpus().unwrap(),
+            ColormapKind::Grass,
+            &mut Vec::new(),
+        )
+        .sample(0.7, 0.8);
         assert_eq!(
             tints_of("minecraft:dark_forest").grass,
             Grass::Color(((base & 0xfefefe) + 0x28340a) >> 1)

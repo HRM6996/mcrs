@@ -1,8 +1,8 @@
-use bevy_app::{App, FixedUpdate, Plugin, PreUpdate};
+use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use mcrs_minecraft_registries::CurrentRegistries;
 
-use mcrs_minecraft_environment::{AdvanceTime, WorldClock, WorldClocks};
+use mcrs_minecraft_environment::{WorldClock, WorldClocks};
 
 pub struct WorldClockPlugin;
 
@@ -11,18 +11,10 @@ pub struct WorldClockSystems;
 
 impl Plugin for WorldClockPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<WorldClocks>()
-            .init_resource::<AdvanceTime>()
-            .add_systems(
-                PreUpdate,
-                seed_clocks.run_if(resource_exists_and_changed::<CurrentRegistries>),
-            )
-            .add_systems(
-                FixedUpdate,
-                advance_clocks
-                    .run_if(resource_equals(AdvanceTime(true)))
-                    .in_set(WorldClockSystems),
-            );
+        app.init_resource::<WorldClocks>().add_systems(
+            PreUpdate,
+            seed_clocks.run_if(resource_exists_and_changed::<CurrentRegistries>),
+        );
     }
 }
 
@@ -32,11 +24,5 @@ fn seed_clocks(mut clocks: ResMut<WorldClocks>, registries: Res<CurrentRegistrie
         .map_or(0, mcrs_minecraft_registries::Registry::len);
     if clocks.len() != count {
         clocks.reconcile(count);
-    }
-}
-
-fn advance_clocks(mut clocks: ResMut<WorldClocks>) {
-    for (_, state) in clocks.iter_mut() {
-        state.advance();
     }
 }

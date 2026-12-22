@@ -6,7 +6,7 @@ use mcrs_minecraft_chat_client::{
     ChatAbilities, ChatLog, ChatScreen, Context, History, Overlay, RequestIds, Tag,
 };
 use mcrs_minecraft_client_connection::ClientConnection;
-use mcrs_minecraft_client_session::{CurrentDimension, JoinedGame, Player};
+use mcrs_minecraft_client_session::{CurrentDimension, JoinedGame, LocalPlayer};
 use mcrs_minecraft_command::{CommandLevel, Lookup, Source};
 use mcrs_minecraft_command_argument::TimeLookup;
 use mcrs_minecraft_command_argument_vanilla::{BlockLookup, ClientGraph};
@@ -33,6 +33,12 @@ pub struct ChatMessage {
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugFeedback(pub &'static str);
+
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClearChat;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ChatLogSystems;
 
 impl DebugFeedback {
     #[must_use]
@@ -66,7 +72,7 @@ pub struct OnlinePlayer {
 #[derive(Resource, Default, Debug)]
 pub struct OnlinePlayers(pub Vec<OnlinePlayer>);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChatOptions {
     pub auto_suggest: bool,
     pub save_unsent: bool,
@@ -176,7 +182,7 @@ pub struct CommandWorld<'w, 's> {
     blocks: Option<Res<'w, Blocks>>,
     players: Res<'w, OnlinePlayers>,
     joined: Query<'w, 's, &'static JoinedGame>,
-    level: Query<'w, 's, &'static PermissionLevel, With<Player>>,
+    level: Query<'w, 's, &'static PermissionLevel, With<LocalPlayer>>,
     dimension: Query<'w, 's, &'static CurrentDimension>,
 }
 
@@ -252,19 +258,25 @@ pub(crate) fn clear_session_chat(
 pub(crate) fn chat_arrived(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
+    mut clears: MessageReader<ClearChat>,
 ) -> bool {
     let messages = messages.read().count() > 0;
     let feedback = feedback.read().count() > 0;
-    messages || feedback
+    let clears = clears.read().count() > 0;
+    messages || feedback || clears
 }
 
-pub fn log_messages(
+pub(crate) fn log_messages(
     mut messages: MessageReader<ChatMessage>,
     mut feedback: MessageReader<DebugFeedback>,
+    mut clears: MessageReader<ClearChat>,
     mut chat: ResMut<Chat>,
     tick: Res<GuiTick>,
 ) {
     let chat = &mut *chat;
+    if clears.read().count() > 0 {
+        chat.log.clear();
+    }
     for message in messages.read() {
         let allowed = match message.origin {
             MessageOrigin::Player => chat.abilities.receive_player_messages,

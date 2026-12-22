@@ -21,8 +21,13 @@ pub fn corpus_font() -> Option<&'static Font> {
 }
 
 pub fn corpus_language() -> Option<&'static ClientLanguage> {
-    static LANGUAGE: LazyLock<Option<ClientLanguage>> =
-        LazyLock::new(|| ClientLanguage::load(ResourceSet::corpus().ok()?.files()).ok());
+    static LANGUAGE: LazyLock<Option<ClientLanguage>> = LazyLock::new(|| {
+        Some(
+            ClientLanguage::load(ResourceSet::corpus().ok()?.files())
+                .ok()?
+                .language,
+        )
+    });
     LANGUAGE.as_ref()
 }
 

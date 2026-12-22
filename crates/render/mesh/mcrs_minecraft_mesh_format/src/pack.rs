@@ -284,9 +284,9 @@ mod tests {
 
     #[test]
     fn the_generated_field_header_matches_the_field_table() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = std::path::Path::new(".");
         bless_or_check(
-            &std::path::Path::new(env!("MCRS_WORKSPACE_ROOT")).join(
+            &std::fs::canonicalize("../../../..").unwrap().join(
                 "crates/render/world/mcrs_minecraft_render_layout/src/shaders/include/fields.wesl",
             ),
             &wgsl_fields(),

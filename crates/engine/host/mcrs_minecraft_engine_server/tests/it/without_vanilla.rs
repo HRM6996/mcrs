@@ -46,7 +46,7 @@ fn the_engine_server_links_no_world_generation_or_light_crate() {
             "--format",
             "{p}",
         ])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(std::path::Path::new("."))
         .output()
         .expect("cargo tree runs");
     assert!(

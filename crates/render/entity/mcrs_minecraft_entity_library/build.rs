@@ -10,10 +10,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-const WORKSPACE_ROOT: &str = match option_env!("MCRS_WORKSPACE_ROOT") {
-    Some(root) => root,
-    None => concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.."),
-};
+const WORKSPACE_ROOT: &str = "../../../..";
 
 const FOLDERS: [&str; 4] = ["entity", "animations", "geometry", "render_controllers"];
 
@@ -43,7 +40,7 @@ fn main() {
         writeln!(
             source,
             "    ({name:?}, include_str!({:?})),",
-            path.display().to_string()
+            path.canonicalize().unwrap().display().to_string()
         )
         .unwrap();
     }

@@ -34,10 +34,12 @@ use mcrs_minecraft_registry_fixtures::test_item_table;
 use mcrs_minecraft_save::PlayerDat;
 use mcrs_minecraft_server::{
     VanillaDeathDropsPlugin, VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin,
-    VanillaItemEntityPlugin, VanillaItemPlugin, VanillaRespawnPlugin,
+    VanillaItemEntityPlugin,
 };
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
+use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
+use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
 
 use crate::command::commands::load_stone_column;
 use crate::host_app::{self, Arrival, PlayServer};
@@ -300,7 +302,7 @@ fn start(case: &Case) -> (PlayServer, Entity, Entity) {
         VanillaEntityPhysicsPlugin,
         VanillaEntityAttributesPlugin,
         VanillaItemEntityPlugin,
-        VanillaItemPlugin,
+        InventoryPersistencePlugin,
         VanillaDeathDropsPlugin,
         VanillaRespawnPlugin,
     ));

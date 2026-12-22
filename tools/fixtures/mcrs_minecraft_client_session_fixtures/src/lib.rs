@@ -1,3 +1,4 @@
+mod clock;
 #[cfg(not(target_family = "wasm"))]
 mod joined;
 mod login;
@@ -6,6 +7,7 @@ mod stone_floor;
 mod take_column;
 mod test_session;
 
+pub use clock::{clock_time, set_time};
 #[cfg(not(target_family = "wasm"))]
 pub use joined::{Joined, joined};
 pub use login::{OWN_PLAYER, login, spawn_info};

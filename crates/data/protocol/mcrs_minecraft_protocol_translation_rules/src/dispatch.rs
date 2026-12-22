@@ -1,0 +1,526 @@
+use alloc::vec::Vec;
+
+use mcrs_minecraft_chunk::POSITION_BYTES;
+use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_protocol::Decode;
+use mcrs_minecraft_protocol::PacketSide;
+use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol::configuration::ServerboundSelectKnownPacks;
+use mcrs_minecraft_protocol::frame::Translated;
+use mcrs_minecraft_protocol::nbt::nbt_tag::NbtTag;
+use mcrs_minecraft_protocol_translation_core::{
+    Editor, Edits, Frame, HopContext, MALFORMED, Phase, Plan, Records, SessionState,
+    TranslateError, drop_unmapped, renumber,
+};
+
+use crate::chunk::{
+    LevelEvents, block_entity_counted, block_entity_nbt, block_entity_types, map_section_updates,
+};
+use crate::command_tree::{NodeChecks, command_nodes, parser, suggestion_name};
+use crate::item_packets::{
+    HiddenWindows, WindowEnd, clears_creative_slot, creative_slot, item_packet, item_route,
+};
+use crate::stack::{StackRules, Stacks};
+use crate::text::Hovers;
+use crate::walk::walk;
+
+pub struct Ctx<'c, S> {
+    pub hop: &'c HopContext,
+    pub session: &'c mut SessionState,
+    pub state: &'c mut S,
+    pub out: Records<'c>,
+    target: Result<i32, TranslateError>,
+}
+
+pub(crate) struct DownWalk<'a, 'c> {
+    pub stacks: Stacks<'a>,
+    pub edits: &'a mut Edits,
+    pub scratch: &'a mut Vec<u8>,
+    pub out: &'a mut Records<'c>,
+}
+
+impl<'c, S> Ctx<'c, S> {
+    #[must_use]
+    pub fn new(
+        hop: &'c HopContext,
+        session: &'c mut SessionState,
+        state: &'c mut S,
+        out: Records<'c>,
+    ) -> Self {
+        Self {
+            hop,
+            session,
+            state,
+            out,
+            target: Err(TranslateError::Internal),
+        }
+    }
+
+    pub fn target(&self) -> Result<i32, TranslateError> {
+        self.target
+    }
+
+    pub(crate) fn down_walk(&mut self) -> DownWalk<'_, 'c> {
+        let session = &mut *self.session;
+        DownWalk {
+            stacks: Stacks::new(
+                &self.hop.down,
+                &session.writer_facts.get().holder_ids,
+                &mut session.counters.degraded,
+            ),
+            edits: &mut session.edits,
+            scratch: &mut session.scratch,
+            out: &mut self.out,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handled {
+    Done,
+    Unchanged,
+    Pass,
+}
+
+impl Handled {
+    #[must_use]
+    pub fn edited(changed: bool) -> Self {
+        if changed { Self::Done } else { Self::Unchanged }
+    }
+}
+
+pub fn hidden_window(
+    windows: &mut HiddenWindows,
+    session: &mut SessionState,
+    body: &[u8],
+    end: WindowEnd,
+) -> Result<Handled, TranslateError> {
+    if !windows.swallows(body, end)? {
+        return Ok(Handled::Pass);
+    }
+    session.count_drop();
+    Ok(Handled::Done)
+}
+
+pub fn commands<S>(c: &mut Ctx<'_, S>, frame: Frame<'_>) -> Result<Handled, TranslateError> {
+    command_tree(c, frame, NodeChecks::Lenient, parser, suggestion_name)
+}
+
+pub fn command_tree<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+    checks: NodeChecks,
+    parser: fn(&HopContext, &SessionState, &mut Editor<'_, '_>) -> Result<(), TranslateError>,
+    suggestions: fn(&mut Editor<'_, '_>) -> Result<(), TranslateError>,
+) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let hop = c.hop;
+    let session = &mut *c.session;
+    let mut edits = core::mem::take(&mut session.edits);
+    let state = &*session;
+    let written = c.out.edit_changed(&mut edits, target, frame.body, |e| {
+        command_nodes(e, checks, |e| parser(hop, state, e), suggestions)
+    });
+    session.edits = edits;
+    written.map(Handled::edited)
+}
+
+pub fn section_blocks_update<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let states = &c.hop.down.block_state;
+    c.out
+        .edit_changed(&mut c.session.edits, target, frame.body, |e| {
+            map_section_updates(e, states)
+        })
+        .map(Handled::edited)
+}
+
+pub fn level_event<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+    events: LevelEvents<'_>,
+) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let mut input = frame.body;
+    let event = i32::decode(&mut input).map_err(|_| MALFORMED)?;
+    if events.dropped.contains(&event) {
+        c.session.count_drop();
+        return Ok(Handled::Done);
+    }
+    let states = &c.hop.down.block_state;
+    c.out
+        .edit_changed(&mut c.session.edits, target, frame.body, |e| {
+            events.edit(e, states)
+        })
+        .map(Handled::edited)
+}
+
+pub fn level_particles<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+    particle: impl FnOnce(&mut Stacks<'_>, &mut Editor<'_, '_>) -> Result<(), TranslateError>,
+) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let DownWalk {
+        mut stacks,
+        edits,
+        out,
+        ..
+    } = c.down_walk();
+    let head = stacks
+        .remaps()
+        .from
+        .level_particles_head
+        .ok_or(TranslateError::Internal)?;
+    out.edit_changed(edits, target, frame.body, |e| {
+        e.bytes(head)?;
+        particle(&mut stacks, e)?;
+        if !e.rest().is_empty() {
+            return Err(MALFORMED);
+        }
+        Ok(())
+    })
+    .map(Handled::edited)
+}
+
+pub fn explode<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+    explosion: impl FnOnce(&mut Stacks<'_>, &mut Editor<'_, '_>) -> Result<(), TranslateError>,
+) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let DownWalk {
+        mut stacks,
+        edits,
+        out,
+        ..
+    } = c.down_walk();
+    out.edit_changed(edits, target, frame.body, |e| explosion(&mut stacks, e))
+        .map(Handled::edited)
+}
+
+pub fn creative_slot_packet<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+    rules: &StackRules,
+) -> Result<Handled, TranslateError> {
+    if clears_creative_slot(frame.body)? {
+        return Ok(Handled::Unchanged);
+    }
+    let target = c.target()?;
+    let session = &mut *c.session;
+    let mut stacks = Stacks::new(&c.hop.up, &[], &mut session.counters.pruned)
+        .with_registry_keys(&session.reader_facts.get().registry_keys);
+    creative_slot(
+        rules,
+        &mut stacks,
+        &mut session.edits,
+        &mut session.scratch,
+        target,
+        frame.body,
+        &mut c.out,
+    )
+    .map(|()| Handled::Done)
+}
+
+pub fn block_entity_data(
+    hop: &HopContext,
+    session: &mut SessionState,
+    target: i32,
+    keys: fn(&mut NbtTag) -> u64,
+    body: &[u8],
+    out: &mut Records<'_>,
+) -> Result<Handled, TranslateError> {
+    let types = block_entity_types(hop)?;
+    let mut input = body.get(POSITION_BYTES..).ok_or(MALFORMED)?;
+    let kind = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+    let kind = u32::try_from(kind).map_err(|_| MALFORMED)?;
+    if types.get(kind).is_none() {
+        session.count_drop();
+        return Ok(Handled::Done);
+    }
+    let degraded = &mut session.counters.degraded;
+    out.edit_changed(&mut session.edits, target, body, |e| {
+        e.bytes(POSITION_BYTES)?;
+        e.map_var_int(&types)?;
+        *degraded = degraded.saturating_add(block_entity_nbt(e, keys)?);
+        Ok(())
+    })
+    .map(Handled::edited)
+}
+
+pub fn block_entity_data_counted<S>(
+    c: &mut Ctx<'_, S>,
+    frame: Frame<'_>,
+    keys: fn(&mut NbtTag) -> u64,
+) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let session = &mut *c.session;
+    let degraded = &mut session.counters.degraded;
+    c.out
+        .edit_changed(&mut session.edits, target, frame.body, |e| {
+            e.bytes(POSITION_BYTES)?;
+            e.read::<VarInt>()?;
+            block_entity_counted(e, degraded, keys)
+        })
+        .map(Handled::edited)
+}
+
+const MAX_KNOWN_PACKS: usize = 64;
+
+pub fn no_known_packs<S>(c: &mut Ctx<'_, S>, frame: Frame<'_>) -> Result<Handled, TranslateError> {
+    let target = c.target()?;
+    let (session, out) = (&mut *c.session, &mut c.out);
+    let mut input = frame.body;
+    let answer = ServerboundSelectKnownPacks::decode(&mut input).map_err(|_| MALFORMED)?;
+    if !input.is_empty() || answer.known_packs.len() > MAX_KNOWN_PACKS {
+        return Err(MALFORMED);
+    }
+    out.edit(&mut session.edits, target, &[], |e| {
+        let here = e.here();
+        e.insert(&here, &VarInt(0))
+    })?;
+    session.count_pruned(u64::try_from(answer.known_packs.len()).unwrap_or(u64::MAX));
+    Ok(Handled::Done)
+}
+
+pub(crate) type Hook<S> = fn(&mut Ctx<'_, S>, Frame<'_>) -> Result<Handled, TranslateError>;
+
+pub struct HookRow<S: 'static> {
+    pub phase: Phase,
+    pub id: i32,
+    pub hook: Hook<S>,
+}
+
+pub struct PhaseHook<S: 'static> {
+    pub phase: Phase,
+    pub hook: Hook<S>,
+}
+
+pub struct Hooks<S: 'static> {
+    pub phases: &'static [PhaseHook<S>],
+    pub packets: &'static [HookRow<S>],
+}
+
+pub struct Hop<S: 'static> {
+    pub protocol: i32,
+    pub session: &'static [i32],
+    pub hovers: &'static Hovers,
+    pub stacks: &'static StackRules,
+    pub down: Hooks<S>,
+    pub up: Hooks<S>,
+}
+
+impl<S> HookRow<S> {
+    #[must_use]
+    pub const fn new(phase: Phase, id: i32, hook: Hook<S>) -> Self {
+        Self { phase, id, hook }
+    }
+
+    #[must_use]
+    pub const fn play(id: i32, hook: Hook<S>) -> Self {
+        Self::new(Phase::Game, id, hook)
+    }
+}
+
+impl<S> Hooks<S> {
+    #[must_use]
+    pub(crate) const fn unique(&self) -> bool {
+        let mut rest = self.packets;
+        while let [row, tail @ ..] = rest {
+            if hooked(tail, row.phase, row.id) {
+                return false;
+            }
+            rest = tail;
+        }
+        let mut rest = self.phases;
+        while let [row, tail @ ..] = rest {
+            let mut others = tail;
+            while let [other, more @ ..] = others {
+                if same(other.phase, row.phase) {
+                    return false;
+                }
+                others = more;
+            }
+            rest = tail;
+        }
+        true
+    }
+
+    fn run(
+        &self,
+        ctx: &mut Ctx<'_, S>,
+        phase: Phase,
+        plan: Option<Plan>,
+        frame: Frame<'_>,
+    ) -> Result<Handled, TranslateError> {
+        if let Some(row) = self.phases.iter().find(|row| row.phase == phase) {
+            ctx.target = renumber(plan, frame.id);
+            let handled = (row.hook)(ctx, frame)?;
+            if handled != Handled::Pass {
+                return Ok(handled);
+            }
+        }
+        match self
+            .packets
+            .iter()
+            .find(|row| row.phase == phase && row.id == frame.id)
+        {
+            Some(row) => {
+                ctx.target = renumber(plan, frame.id);
+                (row.hook)(ctx, frame)
+            }
+            None => Ok(Handled::Pass),
+        }
+    }
+}
+
+impl<S> Hop<S> {
+    #[must_use]
+    pub fn is_session(&self, phase: Phase, id: i32) -> bool {
+        phase == Phase::Game && self.session.contains(&id)
+    }
+
+    #[must_use]
+    pub const fn unique(&self) -> bool {
+        self.down.unique() && self.up.unique()
+    }
+}
+
+const fn same(left: Phase, right: Phase) -> bool {
+    left as u8 == right as u8
+}
+
+const fn hooked<S>(rows: &[HookRow<S>], phase: Phase, id: i32) -> bool {
+    let mut rest = rows;
+    while let [row, tail @ ..] = rest {
+        if same(row.phase, phase) && row.id == id {
+            return true;
+        }
+        rest = tail;
+    }
+    false
+}
+
+pub fn down<S>(
+    hop: &Hop<S>,
+    ctx: &mut Ctx<'_, S>,
+    phase: Phase,
+    frame: Frame<'_>,
+) -> Result<Translated, TranslateError> {
+    let start = ctx.out.buf.len();
+    let plan = ctx.hop.plans.down(phase);
+    let mut handled = hop.down.run(ctx, phase, plan, frame)?;
+    if handled == Handled::Pass {
+        handled = items(hop, ctx, phase, frame)?;
+    }
+    if handled == Handled::Pass {
+        handled = leaves(hop, ctx, phase, frame)?;
+    }
+    if handled == Handled::Done {
+        return Ok(Translated::Written);
+    }
+    finish(ctx, plan, start, frame)
+}
+
+pub fn up<S>(
+    hop: &Hop<S>,
+    ctx: &mut Ctx<'_, S>,
+    phase: Phase,
+    frame: Frame<'_>,
+) -> Result<Translated, TranslateError> {
+    let start = ctx.out.buf.len();
+    let plan = ctx.hop.plans.up(phase);
+    if hop.up.run(ctx, phase, plan, frame)? == Handled::Done {
+        return Ok(Translated::Written);
+    }
+    finish(ctx, plan, start, frame)
+}
+
+pub fn dropped<S>(ctx: &mut Ctx<'_, S>, _: Frame<'_>) -> Result<Handled, TranslateError> {
+    ctx.session.count_drop();
+    Ok(Handled::Done)
+}
+
+fn items<S>(
+    hop: &Hop<S>,
+    ctx: &mut Ctx<'_, S>,
+    phase: Phase,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    if phase != Phase::Game {
+        return Ok(Handled::Pass);
+    }
+    let Some(route) = item_route(&ctx.hop.plans, frame.id)? else {
+        return Ok(Handled::Pass);
+    };
+    let DownWalk {
+        mut stacks,
+        edits,
+        scratch,
+        out,
+    } = ctx.down_walk();
+    item_packet(
+        hop.stacks,
+        route,
+        &mut stacks,
+        edits,
+        scratch,
+        frame.body,
+        out,
+    )?;
+    Ok(Handled::Done)
+}
+
+fn leaves<S>(
+    hop: &Hop<S>,
+    ctx: &mut Ctx<'_, S>,
+    phase: Phase,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let layouts = ctx.hop.down.from;
+    let state = match phase {
+        Phase::Login => ConnectionState::Login,
+        Phase::Configuration => ConnectionState::Configuration,
+        Phase::Game => ConnectionState::Game,
+    };
+    let Some(packet) = layouts
+        .packet(state, PacketSide::Clientbound, frame.id)
+        .filter(|packet| packet.edited)
+    else {
+        return Ok(Handled::Pass);
+    };
+    let plan = ctx.hop.plans.down(phase);
+    let Ok(target) = renumber(plan, frame.id) else {
+        return Ok(Handled::Pass);
+    };
+    let DownWalk {
+        stacks, edits, out, ..
+    } = ctx.down_walk();
+    let mut degraded = 0;
+    let changed = out.edit_changed(edits, target, frame.body, |e| {
+        degraded = walk(layouts, &packet.layout, hop.hovers, hop.stacks, stacks, e)?;
+        Ok(())
+    })?;
+    if changed {
+        ctx.session.count_degraded(degraded);
+    }
+    Ok(Handled::edited(changed))
+}
+
+fn finish<S>(
+    ctx: &mut Ctx<'_, S>,
+    plan: Option<Plan>,
+    start: usize,
+    frame: Frame<'_>,
+) -> Result<Translated, TranslateError> {
+    if ctx.out.buf.len() == start {
+        return Ok(drop_unmapped(ctx.session, plan, frame.id));
+    }
+    let target = renumber(plan, frame.id)?;
+    ctx.out.copy(target, frame.body)?;
+    Ok(Translated::Written)
+}

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Cursor;
-use std::path::Path;
 use std::str::FromStr;
 
 use mcrs_minecraft_fixtures::fixture;
@@ -60,7 +59,7 @@ pub(crate) struct Sample {
 }
 
 pub(crate) fn workspace(path: &str) -> std::path::PathBuf {
-    Path::new(env!("MCRS_WORKSPACE_ROOT")).join(path)
+    std::fs::canonicalize("../../../..").unwrap().join(path)
 }
 
 pub(crate) fn names() -> &'static ReportNames {

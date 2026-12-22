@@ -1,0 +1,1323 @@
+{
+  "version": {
+    "name": "26.4",
+    "protocol": 778
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "observed": "joined"
+    },
+    {
+      "id": "join-b",
+      "observed": "joined"
+    },
+    {
+      "id": "console-clear-no-entity",
+      "observed": {
+        "console": {
+          "output": [
+            "An entity is required to run this command here"
+          ]
+        }
+      }
+    },
+    {
+      "id": "prepare",
+      "observed": {
+        "console": {
+          "output": [
+            "The difficulty has been set to Peaceful",
+            "Killed 9 entities",
+            "Summoned new Marker",
+            "Summoned new Skeleton Horse",
+            "Created new objective [r]",
+            "Target has no effects to remove"
+          ],
+          "chat": [
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.difficulty.success",
+                    "with": [
+                      {
+                        "translate": "options.difficulty.peaceful"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.kill.success.multiple",
+                    "with": [
+                      9
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.summon.success",
+                    "with": [
+                      {
+                        "translate": "entity.minecraft.marker",
+                        "hover_event": {
+                          "action": "show_entity",
+                          "id": "minecraft:marker",
+                          "uuid": [
+                            1487464399,
+                            -957002466,
+                            -1204101425,
+                            -299919564
+                          ],
+                          "name": {
+                            "translate": "entity.minecraft.marker"
+                          }
+                        },
+                        "insertion": "58a8e7cf-c6f5-4d1e-b83a-decfee1f9734"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.summon.success",
+                    "with": [
+                      {
+                        "translate": "entity.minecraft.skeleton_horse",
+                        "hover_event": {
+                          "action": "show_entity",
+                          "id": "minecraft:skeleton_horse",
+                          "uuid": [
+                            927105630,
+                            -743290578,
+                            -1089035393,
+                            1858384492
+                          ],
+                          "name": {
+                            "translate": "entity.minecraft.skeleton_horse"
+                          }
+                        },
+                        "insertion": "3742825e-d3b2-492e-bf16-a37f6ec4b26c"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            },
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.scoreboard.objectives.add.success",
+                    "with": [
+                      {
+                        "translate": "chat.square_brackets",
+                        "with": [
+                          {
+                            "text": "r",
+                            "hover_event": {
+                              "action": "show_text",
+                              "value": "r"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "give-default",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-not-changed",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.give.failed.single",
+                  "with": [
+                    1,
+                    {
+                      "text": "effectspecopera",
+                      "click_event": {
+                        "action": "suggest_command",
+                        "command": "/tell effectspecopera "
+                      },
+                      "hover_event": {
+                        "action": "show_entity",
+                        "id": "minecraft:player",
+                        "uuid": [
+                          1505588509,
+                          -1344194216,
+                          -1200215109,
+                          974455914
+                        ],
+                        "name": "effectspecopera"
+                      },
+                      "insertion": "effectspecopera"
+                    }
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-both-stronger",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-marker",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.give.failed.single",
+                  "with": [
+                    1,
+                    {
+                      "translate": "entity.minecraft.marker",
+                      "hover_event": {
+                        "action": "show_entity",
+                        "id": "minecraft:marker",
+                        "uuid": [
+                          1487464399,
+                          -957002466,
+                          -1204101425,
+                          -299919564
+                        ],
+                        "name": {
+                          "translate": "entity.minecraft.marker"
+                        }
+                      },
+                      "insertion": "58a8e7cf-c6f5-4d1e-b83a-decfee1f9734"
+                    }
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-self-haste",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-one-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-none-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-players-and-marker",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                3,
+                3
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-store",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-store-get",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.scoreboard.players.get.success",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_text",
+                    "value": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                2,
+                {
+                  "translate": "chat.square_brackets",
+                  "with": [
+                    {
+                      "text": "r",
+                      "hover_event": {
+                        "action": "show_text",
+                        "value": "r"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-instant",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-infinite",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-after-infinite",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.give.failed.single",
+                  "with": [
+                    1,
+                    {
+                      "text": "effectspecopera",
+                      "click_event": {
+                        "action": "suggest_command",
+                        "command": "/tell effectspecopera "
+                      },
+                      "hover_event": {
+                        "action": "show_entity",
+                        "id": "minecraft:player",
+                        "uuid": [
+                          1505588509,
+                          -1344194216,
+                          -1200215109,
+                          974455914
+                        ],
+                        "name": "effectspecopera"
+                      },
+                      "insertion": "effectspecopera"
+                    }
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-infinite-again",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-seconds-low",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "argument.integer.low",
+                  "with": [
+                    1,
+                    0
+                  ]
+                }
+              ],
+              "color": "red"
+            },
+            {
+              "text": "",
+              "extra": [
+                {
+                  "text": "",
+                  "extra": [
+                    "...",
+                    "aft:speed ",
+                    {
+                      "text": "0",
+                      "color": "red",
+                      "underlined": true
+                    },
+                    {
+                      "translate": "command.context.here",
+                      "color": "red",
+                      "italic": true
+                    }
+                  ],
+                  "color": "gray",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/effect give @s minecraft:speed 0"
+                  }
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-seconds-high",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "argument.integer.big",
+                  "with": [
+                    1000000,
+                    1000001
+                  ]
+                }
+              ],
+              "color": "red"
+            },
+            {
+              "text": "",
+              "extra": [
+                {
+                  "text": "",
+                  "extra": [
+                    "...",
+                    "aft:speed ",
+                    {
+                      "text": "1000001",
+                      "color": "red",
+                      "underlined": true
+                    },
+                    {
+                      "translate": "command.context.here",
+                      "color": "red",
+                      "italic": true
+                    }
+                  ],
+                  "color": "gray",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/effect give @s minecraft:speed 1000001"
+                  }
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-amp-high",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "argument.integer.big",
+                  "with": [
+                    255,
+                    256
+                  ]
+                }
+              ],
+              "color": "red"
+            },
+            {
+              "text": "",
+              "extra": [
+                {
+                  "text": "",
+                  "extra": [
+                    "...",
+                    ":speed 10 ",
+                    {
+                      "text": "256",
+                      "color": "red",
+                      "underlined": true
+                    },
+                    {
+                      "translate": "command.context.here",
+                      "color": "red",
+                      "italic": true
+                    }
+                  ],
+                  "color": "gray",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/effect give @s minecraft:speed 10 256"
+                  }
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-tag-missing",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "argument.resource_tag.not_found",
+                  "with": [
+                    "minecraft:nope",
+                    "minecraft:mob_effect"
+                  ]
+                }
+              ],
+              "color": "red"
+            },
+            {
+              "text": "",
+              "extra": [
+                {
+                  "text": "",
+                  "extra": [
+                    "...",
+                    "craft:nope",
+                    {
+                      "translate": "command.context.here",
+                      "color": "red",
+                      "italic": true
+                    }
+                  ],
+                  "color": "gray",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/effect give @s #minecraft:nope"
+                  }
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-kind-missing",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "argument.resource.not_found",
+                  "with": [
+                    "minecraft:nope",
+                    "minecraft:mob_effect"
+                  ]
+                }
+              ],
+              "color": "red"
+            },
+            {
+              "text": "",
+              "extra": [
+                {
+                  "text": "",
+                  "extra": [
+                    "...",
+                    "craft:nope",
+                    {
+                      "translate": "command.context.here",
+                      "color": "red",
+                      "italic": true
+                    }
+                  ],
+                  "color": "gray",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/effect give @s minecraft:nope"
+                  }
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-nobody",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "argument.entity.notfound.entity"
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-one",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.specific.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-again",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.specific.failed.single",
+                  "with": [
+                    {
+                      "text": "effectspecopera",
+                      "click_event": {
+                        "action": "suggest_command",
+                        "command": "/tell effectspecopera "
+                      },
+                      "hover_event": {
+                        "action": "show_entity",
+                        "id": "minecraft:player",
+                        "uuid": [
+                          1505588509,
+                          -1344194216,
+                          -1200215109,
+                          974455914
+                        ],
+                        "name": "effectspecopera"
+                      },
+                      "insertion": "effectspecopera"
+                    }
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-two-none",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.specific.failed.multiple",
+                  "with": [
+                    2
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-two-some",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.specific.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-marker",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.specific.failed.single",
+                  "with": [
+                    {
+                      "translate": "entity.minecraft.marker",
+                      "hover_event": {
+                        "action": "show_entity",
+                        "id": "minecraft:marker",
+                        "uuid": [
+                          1487464399,
+                          -957002466,
+                          -1204101425,
+                          -299919564
+                        ],
+                        "name": {
+                          "translate": "entity.minecraft.marker"
+                        }
+                      },
+                      "insertion": "58a8e7cf-c6f5-4d1e-b83a-decfee1f9734"
+                    }
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-all-store",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.everything.success.multiple",
+              "with": [
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-all-store-get",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.scoreboard.players.get.success",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_text",
+                    "value": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                2,
+                {
+                  "translate": "chat.square_brackets",
+                  "with": [
+                    {
+                      "text": "r",
+                      "hover_event": {
+                        "action": "show_text",
+                        "value": "r"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-all-again",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.everything.failed"
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-self-empty",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.everything.failed"
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-for-clear-self",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-self",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.everything.success.single",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-all-marker",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.clear.everything.failed"
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-mixed-store",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-mixed-store-get",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.scoreboard.players.get.success",
+              "with": [
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_text",
+                    "value": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                },
+                1,
+                {
+                  "translate": "chat.square_brackets",
+                  "with": [
+                    {
+                      "text": "r",
+                      "hover_event": {
+                        "action": "show_text",
+                        "value": "r"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-immune",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.give.failed.single",
+                  "with": [
+                    1,
+                    {
+                      "translate": "entity.minecraft.skeleton_horse",
+                      "hover_event": {
+                        "action": "show_entity",
+                        "id": "minecraft:skeleton_horse",
+                        "uuid": [
+                          927105630,
+                          -743290578,
+                          -1089035393,
+                          1858384492
+                        ],
+                        "name": {
+                          "translate": "entity.minecraft.skeleton_horse"
+                        }
+                      },
+                      "insertion": "3742825e-d3b2-492e-bf16-a37f6ec4b26c"
+                    }
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-immune-and-player",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                14,
+                14
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    }
+  ]
+}

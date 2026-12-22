@@ -10,11 +10,10 @@ use mcrs_minecraft_falling_block::FallingBlockTable;
 use mcrs_minecraft_falling_block::PackConcretePairs;
 use mcrs_minecraft_registry_fixtures::test_registries;
 use mcrs_voxel::BlockStateId;
-
-const ASSETS: &str = concat!(env!("MCRS_WORKSPACE_ROOT"), "/assets/");
-
 pub static DEFINITIONS: LazyLock<BlockDefinitions> = LazyLock::new(|| {
-    let directory = format!("{ASSETS}mcrs/block_definition");
+    let directory = std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("assets/mcrs/block_definition");
     let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(directory)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -33,10 +32,10 @@ pub static DEFINITIONS: LazyLock<BlockDefinitions> = LazyLock::new(|| {
 });
 
 pub static DEFAULT_PAIRS: LazyLock<ConcretePairsFile> = LazyLock::new(|| {
-    let path = format!(
-        "{ASSETS}mcrs/datapacks/mcrs/{}",
-        mcrs_minecraft_falling_block::CONCRETE_PAIRS_PATH
-    );
+    let path = std::fs::canonicalize("../../../..")
+        .unwrap()
+        .join("assets/mcrs/datapacks/mcrs")
+        .join(mcrs_minecraft_falling_block::CONCRETE_PAIRS_PATH);
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 });
 

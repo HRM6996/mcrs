@@ -5,9 +5,9 @@ use bevy::transform::TransformSystems;
 use mcrs_minecraft_engine_entity_visual::CameraEntity;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_view::{EntityClock, EntitySlotSystems, EntityViews};
-use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
+use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData, TickRun};
 use mcrs_minecraft_entity_visual_frame::{EntityLight, NameTag, name_text};
-use mcrs_minecraft_font::text_spans;
+use mcrs_minecraft_font::{ClientLanguage, Font, text_spans};
 use mcrs_minecraft_render::name_tag::{NameTagVertex, NameTags, SOLID_UV};
 
 use crate::glyph_page::{GlyphPage, TextAssets, ensure_loaded, linear};
@@ -183,6 +183,7 @@ impl Plugin for NameTagPlugin {
             PostUpdate,
             sync_name_tags
                 .run_if(resource_exists::<TextAssets>)
+                .run_if(resource_exists::<ClientLanguage>)
                 .after(EntitySlotSystems)
                 .after(TransformSystems::Propagate),
         );
@@ -224,6 +225,7 @@ fn publish(tags: &mut NameTags, through: &[NameTagVertex], world: &[NameTagVerte
 )]
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(12))]
 fn sync_name_tags(
+    (font, language): (Res<Font>, Res<ClientLanguage>),
     mut assets: ResMut<TextAssets>,
     mut images: ResMut<Assets<Image>>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
@@ -233,6 +235,7 @@ fn sync_name_tags(
     entities: Query<(
         &ClientEntity,
         &Motion,
+        &TickRun,
         &SyncedData,
         Option<&NameTag>,
         Option<&EntityLight>,
@@ -258,14 +261,14 @@ fn sync_name_tags(
     } = &mut *scratch;
     through.clear();
     world.clear();
-    for (entity, motion, data, host, light, views, camera_entity) in &entities {
+    for (entity, motion, run, data, host, light, views, camera_entity) in &entities {
         let player = entity.kind == EntityType::Player;
         let profile = skins
             .as_deref()
             .filter(|_| player)
             .and_then(|skins| skins.name(entity.uuid.as_u128()));
         let text = name_text(host, data.custom_name.as_ref(), profile);
-        let position = motion.frame_position(partial_tick);
+        let position = motion.frame_position(run.partial_tick(partial_tick));
         let inputs = TagInputs {
             distance_squared: eye.distance_squared(position),
             crouching: data.is_sneaking(),
@@ -282,11 +285,11 @@ fn sync_name_tags(
         let (Some(draw), Some(text)) = (tag_draw(&inputs), text) else {
             continue;
         };
-        let spans = text_spans(text, &assets.language, WHITE);
-        let tag = layout(assets.font.width(&spans) as f32);
+        let spans = text_spans(text, &language, WHITE);
+        let tag = layout(font.width(&spans) as f32);
         glyphs.clear();
         span_quads(
-            &assets.font,
+            &font,
             &spans,
             tag.line_origin,
             None,
@@ -306,7 +309,7 @@ fn sync_name_tags(
             }
         }
     }
-    assets.flush(&mut images);
+    assets.flush(&font, &mut images);
     if tags.texture.as_ref() != Some(&assets.image) {
         tags.texture = Some(assets.image.clone());
     }
@@ -573,18 +576,17 @@ mod tests {
     #[test]
     fn ceren_name_001_hidden_name_tags_hide_each_name_tag() {
         use mcrs_minecraft_entity_visual::{NameText, Placement};
-        use mcrs_minecraft_font::{ClientLanguage, Font};
         use mcrs_minecraft_protocol::uuid::Uuid;
 
         let font = Font::default();
-        let (page, _, _) = GlyphPage::new(&font);
+        let (page, _) = GlyphPage::new(&font, 2048);
         let mut app = App::new();
         app.add_plugins(NameTagPlugin)
             .init_resource::<Assets<Image>>()
             .init_resource::<NameTags>()
+            .insert_resource(font)
+            .init_resource::<ClientLanguage>()
             .insert_resource(TextAssets {
-                font,
-                language: ClientLanguage::default(),
                 page,
                 image: Handle::default(),
             });

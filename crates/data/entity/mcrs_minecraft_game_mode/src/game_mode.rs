@@ -59,6 +59,16 @@ impl GameMode {
         }
     }
 
+    #[must_use]
+    pub const fn always_flies(self) -> bool {
+        matches!(self, GameMode::Spectator)
+    }
+
+    #[must_use]
+    pub const fn flying_after_change(self, was_flying: bool) -> bool {
+        self.always_flies() || (matches!(self, GameMode::Creative) && was_flying)
+    }
+
     #[inline]
     pub const fn is_block_placing_restricted(self) -> bool {
         matches!(self, GameMode::Adventure | GameMode::Spectator)
@@ -95,6 +105,10 @@ impl FromStr for GameMode {
 
 #[derive(Copy, Clone, PartialEq, Eq, Default, Debug, From, Into)]
 pub struct OptGameMode(pub Option<GameMode>);
+
+impl OptGameMode {
+    pub const LEGACY_NONE_BYTE: u8 = 0xFF;
+}
 
 impl Encode for OptGameMode {
     fn encode(&self, w: impl Write) -> Result<()> {

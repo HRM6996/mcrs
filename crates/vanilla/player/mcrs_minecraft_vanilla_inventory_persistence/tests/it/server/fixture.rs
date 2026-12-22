@@ -15,7 +15,6 @@ use mcrs_minecraft_item_stack::UndecodedWireValue;
 use mcrs_minecraft_item_stack_saved::read_saved_bytes;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
-use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 
 pub use crate::fixture::*;
 
@@ -25,8 +24,8 @@ pub fn app() -> App {
         InventoryServerPlugin,
         InventoryDecodePlugin,
         InventorySyncPlugin,
-        InventoryPersistencePlugin,
     ));
+    add_persistence(&mut app);
     app
 }
 

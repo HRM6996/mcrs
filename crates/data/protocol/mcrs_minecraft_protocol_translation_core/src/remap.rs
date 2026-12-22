@@ -5,9 +5,11 @@ use crate::data::FROM_NATIVE;
 use crate::data::Span;
 use crate::data::TO_NATIVE;
 use crate::data::UP;
+use crate::direction::Direction;
 use crate::schema::Schema;
 use crate::schema::{Domain, Registry};
 use crate::translate_error::TranslateError;
+use mcrs_minecraft_protocol_layout::{Layouts, layouts};
 
 #[derive(Clone, Copy, Debug)]
 enum Route {
@@ -136,6 +138,8 @@ impl Remap {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Remaps {
+    pub from: &'static Layouts,
+    pub to: &'static Layouts,
     pub block: Remap,
     pub block_state: Remap,
     pub item: Remap,
@@ -145,8 +149,12 @@ pub struct Remaps {
     pub particle_type: Remap,
     pub menu: Remap,
     pub mob_effect: Remap,
-    pub(crate) potion: Remap,
+    pub potion: Remap,
     pub command_argument_type: Remap,
+    pub attribute: Option<Remap>,
+    pub block_entity_type: Option<Remap>,
+    pub custom_stat: Option<Remap>,
+    pub map_decoration_type: Option<Remap>,
 }
 
 impl Remaps {
@@ -157,6 +165,8 @@ impl Remaps {
                 .and_then(|registry| Remap::new(from, to, Domain::Registry(registry)).ok())
         };
         Some(Self {
+            from: layouts(from.protocol())?,
+            to: layouts(to.protocol())?,
             block: registry("minecraft:block")?,
             block_state: Remap::new(from, to, Domain::BlockState).ok()?,
             item: registry("minecraft:item")?,
@@ -168,6 +178,19 @@ impl Remaps {
             mob_effect: registry("minecraft:mob_effect")?,
             potion: registry("minecraft:potion")?,
             command_argument_type: registry("minecraft:command_argument_type")?,
+            attribute: registry("minecraft:attribute"),
+            block_entity_type: registry("minecraft:block_entity_type"),
+            custom_stat: registry("minecraft:custom_stat"),
+            map_decoration_type: registry("minecraft:map_decoration_type"),
         })
+    }
+
+    #[must_use]
+    pub fn direction(&self) -> Direction {
+        if self.from.protocol > self.to.protocol {
+            Direction::Down
+        } else {
+            Direction::Up
+        }
     }
 }

@@ -1,7 +1,26 @@
 use mcrs_minecraft_protocol::EndpointProfile;
-use mcrs_minecraft_protocol_translation_core::{Schema, SessionState, Settings};
+use mcrs_minecraft_protocol_translation_core::{HopContext, Schema, SessionState, Settings};
 
 use crate::chain::HopRules;
+use crate::session::Session;
+#[cfg(feature = "oldest-771")]
+use mcrs_minecraft_protocol_translation_771 as hop771;
+#[cfg(feature = "oldest-772")]
+use mcrs_minecraft_protocol_translation_772 as hop772;
+#[cfg(feature = "oldest-773")]
+use mcrs_minecraft_protocol_translation_773 as hop773;
+#[cfg(feature = "oldest-774")]
+use mcrs_minecraft_protocol_translation_774 as hop774;
+#[cfg(feature = "oldest-775")]
+use mcrs_minecraft_protocol_translation_775 as hop775;
+#[cfg(feature = "oldest-776")]
+use mcrs_minecraft_protocol_translation_776 as hop776;
+#[cfg(feature = "oldest-777")]
+use mcrs_minecraft_protocol_translation_777 as hop777;
+#[cfg(feature = "oldest-777")]
+use mcrs_minecraft_protocol_translation_rules as rules;
+#[cfg(feature = "oldest-777")]
+use mcrs_minecraft_protocol_translation_rules::Ctx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -12,6 +31,14 @@ pub enum Hop {
     V776,
     #[cfg(feature = "oldest-775")]
     V775,
+    #[cfg(feature = "oldest-774")]
+    V774,
+    #[cfg(feature = "oldest-773")]
+    V773,
+    #[cfg(feature = "oldest-772")]
+    V772,
+    #[cfg(feature = "oldest-771")]
+    V771,
 }
 
 const COMPILED: &[Hop] = &[
@@ -21,31 +48,198 @@ const COMPILED: &[Hop] = &[
     Hop::V776,
     #[cfg(feature = "oldest-775")]
     Hop::V775,
+    #[cfg(feature = "oldest-774")]
+    Hop::V774,
+    #[cfg(feature = "oldest-773")]
+    Hop::V773,
+    #[cfg(feature = "oldest-772")]
+    Hop::V772,
+    #[cfg(feature = "oldest-771")]
+    Hop::V771,
 ];
 
 #[cfg(feature = "oldest-777")]
 const RULES_777: HopRules = HopRules {
-    down: mcrs_minecraft_protocol_translation_777::down,
-    session_down: mcrs_minecraft_protocol_translation_777::session_down,
-    up: mcrs_minecraft_protocol_translation_777::up,
-    session_scope: mcrs_minecraft_protocol_translation_777::session_scope,
+    profile: || EndpointProfile::of(hop777::HOP.protocol),
+    down: |hop, shared, states, phase, frame, out| {
+        rules::down(
+            &hop777::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v777, out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, states, phase, frame, out| {
+        rules::up(
+            &hop777::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v777, out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop777::HOP.is_session(phase, id),
+    level_end: None,
 };
 
 #[cfg(feature = "oldest-776")]
 const RULES_776: HopRules = HopRules {
-    down: mcrs_minecraft_protocol_translation_776::down,
-    session_down: mcrs_minecraft_protocol_translation_776::session_down,
-    up: mcrs_minecraft_protocol_translation_776::up,
-    session_scope: mcrs_minecraft_protocol_translation_776::session_scope,
+    profile: || EndpointProfile::of(hop776::HOP.protocol),
+    down: |hop, shared, states, phase, frame, out| {
+        rules::down(
+            &hop776::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v776, out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, states, phase, frame, out| {
+        rules::up(
+            &hop776::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v776, out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop776::HOP.is_session(phase, id),
+    level_end: None,
 };
 
 #[cfg(feature = "oldest-775")]
 const RULES_775: HopRules = HopRules {
-    down: mcrs_minecraft_protocol_translation_775::down,
-    session_down: mcrs_minecraft_protocol_translation_775::session_down,
-    up: mcrs_minecraft_protocol_translation_775::up,
-    session_scope: mcrs_minecraft_protocol_translation_775::session_scope,
+    profile: || EndpointProfile::of(hop775::HOP.protocol),
+    down: |hop, shared, _, phase, frame, out| {
+        rules::down(
+            &hop775::HOP,
+            &mut Ctx::new(hop, shared, &mut (), out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, _, phase, frame, out| {
+        rules::up(
+            &hop775::HOP,
+            &mut Ctx::new(hop, shared, &mut (), out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop775::HOP.is_session(phase, id),
+    level_end: None,
 };
+
+#[cfg(feature = "oldest-774")]
+const RULES_774: HopRules = HopRules {
+    profile: || EndpointProfile::of(hop774::HOP.protocol),
+    down: |hop, shared, states, phase, frame, out| {
+        rules::down(
+            &hop774::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v774, out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, states, phase, frame, out| {
+        rules::up(
+            &hop774::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v774, out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop774::HOP.is_session(phase, id),
+    level_end: None,
+};
+
+#[cfg(feature = "oldest-773")]
+const RULES_773: HopRules = HopRules {
+    profile: || EndpointProfile::of(hop773::HOP.protocol),
+    down: |hop, shared, states, phase, frame, out| {
+        rules::down(
+            &hop773::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v773, out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, states, phase, frame, out| {
+        rules::up(
+            &hop773::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v773, out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop773::HOP.is_session(phase, id),
+    level_end: Some(|_, _, states, _| {
+        states.v773.level_end();
+        Ok(())
+    }),
+};
+
+#[cfg(feature = "oldest-772")]
+const RULES_772: HopRules = HopRules {
+    profile: || EndpointProfile::of(hop772::HOP.protocol),
+    down: |hop, shared, states, phase, frame, out| {
+        rules::down(
+            &hop772::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v772, out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, states, phase, frame, out| {
+        rules::up(
+            &hop772::HOP,
+            &mut Ctx::new(hop, shared, &mut states.v772, out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop772::HOP.is_session(phase, id),
+    level_end: Some(|hop, shared, states, out| {
+        hop772::level_end(&mut Ctx::new(hop, shared, &mut states.v772, out))
+    }),
+};
+
+#[cfg(feature = "oldest-771")]
+const RULES_771: HopRules = HopRules {
+    profile: || EndpointProfile::of(hop771::HOP.protocol),
+    down: |hop, shared, _, phase, frame, out| {
+        rules::down(
+            &hop771::HOP,
+            &mut Ctx::new(hop, shared, &mut (), out),
+            phase,
+            frame,
+        )
+    },
+    up: |hop, shared, _, phase, frame, out| {
+        rules::up(
+            &hop771::HOP,
+            &mut Ctx::new(hop, shared, &mut (), out),
+            phase,
+            frame,
+        )
+    },
+    session_scope: |phase, id| hop771::HOP.is_session(phase, id),
+    level_end: None,
+};
+
+const ROUTE: &[HopRules] = &[
+    #[cfg(feature = "oldest-777")]
+    RULES_777,
+    #[cfg(feature = "oldest-776")]
+    RULES_776,
+    #[cfg(feature = "oldest-775")]
+    RULES_775,
+    #[cfg(feature = "oldest-774")]
+    RULES_774,
+    #[cfg(feature = "oldest-773")]
+    RULES_773,
+    #[cfg(feature = "oldest-772")]
+    RULES_772,
+    #[cfg(feature = "oldest-771")]
+    RULES_771,
+];
 
 impl Hop {
     #[must_use]
@@ -57,61 +251,29 @@ impl Hop {
     }
 
     #[must_use]
-    pub fn oldest(admit_incomplete: bool) -> Option<Hop> {
+    pub fn oldest() -> Option<Hop> {
         COMPILED
             .iter()
             .rev()
             .copied()
-            .find(|hop| hop.profile().is_some() && (admit_incomplete || hop.complete()))
-    }
-
-    #[must_use]
-    pub fn complete(self) -> bool {
-        match self {
-            #[cfg(feature = "oldest-777")]
-            Self::V777 => mcrs_minecraft_protocol_translation_777::complete(),
-            #[cfg(feature = "oldest-776")]
-            Self::V776 => {
-                mcrs_minecraft_protocol_translation_777::complete()
-                    && mcrs_minecraft_protocol_translation_776::complete()
-            }
-            #[cfg(feature = "oldest-775")]
-            Self::V775 => {
-                mcrs_minecraft_protocol_translation_777::complete()
-                    && mcrs_minecraft_protocol_translation_776::complete()
-                    && mcrs_minecraft_protocol_translation_775::complete()
-            }
-        }
+            .find(|hop| hop.profile().is_some())
     }
 
     #[must_use]
     pub fn profile(self) -> Option<&'static EndpointProfile> {
-        match self {
-            #[cfg(feature = "oldest-777")]
-            Self::V777 => mcrs_minecraft_protocol_translation_777::profile(),
-            #[cfg(feature = "oldest-776")]
-            Self::V776 => mcrs_minecraft_protocol_translation_776::profile(),
-            #[cfg(feature = "oldest-775")]
-            Self::V775 => mcrs_minecraft_protocol_translation_775::profile(),
-        }
+        self.route().last().and_then(|rules| (rules.profile)())
     }
 
     #[must_use]
     pub fn route(self) -> &'static [HopRules] {
-        match self {
-            #[cfg(feature = "oldest-777")]
-            Self::V777 => &[RULES_777],
-            #[cfg(feature = "oldest-776")]
-            Self::V776 => &[RULES_777, RULES_776],
-            #[cfg(feature = "oldest-775")]
-            Self::V775 => &[RULES_777, RULES_776, RULES_775],
-        }
+        ROUTE.get(..=self as usize).unwrap_or_default()
     }
 
     #[must_use]
-    pub fn session(self, settings: Settings) -> Option<SessionState> {
+    pub fn session(self, settings: Settings) -> Option<Session> {
         let target = Schema::of(self.profile()?.protocol())?;
+        let hops = HopContext::route(Schema::native(), target)?;
         let state = SessionState::new(settings, Schema::native(), target)?;
-        (state.hops.len() == self.route().len()).then_some(state)
+        (hops.len() == self.route().len()).then(|| Session::new(state, hops))
     }
 }

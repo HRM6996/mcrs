@@ -3,12 +3,11 @@ use std::sync::LazyLock;
 use bevy::prelude::*;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::PermissionLevel;
-use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_primitives::gui_test_assets::TABLE;
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_gui_scene::GuiPointer;
 
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_creative_content::OperatorCondition;
 use mcrs_minecraft_creative_content::SearchQuery;
 use mcrs_minecraft_creative_geometry::CreativeTab;
@@ -32,7 +31,6 @@ use mcrs_minecraft_item_tooltip::EnchantmentTooltips;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_registry_fixtures::test_registries;
 use mcrs_minecraft_resource::rl;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 use mcrs_minecraft_gui_creative::creative_screen_plugin::CreativeScreenPlugin;
 use mcrs_minecraft_gui_creative::creative_screen_state::CreativeScreenState;
@@ -485,7 +483,7 @@ fn the_plugin_shows_the_operator_tab_only_with_the_permission_and_the_option() {
     app.add_plugins(CreativeScreenPlugin)
         .insert_resource(CurrentRegistries::new(test_registries().clone()))
         .insert_resource::<ItemTable>(*TABLE)
-        .insert_resource(ClientLanguage::load(ResourceSet::corpus().unwrap().files()).unwrap())
+        .insert_resource(corpus_language().clone())
         .insert_resource(GuiConfig {
             scale: 1,
             ..GuiConfig::default()
@@ -497,7 +495,7 @@ fn the_plugin_shows_the_operator_tab_only_with_the_permission_and_the_option() {
     let player = app
         .world_mut()
         .spawn((
-            Player,
+            LocalPlayer,
             Abilities::new(GameMode::Creative),
             PermissionLevel::GAMEMASTERS,
         ))

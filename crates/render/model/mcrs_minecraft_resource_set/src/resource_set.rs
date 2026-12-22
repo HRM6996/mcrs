@@ -4,17 +4,18 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use bevy::asset::AssetServer;
+use bevy::asset::io::memory::{Dir, MemoryAssetReader};
 use bevy::asset::io::{AssetSourceId, ErasedAssetReader};
-use bevy::prelude::Resource;
 use bevy::tasks::futures_lite::StreamExt;
 
 use crate::block_entity_error::BlockEntityError;
 use crate::block_entity_model::{BlockEntityModels, DATA_DIRECTORY, GEOMETRY_DIRECTORY};
-use crate::is_resource::is_resource;
-use crate::vanilla_source::SOURCE;
 use mcrs_minecraft_block::definition::CORPUS_DIRECTORY;
-use mcrs_minecraft_resource_pack::{PackError, PackFiles};
+use mcrs_minecraft_client_jar::is_resource;
+use mcrs_minecraft_datapack::PackDiagnostic;
+use mcrs_minecraft_resource_pack::{PackContents, PackError, PackFiles, StackedFiles};
 
+const PACK_METADATA: &str = "pack.mcmeta";
 const BLOCK_ENTITY_DIRECTORIES: [&str; 3] = [DATA_DIRECTORY, GEOMETRY_DIRECTORY, CORPUS_DIRECTORY];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,27 +51,45 @@ impl From<PackError> for PackLoadError {
     }
 }
 
-#[derive(Resource, Default, Debug)]
+#[derive(Clone, Debug)]
+pub struct ResourcePack {
+    pub id: String,
+    pub root: Dir,
+}
+
+#[derive(Default, Debug)]
 pub struct ResourceSet {
     files: PackFiles,
     block_entity_models: BlockEntityModels,
 }
 
 #[derive(Debug)]
-pub struct LoadedResourceSet {
+pub(crate) struct LoadedResourceSet {
     pub set: ResourceSet,
     pub block_entity_errors: Vec<BlockEntityError>,
+    pub diagnostics: Vec<PackDiagnostic>,
+    pub empty_packs: Vec<String>,
+}
+
+impl From<PackFiles> for ResourceSet {
+    fn from(files: PackFiles) -> Self {
+        Self {
+            files,
+            block_entity_models: BlockEntityModels::default(),
+        }
+    }
 }
 
 impl ResourceSet {
-    pub async fn load(assets: &AssetServer) -> Result<LoadedResourceSet, PackLoadError> {
-        let vanilla = assets
-            .get_source(AssetSourceId::from(SOURCE))
-            .map_err(|error| PackLoadError::NoSource {
-                source: SOURCE.to_owned(),
-                reason: error.to_string(),
-            })?;
-        let mut set = Self::from_files(read_tree(vanilla.reader(), "").await?)?;
+    pub(crate) async fn load(
+        assets: &AssetServer,
+        base: Dir,
+        packs: Vec<ResourcePack>,
+    ) -> Result<LoadedResourceSet, PackLoadError> {
+        let StackedPacks {
+            stacked,
+            empty_packs,
+        } = stack_packs(base, packs).await?;
         let own =
             assets
                 .get_source(AssetSourceId::Default)
@@ -80,13 +99,17 @@ impl ResourceSet {
                 })?;
         let mut layer = HashMap::new();
         for directory in BLOCK_ENTITY_DIRECTORIES {
-            layer.extend(read_tree(own.reader(), directory).await?);
+            layer.extend(read_tree(own.reader(), directory, |_| true).await?);
         }
         let loaded = BlockEntityModels::from_files(&layer);
-        set.block_entity_models = loaded.models;
         Ok(LoadedResourceSet {
-            set,
+            set: Self {
+                block_entity_models: loaded.models,
+                ..stacked.files.into()
+            },
             block_entity_errors: loaded.errors,
+            diagnostics: stacked.diagnostics,
+            empty_packs,
         })
     }
 
@@ -117,7 +140,7 @@ impl ResourceSet {
     }
 
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.files.len()
     }
 
@@ -164,7 +187,14 @@ impl ResourceSet {
         if !failures.is_empty() {
             return Err(PackLoadError::Corpus(failures));
         }
-        let root = Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets");
+        let Some(workspace) = mcrs_minecraft_fixtures::workspace_root() else {
+            return Err(PackLoadError::NoSource {
+                source: "workspace".to_owned(),
+                reason: "no ancestor of the working directory holds assets/minecraft/version.json"
+                    .to_owned(),
+            });
+        };
+        let root = workspace.join("assets");
         let mut layer = HashMap::new();
         for directory in BLOCK_ENTITY_DIRECTORIES {
             let mut pending = vec![root.join(directory)];
@@ -196,9 +226,54 @@ impl ResourceSet {
     }
 }
 
+struct StackedPacks {
+    stacked: StackedFiles,
+    empty_packs: Vec<String>,
+}
+
+async fn stack_packs(base: Dir, packs: Vec<ResourcePack>) -> Result<StackedPacks, PackLoadError> {
+    let base = read_pack(base).await?;
+    let mut above = Vec::with_capacity(packs.len());
+    let mut empty_packs = Vec::new();
+    for ResourcePack { id, root } in packs {
+        let files = read_pack(root).await?;
+        if !supplies_resources(&files) {
+            empty_packs.push(id.clone());
+        }
+        above.push(PackContents { id, files });
+    }
+    Ok(StackedPacks {
+        stacked: PackFiles::from_packs(base, above),
+        empty_packs,
+    })
+}
+
+async fn read_pack(root: Dir) -> Result<Vec<(String, Vec<u8>)>, PackLoadError> {
+    read_tree(&MemoryAssetReader { root }, "", |path| {
+        path == PACK_METADATA || is_pack_resource(path) || is_overlay_resource(path)
+    })
+    .await
+}
+
+fn is_pack_resource(path: &str) -> bool {
+    path.strip_prefix("assets/").is_some_and(is_resource)
+}
+
+fn is_overlay_resource(path: &str) -> bool {
+    path.split_once('/')
+        .is_some_and(|(_, path)| is_pack_resource(path))
+}
+
+fn supplies_resources(files: &[(String, Vec<u8>)]) -> bool {
+    files
+        .iter()
+        .any(|(path, _)| path == PACK_METADATA || is_pack_resource(path))
+}
+
 async fn read_tree(
     reader: &dyn ErasedAssetReader,
     directory: &str,
+    wanted: impl Fn(&str) -> bool,
 ) -> Result<Vec<(String, Vec<u8>)>, PackLoadError> {
     let mut files = Vec::new();
     let mut pending = vec![PathBuf::from(directory)];
@@ -206,8 +281,12 @@ async fn read_tree(
         let Ok(mut listing) = reader.read_directory(&directory).await else {
             continue;
         };
-        while let Some(path) = listing.next().await {
-            let directory =
+        while let Some(entry) = listing.next().await {
+            let Some(name) = entry.file_name() else {
+                continue;
+            };
+            let path = directory.join(name);
+            let is_directory =
                 reader
                     .is_directory(&path)
                     .await
@@ -215,12 +294,14 @@ async fn read_tree(
                         path: path.display().to_string(),
                         reason: error.to_string(),
                     })?;
-            if directory {
+            if is_directory {
                 pending.push(path);
                 continue;
             }
-            let bytes = read_whole(reader, &path).await?;
-            files.push((path.to_string_lossy().replace('\\', "/"), bytes));
+            let name = path.to_string_lossy().replace('\\', "/");
+            if wanted(&name) {
+                files.push((name, read_whole(reader, &path).await?));
+            }
         }
     }
     Ok(files)
@@ -247,10 +328,67 @@ async fn read_whole(reader: &dyn ErasedAssetReader, path: &Path) -> Result<Vec<u
 
 #[cfg(test)]
 mod tests {
+    use bevy::tasks::block_on;
+
     use super::*;
 
     #[test]
-    fn a_layer_file_never_replaces_a_file_of_the_client_pack() {
+    fn packs_in_nested_directories_stack_by_resource_path() {
+        const STONE: &str = "minecraft/models/block/stone.json";
+        let base = Dir::default();
+        base.insert_asset_text(&Path::new("assets").join(STONE), "base");
+        let pack = |id: &str, assets: &str| {
+            let host = Dir::default();
+            host.insert_asset_text(&Path::new("packs/a").join(assets).join(STONE), id);
+            ResourcePack {
+                id: id.to_owned(),
+                root: host.get_dir(Path::new("packs/a")).unwrap(),
+            }
+        };
+
+        let major = mcrs_minecraft_core::VERSION.pack_version.resource_major;
+        let filter = Dir::default();
+        filter.insert_asset_text(
+            Path::new(PACK_METADATA),
+            &format!(
+                r#"{{"pack":{{"description":"x","min_format":{major},"max_format":{major}}},"filter":{{"block":[{{"path":"no"}}]}}}}"#
+            ),
+        );
+
+        let StackedPacks {
+            stacked,
+            empty_packs,
+        } = block_on(stack_packs(
+            base,
+            vec![
+                pack("above", "assets"),
+                pack("no root", ""),
+                pack("too deep", "b/assets"),
+                ResourcePack {
+                    id: "filter".to_owned(),
+                    root: filter,
+                },
+            ],
+        ))
+        .unwrap();
+
+        assert_eq!(stacked.diagnostics, []);
+        let files = &stacked.files;
+        let stack: Vec<(&str, &[u8])> = files
+            .stack(STONE)
+            .iter()
+            .map(|file| (files.pack_id(file), file.bytes.as_slice()))
+            .collect();
+        assert_eq!(
+            stack,
+            [("vanilla", b"base".as_slice()), ("above", b"above")]
+        );
+        assert_eq!(files.len(), 1);
+        assert_eq!(empty_packs, ["no root", "too deep"]);
+    }
+
+    #[test]
+    fn adding_a_path_twice_is_rejected() {
         let mut set = ResourceSet::from_files([(
             "minecraft/models/block/stone.json".to_owned(),
             b"{}".to_vec(),

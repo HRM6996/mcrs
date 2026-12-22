@@ -6,7 +6,9 @@ use mcrs_minecraft_core::Look;
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PacketTarget, to};
 use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_edge::{Answers, MuxerPlacement, deliver_answers};
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Rotation, Transform};
+use mcrs_minecraft_engine_entity::{
+    ChangeDimensionRequest, DimensionChangeCause, Rotation, Transform,
+};
 use mcrs_minecraft_engine_registries::WorldClockPlugin;
 use mcrs_minecraft_engine_server::take_dim_outputs;
 use mcrs_minecraft_engine_session::{Place, SessionPlacement};
@@ -16,6 +18,7 @@ use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_protocol::client_information::ChatMode;
 use mcrs_minecraft_protocol::uuid::Uuid;
 use mcrs_minecraft_protocol::{Decode, Packet, VarInt};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundAddEntity, ClientboundChunkCacheRadius,
 };
@@ -26,7 +29,7 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
 };
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_replication_codec::LIST_INTERVAL_TICKS;
-use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_text::TextContent;
 use mcrs_minecraft_vanilla_chat::ChatPlugin;
 
@@ -88,7 +91,7 @@ fn position_of(packets: &[PacketPayload], wanted: impl Fn(&PacketPayload) -> boo
 }
 
 fn the_end() -> ResourceKeyBuf<mcrs_minecraft_dimension_key::registry_keys::Dimension> {
-    ResourceKeyBuf::from_location(ResourceLocationBuf::read("minecraft:the_end").unwrap())
+    "minecraft:the_end".parse().unwrap()
 }
 
 #[test]
@@ -113,6 +116,7 @@ fn request_in_a_dimension_moves_player_with_change_packets() {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     let left = server.ticks(anchor, 1);
@@ -144,7 +148,12 @@ fn request_in_a_dimension_moves_player_with_change_packets() {
         sent.player_spawn_info.dimension.as_str(),
         "minecraft:the_end"
     );
-    assert_eq!(sent.data_to_keep, 3);
+    assert_eq!(
+        sent.data_to_keep,
+        KeptPlayerData::new()
+            .with_attribute_modifiers(true)
+            .with_entity_data(true)
+    );
     let events: Vec<usize> = packets
         .iter()
         .enumerate()
@@ -198,6 +207,7 @@ fn old_dimension_packets_leave_before_respawn_under_old_epoch() {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     server.app.update();
@@ -274,6 +284,7 @@ fn muxer_bytes_precede_the_respawn(muxer: Placement) {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     server.app.update();
@@ -345,6 +356,7 @@ fn a_change_the_player_cannot_complete_leaves_it_where_it_is() {
                 player,
                 to: the_end(),
                 transform,
+                cause: DimensionChangeCause::Travel,
             });
 
         let sent = server.ticks(anchor, 2);
@@ -386,6 +398,7 @@ fn new_dimension_observer_sees_mover_with_network_id_no_list_update() {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 
     let packets = server.ticks_all(3);
@@ -433,6 +446,7 @@ fn request_the_end(server: &mut PlayServer, overworld: Entity, anchor: Entity) {
             player,
             to: the_end(),
             transform,
+            cause: DimensionChangeCause::Travel,
         });
 }
 

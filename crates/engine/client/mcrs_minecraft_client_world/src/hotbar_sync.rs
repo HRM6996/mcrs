@@ -10,7 +10,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, Clientb
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundSetCarriedItem;
 
 use mcrs_minecraft_client_player::LocalPlayerTick;
-use mcrs_minecraft_client_session::Player;
+use mcrs_minecraft_client_session::LocalPlayer;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SendSelectedSlot;
@@ -31,7 +31,7 @@ pub struct HotbarSyncPlugin;
 
 impl Plugin for HotbarSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.register_required_components::<Player, LastSentHotbarSlot>()
+        app.register_required_components::<LocalPlayer, LastSentHotbarSlot>()
             .add_message::<SelectSlot>()
             .add_observer(on_login)
             .add_observer(on_set_held_slot)
@@ -62,7 +62,7 @@ impl Plugin for HotbarSyncPlugin {
 
 fn on_login(
     event: On<Received<ClientboundLogin>>,
-    mut player: Query<&mut LastSentHotbarSlot, With<Player>>,
+    mut player: Query<&mut LastSentHotbarSlot, With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     if event.packet().is_none() {
@@ -76,7 +76,7 @@ fn on_login(
 
 fn on_set_held_slot(
     event: On<Received<ClientboundSetHeldSlot>>,
-    player: Query<(), With<Player>>,
+    player: Query<(), With<LocalPlayer>>,
     mut requests: MessageWriter<SelectSlot>,
 ) {
     let Some(packet) = event.packet() else {
@@ -95,7 +95,7 @@ fn on_set_held_slot(
 
 fn select_slot(
     mut requests: ResMut<Messages<SelectSlot>>,
-    mut player: Query<&mut Selected, With<Player>>,
+    mut player: Query<&mut Selected, With<LocalPlayer>>,
 ) {
     let Ok(mut selected) = player.single_mut() else {
         requests.clear();
@@ -121,7 +121,7 @@ fn slot_after(slot: u8, notches: i32) -> u8 {
 }
 
 fn send_selected_slot(
-    player: Single<(&Selected, &mut LastSentHotbarSlot), With<Player>>,
+    player: Single<(&Selected, &mut LastSentHotbarSlot), With<LocalPlayer>>,
     connection: Single<(&mut ClientConnection, &ConnectionState)>,
 ) {
     let (mut connection, state) = connection.into_inner();
@@ -142,7 +142,7 @@ fn send_selected_slot(
 mod tests {
     use super::*;
     use bevy::math::DVec3;
-    use mcrs_minecraft_client_player::{ClientPlayerPlugin, GameModePlugin, player_at};
+    use mcrs_minecraft_client_player::{ClientPlayerPlugin, player_at};
     use mcrs_minecraft_client_session_fixtures::{TestSession, login};
     use mcrs_minecraft_game_mode::GameMode;
     use mcrs_minecraft_protocol::VarInt;
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn set_held_slot_selects_a_hotbar_slot_and_a_login_resets_both_slots() {
         let mut session = TestSession::new(
-            (GameModePlugin, ClientPlayerPlugin, HotbarSyncPlugin),
+            (ClientPlayerPlugin, HotbarSyncPlugin),
             player_at(DVec3::ZERO, 0.0, 0.0),
         );
         session.receive(login(GameMode::Survival).unwrap()).unwrap();

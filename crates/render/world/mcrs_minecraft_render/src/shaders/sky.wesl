@@ -233,7 +233,7 @@ fn fragment_celestial(in: SkyVertex) -> @location(0) vec4<f32> {
 struct CloudVertex {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) world: vec3<f32>,
-    @location(1) @interpolate(flat) mask: vec2<i32>,
+    @location(1) @interpolate(flat) field: vec2<i32>,
     @location(2) @interpolate(flat) drift: vec2<f32>,
     @location(3) @interpolate(flat) inv_fade: f32,
 };
@@ -244,11 +244,10 @@ fn vertex_clouds(@builtin(vertex_index) index: u32) -> CloudVertex {
     let bottom = sky.cloud.x;
     let top = bottom + CLOUD_THICKNESS;
     let fade = sky.cloud.z;
-    let size = vec2<i32>(textureDimensions(clouds));
 
     var out: CloudVertex;
-    out.mask = size - vec2<i32>(1);
-    out.drift = vec2<f32>(sky.cloud.y % (f32(size.x) * CLOUD_CELL), CLOUD_ORIGIN_Z);
+    out.field = vec2<i32>(textureDimensions(clouds));
+    out.drift = vec2<f32>(sky.cloud.y, CLOUD_ORIGIN_Z);
     out.inv_fade = 1.0 / fade;
 
     if (origin.y >= bottom && origin.y <= top) {
@@ -276,6 +275,10 @@ struct CloudHit {
     hit: bool,
     color: vec4<f32>,
     point: vec3<f32>,
+}
+
+fn wrapped_cell(cell: i32, side: i32) -> i32 {
+    return select(select(cell, 0, cell >= side), side - 1, cell < 0);
 }
 
 fn march_clouds(in: CloudVertex) -> CloudHit {
@@ -311,14 +314,14 @@ fn march_clouds(in: CloudVertex) -> CloudHit {
     let per_cell = CLOUD_CELL / max(abs(direction.xz), vec2<f32>(1e-6));
     var next = enter
         + select(start - corner, corner + 1.0 - start, step > vec2<f32>(0.0)) * per_cell;
-    var cell = vec2<i32>(corner);
+    var cell = (vec2<i32>(corner) % in.field + in.field) % in.field;
     let cell_step = vec2<i32>(step);
 
     var shade = select(CLOUD_BOTTOM, CLOUD_TOP, direction.y < 0.0);
     var distance = enter;
     var filled = vec4<f32>(0.0);
     for (var taken = 0u; taken < CLOUD_STEPS; taken = taken + 1u) {
-        let sample = textureLoad(clouds, cell & in.mask, 0);
+        let sample = textureLoad(clouds, cell, 0);
         if sample.a >= CLOUD_OPEN {
             filled = sample;
             break;
@@ -326,12 +329,12 @@ fn march_clouds(in: CloudVertex) -> CloudHit {
         if next.x < next.y {
             distance = next.x;
             next.x = next.x + per_cell.x;
-            cell.x = cell.x + cell_step.x;
+            cell.x = wrapped_cell(cell.x + cell_step.x, in.field.x);
             shade = CLOUD_SIDE_X;
         } else {
             distance = next.y;
             next.y = next.y + per_cell.y;
-            cell.y = cell.y + cell_step.y;
+            cell.y = wrapped_cell(cell.y + cell_step.y, in.field.y);
             shade = CLOUD_SIDE_Z;
         }
         if distance > leave {

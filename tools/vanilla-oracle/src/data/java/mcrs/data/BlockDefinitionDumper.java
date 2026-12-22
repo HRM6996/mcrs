@@ -9,6 +9,7 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,6 +59,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DropExperienceBlock;
 import net.minecraft.world.level.block.DropExperienceEntityBlock;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.FireBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -80,6 +82,8 @@ public final class BlockDefinitionDumper {
     private static final List<TagKey<Item>> TOOL_FAMILIES =
         List.of(ItemTags.PICKAXES, ItemTags.AXES, ItemTags.SHOVELS, ItemTags.HOES, ItemTags.SWORDS);
     private static final Map<Item, ItemStack> TOOL_STACKS = new IdentityHashMap<>();
+    private static final Method IGNITE_ODDS = fireOddsAccessor("getIgniteOdds");
+    private static final Method BURN_ODDS = fireOddsAccessor("getBurnOdds");
 
     private BlockDefinitionDumper() {}
 
@@ -358,9 +362,18 @@ public final class BlockDefinitionDumper {
         if (state.canBeReplaced()) {
             components.put("minecraft:replaceable", new JsonObject());
         }
-        if (state.ignitedByLava()) {
+        int igniteOdds = fireOdds(IGNITE_ODDS, state);
+        int burnOdds = fireOdds(BURN_ODDS, state);
+        if ((igniteOdds > 0) != SupportDeriver.fireStaysBelow(state)) {
+            throw new IllegalStateException(state + " has ignite odds " + igniteOdds + " that the survival of fire contradicts");
+        }
+        if (igniteOdds > 0 || burnOdds > 0 || state.ignitedByLava()) {
             JsonObject flammable = new JsonObject();
-            flammable.addProperty("lava_flammable", "always");
+            flammable.addProperty("catch_chance_modifier", igniteOdds);
+            flammable.addProperty("destroy_chance_modifier", burnOdds);
+            if (state.ignitedByLava()) {
+                flammable.addProperty("lava_flammable", "always");
+            }
             components.put("minecraft:flammable", flammable);
         }
         if (state.hasBlockEntity()) {
@@ -413,6 +426,24 @@ public final class BlockDefinitionDumper {
         }
         state.getSounds().ifPresent(sounds -> components.put("mcrs:block_sound_set", new JsonPrimitive(sounds.identifier().toString())));
         return components;
+    }
+
+    private static Method fireOddsAccessor(String name) {
+        try {
+            Method method = FireBlock.class.getDeclaredMethod(name, BlockState.class);
+            method.setAccessible(true);
+            return method;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("the fire block has no readable " + name, failure);
+        }
+    }
+
+    private static int fireOdds(Method accessor, BlockState state) {
+        try {
+            return (int) accessor.invoke(Blocks.FIRE, state);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(state + " has no readable " + accessor.getName(), failure);
+        }
     }
 
     private static IntProvider experienceRange(Block block) {
@@ -652,7 +683,7 @@ public final class BlockDefinitionDumper {
             | `minecraft:movable` | how a piston moves the state; `sticky` is slime and honey, the blocks that pull their neighbours |
             | `minecraft:instrument_sound` | the instrument of a note block next to the state, under `up` when the instrument sounds from a note block above it and `down` otherwise |
             | `minecraft:replaceable` | present when placing a block can replace the state |
-            | `minecraft:flammable` | `lava_flammable` when lava can set the state on fire; absent otherwise |
+            | `minecraft:flammable` | `catch_chance_modifier` the ignite odds and `destroy_chance_modifier` the burn odds of the state, both always written; `lava_flammable` when lava can set the state on fire; absent when both odds are 0 and lava cannot set the state on fire |
             | `minecraft:block_entity` | present when the state has a block entity, with `container.slot_count` when the block entity is a container |
             | `minecraft:loot` | the loot table of the block, absent when the block has none |
             | `minecraft:placement_filter` | where the neighbours must be for the block to stay, see below |
@@ -709,6 +740,19 @@ public final class BlockDefinitionDumper {
             records which ones remove the block. The field is written only when that set
             differs from the directions of the offsets that the predicate reads. A block
             that no shape update removes gets no component.
+
+            Some blocks read more than one position, a fluid or the area of a face: the
+            sea pickle, the cactus, sugar cane, the lily pad, seagrass, tall seagrass, the
+            small dripleaf, the pale moss carpet and the spore blossom. The specification
+            states the predicate of each (section 5.7). The dump builds the 27 cells
+            around the block in a stand-in level and tests the predicate against the game
+            in three sweeps. One position at a time holds each state of the registry, the
+            others hold a state that makes the predicate true. Then the position of the
+            block itself holds each state, as it does before a placement. A predicate is
+            written for a state only when the game's survival test gives the result of the
+            predicate in every case. A block tick that a shape update schedules counts as
+            a removal. A state that no such predicate matches keeps the result of the
+            candidate search above.
 
             A block tag below keeps the short form of Bedrock, one condition whose
             `allowed_faces` is `up` and whose `block_filter` is the tag. Every other

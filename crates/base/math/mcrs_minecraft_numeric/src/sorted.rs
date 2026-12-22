@@ -54,7 +54,7 @@ pub enum OnEqual {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Inserted<T> {
     Added,
-    Kept(T),
+    Kept { item: T, at: usize },
     Replaced(T),
 }
 
@@ -73,7 +73,7 @@ impl<T, K: for<'a> SortKey<'a, T>> SortedVec<T, K> {
             .get_mut(at)
             .filter(|present| ordered::<T, K>(present, &item).is_eq());
         match (on_equal, equal) {
-            (OnEqual::Keep, Some(_)) => return Inserted::Kept(item),
+            (OnEqual::Keep, Some(_)) => return Inserted::Kept { item, at },
             (OnEqual::Replace, Some(present)) => {
                 return Inserted::Replaced(mem::replace(present, item));
             }
@@ -113,6 +113,13 @@ impl<T, K: for<'a> SortKey<'a, T>> SortedVec<T, K> {
         K: SortValue<T>,
     {
         self.items.get_mut(at).map(K::value_mut)
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut K::Value>
+    where
+        K: SortValue<T>,
+    {
+        self.items.iter_mut().map(K::value_mut)
     }
 
     fn restore_order(&mut self) {

@@ -1,3 +1,4 @@
+use mcrs_minecraft_fixtures::workspace_root;
 use std::path::{Path, PathBuf};
 
 pub fn vanilla_dir() -> &'static Path {
@@ -5,7 +6,9 @@ pub fn vanilla_dir() -> &'static Path {
 }
 
 pub fn assets_dir() -> PathBuf {
-    Path::new(env!("MCRS_WORKSPACE_ROOT")).join("assets")
+    workspace_root()
+        .unwrap_or_else(|| panic!("the working directory lies inside the workspace"))
+        .join("assets")
 }
 
 pub fn corpus_path(relative: &str) -> PathBuf {

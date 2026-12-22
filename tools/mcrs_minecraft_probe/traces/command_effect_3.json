@@ -1,0 +1,193 @@
+{
+  "version": {
+    "name": "26.4",
+    "protocol": 778
+  },
+  "steps": [
+    {
+      "id": "join-a",
+      "observed": "joined"
+    },
+    {
+      "id": "join-b",
+      "observed": "joined"
+    },
+    {
+      "id": "prepare",
+      "observed": {
+        "console": {
+          "output": [
+            "The difficulty has been set to Peaceful",
+            "Target has no effects to remove"
+          ],
+          "chat": [
+            {
+              "client": "effectspecopera",
+              "text": {
+                "translate": "chat.type.admin",
+                "with": [
+                  "Server",
+                  {
+                    "translate": "commands.difficulty.success",
+                    "with": [
+                      {
+                        "translate": "options.difficulty.peaceful"
+                      }
+                    ]
+                  }
+                ],
+                "color": "gray",
+                "italic": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "give-both-haste",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.multiple",
+              "with": [
+                2,
+                2
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-none-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "text": "",
+              "extra": [
+                {
+                  "translate": "commands.effect.give.failed.multiple",
+                  "with": [
+                    1,
+                    2
+                  ]
+                }
+              ],
+              "color": "red"
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-self-haste",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.specific.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "clear-specific-one-of-two",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.clear.specific.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecplayb",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecplayb "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      951934893,
+                      -839764244,
+                      -1587918260,
+                      -831347228
+                    ],
+                    "name": "effectspecplayb"
+                  },
+                  "insertion": "effectspecplayb"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    },
+    {
+      "id": "give-instant-seconds",
+      "observed": {
+        "command": {
+          "replies": [
+            {
+              "translate": "commands.effect.give.success.single",
+              "with": [
+                1,
+                {
+                  "text": "effectspecopera",
+                  "click_event": {
+                    "action": "suggest_command",
+                    "command": "/tell effectspecopera "
+                  },
+                  "hover_event": {
+                    "action": "show_entity",
+                    "id": "minecraft:player",
+                    "uuid": [
+                      1505588509,
+                      -1344194216,
+                      -1200215109,
+                      974455914
+                    ],
+                    "name": "effectspecopera"
+                  },
+                  "insertion": "effectspecopera"
+                }
+              ]
+            }
+          ],
+          "disconnects": []
+        }
+      }
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::mem;
 
 use bevy::math::Vec3;
 use mcrs_minecraft_core::Direction;
@@ -12,8 +13,10 @@ use mcrs_minecraft_model_file::model_resolver::ModelResolver;
 use mcrs_minecraft_model_file::property_table::PropertyTable;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource_pack::pack_path;
+use mcrs_minecraft_resource_set::atlas::{SpriteRegistry, sprite_or_missing};
 use mcrs_minecraft_resource_set::bake_error::BakeError;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
+use mcrs_minecraft_resource_set::sprite_error::SpriteError;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BakedFace {
@@ -106,8 +109,9 @@ pub fn seed_offset(properties: &PropertyTable, state: &[usize]) -> [i32; 3] {
 pub struct BlockModels<'a> {
     set: &'a ResourceSet,
     resolver: ModelResolver<'a>,
-    block_states: HashMap<String, Option<BlockStateFile>>,
+    block_states: HashMap<String, Vec<BlockStateFile>>,
     errors: Vec<ContentError>,
+    lacking: Vec<SpriteError>,
 }
 
 impl<'a> BlockModels<'a> {
@@ -118,12 +122,25 @@ impl<'a> BlockModels<'a> {
             resolver: ModelResolver::new(set.files()),
             block_states: HashMap::new(),
             errors: Vec::new(),
+            lacking: Vec::new(),
         }
     }
 
     #[must_use]
     pub fn set(&self) -> &'a ResourceSet {
         self.set
+    }
+
+    pub(crate) fn intern_sprite(&mut self, sprites: &mut SpriteRegistry, id: &str) -> u16 {
+        sprite_or_missing(sprites.intern(self.set, id), &mut self.lacking)
+    }
+
+    pub(crate) fn intern_block_entity(&mut self, sprites: &mut SpriteRegistry, id: &str) -> u16 {
+        sprite_or_missing(sprites.intern_block_entity(self.set, id), &mut self.lacking)
+    }
+
+    pub(crate) fn take_lacking(&mut self) -> Vec<SpriteError> {
+        mem::take(&mut self.lacking)
     }
 
     pub fn ambient_occlusion(&mut self, model: &str) -> bool {
@@ -144,7 +161,7 @@ impl<'a> BlockModels<'a> {
         state: &[usize],
     ) -> StateParts {
         let pack = self.resolver.pack();
-        let file = self
+        let files = self
             .block_states
             .entry(block.to_owned())
             .or_insert_with(|| {
@@ -153,37 +170,48 @@ impl<'a> BlockModels<'a> {
                     Err(error) => {
                         self.errors.push(ContentError {
                             path: block.to_owned(),
+                            pack: None,
                             kind: ContentErrorKind::Location(error),
                         });
-                        return None;
+                        return Vec::new();
                     }
                 };
                 let path = pack_path(location, "blockstates", "json");
-                let Some(bytes) = pack.get(&path) else {
+                let stack = pack.stack(&path);
+                if stack.is_empty() {
                     self.errors.push(ContentError {
                         path,
+                        pack: None,
                         kind: ContentErrorKind::NoBlockState,
                     });
-                    return None;
-                };
-                match BlockStateFile::parse(bytes, properties) {
-                    Ok(file) => {
-                        self.errors.extend(file.content_errors(&path));
-                        Some(file)
-                    }
-                    Err(error) => {
-                        self.errors.push(ContentError {
-                            path,
+                    return Vec::new();
+                }
+                let mut files = Vec::with_capacity(stack.len());
+                for file in stack.iter().rev() {
+                    let pack_id = pack.pack_id(file);
+                    match BlockStateFile::parse(&file.bytes, properties) {
+                        Ok(file) => {
+                            self.errors.extend(file.content_errors(&path, pack_id));
+                            files.push(file);
+                        }
+                        Err(error) => self.errors.push(ContentError {
+                            path: path.clone(),
+                            pack: Some(pack_id.to_owned()),
                             kind: ContentErrorKind::BlockState(error),
-                        });
-                        None
+                        }),
                     }
                 }
+                files
             });
-        let Some(file) = file else {
+        if files.is_empty() {
             return StateParts::missing();
-        };
-        match file.select(state) {
+        }
+        let selection = files
+            .iter()
+            .map(|file| file.select(state))
+            .find(|selection| *selection != Selection::Missing)
+            .unwrap_or(Selection::Missing);
+        match selection {
             Selection::Variants(part) => StateParts {
                 source: PartSource::Variants,
                 parts: vec![part.to_vec()],
@@ -195,6 +223,7 @@ impl<'a> BlockModels<'a> {
             Selection::Missing => {
                 self.errors.push(ContentError {
                     path: block.to_owned(),
+                    pack: None,
                     kind: ContentErrorKind::NoPart {
                         state: state.to_vec(),
                     },
@@ -250,5 +279,110 @@ impl<'a> BlockModels<'a> {
             .filter_map(|(part, index)| part.get(index))
             .collect();
         self.bake(&variants)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mcrs_minecraft_model_file::block_state_file_error::BlockStateFileError;
+    use mcrs_minecraft_model_file::property_table::PropertyDomain;
+    use mcrs_minecraft_resource_pack::{PackContents, PackFiles};
+
+    use super::*;
+
+    #[test]
+    fn a_state_uses_the_highest_file_that_matches_it() {
+        const LOG: &str = "minecraft/blockstates/log.json";
+        const LOWER: &str =
+            r#"{"variants":{"axis=x":{"model":"low_x"},"axis=y":{"model":"low_y"}}}"#;
+        let properties = PropertyTable {
+            properties: vec![PropertyDomain {
+                name: "axis".to_owned(),
+                values: ["x", "y", "z"].map(str::to_owned).to_vec(),
+            }],
+        };
+        let no_part = || ContentError {
+            path: "minecraft:log".to_owned(),
+            pack: None,
+            kind: ContentErrorKind::NoPart { state: vec![2] },
+        };
+        let broken = |error| ContentError {
+            path: LOG.to_owned(),
+            pack: Some("above".to_owned()),
+            kind: ContentErrorKind::BlockState(error),
+        };
+        const MISSING: &[&str] = &["minecraft:builtin/missing"];
+        type Drawn = [&'static [&'static str]; 3];
+        let cases: [(&str, Drawn, Vec<ContentError>); 6] = [
+            (
+                r#"{"variants":{"axis=x":{"model":"high_x"}}}"#,
+                [&["minecraft:high_x"], &["minecraft:low_y"], MISSING],
+                vec![no_part()],
+            ),
+            (
+                r#"{"multipart":[{"when":{"axis":"z"},"apply":{"model":"high_z"}}]}"#,
+                [&[], &[], &["minecraft:high_z"]],
+                Vec::new(),
+            ),
+            (
+                r#"{"multipart":[{"when":{"facing":"up"},"apply":{"model":"a"}}]}"#,
+                [&["minecraft:low_x"], &["minecraft:low_y"], MISSING],
+                vec![
+                    broken(BlockStateFileError::UnknownProperty {
+                        name: "facing".to_owned(),
+                    }),
+                    no_part(),
+                ],
+            ),
+            (
+                r#"{"multipart":[{"apply":{"model":"a"}},{"when":{"axis":"w"},"apply":{"model":"b"}}]}"#,
+                [&["minecraft:low_x"], &["minecraft:low_y"], MISSING],
+                vec![
+                    broken(BlockStateFileError::UnknownValue {
+                        name: "axis".to_owned(),
+                        value: "w".to_owned(),
+                    }),
+                    no_part(),
+                ],
+            ),
+            (
+                r#"{"variants":{"facing=up":{"model":"a"},"axis=y":{"model":"high_y"}}}"#,
+                [&["minecraft:low_x"], &["minecraft:high_y"], MISSING],
+                vec![
+                    broken(BlockStateFileError::VariantKey {
+                        key: "facing=up".to_owned(),
+                        cause: Box::new(BlockStateFileError::UnknownProperty {
+                            name: "facing".to_owned(),
+                        }),
+                    }),
+                    no_part(),
+                ],
+            ),
+            (
+                "{}",
+                [&["minecraft:low_x"], &["minecraft:low_y"], MISSING],
+                vec![broken(BlockStateFileError::NoParts), no_part()],
+            ),
+        ];
+        for (upper, expected, errors) in cases {
+            let file = |text: &str| vec![(format!("assets/{LOG}"), text.as_bytes().to_vec())];
+            let above = PackContents {
+                id: "above".to_owned(),
+                files: file(upper),
+            };
+            let set = ResourceSet::from(PackFiles::from_packs(file(LOWER), vec![above]).files);
+            let mut models = BlockModels::new(&set);
+            let mut drawn = |state: usize| {
+                let parts = models.parts("minecraft:log", &properties, &[state]);
+                parts
+                    .parts
+                    .into_iter()
+                    .flatten()
+                    .map(|variant| variant.model)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!([drawn(0), drawn(1), drawn(2)], expected, "{upper}");
+            assert_eq!(models.finish(), errors, "{upper}");
+        }
     }
 }

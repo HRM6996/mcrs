@@ -9,9 +9,9 @@ use mcrs_minecraft_command_engine::CommandPlugin;
 use mcrs_minecraft_datapack::REPOSITORY_PACKS;
 use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_engine_generation::GenerationPlugin;
+use mcrs_minecraft_engine_mob_effect::MobEffectPlugin;
 use mcrs_minecraft_engine_player_death::PlayerDeathPlugin;
 use mcrs_minecraft_engine_server::{DimensionWorldsPlugin, ServerCorePlugin, ServerNetworkPlugin};
-use mcrs_minecraft_engine_shared::PersistedAppExt;
 use mcrs_minecraft_engine_world::DimensionBuilders;
 use mcrs_minecraft_vanilla_attributes::{CreativeRangePlugin, SprintAttributePlugin};
 use mcrs_minecraft_vanilla_block_place::BlockPlacePlugin;
@@ -23,7 +23,7 @@ use mcrs_minecraft_vanilla_inventory_persistence::InventoryPersistencePlugin;
 use mcrs_minecraft_vanilla_light::LightingPlugin;
 use mcrs_minecraft_vanilla_mob_ai::VanillaMobAiPlugin;
 use mcrs_minecraft_vanilla_player_attack::PlayerAttackPlugin;
-use mcrs_minecraft_vanilla_respawn::RespawnPlugin;
+use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
 use mcrs_minecraft_vanilla_server_state::{ServerStateCommandsPlugin, ServerStatePlugin};
 use mcrs_minecraft_vanilla_swing::SwingPlugin;
 use mcrs_minecraft_vanilla_worldgen::{WorldGenPlugin, WorldgenRegistriesPlugin};
@@ -105,6 +105,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaChatPlugin)
             .add(VanillaEntityPhysicsPlugin)
             .add(VanillaPlayerPosePlugin)
+            .add(VanillaLandedFlightPlugin)
             .add(VanillaEntityAttributesPlugin)
             .add(VanillaRespawnPlugin)
             .add(VanillaDeathDropsPlugin)
@@ -115,7 +116,7 @@ impl PluginGroup for MinecraftServerPlugins {
             .add(VanillaFallingBlockPlugin)
             .add(VanillaBlocksPlugin::default())
             .add(VanillaMobAiPlugin)
-            .add(VanillaItemPlugin)
+            .add(InventoryPersistencePlugin)
             .add(VanillaBlockPlacePlugin)
             .add(VanillaSwingPlugin)
             .add(VanillaPlayerAttackPlugin)
@@ -146,19 +147,20 @@ impl Plugin for VanillaPlayerPosePlugin {
     }
 }
 
+pub struct VanillaLandedFlightPlugin;
+
+impl Plugin for VanillaLandedFlightPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_dimension_plugin(crate::landed_flight::LandedFlightPlugin);
+    }
+}
+
 pub struct VanillaEntityAttributesPlugin;
 
 impl Plugin for VanillaEntityAttributesPlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(PlayerDeathPlugin);
-    }
-}
-
-pub struct VanillaRespawnPlugin;
-
-impl Plugin for VanillaRespawnPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_dimension_plugin(RespawnPlugin);
+        app.add_dimension_plugin(MobEffectPlugin);
     }
 }
 
@@ -175,14 +177,6 @@ pub struct VanillaCreativeRangePlugin;
 impl Plugin for VanillaCreativeRangePlugin {
     fn build(&self, app: &mut App) {
         app.add_dimension_plugin(CreativeRangePlugin);
-    }
-}
-
-pub struct VanillaItemPlugin;
-
-impl Plugin for VanillaItemPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_persistence_plugin(InventoryPersistencePlugin);
     }
 }
 

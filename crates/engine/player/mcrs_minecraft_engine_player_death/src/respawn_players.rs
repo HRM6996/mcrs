@@ -5,19 +5,22 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::query::{Has, With};
 use bevy_ecs::system::{Commands, Query, Res};
 use mcrs_minecraft_damage::max_health;
-use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
+use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_damage::{Health, HealthRequest, RespawnRequest};
 use mcrs_minecraft_engine_dimension::DimensionLabel;
 use mcrs_minecraft_engine_dimension::RunningDimensions;
-use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, Player};
+use mcrs_minecraft_engine_entity::{ChangeDimensionRequest, DimensionChangeCause, Player};
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player::HiddenPlayer;
 use mcrs_minecraft_engine_player_state::{
-    Arrival, KeptPlayerData, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, ShiftKey,
+    Arrival, LevelLoad, PlayerFileState, PlayerRequest, PlayerSprinting, SentAbilities, ShiftKey,
     UnloadedClient, respawn_packet,
 };
 use mcrs_minecraft_engine_session::Owner;
-use mcrs_minecraft_game_mode::PlayerGameMode;
+use mcrs_minecraft_engine_shared::{PlayerEnteredWorld, PlayerFlying};
+use mcrs_minecraft_game_mode::{AbilitySpeeds, PlayerGameMode};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerAbilities;
 
 use crate::send_health::SentHealth;
 
@@ -29,6 +32,9 @@ type RespawnedPlayer<'a> = (
     &'a Health,
     &'a mut PlayerFileState,
     &'a PlayerGameMode,
+    &'a mut AbilitySpeeds,
+    &'a mut SentAbilities,
+    &'a mut PlayerFlying,
     &'a Owner,
     &'a Attributes,
     Option<&'a mut UnloadedClient>,
@@ -53,6 +59,7 @@ pub(crate) fn respawn_players(
     mut changes: MessageWriter<ChangeDimensionRequest>,
     mut health: MessageWriter<HealthRequest>,
     mut placements: MessageWriter<PlayerRequest>,
+    mut entered: MessageWriter<PlayerEnteredWorld>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -61,6 +68,9 @@ pub(crate) fn respawn_players(
             current,
             mut file_state,
             game_mode,
+            mut speeds,
+            mut sent_abilities,
+            mut flying,
             &Owner(session),
             attributes,
             unloaded,
@@ -91,6 +101,10 @@ pub(crate) fn respawn_players(
             max_health(attributes.instances()),
         ));
         reset_file_state(&mut file_state);
+        speeds.set_if_neq(AbilitySpeeds::default());
+        flying.set_if_neq(PlayerFlying(game_mode.always_flies()));
+        let abilities = ClientboundPlayerAbilities::new(game_mode.0, *speeds, flying.0);
+        sent_abilities.set_if_neq(SentAbilities::from(&abilities));
         if let Some(sprinting) = sprinting.filter(|sprinting| sprinting.is_sprinting()) {
             placements.write(PlayerRequest::stop_sprint(player, sprinting.last_changed()));
         }
@@ -110,18 +124,20 @@ pub(crate) fn respawn_players(
                 player,
                 to: dimension.key.clone(),
                 transform: request.transform,
+                cause: DimensionChangeCause::Respawn,
             });
             continue;
         }
-        packets.write(mcrs_minecraft_engine_bus::to(
+        packets.write(to(
             session,
             respawn_packet(
                 dimension.dimension_type,
                 dimension.key.clone(),
                 game_mode.0,
-                KeptPlayerData::Nothing,
+                KeptPlayerData::new(),
             ),
         ));
+        packets.write(to(session, PacketPayload::PlayerAbilities(abilities)));
         placements.write(PlayerRequest::place(
             player,
             Arrival {
@@ -129,6 +145,7 @@ pub(crate) fn respawn_players(
                 ..Arrival::absolute(request.transform)
             },
         ));
+        entered.write(PlayerEnteredWorld { player });
         let mut player = commands.entity(player);
         player.remove::<SentHealth>();
         if hidden {

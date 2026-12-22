@@ -101,7 +101,7 @@ fn moved_to(kind: Kind, from: u16, occupied: &[u16]) -> Vec<u16> {
         clicked: Clicked::Entry(from),
     };
     let request = world
-        .run_system_once(move |mut clicks: MenuClicks| clicks.plan(viewer, click, clicker))
+        .run_system_once(move |mut clicks: MenuClicks| clicks.plan(viewer, click, clicker, None))
         .unwrap()
         .unwrap();
     let entry_of = |slot: SlotRef| {

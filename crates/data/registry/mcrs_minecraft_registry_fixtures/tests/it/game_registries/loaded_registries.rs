@@ -23,9 +23,7 @@ use mcrs_minecraft_registry_fixtures::{
     ClientPacks, every_registry, from_pack, key_of, load_registries, sent_by, test_registries,
 };
 use mcrs_minecraft_registry_load::{Loaded, RegistryAdditions, RegistryLoadError};
-use mcrs_minecraft_resource::{
-    Registered, RegistryValue, ResourceKeyBuf, ResourceLocationBuf, TagKeyBuf, rl,
-};
+use mcrs_minecraft_resource::{Registered, RegistryValue, ResourceLocationBuf, TagKeyBuf, rl};
 use mcrs_minecraft_resource_id::{Id, TagId};
 use mcrs_minecraft_variant_file::variant::{WolfVariantFile, spawn_selectors};
 use mcrs_minecraft_world_preset::chunk_generator::ChunkGenerator;
@@ -54,7 +52,7 @@ struct ReportedEntry {
 #[test]
 fn the_loaded_static_registries_number_their_entries_as_the_report() {
     let report: BTreeMap<String, ReportedRegistry> = serde_json::from_slice(
-        &std::fs::read(assets().join("mcrs/reports/registries.json")).unwrap(),
+        &std::fs::read(assets().unwrap().join("mcrs/reports/registries.json")).unwrap(),
     )
     .unwrap();
     assert!(!report.is_empty());
@@ -537,14 +535,8 @@ fn an_unreadable_registry_file_is_a_report_entry_naming_its_path() {
 #[test]
 fn an_extra_declaration_takes_the_stage_the_report_gives_its_key_or_keeps_its_own() {
     let reports = Reports {
-        datapack: include_bytes!(concat!(
-            env!("MCRS_WORKSPACE_ROOT"),
-            "/assets/mcrs/reports/datapack.json"
-        )),
-        registries: include_bytes!(concat!(
-            env!("MCRS_WORKSPACE_ROOT"),
-            "/assets/mcrs/reports/registries.json"
-        )),
+        datapack: include_bytes!("../../../../../../../assets/mcrs/reports/datapack.json"),
+        registries: include_bytes!("../../../../../../../assets/mcrs/reports/registries.json"),
     };
     let declarations = mcrs_minecraft_game_registries::registries::declarations(
         reports,
@@ -1568,10 +1560,8 @@ fn tag_in<R: Registered>(set: &Registries, name: &str) -> TagId<R> {
 }
 
 fn id_in<R: Registered>(set: &Registries, name: &str) -> Id<R> {
-    set.id(&ResourceKeyBuf::from_location(
-        ResourceLocationBuf::read(name).unwrap(),
-    ))
-    .unwrap_or_else(|error| panic!("{error}"))
+    set.id(&name.parse().unwrap())
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 #[test]
@@ -1666,12 +1656,8 @@ fn every_preset_parses_in_registry_context() {
             .and_then(|id| presets.get(id))
             .unwrap_or_else(|| panic!("no preset {name}"))
     };
-    let overworld = |name: &str| {
-        &preset(name).dimensions[&ResourceKeyBuf::from_location(
-            ResourceLocationBuf::read("minecraft:overworld").unwrap(),
-        )]
-            .generator
-    };
+    let overworld =
+        |name: &str| &preset(name).dimensions[&"minecraft:overworld".parse().unwrap()].generator;
 
     let ChunkGenerator::Noise(normal) = overworld("minecraft:normal") else {
         panic!("the normal overworld is a noise generator");
@@ -1733,10 +1719,7 @@ fn a_preset_reads_its_dimensions_as_a_map_by_key() {
     );
     let beta_type: Id<DimensionType> = id_in(set, "minecraft:beta");
     assert_eq!(
-        beta.dimensions[&ResourceKeyBuf::from_location(
-            ResourceLocationBuf::read("minecraft:overworld").unwrap()
-        )]
-            .dimension_type,
+        beta.dimensions[&"minecraft:overworld".parse().unwrap()].dimension_type,
         beta_type
     );
 

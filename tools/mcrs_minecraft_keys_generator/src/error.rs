@@ -131,6 +131,13 @@ pub enum KeysError {
         category: String,
     },
 
+    #[error("{definitions}: {name}: type {kind} is not in the type table")]
+    EnvironmentAttributeType {
+        definitions: &'static str,
+        name: String,
+        kind: String,
+    },
+
     #[error("{}: no node {id}", SHAPES)]
     NoNodeAt { id: usize },
     #[error("{}: a use that reaches itself", SHAPES)]
@@ -176,6 +183,8 @@ pub enum KeysError {
     DeltaUnknownRoot { protocol: u32, name: String },
     #[error("{DELTAS}: {protocol}: {name}: the file of the newer protocol has no such root")]
     DeltaChangesAbsent { protocol: u32, name: String },
+    #[error("{DELTAS}: {protocol}: {name}: the file of the newer protocol has no such node")]
+    DeltaChangesAbsentNode { protocol: u32, name: String },
     #[error("{DELTAS}: {protocol}: {name}: the file of the newer protocol has the root already")]
     DeltaAddsPresent { protocol: u32, name: String },
     #[error("{DELTAS}: {protocol}: {name}: the entry changes nothing")]

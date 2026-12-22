@@ -507,12 +507,13 @@ dark star field of the end portal over the full window.
   2. mcrs has no option "Panorama Scroll Speed". `k` is always 1.
   3. The faces and the overlay come from the asset index of the pinned version, laid over the
      jar, as for the fonts. The 1 × 1 placeholders of the jar do not show.
-  4. When the faces do not all have the same size, no panorama draws. The background of the
-     title screen stays black, and the client writes a warning to its log (TITLE-DEV-007).
+  4. An unreadable or absent face counts as an image of the size of the missing texture. Faces
+     that are not square count as faces of different sizes. TITLE-PAN-001, step 3 then applies.
+  5. An unreadable or absent overlay shows the missing texture. The client reports each
+     unreadable or absent image and its pack.
 
-Provenance: `design` for step 2, as `client-menu.md`, MENU-ACC-002, states. `design` for step 4:
-mcrs has no resource packs, so only a broken asset set has faces of different sizes.
-`source_suggested` for the rest. Kind: layout. Confidence: medium.
+Provenance: `design` for step 2, as `client-menu.md`, MENU-ACC-002, states. `design` for
+steps 4 and 5, from RPL-TEX-001 of `resource-pack-layers.md`. `source_suggested` for the rest. Kind: layout. Confidence: medium.
 
 ---
 
@@ -945,17 +946,6 @@ Provenance: `source_suggested`. Kind: layout. Confidence: medium.
 - **Visible to the client:** only for a player who changed that option in the vanilla client.
 - **Bug reference:** `none`.
 - **Test:** a differential test sets the vanilla option to 1.
-
-### TITLE-DEV-007: Faces of different sizes show no panorama
-
-- **Rule:** TITLE-PAN-005, step 4.
-- **Reference:** each face shows the missing texture (TITLE-PAN-001, step 3).
-- **Reason:** mcrs has no resource packs, so only a broken asset set has faces of different sizes.
-  The warning in the log names that defect, and a checker picture helps no player.
-- **Visible to the client:** only with a broken asset set. mcrs has no resource packs, and the
-  faces of the asset index have one size.
-- **Bug reference:** `none`.
-- **Test:** none. The vanilla asset set has faces of one size.
 
 ### TITLE-DEV-008: The rare logo is picked once for each start
 

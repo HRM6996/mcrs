@@ -1,65 +1,80 @@
+use core::num::NonZero;
+
+use mcrs_minecraft_codec::ObjectOnly;
+use mcrs_minecraft_resource_pack::gcd;
 use serde::Deserialize;
 
 use crate::resource_set::ResourceSet;
+use crate::sprite_atlas::ARRAY_LAYERS;
 use crate::sprite_error::SpriteError;
 
 #[derive(Deserialize)]
 struct File {
-    animation: Option<Animation>,
+    animation: Option<ObjectOnly<Animation>>,
 }
 
 #[derive(Deserialize)]
 pub struct Animation {
-    #[serde(default = "one")]
-    frametime: i64,
+    #[serde(default = "one_tick")]
+    frametime: NonZero<u32>,
     #[serde(default)]
     pub interpolate: bool,
-    width: Option<u32>,
-    height: Option<u32>,
+    width: Option<NonZero<u32>>,
+    height: Option<NonZero<u32>>,
     frames: Option<Vec<Frame>>,
 }
 
-fn one() -> i64 {
-    1
+fn one_tick() -> NonZero<u32> {
+    NonZero::<u32>::MIN
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Frame {
-    Index(i64),
-    Timed { index: i64, time: Option<i64> },
+    Index(u32),
+    Timed(ObjectOnly<TimedFrame>),
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct TimedFrame {
+    index: u32,
+    time: Option<NonZero<u32>>,
 }
 
 impl Frame {
-    fn step(&self, default: i64) -> (i64, i64) {
+    fn step(&self, default: NonZero<u32>) -> (u32, u32) {
         match *self {
-            Frame::Index(index) => (index, default),
-            Frame::Timed { index, time } => (index, time.unwrap_or(default)),
+            Frame::Index(index) => (index, default.get()),
+            Frame::Timed(ObjectOnly(TimedFrame { index, time })) => {
+                (index, time.unwrap_or(default).get())
+            }
         }
     }
 }
 
 pub fn read(pack: &ResourceSet, png: &str) -> Result<Option<Animation>, SpriteError> {
-    let path = format!("{png}.mcmeta");
-    let Some(bytes) = pack.get(&path) else {
+    let files = pack.files();
+    let Some(metadata) = files.metadata(png) else {
         return Ok(None);
     };
-    from_json(bytes).map_err(|error| SpriteError::Animation {
-        path,
+    from_json(&metadata.bytes).map_err(|error| SpriteError::Animation {
+        path: format!("{png}.mcmeta"),
+        pack: files.pack_id(metadata).to_owned(),
         message: error.to_string(),
     })
 }
 
 fn from_json(bytes: &[u8]) -> Result<Option<Animation>, serde_json::Error> {
-    serde_json::from_slice::<File>(bytes).map(|file| file.animation)
+    let ObjectOnly(file) = serde_json::from_slice::<ObjectOnly<File>>(bytes)?;
+    Ok(file.animation.map(|ObjectOnly(animation)| animation))
 }
 
 impl Animation {
     pub fn frame_size(&self, image: (u32, u32)) -> (u32, u32) {
         match (self.width, self.height) {
-            (Some(width), Some(height)) => (width, height),
-            (Some(width), None) => (width, image.1),
-            (None, Some(height)) => (image.0, height),
+            (Some(width), Some(height)) => (width.get(), height.get()),
+            (Some(width), None) => (width.get(), image.1),
+            (None, Some(height)) => (image.0, height.get()),
             (None, None) => {
                 let side = image.0.min(image.1);
                 (side, side)
@@ -67,73 +82,74 @@ impl Animation {
         }
     }
 
-    pub fn frame_count(&self, image: (u32, u32)) -> u32 {
+    pub fn frame_count(&self, image: (u32, u32)) -> Option<u32> {
+        let whole = |side: u32, frame: u32| {
+            side.is_multiple_of(frame)
+                .then(|| side.checked_div(frame))
+                .flatten()
+        };
         let (width, height) = self.frame_size(image);
-        if width == 0 || height == 0 {
-            return 0;
-        }
-        image.0 / width * (image.1 / height)
+        whole(image.0, width)?.checked_mul(whole(image.1, height)?)
     }
 
-    pub fn unroll(&self, sprite: &str, image: (u32, u32)) -> Unrolled {
-        let total = i64::from(self.frame_count(image));
-        let listed: Vec<(i64, i64)> = match &self.frames {
+    pub fn unroll(&self, sprite: &str, total: u32) -> Result<Unrolled, SpriteError> {
+        let mut absent = Vec::new();
+        let steps: Vec<(u32, u32)> = match &self.frames {
             Some(frames) => frames
                 .iter()
                 .map(|frame| frame.step(self.frametime))
+                .filter(|&(index, _)| {
+                    if index >= total {
+                        absent.push(index);
+                    }
+                    index < total
+                })
                 .collect(),
-            None => (0..total).map(|index| (index, self.frametime)).collect(),
+            None => (0..total)
+                .map(|index| (index, self.frametime.get()))
+                .collect(),
         };
-        let mut kept = Vec::with_capacity(listed.len());
-        for (step, &(index, time)) in listed.iter().enumerate() {
-            if time <= 0 {
-                complain(sprite, step, format_args!("lasts {time} ticks"));
-            } else if !(0..total).contains(&index) {
-                complain(sprite, step, format_args!("names frame {index} of {total}"));
-            } else {
-                kept.push((index, time));
-            }
-        }
-        let frametime = kept
+        let frametime = steps
             .iter()
-            .fold(0, |step, &(_, time)| gcd(step, time))
+            .fold(0, |beat, &(_, time)| gcd(beat, time))
             .max(1);
-        let frames: Vec<u32> = kept
+        let length = steps
             .iter()
-            .flat_map(|&(index, time)| {
-                std::iter::repeat_n(index as u32, (time / frametime) as usize)
-            })
-            .collect();
-        let frames = if frames.len() < 2 { Vec::new() } else { frames };
-        Unrolled {
-            frames,
-            frametime: frametime as u32,
+            .map(|&(_, time)| u64::from(time / frametime))
+            .sum();
+        if length > ARRAY_LAYERS as u64 {
+            return Err(SpriteError::AnimationTooLong {
+                id: sprite.to_owned(),
+                length,
+                limit: ARRAY_LAYERS,
+            });
         }
+        let frames = if steps.len() < 2 {
+            Vec::new()
+        } else {
+            steps
+                .iter()
+                .flat_map(|&(index, time)| std::iter::repeat_n(index, (time / frametime) as usize))
+                .collect()
+        };
+        Ok(Unrolled {
+            frames,
+            frametime,
+            absent,
+        })
     }
 }
 
+#[derive(Default)]
 pub struct Unrolled {
     pub frames: Vec<u32>,
     pub frametime: u32,
-}
-
-fn complain(sprite: &str, step: usize, reason: std::fmt::Arguments) {
-    println!("dropping step {step} of {sprite}: it {reason}");
-}
-
-fn gcd(a: i64, b: i64) -> i64 {
-    if b == 0 { a.abs() } else { gcd(b, a % b) }
+    pub absent: Vec<u32>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const SIDE: u32 = 16;
-
-    fn strip(frames: u32) -> (u32, u32) {
-        (SIDE, SIDE * frames)
-    }
 
     fn animation(json: &str) -> Animation {
         from_json(json.as_bytes())
@@ -146,19 +162,18 @@ mod tests {
         let timed = animation(
             r#"{"animation": {"frametime": 2, "frames": [0, {"index": 1, "time": 6}, 2]}}"#,
         )
-        .unroll("timed", strip(3));
+        .unroll("timed", 3)
+        .unwrap();
         assert_eq!(timed.frames, [0, 1, 1, 1, 2]);
         assert_eq!(timed.frametime, 2, "the common beat is the shortest step");
 
         let worn_down = animation(r#"{"animation": {"frames": [0, 9]}}"#);
-        assert!(worn_down.unroll("worn down", strip(3)).frames.is_empty());
+        let worn_down = worn_down.unroll("worn down", 3).unwrap();
+        assert_eq!((worn_down.frames, worn_down.absent), (vec![], vec![9]));
 
         let grid = animation(r#"{"animation": {"width": 16, "height": 16}}"#);
-        assert_eq!(grid.frame_count((SIDE * 3, SIDE * 2)), 6);
-        assert_eq!(
-            grid.unroll("grid", (SIDE * 3, SIDE * 2)).frames,
-            [0, 1, 2, 3, 4, 5]
-        );
+        assert_eq!(grid.frame_count((48, 32)), Some(6));
+        assert_eq!(grid.unroll("grid", 6).unwrap().frames, [0, 1, 2, 3, 4, 5]);
 
         for (json, size) in [
             (r#"{"animation": {}}"#, (16, 16)),

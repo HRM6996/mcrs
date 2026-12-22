@@ -5,7 +5,7 @@ use mcrs_minecraft_dimension_environment::environment::{
     DimensionAttributes, DimensionEnvironment, EnvironmentContext,
 };
 use mcrs_minecraft_environment::Timeline;
-use mcrs_minecraft_environment_attribute::AttributeValue;
+use mcrs_minecraft_environment_attribute::{AttributeValue, PlainAttribute, PlainValue};
 use mcrs_minecraft_registries::{Named, Resolve, Resolver};
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use mcrs_minecraft_resource::{Registered, ResourceLocation, TagKeyBuf};
@@ -16,7 +16,6 @@ use mcrs_minecraft_worldgen_fixtures::vanilla_dir;
 use mcrs_minecraft_dimension_environment::dimension_type::{
     DimensionTypeEnvironment, DimensionTypeFile,
 };
-use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute as A;
 
 const NOON: i64 = 6000;
@@ -130,15 +129,11 @@ fn overworld_timeline(tracks: serde_json::Value) -> Timeline {
     )
 }
 
-fn dimension_key(id: &str) -> ResourceKeyBuf<Dimension> {
-    ResourceKeyBuf::from_location(id.parse().unwrap())
-}
-
 fn build(file: &str, timelines: &[Timeline]) -> DimensionAttributes {
     let (dimension_type, environment) = dimension_type(file);
     let borrowed: Vec<&Timeline> = timelines.iter().collect();
     let shape = DimensionEnvironment::of(
-        &dimension_key("minecraft:overworld"),
+        &"minecraft:overworld".parse().unwrap(),
         &dimension_type,
         &environment,
     );
@@ -154,11 +149,8 @@ fn ticks_at(attributes: &DimensionAttributes, total_ticks: i64) -> Vec<i64> {
 }
 
 fn float(attributes: &DimensionAttributes, attribute: A, ticks: &[i64]) -> f32 {
-    match attributes
-        .value(attribute, &EnvironmentContext { ticks })
-        .unwrap()
-    {
-        AttributeValue::Float(value) => value,
+    match attributes.value(attribute, &EnvironmentContext { ticks }) {
+        AttributeValue::Plain(PlainValue::Float(value)) => value,
         other => panic!("{attribute:?} is not a float: {other:?}"),
     }
 }
@@ -173,7 +165,7 @@ fn an_attribute_no_layer_names_holds_its_default() {
             A::VisualNightVisionColor,
             &EnvironmentContext { ticks: &ticks }
         ),
-        Some(AttributeValue::Rgb([gray, gray, gray]))
+        AttributeValue::Plain(PlainValue::Rgb([gray, gray, gray]))
     );
 }
 
@@ -187,7 +179,7 @@ fn the_dimension_type_entry_replaces_the_default() {
             A::VisualAmbientLightColor,
             &EnvironmentContext { ticks: &ticks }
         ),
-        Some(AttributeValue::Rgb([ten, ten, ten]))
+        AttributeValue::Plain(PlainValue::Rgb([ten, ten, ten]))
     );
 }
 
@@ -247,24 +239,24 @@ fn a_track_reads_whole_ticks_and_a_frame_moves_between_two_tick_values() {
     let attributes = build("overworld.json", &[ramp]);
     assert_eq!(float(&attributes, A::VisualCloudHeight, &[10]), 10.0);
 
-    let stack = attributes.stack(A::VisualCloudHeight).unwrap();
+    let stack = attributes.plain_stack(PlainAttribute::VisualCloudHeight);
     let frame = stack.frame_value(
         &EnvironmentContext { ticks: &[10] },
         &EnvironmentContext { ticks: &[11] },
         0.25,
     );
-    assert_eq!(frame, AttributeValue::Float(10.25));
+    assert_eq!(frame, PlainValue::Float(10.25));
 }
 
 #[test]
 fn the_sun_moves_forward_between_the_ticks_around_its_wrap() {
     let attributes = overworld();
-    let stack = attributes.stack(A::VisualSunAngle).unwrap();
+    let stack = attributes.plain_stack(PlainAttribute::VisualSunAngle);
     let ticks = |total| ticks_at(&attributes, total);
     let (before, after) = (ticks(NOON - 1), ticks(NOON));
     let previous = float(&attributes, A::VisualSunAngle, &before);
     let current = float(&attributes, A::VisualSunAngle, &after);
-    let AttributeValue::Float(halfway) = stack.frame_value(
+    let PlainValue::Float(halfway) = stack.frame_value(
         &EnvironmentContext { ticks: &before },
         &EnvironmentContext { ticks: &after },
         0.5,
@@ -324,5 +316,20 @@ fn a_dimension_type_outside_the_games_bounds_fails() {
         if let Err(error) = with(accepted.clone()) {
             panic!("{accepted}: {error}");
         }
+    }
+}
+
+#[test]
+fn weather_needs_skylight_no_ceiling_and_a_dimension_other_than_the_end() {
+    for (key, file, expected) in [
+        ("minecraft:overworld", "overworld.json", true),
+        ("minecraft:the_nether", "the_nether.json", false),
+        ("minecraft:the_end", "the_end.json", false),
+        ("minecraft:the_end", "overworld.json", false),
+    ] {
+        let (dimension_type, environment) = dimension_type(file);
+        let shape = DimensionEnvironment::of(&key.parse().unwrap(), &dimension_type, &environment);
+        let attributes = DimensionAttributes::build(&shape, &[], 0).unwrap();
+        assert_eq!(attributes.can_have_weather(), expected, "{key} {file}");
     }
 }

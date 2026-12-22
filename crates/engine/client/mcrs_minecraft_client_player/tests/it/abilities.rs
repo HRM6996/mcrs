@@ -2,7 +2,8 @@ use crate::support::session;
 use bevy::math::DVec3;
 use mcrs_minecraft_client_player::LocalMotion;
 use mcrs_minecraft_client_session_fixtures::{login, spawn_info};
-use mcrs_minecraft_game_mode::{Abilities, GameMode};
+use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds, GameMode};
+use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{
     ClientboundGameEvent, ClientboundPlayerAbilities, ClientboundRespawn,
 };
@@ -26,8 +27,10 @@ const SURVIVAL: Abilities = Abilities {
     may_fly: false,
     instant_build: false,
     may_build: true,
-    flying_speed: 0.05_f32,
-    walking_speed: 0.1_f32,
+};
+const FAST: AbilitySpeeds = AbilitySpeeds {
+    flying: 0.1,
+    walking: 0.2,
 };
 const CREATIVE: Abilities = Abilities {
     invulnerable: true,
@@ -49,6 +52,7 @@ const SPECTATOR: Abilities = Abilities {
 struct Row {
     step: Step,
     abilities: Abilities,
+    speeds: AbilitySpeeds,
     flight0: bool,
 }
 
@@ -65,70 +69,76 @@ fn rows() -> [Row; 12] {
         Row {
             step: Step::Login(GameMode::Survival),
             abilities: SURVIVAL,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Login(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Survival),
             abilities: SURVIVAL,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Spectator),
             abilities: SPECTATOR,
+            speeds: AbilitySpeeds::default(),
             flight0: true,
         },
         Row {
             step: Step::Change(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: true,
         },
         Row {
             step: Step::Change(GameMode::Survival),
             abilities: SURVIVAL,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Change(GameMode::Adventure),
             abilities: ADVENTURE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Packet(flying_creative),
             abilities: Abilities {
                 may_build: false,
-                flying_speed: 0.1_f32,
-                walking_speed: 0.2_f32,
                 ..CREATIVE
             },
+            speeds: FAST,
             flight0: true,
         },
         Row {
             step: Step::Change(GameMode::Creative),
-            abilities: Abilities {
-                flying_speed: 0.1_f32,
-                walking_speed: 0.2_f32,
-                ..CREATIVE
-            },
+            abilities: CREATIVE,
+            speeds: FAST,
             flight0: true,
         },
         Row {
             step: Step::Respawn(GameMode::Creative),
             abilities: CREATIVE,
+            speeds: AbilitySpeeds::default(),
             flight0: false,
         },
         Row {
             step: Step::Respawn(GameMode::Spectator),
             abilities: SPECTATOR,
+            speeds: AbilitySpeeds::default(),
             flight0: true,
         },
     ]
@@ -148,7 +158,7 @@ fn login_and_mode_changes_set_abilities_and_flight_state() {
             Step::Respawn(mode) => session
                 .receive(ClientboundRespawn {
                     player_spawn_info: spawn_info(mode).unwrap(),
-                    data_to_keep: 0,
+                    data_to_keep: KeptPlayerData::new(),
                 })
                 .unwrap(),
             Step::Change(mode) => session.receive(change(mode)).unwrap(),
@@ -157,6 +167,11 @@ fn login_and_mode_changes_set_abilities_and_flight_state() {
         assert_eq!(
             session.app.world().get::<Abilities>(session.player),
             Some(&row.abilities),
+            "step {index}"
+        );
+        assert_eq!(
+            session.app.world().get::<AbilitySpeeds>(session.player),
+            Some(&row.speeds),
             "step {index}"
         );
         assert_eq!(

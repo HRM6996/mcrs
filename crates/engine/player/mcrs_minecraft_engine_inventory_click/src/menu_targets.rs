@@ -1,3 +1,5 @@
+use core::ops::Range;
+
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::system::Query;
@@ -33,7 +35,12 @@ pub struct MenuTargets<'w, 's> {
 }
 
 impl MenuTargets<'_, '_> {
-    pub fn read(&mut self, viewer: Entity, cursor: SlotRef) -> Option<MenuTargetView<'_>> {
+    pub fn read(
+        &mut self,
+        viewer: Entity,
+        cursor: SlotRef,
+        shown: Option<Range<u16>>,
+    ) -> Option<MenuTargetView<'_>> {
         let menu = self.viewers.get(viewer).ok().and_then(Menus::open)?;
         let (layout, parts, buttons) = self.menus.get(menu).ok()?;
         let slots = ClickSlots::read(
@@ -49,6 +56,7 @@ impl MenuTargets<'_, '_> {
             layout,
             parts,
             buttons: *buttons,
+            shown,
             slots,
         })
     }
