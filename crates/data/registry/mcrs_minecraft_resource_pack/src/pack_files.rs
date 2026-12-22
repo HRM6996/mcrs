@@ -4,6 +4,7 @@ use mcrs_minecraft_datapack::{
     AvailablePack, Features, PackContent, PackDiagnostic, PackIndex, PackSelection, PackType,
     StackMode, VANILLA_PACK, pack_stack,
 };
+use mcrs_minecraft_lang::EN_US;
 
 use crate::pack_error::PackError;
 use crate::png_error::PngError;
@@ -12,6 +13,7 @@ use crate::rgba_image::RgbaImage;
 const PACK_METADATA: &str = "pack.mcmeta";
 const TEXTURE_METADATA: &str = ".mcmeta";
 pub const DEPRECATED_LANGUAGE: &str = "minecraft/lang/deprecated.json";
+const UNFILTERED: [&str; 2] = [EN_US, DEPRECATED_LANGUAGE];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackFile {
@@ -49,7 +51,7 @@ pub struct PackFiles {
     files: BTreeMap<String, Vec<StackFile>>,
     hidden: BTreeMap<String, PackIndex>,
     packs: Vec<String>,
-    deprecated_language: Option<Vec<u8>>,
+    unfiltered: BTreeMap<&'static str, Vec<u8>>,
 }
 
 impl PackFiles {
@@ -59,10 +61,11 @@ impl PackFiles {
         let mut diagnostics = Vec::new();
         let mut available = vec![AvailablePack::vanilla()];
         let mut enabled = vec![VANILLA_PACK.to_owned()];
-        let mut deprecated_language = None;
+        let mut unfiltered = BTreeMap::new();
         for (path, bytes) in base {
-            if path.strip_prefix("assets/") == Some(DEPRECATED_LANGUAGE) {
-                deprecated_language = Some(bytes.clone());
+            let name = path.strip_prefix("assets/");
+            if let Some(kept) = UNFILTERED.into_iter().find(|kept| name == Some(kept)) {
+                unfiltered.insert(kept, bytes.clone());
             }
             contents.insert(VANILLA_PACK, path, bytes);
         }
@@ -124,7 +127,7 @@ impl PackFiles {
                 files,
                 hidden,
                 packs: packs.map(|pack| pack.id().to_owned()).collect(),
-                deprecated_language,
+                unfiltered,
             },
             diagnostics,
         }
@@ -137,8 +140,8 @@ impl PackFiles {
                 path: path.to_owned(),
             });
         }
-        if path == DEPRECATED_LANGUAGE {
-            self.deprecated_language = Some(bytes.clone());
+        if let Some(kept) = UNFILTERED.into_iter().find(|kept| path == *kept) {
+            self.unfiltered.insert(kept, bytes.clone());
         }
         stack.push(StackFile {
             pack: PackIndex::LOWEST,
@@ -220,8 +223,8 @@ impl PackFiles {
     }
 
     #[must_use]
-    pub fn deprecated_language(&self) -> Option<&[u8]> {
-        self.deprecated_language.as_deref()
+    pub fn unfiltered(&self, path: &str) -> Option<&[u8]> {
+        self.unfiltered.get(path).map(Vec::as_slice)
     }
 
     pub fn stacks<'a>(
@@ -327,23 +330,18 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_hides_the_base_language_and_keeps_its_deprecated_keys() {
-        const LANGUAGE: &str = "minecraft/lang/en_us.json";
-        let packs: [&[&str]; 2] = [
-            &[LANGUAGE, DEPRECATED_LANGUAGE],
-            &[LANGUAGE, DEPRECATED_LANGUAGE],
-        ];
+    fn a_filter_hides_the_base_language_and_keeps_its_file_and_its_deprecated_keys() {
+        let packs: [&[&str]; 2] = [&UNFILTERED, &UNFILTERED];
         let major = mcrs_minecraft_core::VERSION.pack_version.resource_major;
         let filter = format!(
             r#"{{"pack":{{"description":"x","min_format":{major},"max_format":{major}}},"filter":{{"block":[{{"path":"^lang/"}}]}}}}"#
         );
         let StackedFiles { files, diagnostics } = stacked(packs, Some(&filter));
         assert_eq!(diagnostics, []);
-        assert_eq!(origins(&files, LANGUAGE), [("above", false)]);
-        assert_eq!(
-            files.deprecated_language(),
-            Some(DEPRECATED_LANGUAGE.as_bytes())
-        );
+        assert_eq!(origins(&files, EN_US), [("above", false)]);
+        for path in UNFILTERED {
+            assert_eq!(files.unfiltered(path), Some(path.as_bytes()));
+        }
     }
 
     #[test]

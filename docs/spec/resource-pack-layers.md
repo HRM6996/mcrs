@@ -188,7 +188,8 @@ in item 2, because a player must not see a different text after a restart. Kind:
   2. The client reads the selected language only when the list of languages holds its code. When
      the list does not hold the code, the language table has only the entries of `en_us`.
   3. A language that the client reads must have at least one file in some namespace. When it has
-     no file, the client keeps the language table that it had before.
+     no file, the client keeps the language table that it had before. At the start of the client,
+     that table is the `en_us` file of the base pack, also when a filter hides that file.
   4. In the case of item 3, the client shows a screen. Its title is
      `options.language.load_translations_failed`. Its message is
      `options.language.empty_or_missing_translation` with the language code as the argument.

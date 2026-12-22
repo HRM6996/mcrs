@@ -11190,6 +11190,7 @@ version = "0.5.8"
 dependencies = [
  "mcrs_minecraft_core",
  "mcrs_minecraft_datapack",
+ "mcrs_minecraft_lang",
  "mcrs_minecraft_resource",
  "png",
 ]

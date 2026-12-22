@@ -35,16 +35,24 @@ impl ClientLanguage {
                 (code == LANGUAGE_CODE).then(|| (namespace.to_owned(), stack))
             })
             .collect();
-        if stacks.is_empty() {
-            return Err(PackError::Missing {
-                path: EN_US.to_owned(),
-            });
-        }
         stacks.sort_by(|(left, _), (right, _)| {
             (left != GAME_NAMESPACE, left).cmp(&(right != GAME_NAMESPACE, right))
         });
         let mut language = Language::default();
         let mut skipped = Vec::new();
+        if stacks.is_empty() {
+            let base = pack.unfiltered(EN_US).ok_or_else(|| PackError::Missing {
+                path: EN_US.to_owned(),
+            })?;
+            match Language::from_json(base) {
+                Ok(entries) => language = entries,
+                Err(error) => skipped.push(LanguageError {
+                    file: EN_US.to_owned(),
+                    pack: VANILLA_PACK.to_owned(),
+                    reason: error.to_string(),
+                }),
+            }
+        }
         for (namespace, stack) in stacks {
             for file in stack {
                 match Language::from_json(&file.bytes) {
@@ -62,7 +70,10 @@ impl ClientLanguage {
                 }
             }
         }
-        match pack.deprecated_language().map(DeprecatedKeys::from_json) {
+        match pack
+            .unfiltered(DEPRECATED_LANGUAGE)
+            .map(DeprecatedKeys::from_json)
+        {
             Some(Ok(deprecated)) => language.retire(&deprecated),
             Some(Err(error)) => skipped.push(LanguageError {
                 file: DEPRECATED_LANGUAGE.to_owned(),
@@ -500,6 +511,34 @@ mod tests {
                 .collect();
             assert_eq!(skipped, case.skipped, "case {number}");
         }
+    }
+
+    #[test]
+    fn a_pack_that_hides_every_language_file_leaves_the_base_language() {
+        let major = mcrs_minecraft_core::VERSION.pack_version.resource_major;
+        let filter = format!(
+            r#"{{"pack":{{"description":"x","min_format":{major},"max_format":{major}}},"filter":{{"block":[{{"path":"^lang/"}}]}}}}"#
+        );
+        let mut above = pack("above", &[]);
+        above
+            .files
+            .push(("pack.mcmeta".to_owned(), filter.into_bytes()));
+        let base = pack(
+            "base",
+            &[
+                (EN_US, r#"{"old":"0","gone":"g"}"#),
+                (
+                    DEPRECATED_LANGUAGE,
+                    r#"{"removed":["gone"],"renamed":{"old":"new"}}"#,
+                ),
+            ],
+        );
+        let StackedFiles { files, diagnostics } = PackFiles::from_packs(base.files, vec![above]);
+        assert_eq!(diagnostics, []);
+        assert_eq!(files.stack(EN_US), []);
+        let loaded = ClientLanguage::load(&files).unwrap();
+        assert_eq!(loaded.skipped, []);
+        assert_eq!(loaded.language, language(&[("new", "0")]));
     }
 
     #[test]
