@@ -19,7 +19,7 @@ use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_core::{BlockStateNumber, Direction};
 use mcrs_minecraft_engine_block_update::{BlockBroken, BlockSetRequest};
 use mcrs_minecraft_engine_bus::{
-    BlockActionAck, ColumnAudience, ColumnChange, DisconnectCause, OutboundPlayerPacket,
+    BlockActionAck, ColumnAudience, ColumnChange, DisconnectCause, GameTime, OutboundPlayerPacket,
     PacketPayload, disconnect, to,
 };
 use mcrs_minecraft_engine_dimension::InDimension;
@@ -355,6 +355,7 @@ pub(crate) fn break_requested_block(
     mut blocks: BlockWrites,
     mut broken_blocks: MessageWriter<BlockBroken>,
     mut diggers: ResMut<Diggers>,
+    time: Res<GameTime>,
 ) {
     let Some(definitions) = definitions else {
         return;
@@ -390,7 +391,7 @@ pub(crate) fn break_requested_block(
     if !limit.is_some_and(|limit| in_reach(digger.eye, pos, limit)) {
         let aborts = request.action == PlayerAction::AbortDestroyBlock;
         if mode.0 == GameMode::Survival && aborts && digging.dig.is_some() {
-            remove_cracks(&mut changes, session, digging.dig.take(), pos);
+            remove_cracks(&mut changes, session, digging.end_dig(*time), pos);
         }
         return;
     }
@@ -406,7 +407,7 @@ pub(crate) fn break_requested_block(
         (_, PlayerAction::StartDestroyBlock)
         | (GameMode::Survival, PlayerAction::StopDestroyBlock) => {}
         (GameMode::Creative | GameMode::Survival, PlayerAction::AbortDestroyBlock) => {
-            remove_cracks(&mut changes, session, digging.dig.take(), pos);
+            remove_cracks(&mut changes, session, digging.end_dig(*time), pos);
             return;
         }
         (GameMode::Survival, PlayerAction::ChangeDestroyDirection) => {
@@ -456,26 +457,25 @@ pub(crate) fn break_requested_block(
                         face: request.face,
                     });
                     changes.write(destruction(session, pos, sent_stage.cast_signed()));
-                    if !diggers.0.contains(&request.entity) {
-                        diggers.0.push(request.entity);
-                    }
+                    diggers.add(request.entity);
                     return;
                 }
             } else {
-                let Some(dig) = digging.dig.filter(|dig| dig.crack.pos == pos && !air) else {
+                let Some(crack) = digging.crack_at(pos, rate, *time).filter(|_| !air) else {
                     return;
                 };
-                match dig.crack.dig.finish(rate) {
+                match crack.dig.finish(rate) {
                     Finish::Break => {
-                        digging.dig = None;
+                        digging.end_at(pos, *time);
                         changes.write(destruction(session, pos, DESTRUCTION_NONE));
                     }
                     Finish::DelayedBreak if digging.delayed.is_none() => {
-                        digging.dig = None;
+                        digging.end_at(pos, *time);
                         digging.delayed = Some(DelayedBreak {
-                            crack: dig.crack,
+                            crack,
                             state: old_state,
                         });
+                        diggers.add(request.entity);
                         return;
                     }
                     Finish::DelayedBreak | Finish::Stay => return,

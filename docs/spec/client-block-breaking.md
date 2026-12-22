@@ -58,9 +58,10 @@ and refers to its rules by their IDs.
 
 The labels of `registry.md`, section 0.3, apply. The kinds of rule are those of `README.md`,
 section "Semantics, not accidents". Each rule states its label and its kind. All rules in this
-document have the label `source_suggested`, except CBK-INP-008, CBK-INP-013 and those of section 10.5.
-CBK-INP-008 has the label `source_suggested_black_box_confirmed`. CBK-INP-013 and the rules of
-section 10.5 have the label `design`.
+document have the label `source_suggested`, except CBK-INP-008, CBK-INP-013, the last paragraph of
+CBK-SRV-002 and those of section 10.5.
+CBK-INP-008 has the label `source_suggested_black_box_confirmed`. CBK-INP-013, the last paragraph of
+CBK-SRV-002 and the rules of section 10.5 have the label `design`.
 
 ### 0.3 ID prefixes
 
@@ -641,10 +642,11 @@ hold then applies in the same tick, and continues the break with its progress.
 When the main-hand item is different, a press or a hold on the same position starts a new break with
 the steps above. The client sends the action 2 and then the action 0 for that position, and the break
 progress starts again from 0. A change of only one component, for example the damage, has the same
-result. A hold does this only when the break delay is 0. After a break ends, a press on its position
-starts a new break also with the same item.
+result. A hold does this only when the break delay is 0. After a break ends, a press or a hold on its
+position starts a new break also with the same item (CBK-SRV-002).
 
-**CBK-SRV-002** (`source_suggested`, semantic). When the hold applies to a block target that is not
+**CBK-SRV-002** (`source_suggested`, and `design` for a hold after the end of a break; semantic, and
+deviation for that part). When the hold applies to a block target that is not
 air, the client continues the break:
 
 1. If the break delay is more than 0, decrease it by 1, and return "swing".
@@ -661,9 +663,11 @@ than 0, the hold decreases the delay in that tick, and the break progress stays 
 runs out. Thus after a break that finished, a press on another block sends the action 0 at once,
 and the break progress starts to grow 5 ticks later.
 
-The client keeps the position and the item of the last break after the break ends. A hold on that
-position with that item continues the old break, and does not start a new break. Section 11, item
-CU6, records this.
+After a break ends, the client keeps nothing of it. A break ends when it finishes (CBK-SRV-005), when it
+stops (CBK-SRV-006) and when a start at another position or with another item replaces it (CBK-SRV-001).
+Thus a hold on the position of the old break starts a new break with the action 0 and the break progress 0,
+as for each other position. The tick of this start adds no progress. Reason: the server and the other players see each break from its
+start. Section 13, entry CD2, records the reference behaviour.
 
 **CBK-SRV-003** (`source_suggested`, semantic). The break progress of one tick is `S / H / F`:
 
@@ -916,12 +920,6 @@ client changes no light, and the meshes of the world become complete.
   newer chunk. This can be a defect of the reference. No experiment shows it yet.
 - **CU3**: the entity test of the ray, and the effect of the component `minecraft:attack_range` on
   the target. CBK-TGT-009 states only the order of a block hit and an entity hit.
-- **CU6**: a survival hold on a block that comes back after a finish. The server can refuse the
-  finish and send the old block again. The vanilla client then adds progress to the old break, and
-  later sends the action 3 with no action 0 before it. This can be a defect of the reference.
-  `block-breaking.md` states that such a finish gets only the acknowledgement (BRK-SRV-010), and
-  entry D2 records that the reference can break the block.
-
 - **CU7**: the light of a new chunk. Its blocks apply at once, and its light applies from the
   queue of CBK-LGT-007, in the same frame or later. The client can show the new blocks with no light
   for some frames. No experiment shows how long.
@@ -957,6 +955,7 @@ and the server. The proxy logs each packet with the time, and it can hold or cha
 | X18 | Let the proxy send 50 `light_update` packets in one burst. Count the frames until the last one shows. | CBK-LGT-007 |
 | X19 | Record the screen at a high frame rate while you break a block next to a torch, with each value of `options.prioritizeChunkUpdates`. Compare the frame of the block with the frame of the light. | CBK-LGT-011, CBK-LGT-012 |
 | X20 | In spectator mode, press the attack input on stone, on the sky and on a pig with the entity id 1. Hold each press for 3 ticks. The input is `tools/vanilla-server/experiments/client-block-breaking/spectator-input.txt`. Each press sends one `spectator_action`. Its value is 0 on stone, 0 on the sky and 2 on the pig. The client sends no `player_action` and no `punch`. | CBK-INP-008 |
+| X21 | In survival mode, hold the attack input on dirt, on a position that has only air behind it. Release it before the end, and press again. Set a new block at the position after the break, and hold on. Repeat with a wooden pickaxe on stone. The inputs are `resume-input.txt` and `resume-commands.txt` in the directory of X20. After the release and the press, the client sends the actions 0, 2, 0 and 3. With the pickaxe, the break damages the item, and the client sends 0 and 3 for each block. Entry CD2 states the results of a hold with the same item. | CBK-SRV-001, CBK-SRV-005, CBK-SRV-006 |
 
 ## 13. Intentional deviations
 
@@ -973,3 +972,25 @@ and the server. The proxy logs each packet with the time, and it can hold or cha
 - **Bug reference**: none.
 - **Test**: a differential test must not hold the attack input on a block during a change of the game
   mode. It must not set the creative flag in adventure mode or in spectator mode.
+
+**CD2.**
+
+- **Rule**: CBK-SRV-002, last paragraph.
+- **Reference**: the reference keeps the position and the main-hand item of the last break after the break
+  ends. A hold on that position with the same item continues the old break from the progress 0, with no
+  action 0. Experiment X21 shows these sequences:
+  - The target changes from the block to the sky or to a pig, and back: the actions 0, 2 and 3.
+  - A new block appears at the position after the break: the actions 0, 3, 1 and 3, and then 1 and 3 for
+    each new block. The action 1 names the same face.
+  - The target changes to a block that breaks at once, and back in the next tick: the actions 0 and 2, an
+    action 0 for the other block, and then 3. The break keeps the progress from before the change.
+
+  The vanilla server breaks the block on each of these actions 3. The other players see no crack during
+  such a break.
+- **Reason**: a server that needs a start action accepts the break, and the other players see the crack.
+- **Visible to the client**: yes. The client sends one more action 0 for each block of a hold on one
+  position, and the break takes about one more tick. After a block that breaks at once, the break starts
+  again from the progress 0.
+- **Bug reference**: none.
+- **Test**: a differential test must not compare the actions of a hold that comes back to the position of
+  the last break. With a release and a press before the new break, the actions are the same.

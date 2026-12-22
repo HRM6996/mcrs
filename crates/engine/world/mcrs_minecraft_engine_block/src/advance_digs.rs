@@ -9,7 +9,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::system::{Query, Res, ResMut};
 use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
 use mcrs_minecraft_engine_block_update::BlockBroken;
-use mcrs_minecraft_engine_bus::{ColumnChange, OutboundPlayerPacket};
+use mcrs_minecraft_engine_bus::{ColumnChange, GameTime, OutboundPlayerPacket};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_item::Stacks;
@@ -93,6 +93,7 @@ pub(crate) fn advance_digs(
     mut changes: MessageWriter<ColumnChange>,
     mut blocks: BlockWrites,
     mut broken_blocks: MessageWriter<BlockBroken>,
+    time: Res<GameTime>,
 ) {
     let Some(definitions) = definitions else {
         return;
@@ -143,6 +144,7 @@ pub(crate) fn advance_digs(
                     digging.dig = Some(dig);
                 }
                 Ok(None) => {
+                    digging.end_at(pos, *time);
                     changes.write(destruction(session, pos, DESTRUCTION_NONE));
                 }
                 Err(_) => digging.dig = Some(dig),

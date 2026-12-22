@@ -4,6 +4,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::message::Messages;
 use bevy_ecs::query::With;
 use bevy_math::{DVec3, IVec3};
+use bevy_time::TimeUpdateStrategy;
 use mcrs_minecraft_attribute_key::ModifierOperation;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::{BlockStateData, Blocks};
@@ -15,6 +16,7 @@ use mcrs_minecraft_engine_column_streams::ColumnStreams;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
+use mcrs_minecraft_engine_host::WorldClockHostPlugin;
 use mcrs_minecraft_engine_item::{Dropped, ItemCommandsExt, StackCommandsExt};
 use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
 use mcrs_minecraft_engine_player_state::ClientOnGround;
@@ -26,6 +28,7 @@ use mcrs_minecraft_engine_section::{
 use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
+use mcrs_minecraft_environment::WorldClocks;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_rule_key::game_rule_keys::GameRule;
 use mcrs_minecraft_item_key::item_keys::Item;
@@ -68,7 +71,10 @@ pub(super) struct Breaker {
     pub(super) dimension: Entity,
 }
 
-fn start(app: App) -> PlayServer {
+fn start(mut app: App) -> PlayServer {
+    app.init_resource::<WorldClocks>();
+    app.add_plugins(WorldClockHostPlugin);
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
     let mut server = PlayServer::start(app, &[], 0);
     let dim = server.dim;
     let sub_app = host_app::sub_app(&mut server.app, dim);
@@ -1247,6 +1253,37 @@ fn brk_srv_009_a_delayed_break_ends_when_its_block_changes() {
     let answer = answers(&out, &breaker, NEAR);
     assert_eq!(answer.breaker, Vec::<String>::new());
     assert_eq!(answer.watcher, Vec::<String>::new());
+}
+
+#[test]
+fn brk_srv_018_a_finish_with_no_start_counts_from_the_end_of_the_last_dig() {
+    for (last, wait, broken) in [
+        (PlayerAction::AbortDestroyBlock, 12, true),
+        (PlayerAction::AbortDestroyBlock, 3, false),
+        (PlayerAction::StopDestroyBlock, 12, true),
+        (PlayerAction::StopDestroyBlock, 3, false),
+    ] {
+        let mut server = server();
+        let dirt = default_state(&mut server, DIRT);
+        let breaker = digger_at(&mut server, dirt, NEAR);
+        dig_to(&mut server, &breaker, NEAR, 12);
+        step(&mut server, &breaker, &action(last, NEAR, 0));
+        place(&mut server, &breaker, NEAR, dirt);
+        let waited = ticks(&mut server, wait);
+        assert_eq!(cracks(&waited), [], "{last:?}, {wait} ticks");
+
+        let mut out = step(&mut server, &breaker, &finish_action(NEAR));
+        let at_once = answers(&out, &breaker, NEAR).breaker;
+        out.extend(ticks(&mut server, 16));
+
+        let case = format!("{last:?}, {wait} ticks");
+        let update = "block_update 0".to_owned();
+        assert_eq!(at_once.contains(&update), broken, "{case}");
+        assert!(
+            answers(&out, &breaker, NEAR).breaker.contains(&update),
+            "{case}: an early finish breaks the block later"
+        );
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -3,12 +3,11 @@ use bevy::prelude::*;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockStateFlags, Blocks};
-use mcrs_minecraft_block_break::{Dig, Miner, rate as break_rate};
+use mcrs_minecraft_block_break::{Miner, rate as break_rate};
 use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_block_key::fluid_keys::Fluid;
 use mcrs_minecraft_client_connection::ClientConnection;
 use mcrs_minecraft_core::Direction;
-use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
@@ -36,12 +35,11 @@ use mcrs_minecraft_volume::BlockVolume;
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::attack_counter_plugin::{self, AttackCounterPlugin};
-use crate::block_destructions::{self, BlockDestructions};
 use mcrs_minecraft_client_column::AIR;
 use mcrs_minecraft_client_column_cache::{BlockPredictions, ColumnStore};
 use mcrs_minecraft_client_player::{LocalMotion, LocalPlayerTick, PermissionLevel};
 use mcrs_minecraft_client_session::{
-    JoinedGame, LocalPlayer, LocalPlayerSpawned, SessionSet, session_boundary,
+    LocalPlayer, LocalPlayerSpawned, SessionSet, session_boundary,
 };
 use mcrs_minecraft_client_world::attack_input::AttackInput;
 use mcrs_minecraft_client_world::block_target::{BlockHit, Reach, Target};
@@ -49,7 +47,6 @@ use mcrs_minecraft_client_world::frame_target::{Pickable, Targets, pick};
 use mcrs_minecraft_client_world::hotbar_sync::SendSelectedSlot;
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
 use mcrs_minecraft_client_world::{EyeInWater, EyeInWaterSystems, GuiTick};
-use mcrs_minecraft_client_world_time::world_ticks_run;
 
 const BREAK_DELAY: u8 = 5;
 const MISS_COOLDOWN: u32 = 10;
@@ -75,8 +72,6 @@ impl Plugin for BlockBreakingPlugin {
         app.init_resource::<AttackInput>()
             .init_resource::<Attack>()
             .init_resource::<ScriptedInput>()
-            .init_resource::<BlockDestructions>()
-            .add_observer(block_destructions::on_block_destruction)
             .add_observer(stop_on_teleport)
             .add_observer(stop_on_respawn)
             .add_systems(
@@ -87,16 +82,10 @@ impl Plugin for BlockBreakingPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (
-                    attack
-                        .after(SendSelectedSlot)
-                        .after(EyeInWaterSystems)
-                        .before(LocalPlayerTick),
-                    block_destructions::expire_destructions
-                        .run_if(world_ticks_run)
-                        .run_if(block_destructions::has_destructions)
-                        .after(attack),
-                ),
+                attack
+                    .after(SendSelectedSlot)
+                    .after(EyeInWaterSystems)
+                    .before(LocalPlayerTick),
             );
     }
 }
@@ -144,10 +133,6 @@ pub trait BreakWorld {
         None
     }
 
-    fn set_local_crack(&mut self, _pos: BlockPos, _stage: u8) {}
-
-    fn clear_local_crack(&mut self) {}
-
     fn holds_piercing_weapon(&self) -> bool {
         false
     }
@@ -179,7 +164,6 @@ struct SurvivalBreak {
     pos: BlockPos,
     face: Direction,
     progress: f32,
-    active: bool,
 }
 
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -238,14 +222,11 @@ impl Attack {
     }
 
     fn set_item(&mut self, hand: Option<(Kind, &[PatchEntry])>) {
-        if let Some((kind, patch)) = hand {
-            self.current_item = Some(kind);
-            self.current_patch.clear();
-            self.current_patch.extend_from_slice(patch);
-        } else {
-            self.current_item = None;
-            self.current_patch.clear();
-        }
+        let (kind, patch) = hand.unzip();
+        self.current_item = kind;
+        self.current_patch.clear();
+        self.current_patch
+            .extend_from_slice(patch.unwrap_or_default());
     }
 
     fn press<W: BreakWorld>(
@@ -281,8 +262,7 @@ impl Attack {
                 match BreakRules::new(mode, creative) {
                     BreakRules::Creative => self.start_creative(hit, world),
                     BreakRules::Survival => {
-                        let active = self.current.is_some_and(|current| current.active);
-                        if !active || !self.is_current(hit.pos, world.main_hand()) {
+                        if !self.is_current(hit.pos, world.main_hand()) {
                             self.start_survival(hit, world);
                         }
                     }
@@ -334,43 +314,28 @@ impl Attack {
     }
 
     fn start_survival<W: BreakWorld>(&mut self, hit: BlockHit, world: &mut W) {
-        let same_item = self.same_item(world.main_hand());
-        if let Some(prev) = self.current
-            && prev.active
-            && (prev.pos != hit.pos || !same_item)
-        {
-            world.clear_local_crack();
+        if let Some(pos) = self.end_break() {
             world.send(Outgoing::Abort {
-                pos: prev.pos,
+                pos,
                 face: hit.face,
             });
         }
-        let rate = world.break_progress(hit.pos);
-        if rate >= 1.0 {
-            let sequence = world.predict_break(hit.pos);
-            self.current = None;
-            self.set_item(None);
-            world.clear_local_crack();
-            world.send(Outgoing::Start {
-                pos: hit.pos,
-                face: hit.face,
-                sequence,
-            });
+        let sequence = if world.break_progress(hit.pos) >= 1.0 {
+            world.predict_break(hit.pos)
         } else {
             self.set_item(world.main_hand());
-            let sequence = world.next_sequence();
             self.current = Some(SurvivalBreak {
                 pos: hit.pos,
                 face: hit.face,
                 progress: 0.0,
-                active: true,
             });
-            world.send(Outgoing::Start {
-                pos: hit.pos,
-                face: hit.face,
-                sequence,
-            });
-        }
+            world.next_sequence()
+        };
+        world.send(Outgoing::Start {
+            pos: hit.pos,
+            face: hit.face,
+            sequence,
+        });
     }
 
     fn continue_survival<W: BreakWorld>(&mut self, hit: BlockHit, world: &mut W) {
@@ -383,14 +348,10 @@ impl Attack {
             return;
         };
         cur.progress += rate;
-        cur.active = true;
         if cur.progress >= 1.0 {
-            let pos = cur.pos;
-            let face = cur.face;
-            cur.active = false;
-            cur.progress = 0.0;
+            let SurvivalBreak { pos, face, .. } = *cur;
+            self.current = None;
             self.break_delay = BREAK_DELAY;
-            world.clear_local_crack();
             let sequence = world.predict_break(pos);
             world.send(Outgoing::Finish {
                 pos,
@@ -406,14 +367,10 @@ impl Attack {
                 face: hit.face,
             });
         }
-        if cur.progress > 0.0 {
-            world.set_local_crack(cur.pos, Dig::stage_of(cur.progress));
-        }
     }
 
     fn stop_break<W: BreakWorld>(&mut self, world: &mut W) {
         if let Some(pos) = self.end_break() {
-            world.clear_local_crack();
             world.send(Outgoing::Abort {
                 pos,
                 face: Direction::Down,
@@ -422,9 +379,7 @@ impl Attack {
     }
 
     fn end_break(&mut self) -> Option<BlockPos> {
-        self.set_item(None);
-        let current = self.current.take()?;
-        current.active.then_some(current.pos)
+        self.current.take().map(|current| current.pos)
     }
 }
 
@@ -464,13 +419,11 @@ fn write_abort(connection: &mut ClientConnection, pos: BlockPos, face: Direction
 
 fn stop_now(
     attack: &mut Attack,
-    destructions: &mut BlockDestructions,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
     let Some(pos) = attack.end_break() else {
         return;
     };
-    destructions.clear_local();
     if let Some((mut connection, state)) = connection.map(Single::into_inner)
         && *state == ConnectionState::Game
     {
@@ -481,25 +434,21 @@ fn stop_now(
 fn stop_on_teleport(
     _event: On<Received<ClientboundPlayerPosition>>,
     mut attack: ResMut<Attack>,
-    mut destructions: ResMut<BlockDestructions>,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
-    stop_now(&mut attack, &mut destructions, connection);
+    stop_now(&mut attack, connection);
 }
 
 fn stop_on_respawn(
     _event: On<LocalPlayerSpawned>,
     mut attack: ResMut<Attack>,
-    mut destructions: ResMut<BlockDestructions>,
     connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
 ) {
-    stop_now(&mut attack, &mut destructions, connection);
-    destructions.clear();
+    stop_now(&mut attack, connection);
 }
 
-fn reset_on_session_clear(mut attack: ResMut<Attack>, mut destructions: ResMut<BlockDestructions>) {
+fn reset_on_session_clear(mut attack: ResMut<Attack>) {
     attack.set_if_neq(Attack::default());
-    destructions.set_if_neq(BlockDestructions::default());
 }
 
 struct ClientWorld<'a, 'w, 's> {
@@ -511,9 +460,6 @@ struct ClientWorld<'a, 'w, 's> {
     tick: Option<&'a GuiTick>,
     store: Mut<'a, ColumnStore>,
     predictions: Mut<'a, BlockPredictions>,
-    destructions: ResMut<'w, BlockDestructions>,
-    local_player_id: Option<i32>,
-    world_time: i64,
     blocks: &'a BlockDefinitions,
     registries: Option<&'a Registries>,
     connection: &'a mut ClientConnection,
@@ -599,19 +545,6 @@ impl BreakWorld for ClientWorld<'_, '_, '_> {
 
     fn main_hand(&self) -> Option<(Kind, &[PatchEntry])> {
         self.hand.item
-    }
-
-    fn set_local_crack(&mut self, pos: BlockPos, stage: u8) {
-        if let Some(player_id) = self.local_player_id {
-            self.destructions
-                .set_local(player_id, pos, stage, self.world_time);
-        }
-    }
-
-    fn clear_local_crack(&mut self) {
-        if self.destructions.has_local() {
-            self.destructions.clear_local();
-        }
     }
 
     fn holds_piercing_weapon(&self) -> bool {
@@ -723,13 +656,11 @@ fn attack(
     >,
     stacks: Option<Stacks>,
     tick: Option<Res<GuiTick>>,
-    connection: Option<Single<(&mut ClientConnection, &ConnectionState, Option<&JoinedGame>)>>,
+    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
     blocks: Option<Res<Blocks>>,
     store: Option<ResMut<ColumnStore>>,
     predictions: Option<ResMut<BlockPredictions>>,
-    destructions: ResMut<BlockDestructions>,
     registries: Option<Res<CurrentRegistries>>,
-    game_time: Option<Res<GameTime>>,
     targets: Query<Targets, Pickable>,
 ) {
     let input = if input.presses != 0 {
@@ -763,7 +694,7 @@ fn attack(
     ) else {
         return;
     };
-    let (mut connection, state, joined) = connection.into_inner();
+    let (mut connection, state) = connection.into_inner();
     if *state != ConnectionState::Game {
         return;
     }
@@ -802,9 +733,6 @@ fn attack(
         tick: tick.as_deref(),
         store: store.into(),
         predictions: predictions.into(),
-        destructions,
-        local_player_id: joined.map(|joined| joined.player_id),
-        world_time: game_time.map_or(0, |time| time.0),
         blocks: &blocks,
         registries: registries.as_deref().map(|registries| &**registries),
         connection: &mut connection,
@@ -836,7 +764,6 @@ mod tests {
         piercing: bool,
         using_item: bool,
         sequence: i32,
-        crack: Option<(BlockPos, u8)>,
         sent: Vec<Outgoing>,
     }
 
@@ -870,14 +797,6 @@ mod tests {
             self.hand
                 .as_ref()
                 .map(|(kind, patch)| (*kind, patch.as_slice()))
-        }
-
-        fn set_local_crack(&mut self, pos: BlockPos, stage: u8) {
-            self.crack = Some((pos, stage));
-        }
-
-        fn clear_local_crack(&mut self) {
-            self.crack = None;
         }
 
         fn holds_piercing_weapon(&self) -> bool {
@@ -951,6 +870,12 @@ mod tests {
             face: Direction::Up,
             sequence,
         }
+    }
+
+    fn progress(attack: &Attack) -> Option<(BlockPos, f32)> {
+        attack
+            .current
+            .map(|current| (current.pos, current.progress))
     }
 
     fn start_ticks(stays: bool) -> Vec<usize> {
@@ -1137,11 +1062,11 @@ mod tests {
         attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
         assert_eq!(world.take(), [start(STONE, 1), Outgoing::Punch]);
         assert!(!world.solid.contains(&STONE));
-        assert_eq!(world.crack, None);
+        assert_eq!(attack.current, None);
     }
 
     #[test]
-    fn cbk_srv_002_004_005_007_full_survival_dig_face_change_crack_finish_and_delay() {
+    fn cbk_srv_002_004_005_full_survival_dig_face_change_finish_and_delay() {
         let mut world = Fake::with(&[STONE, OTHER], false);
         world.rates.insert(STONE, 0.35);
         world.rates.insert(OTHER, 0.5);
@@ -1152,7 +1077,7 @@ mod tests {
             world.take(),
             [start(STONE, 1), Outgoing::Punch, Outgoing::Punch]
         );
-        assert_eq!(world.crack, Some((STONE, 3)));
+        assert_eq!(progress(&attack), Some((STONE, 0.35)));
 
         attack.tick(
             hold(),
@@ -1171,7 +1096,7 @@ mod tests {
                 Outgoing::Punch,
             ]
         );
-        assert_eq!(world.crack, Some((STONE, 7)));
+        assert_eq!(progress(&attack), Some((STONE, 0.7)));
 
         attack.tick(
             hold(),
@@ -1192,7 +1117,7 @@ mod tests {
             ]
         );
         assert!(!world.solid.contains(&STONE));
-        assert_eq!(world.crack, None);
+        assert_eq!(attack.current, None);
 
         for _ in 0..5 {
             attack.tick(hold(), hit(OTHER), GameMode::Survival, false, &mut world);
@@ -1201,7 +1126,7 @@ mod tests {
 
         attack.tick(hold(), hit(OTHER), GameMode::Survival, false, &mut world);
         assert_eq!(world.take(), [start(OTHER, 3), Outgoing::Punch]);
-        assert_eq!(world.crack, None);
+        assert_eq!(progress(&attack), Some((OTHER, 0.0)));
     }
 
     #[test]
@@ -1262,7 +1187,7 @@ mod tests {
     }
 
     #[test]
-    fn cbk_srv_002_cu6_hold_on_restored_block_continues_without_new_start() {
+    fn cbk_srv_002_a_hold_on_the_block_of_an_ended_break_sends_a_new_start() {
         let mut world = Fake::with(&[STONE], true);
         world.rates.insert(STONE, 0.6);
         let mut attack = Attack::default();
@@ -1281,64 +1206,16 @@ mod tests {
         for _ in 0..5 {
             attack.tick(hold(), hit(STONE), GameMode::Survival, false, &mut world);
         }
-        world.take();
+        assert_eq!(world.take(), [Outgoing::Punch; 5]);
         attack.tick(hold(), hit(STONE), GameMode::Survival, false, &mut world);
-        assert_eq!(world.take(), [Outgoing::Punch]);
-        assert_eq!(world.crack, Some((STONE, 6)));
-        attack.tick(hold(), hit(STONE), GameMode::Survival, false, &mut world);
-        assert_eq!(world.take(), [finish(STONE, 3), Outgoing::Punch]);
+        assert_eq!(world.take(), [start(STONE, 3), Outgoing::Punch]);
 
-        let mut cancel_world = Fake::with(&[STONE], true);
-        cancel_world.rates.insert(STONE, 0.6);
-        let mut cancel_attack = Attack::default();
-        cancel_attack.tick(
-            press(),
-            hit(STONE),
-            GameMode::Survival,
-            false,
-            &mut cancel_world,
-        );
-        cancel_attack.tick(
-            hold(),
-            hit(STONE),
-            GameMode::Survival,
-            false,
-            &mut cancel_world,
-        );
-        for _ in 0..5 {
-            cancel_attack.tick(
-                hold(),
-                hit(STONE),
-                GameMode::Survival,
-                false,
-                &mut cancel_world,
-            );
-        }
-        cancel_world.take();
-        cancel_attack.tick(
-            hold(),
-            hit(STONE),
-            GameMode::Survival,
-            false,
-            &mut cancel_world,
-        );
-        assert_eq!(cancel_world.crack, Some((STONE, 6)));
-        cancel_world.take();
-        cancel_attack.tick(
-            AttackInput::default(),
-            hit(STONE),
-            GameMode::Survival,
-            false,
-            &mut cancel_world,
-        );
+        attack.tick(hold(), None, GameMode::Survival, false, &mut world);
+        attack.tick(hold(), hit(STONE), GameMode::Survival, false, &mut world);
         assert_eq!(
-            cancel_world.take(),
-            [Outgoing::Abort {
-                pos: STONE,
-                face: Direction::Down,
-            }]
+            world.take(),
+            [abort(STONE), start(STONE, 4), Outgoing::Punch]
         );
-        assert_eq!(cancel_world.crack, None);
     }
 
     #[test]
@@ -1363,7 +1240,7 @@ mod tests {
                     face: Direction::Down,
                 }]
             );
-            assert_eq!(world.crack, None);
+            assert_eq!(attack.current, None);
         }
 
         let mut world = Fake::with(&[STONE], false);
@@ -1379,11 +1256,11 @@ mod tests {
                 face: Direction::Down,
             }]
         );
-        assert_eq!(world.crack, None);
+        assert_eq!(attack.current, None);
     }
 
     #[test]
-    fn cbk_srv_003_zero_rate_never_finishes_or_shows_crack() {
+    fn cbk_srv_003_zero_rate_never_finishes() {
         let mut world = Fake::with(&[STONE], false);
         let mut attack = Attack::default();
         attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
@@ -1391,7 +1268,7 @@ mod tests {
             attack.tick(hold(), hit(STONE), GameMode::Survival, false, &mut world);
         }
         assert!(world.solid.contains(&STONE));
-        assert_eq!(world.crack, None);
+        assert_eq!(progress(&attack), Some((STONE, 0.0)));
         assert!(
             !world
                 .take()
@@ -1458,11 +1335,11 @@ mod tests {
             attack.tick(hold(), None, GameMode::Survival, false, &mut world);
         }
         assert_eq!(world.take(), [Outgoing::Punch]);
-        assert_eq!(world.crack, Some((STONE, 2)));
+        assert_eq!(progress(&attack), Some((STONE, 0.25)));
 
         attack.tick(hold(), None, GameMode::Survival, false, &mut world);
         assert_eq!(world.take(), [abort(STONE)]);
-        assert_eq!(world.crack, None);
+        assert_eq!(attack.current, None);
     }
 
     #[test]
@@ -1480,13 +1357,13 @@ mod tests {
             let released = AttackInput::default();
             attack.tick(released, hit(STONE), GameMode::Survival, false, &mut world);
             assert_eq!(world.take(), [], "{case}");
-            assert_eq!(world.crack, Some((STONE, 2)), "{case}");
+            assert_eq!(progress(&attack), Some((STONE, 0.25)), "{case}");
 
             world.using_item = false;
             world.piercing = false;
             attack.tick(released, hit(STONE), GameMode::Survival, false, &mut world);
             assert_eq!(world.take(), [abort(STONE)], "{case}");
-            assert_eq!(world.crack, None, "{case}");
+            assert_eq!(attack.current, None, "{case}");
         }
     }
 
@@ -1499,7 +1376,7 @@ mod tests {
         world.take();
         attack.tick(press(), hit(STONE), GameMode::Survival, false, &mut world);
         assert_eq!(world.take(), [Outgoing::Punch, Outgoing::Punch]);
-        assert_eq!(world.crack, Some((STONE, 5)));
+        assert_eq!(progress(&attack), Some((STONE, 0.5)));
     }
 
     #[test]
