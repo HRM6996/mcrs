@@ -8,7 +8,7 @@ Behaviour comes from `docs/spec/client-knowledge.md` (CK), `docs/spec/reach.md` 
 
 Each connection has one number: the tick that the client acknowledged. `PlayPings` keeps it, and
 it is the one owner of the value. The tick of `PlayPings` counts the end flushes of the connection
-in the play state, from 0. Thus it is a counter of one connection, not the server tick.
+from its login packet, from 0. Thus it is a counter of one connection, not the server tick.
 
 The bridge writes the play pings. The id of a ping is its tick.
 

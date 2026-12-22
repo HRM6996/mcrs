@@ -34,8 +34,9 @@ pub fn between_ticks(app: &mut App) {
 }
 
 pub fn take_dim_outputs(world: &mut World) {
-    cells::take_dim_outputs(world);
+    let output = cells::take_dim_outputs(world);
     edge::receive_dim_outputs(world);
+    cells::apply_dim_edits(world, output);
 }
 
 pub fn drain_dim_spawn_queue(app: &mut App) {

@@ -8,7 +8,7 @@ use mcrs_minecraft_engine_connection::BridgeTelemetry;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_host::HostNoticeSystems;
 use mcrs_minecraft_engine_session::SessionPlacement;
-use mcrs_minecraft_engine_shared::{InboundPlayerPacket, OutboundPlayerAttached};
+use mcrs_minecraft_engine_shared::InboundPlayerPacket;
 use mcrs_minecraft_engine_tick::messages_pending;
 
 use crate::bridge;
@@ -24,7 +24,6 @@ impl Plugin for BridgePlugin {
         app.init_resource::<BridgeTelemetry>();
         app.add_message::<OutboundPlayerPacket>();
         app.add_message::<InboundPlayerPacket>();
-        app.add_message::<OutboundPlayerAttached>();
         app.add_observer(bridge::attach_outbound_queue);
 
         app.init_resource::<bridge::PendingConnections>();
@@ -35,7 +34,6 @@ impl Plugin for BridgePlugin {
             bridge::OutboundFlush,
             (
                 bridge::bridge_outbound.run_if(messages_pending::<OutboundPlayerPacket>),
-                bridge::bridge_player_attach.run_if(messages_pending::<OutboundPlayerAttached>),
                 bridge::dispatch_encode
                     .run_if(any_match_filter::<(With<OutboundQueue>, With<ServerSideConnection>)>),
             )

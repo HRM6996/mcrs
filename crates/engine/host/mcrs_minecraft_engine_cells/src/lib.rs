@@ -14,9 +14,9 @@ mod sub_app_builder;
 pub use autosave::{
     AUTOSAVE_INTERVAL, AutosaveCadence, AutosavePlugin, advance_autosave_cadence, autosave_due,
 };
-pub use dim::{DimSubAppHandle, drain_dim_despawn_queue, take_dim_outputs};
+pub use dim::{DimSubAppHandle, apply_dim_edits, drain_dim_despawn_queue, take_dim_outputs};
 pub use dim_cells::{DimCells, DimCellsPlugin};
-pub use dim_tick::{TickDimensions, TickDimensionsSet};
+pub use dim_tick::{DimOutput, TickDimensions, TickDimensionsSet};
 pub use join::place_joining_players;
 pub use roster::PlayerRoster;
 pub use sub_app_builder::{

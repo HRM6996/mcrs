@@ -25,11 +25,6 @@ pub struct InboundPlayerSpawn {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct OutboundPlayerAttached {
-    pub session: PlayerSession,
-}
-
-#[derive(Message, Clone, Debug)]
 pub struct InboundPlayerDespawn {
     pub session: PlayerSession,
 }

@@ -16,9 +16,7 @@ use mcrs_minecraft_engine_login::login::{LoginPlugin, ProxyForwarding, Singlepla
 use mcrs_minecraft_engine_login::{ServerProfile, ShutdownPlugin, ShutdownRequest};
 use mcrs_minecraft_engine_packet_events::PacketDispatcher;
 use mcrs_minecraft_engine_session::{Place, Session, SessionPlacement};
-use mcrs_minecraft_engine_shared::{
-    GameProfile, InboundPlayerDespawn, OpList, OpListEntry, OutboundPlayerAttached,
-};
+use mcrs_minecraft_engine_shared::{GameProfile, InboundPlayerDespawn, OpList, OpListEntry};
 use mcrs_minecraft_engine_tick::BirthClock;
 use mcrs_minecraft_network::OutboundReceiver;
 use mcrs_minecraft_network::ReceivedPacket;
@@ -64,7 +62,6 @@ fn server(host: Option<SingleplayerProfile>) -> App {
     app.init_resource::<mcrs_minecraft_engine_connection::BridgeTelemetry>();
     app.init_resource::<mcrs_minecraft_engine_session::PlayerSessionCounter>();
     app.add_message::<InboundPlayerDespawn>();
-    app.add_message::<OutboundPlayerAttached>();
     app.init_resource::<DimInputs>();
     app.add_plugins(DisconnectProtocolPlugin);
     if let Some(host) = host {

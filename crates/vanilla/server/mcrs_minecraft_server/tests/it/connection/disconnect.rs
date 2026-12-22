@@ -7,9 +7,7 @@ use mcrs_minecraft_engine_channel::ToDim;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_dimension::DimDespawnQueue;
 use mcrs_minecraft_engine_session::{Place, PlayerSessionCounter, SessionPlacement};
-use mcrs_minecraft_engine_shared::{
-    InboundPlayerDespawn, InboundPlayerSpawn, OutboundPlayerAttached,
-};
+use mcrs_minecraft_engine_shared::{InboundPlayerDespawn, InboundPlayerSpawn};
 
 use crate::mock_connection;
 use crate::support::session_count;
@@ -17,7 +15,6 @@ use crate::support::session_count;
 fn build_app(dim: Entity) -> App {
     let mut app = App::new();
     app.add_message::<InboundPlayerSpawn>();
-    app.add_message::<OutboundPlayerAttached>();
     app.add_message::<InboundPlayerDespawn>();
     app.init_resource::<PlayerSessionCounter>();
     app.init_resource::<DimInputs>();

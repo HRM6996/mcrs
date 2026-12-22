@@ -11,7 +11,7 @@ use mcrs_minecraft_engine_bridge::{OutboundQueue, dispatch_encode};
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_connection::BridgeTelemetry;
 use mcrs_minecraft_engine_connection::ServerSideConnection;
-use mcrs_minecraft_engine_session::PlayerSession;
+use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionPlacement};
 use mcrs_minecraft_network::OutboundReceiver;
 use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol::login::LoginCompression;
@@ -370,11 +370,21 @@ fn a_ping_starts_each_tick_with_packets_after_the_first_and_closes_the_last_one(
     use mcrs_minecraft_engine_bridge::Probes;
 
     let mut world = build_dispatch_world();
+    let dim = Entity::from_raw_u32(100).expect("nonzero");
     let (socket, mut rx) = spawn_mock_connection(&mut world);
     world.entity_mut(socket).insert((
         Probes::default(),
         mcrs_minecraft_protocol::ConnectionState::Game,
     ));
+    let (anchor, _) = mock_connection::register_player_at(&mut world, socket, Place::Joining(dim));
+    for _ in 0..3 {
+        run_dispatch(&mut world);
+    }
+    assert!(rx.try_recv().is_err(), "no ping goes out before the login");
+    world
+        .get_mut::<SessionPlacement>(anchor)
+        .unwrap()
+        .set(Place::InDim(dim));
     let written: Vec<Wire> = (0..300)
         .map(|x| match x {
             0 => Wire::Own(x),

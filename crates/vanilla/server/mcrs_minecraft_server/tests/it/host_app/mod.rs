@@ -1,7 +1,7 @@
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PacketTarget};
 use mcrs_minecraft_engine_shared::{
     DefaultOpLevel, GameProfile, InboundPlayerDespawn, InboundPlayerPacket, InboundPlayerSpawn,
-    OpList, OpListEntry, OutboundPlayerAttached, PersistedSnapshot, PlayerOpLevel,
+    OpList, OpListEntry, PersistedSnapshot, PlayerOpLevel,
 };
 use mcrs_minecraft_resource::ResourceKeyBuf;
 use std::sync::Arc;
@@ -24,7 +24,6 @@ use mcrs_minecraft_damage::{HealthState, HurtTimersState};
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
 use mcrs_minecraft_engine_bridge::{
     DimInputs, DimInputsPlugin, HostAnchorRef, OutboundFlush, SessionBundle, SessionConnection,
-    bridge_player_attach,
 };
 use mcrs_minecraft_engine_cells::{DimCells, DimCellsPlugin, DimSubAppHandle};
 use mcrs_minecraft_engine_channel::{JoinPlaced, JoinRequested, ToDim};
@@ -91,10 +90,8 @@ pub fn make_host_app() -> App {
 
     app.add_message::<OutboundPlayerPacket>();
     app.add_message::<InboundPlayerPacket>();
-    app.add_message::<OutboundPlayerAttached>();
     app.add_message::<InboundPlayerDespawn>();
     app.add_schedule(Schedule::new(OutboundFlush));
-    app.add_systems(OutboundFlush, bridge_player_attach);
 
     app.add_plugins(DimCellsPlugin);
     app.add_plugins(DimInputsPlugin);

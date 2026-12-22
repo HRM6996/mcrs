@@ -17,7 +17,8 @@ use crate::roster::PlayerRoster;
 use mcrs_minecraft_engine_channel::{Destination, DimClosed, DimDelivered, RoutedDeparture};
 use mcrs_minecraft_engine_dimension::RunningDimensions;
 
-pub fn take_dim_outputs(world: &mut World) {
+#[must_use = "the edits of the dimensions are applied after their packets are delivered"]
+pub fn take_dim_outputs(world: &mut World) -> DimOutput {
     let taken = world
         .get_resource_mut::<DimCells>()
         .map(|mut cells| cells.take_outputs())
@@ -48,26 +49,11 @@ pub fn take_dim_outputs(world: &mut World) {
             None => merged.push(DimMerged { label, output }),
         }
     }
+    let mut rest = DimOutput::default();
     for DimMerged { label, mut output } in merged {
         output.client.tiles.coalesce();
-        for edit in output.clock_edits {
-            world.trigger(edit);
-        }
-        for edit in output.whitelist_edits {
-            world.trigger(edit);
-        }
-        for edit in output.ban_edits {
-            world.trigger(edit);
-        }
-        for edit in output.ops_edits {
-            world.trigger(edit);
-        }
-        for edit in output.server_edits {
-            world.trigger(edit);
-        }
         let running = world.get_resource::<RunningDimensions>();
-        let departures: Vec<RoutedDeparture> = output
-            .departures
+        let departures: Vec<RoutedDeparture> = mem::take(&mut output.departures)
             .into_iter()
             .map(|departure| RoutedDeparture {
                 destination: running.and_then(|running| {
@@ -86,9 +72,29 @@ pub fn take_dim_outputs(world: &mut World) {
             .collect();
         world.write_message(DimDelivered {
             dim: label,
-            client: output.client,
+            client: mem::take(&mut output.client),
             departures,
         });
+        rest.merge(output);
+    }
+    rest
+}
+
+pub fn apply_dim_edits(world: &mut World, output: DimOutput) {
+    for edit in output.clock_edits {
+        world.trigger(edit);
+    }
+    for edit in output.whitelist_edits {
+        world.trigger(edit);
+    }
+    for edit in output.ban_edits {
+        world.trigger(edit);
+    }
+    for edit in output.ops_edits {
+        world.trigger(edit);
+    }
+    for edit in output.server_edits {
+        world.trigger(edit);
     }
 }
 

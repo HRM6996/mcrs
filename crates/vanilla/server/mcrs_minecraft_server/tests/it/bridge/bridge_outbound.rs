@@ -1,15 +1,20 @@
 use crate::mock_connection;
 
 use bevy_ecs::entity::Entity;
+use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_engine_bridge::{OutboundQueue, QueuedPacket, bridge_outbound};
-use mcrs_minecraft_engine_bus::PacketTarget;
-use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload, PacketTarget};
+use mcrs_minecraft_game_mode::GameMode;
+use mcrs_minecraft_protocol::{ConnectionState, VarInt};
+use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
+use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
+use mcrs_minecraft_resource_id::Id;
 use smallvec::SmallVec;
 
-use mcrs_minecraft_engine_session::PlayerSession;
+use mcrs_minecraft_engine_session::{Place, PlayerSession, SessionPlacement};
 use mock_connection::{
-    build_bridge_world, drain_queue, marker_seq, register_player, register_session, run_system,
-    spawn_connection, write_packet, write_packet_broadcast,
+    build_bridge_world, drain_queue, marker_seq, register_player, register_player_at,
+    register_session, run_system, spawn_connection, write_packet, write_packet_broadcast,
 };
 
 #[test]
@@ -128,8 +133,6 @@ fn the_queue_drains_in_the_order_of_the_writes() {
 #[test]
 fn a_shared_packet_changes_the_prediction_as_for_one_player() {
     use mcrs_minecraft_core::BlockStateNumber;
-    use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload};
-    use mcrs_minecraft_protocol::VarInt;
     use mcrs_minecraft_protocol_clientbound::clientbound::{
         ClientboundBlockEvent, ClientboundBlockUpdate,
     };
@@ -226,163 +229,95 @@ fn a_broadcast_skips_a_connection_outside_play() {
 }
 
 #[test]
-fn a_broadcast_skips_unattached_connections_while_single_player_reaches_joining() {
-    use mcrs_minecraft_engine_bridge::{HostAnchorRef, SessionBundle};
-    use mcrs_minecraft_engine_session::{Place, SessionPlacement};
-
+fn a_broadcast_reaches_only_attached_sessions() {
     let mut world = build_bridge_world();
     let dim = Entity::from_raw_u32(9996).expect("nonzero");
-    let places = [Place::Unplaced, Place::Joining(dim), Place::InDim(dim)];
-    let sessions = [PlayerSession(1), PlayerSession(2), PlayerSession(3)];
-    let sockets: Vec<Entity> = places
-        .into_iter()
-        .zip(sessions)
-        .map(|(place, session)| {
-            let socket = spawn_connection(&mut world);
-            let anchor = world
-                .spawn(SessionBundle::placed(
-                    session,
-                    SessionPlacement::new(place, 0),
-                ))
-                .id();
-            world.entity_mut(socket).insert(HostAnchorRef(anchor));
-            socket
-        })
-        .collect();
+    let players = [Place::Unplaced, Place::Joining(dim), Place::InDim(dim)].map(|place| {
+        let socket = spawn_connection(&mut world);
+        let (_, session) = register_player_at(&mut world, socket, place);
+        (socket, session)
+    });
 
     for target in [
         PacketTarget::AllPlayers,
         PacketTarget::AllInDim(dim),
-        PacketTarget::PlayerSet(SmallVec::from_slice(&sessions)),
+        PacketTarget::PlayerSet(players.iter().map(|&(_, session)| session).collect()),
     ] {
         write_packet_broadcast(&mut world, target, 1);
     }
     run_system(&mut world, bridge_outbound);
 
-    let after_broadcasts: Vec<usize> = sockets
-        .iter()
-        .map(|&socket| world.get::<OutboundQueue>(socket).unwrap().total_len())
-        .collect();
-    assert_eq!(after_broadcasts, [0, 0, 3]);
-
-    write_packet(
-        &mut world,
-        PacketTarget::SinglePlayer(sessions[1]),
-        sessions[1],
-        0,
-        2,
-    );
-    run_system(&mut world, bridge_outbound);
-
-    let after_direct: Vec<usize> = sockets
-        .iter()
-        .map(|&socket| world.get::<OutboundQueue>(socket).unwrap().total_len())
-        .collect();
-    assert_eq!(after_direct, [0, 1, 3]);
+    let delivered =
+        players.map(|(socket, _)| world.get::<OutboundQueue>(socket).unwrap().total_len());
+    assert_eq!(delivered, [0, 0, 3]);
 }
 
 #[test]
-fn a_joining_connection_receives_login_and_skips_pre_attach_broadcasts() {
-    use bevy_app::App;
-    use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
-    use mcrs_minecraft_engine_bridge::{BridgePlugin, HostAnchorRef, OutboundFlush, SessionBundle};
-    use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, PacketPayload};
-    use mcrs_minecraft_engine_session::{Place, SessionPlacement};
-    use mcrs_minecraft_engine_shared::OutboundPlayerAttached;
-    use mcrs_minecraft_game_mode::GameMode;
-    use mcrs_minecraft_protocol::VarInt;
-    use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundLogin;
-    use mcrs_minecraft_protocol_field::player::PlayerSpawnInfo;
-    use mcrs_minecraft_resource_id::Id;
+fn a_joining_session_takes_broadcasts_from_its_login_on() {
+    #[derive(Debug, PartialEq)]
+    enum Received {
+        Login(ClientboundLogin),
+        Marker(u32),
+    }
 
-    let mut app = App::new();
-    app.add_plugins(BridgePlugin);
+    let mut world = build_bridge_world();
+    let dim = Entity::from_raw_u32(9995).expect("nonzero");
+    let socket = spawn_connection(&mut world);
+    let (anchor, session) = register_player_at(&mut world, socket, Place::Joining(dim));
+    let login = ClientboundLogin {
+        player_id: 1,
+        hardcore: false,
+        dimensions: vec![OVERWORLD.into()],
+        max_players: VarInt(20),
+        chunk_radius: VarInt(8),
+        simulation_distance: VarInt(8),
+        reduced_debug_info: false,
+        show_death_screen: true,
+        do_limited_crafting: false,
+        player_spawn_info: PlayerSpawnInfo::new(
+            Id::checked(0, 1).unwrap(),
+            OVERWORLD.into(),
+            GameMode::Survival,
+        ),
+        online_mode: false,
+        enforces_secure_chat: false,
+    };
 
-    let dim = app.world_mut().spawn_empty().id();
-    let attached_session = PlayerSession(1);
-    let joining_session = PlayerSession(2);
-
-    let attached_anchor = app
-        .world_mut()
-        .spawn(SessionBundle::placed(
-            attached_session,
-            SessionPlacement::new(Place::InDim(dim), 0),
-        ))
-        .id();
-    let attached_socket = app
-        .world_mut()
-        .spawn((
-            OutboundQueue::default(),
-            ConnectionState::Game,
-            HostAnchorRef(attached_anchor),
-        ))
-        .id();
-
-    let joining_anchor = app
-        .world_mut()
-        .spawn(SessionBundle::placed(
-            joining_session,
-            SessionPlacement::new(Place::Joining(dim), 0),
-        ))
-        .id();
-    let joining_socket = app
-        .world_mut()
-        .spawn((
-            OutboundQueue::default(),
-            ConnectionState::Game,
-            HostAnchorRef(joining_anchor),
-        ))
-        .id();
-
-    write_packet_broadcast(app.world_mut(), PacketTarget::AllPlayers, 7);
-    app.world_mut().write_message(OutboundPlayerPacket {
-        target: PacketTarget::SinglePlayer(joining_session),
-        data: PacketPayload::PlayerLogin(ClientboundLogin {
-            player_id: 1,
-            hardcore: false,
-            dimensions: vec![OVERWORLD.into()],
-            max_players: VarInt(20),
-            chunk_radius: VarInt(8),
-            simulation_distance: VarInt(8),
-            reduced_debug_info: false,
-            show_death_screen: true,
-            do_limited_crafting: false,
-            player_spawn_info: PlayerSpawnInfo::new(
-                Id::checked(0, 1).unwrap(),
-                OVERWORLD.into(),
-                GameMode::Survival,
-            ),
-            online_mode: false,
-            enforces_secure_chat: false,
-        }),
-        session: joining_session,
+    write_packet_broadcast(&mut world, PacketTarget::AllPlayers, 1);
+    world.write_message(OutboundPlayerPacket {
+        target: PacketTarget::SinglePlayer(session),
+        data: PacketPayload::PlayerLogin(login.clone()),
+        session,
         epoch: 0,
     });
-    app.world_mut().write_message(OutboundPlayerAttached {
-        session: joining_session,
-    });
+    for (target, seq) in [
+        (PacketTarget::AllPlayers, 2),
+        (PacketTarget::AllInDim(dim), 3),
+        (PacketTarget::PlayerSet(SmallVec::from_slice(&[session])), 4),
+    ] {
+        write_packet_broadcast(&mut world, target, seq);
+    }
+    run_system(&mut world, bridge_outbound);
 
-    app.world_mut().run_schedule(OutboundFlush);
-
+    let received: Vec<Received> = drain_queue(&mut world, socket)
+        .into_iter()
+        .map(|queued| match queued {
+            QueuedPacket::Payload(PacketPayload::PlayerLogin(login)) => Received::Login(login),
+            QueuedPacket::Payload(payload) => Received::Marker(marker_seq(&payload).unwrap()),
+            other => panic!("one recipient takes the payload itself: {other:?}"),
+        })
+        .collect();
     assert_eq!(
-        app.world()
-            .get::<SessionPlacement>(joining_anchor)
-            .unwrap()
-            .place(),
+        received,
+        [
+            Received::Login(login),
+            Received::Marker(2),
+            Received::Marker(3),
+            Received::Marker(4),
+        ]
+    );
+    assert_eq!(
+        world.get::<SessionPlacement>(anchor).unwrap().place(),
         Place::InDim(dim)
     );
-
-    let joining_packets = drain_queue(app.world_mut(), joining_socket);
-    assert_eq!(joining_packets.len(), 1);
-    assert!(matches!(
-        &joining_packets[0],
-        QueuedPacket::Payload(PacketPayload::PlayerLogin(_))
-    ));
-
-    let attached_packets = drain_queue(app.world_mut(), attached_socket);
-    assert_eq!(attached_packets.len(), 1);
-    assert!(matches!(
-        &attached_packets[0],
-        QueuedPacket::Payload(payload) if marker_seq(payload) == Some(7)
-    ));
 }

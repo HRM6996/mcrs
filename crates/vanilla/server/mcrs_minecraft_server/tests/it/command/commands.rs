@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{In, IntoScheduleConfigs, ResMut, Resource, With};
+use bevy_ecs::prelude::{In, ResMut, Resource, With};
 use bevy_math::{BVec3, DVec3};
 use bevy_time::TimeUpdateStrategy;
 use mcrs_command::Limits;
@@ -55,7 +55,7 @@ use crate::host_app::{self, PlayServer};
 use crate::support::chats;
 use mcrs_minecraft_engine_bridge::{
     OutboundFlush, OutboundQueue, PendingConnections, QueuedPacket, SessionConnection,
-    bridge_outbound, bridge_player_attach,
+    bridge_outbound,
 };
 use mcrs_minecraft_engine_connection::BridgeTelemetry;
 use mcrs_minecraft_engine_edge::{Answers, deliver_answers};
@@ -848,30 +848,14 @@ fn bridged_tick(server: &mut PlayServer) -> f32 {
     rain
 }
 
-#[test]
-fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
-    let mut app = command_host(Limits::default());
-    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
-    app.insert_resource(Weather {
-        raining: true,
-        ..Weather::default()
-    });
-    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+fn bridge_packets(app: &mut bevy_app::App) {
     app.init_resource::<BridgeTelemetry>();
     app.init_resource::<PendingConnections>();
     app.init_resource::<SessionAnchors>();
-    app.add_systems(OutboundFlush, bridge_outbound.before(bridge_player_attach));
-    let mut server = PlayServer::start_in(
-        app,
-        &[("minecraft:overworld", "minecraft:overworld")],
-        &[(OPERATOR, 2)],
-        0,
-    );
-    server.app.world_mut().resource_mut::<Weather>().level.rain = 0.5;
-    bridged_tick(&mut server);
+    app.add_systems(OutboundFlush, bridge_outbound);
+}
 
-    let dim = server.dim;
-    let anchor = server.admit(dim, OPERATOR, "Op");
+fn connect(server: &mut PlayServer, anchor: Entity) -> Entity {
     let connection = server
         .app
         .world()
@@ -883,9 +867,11 @@ fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
         .world_mut()
         .entity_mut(connection)
         .insert((OutboundQueue::default(), ConnectionState::Game));
-    let rains: Vec<f32> = (0..10).map(|_| bridged_tick(&mut server)).collect();
+    connection
+}
 
-    let received: Vec<PacketPayload> = server
+fn received_by(server: &mut PlayServer, connection: Entity) -> Vec<PacketPayload> {
+    server
         .app
         .world_mut()
         .get_mut::<OutboundQueue>(connection)
@@ -895,7 +881,34 @@ fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
             QueuedPacket::Payload(payload) => Some(payload),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
+    let mut app = command_host(Limits::default());
+    app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+    app.insert_resource(Weather {
+        raining: true,
+        ..Weather::default()
+    });
+    app.add_plugins((ServerStateHostPlugin, ServerStatePlugin));
+    bridge_packets(&mut app);
+    let mut server = PlayServer::start_in(
+        app,
+        &[("minecraft:overworld", "minecraft:overworld")],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    server.app.world_mut().resource_mut::<Weather>().level.rain = 0.5;
+    bridged_tick(&mut server);
+
+    let dim = server.dim;
+    let anchor = server.admit(dim, OPERATOR, "Op");
+    let connection = connect(&mut server, anchor);
+    let rains: Vec<f32> = (0..10).map(|_| bridged_tick(&mut server)).collect();
+
+    let received = received_by(&mut server, connection);
     let login = received
         .iter()
         .position(|payload| matches!(payload, PacketPayload::PlayerLogin(_)))
@@ -918,6 +931,57 @@ fn a_join_in_the_tick_of_a_weather_step_gets_each_step_once() {
         .position(|&rain| Some(&rain) == after_login.first())
         .expect("the level packets carry a rain strength of a tick");
     assert_eq!(after_login, rains[first..]);
+}
+
+#[test]
+fn a_join_in_the_tick_of_a_clock_edit_elsewhere_gets_the_edit_after_its_level_packets() {
+    let mut app = command_host(Limits::default());
+    bridge_packets(&mut app);
+    let mut server = PlayServer::start_in(
+        app,
+        &[
+            ("minecraft:the_nether", "minecraft:the_nether"),
+            ("minecraft:overworld", "minecraft:overworld"),
+        ],
+        &[(OPERATOR, 2)],
+        0,
+    );
+    let nether = server.dim;
+    let operator = server.admit(nether, OPERATOR, "Op");
+    for _ in 0..3 {
+        server.app.update();
+        between_ticks(&mut server.app);
+    }
+
+    server.queue(
+        operator,
+        &ServerboundChatCommand {
+            command: Bounded("time of minecraft:overworld set 1000"),
+        },
+    );
+    let overworld = host_app::label_of(&server.app, "minecraft:overworld");
+    let guest = server.admit(overworld, GUEST, "Guest");
+    let connection = connect(&mut server, guest);
+    for _ in 0..3 {
+        server.app.update();
+        between_ticks(&mut server.app);
+    }
+    server
+        .app
+        .world_mut()
+        .run_system_cached(bridge_outbound)
+        .unwrap();
+
+    let latest: Vec<i64> = received_by(&mut server, connection)
+        .iter()
+        .filter_map(|payload| match payload {
+            PacketPayload::SetTime(time) => {
+                time.clocks.iter().map(|clock| clock.total_ticks.0).max()
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(latest, [0, 1000]);
 }
 
 #[test]

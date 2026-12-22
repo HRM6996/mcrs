@@ -34,6 +34,14 @@ pub fn spawn_connection(world: &mut World) -> Entity {
 }
 
 pub fn register_player(world: &mut World, socket: Entity, dim: Entity) -> (Entity, PlayerSession) {
+    register_player_at(world, socket, Place::InDim(dim))
+}
+
+pub fn register_player_at(
+    world: &mut World,
+    socket: Entity,
+    place: Place,
+) -> (Entity, PlayerSession) {
     if !world.contains_resource::<PlayerSessionCounter>() {
         world.init_resource::<PlayerSessionCounter>();
     }
@@ -41,7 +49,7 @@ pub fn register_player(world: &mut World, socket: Entity, dim: Entity) -> (Entit
     let anchor = world
         .spawn(SessionBundle::placed(
             session,
-            SessionPlacement::new(Place::InDim(dim), 0),
+            SessionPlacement::new(place, 0),
         ))
         .id();
     world.entity_mut(socket).insert(HostAnchorRef(anchor));
