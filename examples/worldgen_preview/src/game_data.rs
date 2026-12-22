@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -190,7 +191,7 @@ fn templates(
         wanted.contains(path)
     })?;
     let (visible, _) = stack.files(&mut files);
-    let mut top: BTreeMap<(&str, &str), &[u8]> = BTreeMap::new();
+    let mut top: BTreeMap<(&str, &str), Cow<'_, [u8]>> = BTreeMap::new();
     for file in visible {
         if let PackContent::Bytes(bytes) = file.content {
             top.insert((file.namespace, file.relative), bytes);

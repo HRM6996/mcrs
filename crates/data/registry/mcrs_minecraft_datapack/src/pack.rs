@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use mcrs_minecraft_resource::{ResourceLocationBuf, rl};
@@ -173,7 +174,7 @@ pub struct PackStack {
 }
 
 pub enum PackContent<'f> {
-    Bytes(&'f [u8]),
+    Bytes(Cow<'f, [u8]>),
     Value(Typed),
 }
 
@@ -226,10 +227,20 @@ impl PackStack {
                 });
                 match content {
                     Content::Bytes(bytes) => {
-                        let bytes: &'f [u8] = bytes;
-                        for (rank, key) in under {
-                            keep(&mut merged, key, (rank, path, PackContent::Bytes(bytes)));
+                        let Some((rank, key)) = under.next() else {
+                            continue;
+                        };
+                        let rest: Vec<_> = under.collect();
+                        let content = if rest.is_empty() {
+                            Cow::Owned(std::mem::take(bytes))
+                        } else {
+                            Cow::Borrowed(bytes.as_slice())
+                        };
+                        for (rank, key) in rest {
+                            let content = PackContent::Bytes(content.clone());
+                            keep(&mut merged, key, (rank, path, content));
                         }
+                        keep(&mut merged, key, (rank, path, PackContent::Bytes(content)));
                     }
                     Content::Value(value) => {
                         if let Some((rank, key)) = under.next_back() {

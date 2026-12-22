@@ -26,7 +26,7 @@ fn decode<T: Resolve<Named: DeserializeOwned + 'static>>(
     registries: &Registries,
 ) -> Result<T, ResolveError> {
     let named = match source {
-        Source::File { bytes, .. } => read_json::<T::Named>(bytes).map_err(json_error)?,
+        Source::File { bytes, .. } => read_json::<T::Named>(&bytes).map_err(json_error)?,
         Source::Typed(typed) => typed.into_named::<T::Named>().ok_or_else(|| {
             ResolveError::new(format!("the value is not a {}", type_name::<T::Named>()))
         })?,

@@ -97,7 +97,7 @@ impl PackFiles {
                     .or_default()
                     .push(StackFile {
                         pack: file.pack,
-                        bytes: bytes.to_vec(),
+                        bytes: bytes.into_owned(),
                     });
             }
         }
