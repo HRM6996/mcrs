@@ -388,6 +388,7 @@ case; see OQ-07).
 
 - **Inputs:** the `pack.mcmeta` file at the root of a pack, parsed as strict JSON (REG-ENTRY-002). Its root must be an object.
 - **Relevant state:** the current data pack format. Its major is `data_major` and its minor is `data_minor` of `assets/minecraft/version.json`. This specification states no number for it.
+- **Constants:** the last legacy format is 81 for a data pack and 64 for a resource pack (RPL-FMT-001 of `resource-pack-layers.md`). A range is legacy when the major of its lowest format is at or below the last legacy format. The other rules for the format fields are the same for both pack types.
 - **Preconditions:** the pack was found as a directory holding `pack.mcmeta` or as a `.zip` file (REG-PACK-002).
 - **Behavior:**
   - **`pack` section** (required):
@@ -397,10 +398,17 @@ case; see OQ-07).
 | `description` | text component | yes | shown in pack lists |
 | `min_format` | integer `M`, or array `[M]` or `[M, m]` | with `max_format` | lowest supported format; a missing minor is 0 |
 | `max_format` | same shapes | with `min_format` | highest supported format; a missing minor means every minor |
-| `pack_format` | integer | no | if present, must lie within the majors of `[min_format, max_format]` |
-| `supported_formats` | integer, `[min, max]` or `{"min_inclusive", "max_inclusive"}` | no | an error when the range lies above format 81 |
+| `pack_format` | integer | for a legacy range | one major of the range; format rules 3 to 7 |
+| `supported_formats` | integer, `[min, max]` or `{"min_inclusive", "max_inclusive"}` | for a legacy range, except with `pack_format` alone | the majors of the range; format rules 3 to 7 |
 
-    The format fields are checked together: `min_format` and `max_format` must both be present or both absent; `min_format` must not exceed `max_format`; a pack whose range is above 81 must use `min_format`/`max_format` and not `supported_formats`; `pack_format` alone, above 81, is an error. A pack whose range reaches 81 or below also needs `supported_formats` and `pack_format`.
+  - **Format rules of the `pack` section:**
+    1. `min_format` and `max_format` must both be present or both be absent. `min_format` must not exceed `max_format`.
+    2. At least one format field must be present. Each format field must have a type of the table, and a range must not have its bounds in reverse order.
+    3. When `min_format` and `max_format` are absent, `supported_formats` states the range. When it is absent too, `pack_format` alone states the range. Such a range must not go above the last legacy format.
+    4. When the range is not legacy, `supported_formats` must be absent. `pack_format` can be present.
+    5. When `min_format` and `max_format` state a legacy range, `supported_formats` and `pack_format` must be present. When only `supported_formats` states the range, `pack_format` must be present.
+    6. When `min_format` and `supported_formats` are both present, the lower bound of `supported_formats` must be the major of `min_format`. Its upper bound must be the major of `max_format` or the last legacy format.
+    7. When `pack_format` is present with another format field, it must lie within the majors of the range, and it must be 15 or more. The lowest format of the range can be below 15. A pack with `pack_format` alone has no such minimum.
   - **Outcome of the `pack` section:**
 
 | Situation | Outcome |
@@ -409,13 +417,26 @@ case; see OQ-07).
 | `pack.mcmeta` missing, zip pack | pack not available; warning naming the pack |
 | not valid JSON, or root not an object | pack not available; warning naming the pack |
 | valid JSON without `pack` | pack not available; warning naming the pack |
-| `pack` present but its format fields break the rules above | pack available, with only its `description` read and its compatibility unknown; a warning is logged |
+| `pack` present but its format fields break a format rule | pack available, with only its `description` read and its compatibility unknown; a warning is logged |
 | `description` itself invalid | pack not available; warning naming the pack |
 
   - **Compatibility:** formats compare by major, then minor. A pack whose `max_format` is below the current format is too old; one whose `min_format` is above it is too new; otherwise it is compatible. A dedicated server does not act on this: an incompatible pack is listed, appended and loaded like a compatible one (REG-PACK-002).
   - **`features` section** (optional): `{"enabled": [<feature id>...]}`, the features the pack requests (REG-PACK-002). A feature id the game does not know makes the pack unavailable, with a warning naming the pack. A malformed section has the same outcome.
   - **`filter` section** (optional): REG-PACK-004.
-  - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` is over `[-_a-zA-Z0-9.]` and the format fields follow the `pack` rules (with `formats` in place of `supported_formats`, and no `pack_format`). Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. An entry with no usable format information is skipped with a warning. A malformed section makes the pack unavailable. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
+  - **`overlays` section** (optional): `{"entries": [{"directory": <name>, "min_format": …, "max_format": …}, ...]}`, where `<name>` is over `[-_a-zA-Z0-9.]`. An entry can also have `formats`, with the type of `supported_formats`. Every entry whose range contains the current format is applied: its directory, at the pack root, is read as an additional root of the same pack, so its content files are under `<name>/data/`. Within the pack, the last applicable entry in the list has the highest priority. The earlier applicable entries follow in reverse list order, and the base `data/` tree is last. Metadata, including `filter`, is read only from the pack's own `pack.mcmeta`, never from an overlay.
+  - **Format rules of the `overlays` section:** format rules 1, 2, 3 and 6 of the `pack` section apply to each entry, with `formats` in place of `supported_formats`. An entry has no `pack_format`, and that field is ignored. These rules apply to the list:
+    1. When the range of one entry is legacy, each entry must have `formats`. This includes an entry whose own range is not legacy.
+    2. When no entry has a legacy range, no entry can have `formats`.
+    3. No format rule applies to an entry without `min_format`, `max_format` and `formats`.
+  - **Outcome of the `overlays` section:**
+
+| Situation | Outcome |
+|-----------|---------|
+| an entry without `min_format`, `max_format` and `formats`, but with a valid `directory` | only that entry is skipped, with a warning; the pack and the other entries stay |
+| an entry breaks a format rule, also when its range does not contain the current format | pack not available; warning naming the pack |
+| `directory` absent or not a valid name, also in an entry without a format field | pack not available; warning naming the pack |
+| the section is malformed in another way | pack not available; warning naming the pack |
+
   - Fields that the game does not name are ignored, in every section (REG-ENTRY-003).
 - **Ordering constraints:** `pack.mcmeta` is read when packs are discovered, before the stack is built; the `filter` section is read later, when the stack's files are assembled (REG-PACK-004).
 - **Numeric semantics:** a format is a pair (major, minor) of non-negative integers; a bare integer `M` is `(M, 0)` as a minimum and `(M, every minor)` as a maximum.
@@ -428,12 +449,16 @@ case; see OQ-07).
   - A world pack with `{"pack":{"description":"x","min_format":[100],"max_format":[110]}}` is available and loads, although it is too old.
   - A world pack with `{"pack":{"description":"x","min_format":[124,0]}}` (no `max_format`) is available, and a warning is logged.
   - A world pack with `{"pack":{"description":"x","min_format":124,"max_format":124},"features":{"enabled":["t:none"]}}` is not available.
+  - A world pack with `{"pack":{"description":"x","min_format":14,"max_format":D,"supported_formats":[14,81],"pack_format":15}}`, where `D` is `data_major`, is compatible. With `"pack_format":14`, its compatibility is unknown.
+  - A compatible world pack whose `overlays` lists `{"directory":"q","formats":[15,81]}` and `{"directory":"o","min_format":D,"max_format":D}` is not available. With `"formats":D` in the second entry, the pack is available and `o` is applied.
   - A world pack whose `overlays` lists `{"directory":"o","min_format":D,"max_format":D}`, where `D` is `data_major`, and that ships `o/data/t/damage_type/x.json` and `data/t/damage_type/x.json`: the entry `t:x` is decoded from the overlay's file.
 
 Provenance: `source_suggested`, except the shipped feature pack fields
-(`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`). Kind: semantic. Confidence:
-medium. Experiment: the conformance tests above on a vanilla dedicated server,
-checking the server log and, for the overlay case, the `message_id` of `t:x` in a
+(`black_box_confirmed`, `data/minecraft/datapacks/*/pack.mcmeta`), and the format rules, the
+compatibility and the outcomes of the sections `pack` and `overlays`
+(`source_suggested_black_box_confirmed`, RPL-EXP-08 of `resource-pack-layers.md`). Kind: semantic.
+Confidence: high for the confirmed parts, medium for the others. Experiment: the conformance
+tests above on a vanilla dedicated server, checking the server log and, for the overlay case, the `message_id` of `t:x` in a
 registry data packet captured with an empty negotiated set.
 
 ---

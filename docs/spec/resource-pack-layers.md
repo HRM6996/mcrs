@@ -438,20 +438,14 @@ Kind: semantic. Confidence: high.
   is `resource_minor` of `assets/minecraft/version.json`.
 - **Behavior:** REG-PACK-005 of `registry.md` states the check of both sections, also for a
   resource pack. Only these values are different:
-  1. The last format that a pack can declare without `min_format` and `max_format` is 64. Each
-     statement of REG-PACK-005 about format 81 applies to format 64.
+  1. The last legacy format is 64.
   2. The current format is the resource pack format, not the data pack format.
   3. The files of an overlay are under `<directory>/assets/`, not under `<directory>/data/`.
 - **Postconditions:** a pack whose `pack` section breaks a format rule stays available, and its
   compatibility is unknown. The client reads the files and the overlays of that pack as those of a
   compatible pack.
-- **Edge cases:**
-  - A pack with only `"pack_format": 70` breaks the rules as a resource pack. As a data pack, it
-    obeys the rules and is too old.
-  - A malformed `overlays` section makes the pack unavailable. An overlay entry whose format fields
-    break the rules makes the section malformed.
-  - An overlay entry with no format field does not make the section malformed. The client ignores
-    that entry.
+- **Edge cases:** a pack with only `"pack_format": 70` breaks the rules as a resource pack. As a
+  data pack, it obeys the rules and is too old.
 
 Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-08). Kind: semantic. Confidence: high.
 
@@ -620,8 +614,29 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
 8. Give the overlay only `"formats": [15, 64]`. The text is that of `assets/`. Repeat with
    `[15, 65]`. The pack is not available.
 9. Put an entry with only `directory` before the overlay of step 7. The text is that of the overlay.
-10. Repeat steps 1 to 9 for a data pack, with 81 for 64, 82 for 65, `data_major` for `R` and `data/`
-    for `assets/`. Each result is the same, except for 70 in step 1. That data pack is too old.
+   Give that entry a `directory` that is not a valid name. The pack is not available.
+10. Put a second overlay `q` for the format `R` after the overlay of step 7. The text is that of `q`.
+11. Give the pack `min_format` 60, `max_format` `R` and `"pack_format": 60`. Add `supported_formats`
+    `[60, 64]` and then `[60, R]`. The pack is compatible. Repeat with `[60, 63]`, `[60, 66]` and
+    `[61, 64]`. The compatibility is unknown.
+12. Use `[60, 64]` in step 11, with `pack_format` `R`. The pack is compatible. Repeat with
+    `pack_format` 20, and without it. The compatibility is unknown.
+13. Give the pack `min_format` 14, `max_format` `R`, `"supported_formats": [14, 64]` and
+    `"pack_format": 15`. The pack is compatible. Change `pack_format` to 14. The compatibility is
+    unknown. Give the pack only `"pack_format": 14`. The pack is too old.
+14. Give the pack only `"supported_formats": [14, 20]` and `"pack_format": 15`. The pack is too old.
+    Repeat with `pack_format` 14 and 21. The compatibility is unknown.
+15. Give a compatible pack an overlay `q` with `"formats": [15, 64]` and an overlay `o` with
+    `min_format` 65 and `max_format` `R`. The pack is not available in each order of the entries.
+16. Add `"formats": [65, R]` to `o` in step 15. The text is that of `o`. Repeat with `[66, R]` and
+    `[65, 66]`. The pack is not available.
+17. Remove `q` in step 16, or replace it with an entry that has only `directory`. The pack is not
+    available, because `formats` is present and no range is legacy.
+18. Give the pack of step 7 a second overlay with `min_format` 66 and `max_format` 65. The pack is
+    not available. Repeat with an overlay that has only `min_format`. The result is the same.
+19. Repeat steps 1 to 18 for a data pack. Use 81 for 64, `data_major` for `R` and `data/` for
+    `assets/`. Move the numbers from 60 to 66 by the same difference. Each result is the same, except
+    for 70 in step 1. That data pack is too old.
 
 ---
 
