@@ -25,10 +25,9 @@ use mcrs_minecraft_environment_attribute::MoonPhase;
 use mcrs_minecraft_environment_key::registry_keys::WorldClock as WorldClockKey;
 
 use crate::rain_fog::{CameraCell, RainFogFactor, rain_fog_target, step_rain_fog};
-use mcrs_minecraft_client_camera::{
-    EyeInWater, PlayerCamera, UnderwaterVisionTicks, underwater_vision,
-};
+use mcrs_minecraft_client_camera::{PlayerCamera, UnderwaterVisionTicks, underwater_vision};
 use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_client_world::EyeInWater;
 use mcrs_minecraft_fog::{CameraMedium, FogInputs, FogParameters, SkyDraw};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_mob_effect::{

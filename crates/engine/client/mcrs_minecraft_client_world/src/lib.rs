@@ -1,6 +1,7 @@
 pub mod attack_input;
 pub mod block_target;
 pub mod client_world_plugin;
+mod eye_in_water;
 pub mod frame_target;
 mod gui_tick;
 pub mod hotbar_sync;
@@ -9,5 +10,6 @@ pub mod request_respawn;
 pub mod scripted_input;
 mod send_chat;
 pub mod wheel_input;
+pub use eye_in_water::{EyeInWater, EyeInWaterSystems};
 pub use gui_tick::{GuiTick, GuiTickPlugin};
 pub use send_chat::SendChat;
