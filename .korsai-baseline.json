@@ -1818,11 +1818,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::file_key",
-      "fingerprint": "801e94d3489da7d2"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_engine_shared::persisted_registry::PersistedRegistry::file_keys",
       "fingerprint": "519e840463e3d693"
     },
