@@ -1,6 +1,6 @@
 use mcrs_minecraft_container_click::{Clicked, StackPresence};
 use mcrs_minecraft_container_gesture::{
-    GestureClick, GestureFrame, GestureHit, MenuGesture, MenuView, Viewer,
+    GestureClick, GestureFrame, GestureHit, MenuGesture, MenuView, TargetEntry, Viewer,
 };
 use mcrs_minecraft_inventory_drag::{DragEntry, DragKind, DragSplit};
 
@@ -72,7 +72,7 @@ pub(crate) fn frame<'a>(
 pub(crate) fn on_entry(index: u16) -> GestureHit {
     GestureHit {
         clicked: Some(Clicked::Entry(index)),
-        entry: Some(index),
+        entry: Some(TargetEntry::Menu(index)),
         target: None,
         takes_left_press: false,
         permits_drag: true,

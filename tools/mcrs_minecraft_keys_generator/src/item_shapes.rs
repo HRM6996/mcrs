@@ -11,7 +11,8 @@ use serde_json::value::RawValue;
 use crate::constant_name;
 use crate::crate_dirs::CrateDirs;
 use crate::error::KeysError;
-use crate::keys::Files;
+use crate::key_module::by_protocol_id;
+use crate::keys::{ENUM_MACRO, Files, Owner, ValueType};
 use crate::shape_file::{
     self, COMPONENT_TYPE, KeyedValue, Node, NodeId, PREDICATE_TYPE, SHAPES, Saved, ShapeFile,
     SwapAnimation,
@@ -301,7 +302,7 @@ fn reaches_stack(
         return Ok(false);
     }
     match file.node(node)? {
-        Node::Stack | Node::Slots(_) => Ok(true),
+        Node::Stack | Node::WireStack(_) | Node::Slots(_) => Ok(true),
         Node::KeyedMap(map) => Ok(map.value == KeyedValue::Own),
         Node::Use(name) => reaches_stack(file, file.named(name)?, visited),
         other => {
@@ -328,13 +329,47 @@ pub(crate) struct ShapeDelta {
     changed: BTreeMap<String, Box<RawValue>>,
     #[serde(default)]
     added: BTreeMap<String, Box<RawValue>>,
+    #[serde(default)]
+    nodes: BTreeMap<String, Box<RawValue>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Nodes(Vec<(String, Box<RawValue>)>);
+
+impl<'de> Deserialize<'de> for Nodes {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Ordered;
+        impl<'de> serde::de::Visitor<'de> for Ordered {
+            type Value = Nodes;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a map of named nodes")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Nodes, A::Error> {
+                let mut nodes = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    nodes.push(entry);
+                }
+                Ok(Nodes(nodes))
+            }
+        }
+        deserializer.deserialize_map(Ordered)
+    }
+}
+
+impl Serialize for Nodes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(name, node)| (name, node)))
+    }
 }
 
 type Roots = BTreeMap<String, Box<RawValue>>;
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct RawFile {
-    nodes: Box<RawValue>,
+    nodes: Nodes,
     predicates: Roots,
     roots: Box<RawValue>,
     types: Roots,
@@ -446,6 +481,24 @@ impl ShapeDelta {
             }
         }
         types.retain(|name, _| known.contains(name));
+        for (name, shape) in &self.nodes {
+            let held = file
+                .nodes
+                .0
+                .iter_mut()
+                .find_map(|(held, node)| (held == name).then_some(node))
+                .ok_or_else(|| KeysError::DeltaChangesAbsentNode {
+                    protocol,
+                    name: name.clone(),
+                })?;
+            if same(held, shape) {
+                return Err(KeysError::DeltaNoOp {
+                    protocol,
+                    name: name.clone(),
+                });
+            }
+            held.clone_from(shape);
+        }
         let predicates = names(report, PREDICATE_TYPE);
         file.predicates.retain(|name, _| predicates.contains(name));
         Ok(())
@@ -682,4 +735,177 @@ mod delta_tests {
             assert!(error.to_string().ends_with(expected), "{error}");
         }
     }
+}
+
+const PACKED_WIDTH: usize = 92;
+
+const HISTORY_REGISTRIES: [&str; 18] = [
+    "minecraft:entity_type",
+    "minecraft:item",
+    "minecraft:data_component_type",
+    "minecraft:slot_display",
+    "minecraft:particle_type",
+    "minecraft:block_entity_type",
+    "minecraft:attribute",
+    "minecraft:custom_stat",
+    "minecraft:data_component_predicate_type",
+    "minecraft:entity_sub_predicate_type",
+    "minecraft:consume_effect_type",
+    "minecraft:environment_attribute",
+    "minecraft:test_environment_definition_type",
+    "minecraft:enchantment_effect_component_type",
+    "minecraft:enchantment_entity_effect_type",
+    "minecraft:enchantment_location_based_effect_type",
+    "minecraft:enchantment_level_based_value_type",
+    "minecraft:enchantment_value_effect_type",
+];
+
+pub struct ProtocolRegistries {
+    pub protocol: u32,
+    pub lists: BTreeMap<String, Vec<String>>,
+}
+
+pub fn protocol_registries(root: &Path) -> Result<Vec<ProtocolRegistries>, KeysError> {
+    let path = root.join(PROTOCOLS);
+    let entries = fs::read_dir(&path).map_err(|source| KeysError::Io {
+        path: path.clone(),
+        source,
+    })?;
+    let mut protocols = BTreeSet::new();
+    for entry in entries {
+        let entry = entry.map_err(|source| KeysError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Ok(protocol) = name.parse::<u32>()
+            && protocol < NATIVE_PROTOCOL
+        {
+            protocols.insert(protocol);
+        }
+    }
+    let mut out = Vec::with_capacity(protocols.len());
+    for protocol in protocols {
+        let relative = registries_path(protocol);
+        let full = root.join(&relative);
+        let text =
+            fs::read_to_string(&full).map_err(|source| KeysError::Io { path: full, source })?;
+        let lists = serde_json::from_str(&text).map_err(|source| KeysError::DeltaParse {
+            path: relative,
+            source,
+        })?;
+        out.push(ProtocolRegistries { protocol, lists });
+    }
+    Ok(out)
+}
+
+pub fn add_history(
+    files: &mut Files,
+    owners: &[Owner],
+    registries: &registries::Report,
+    protocols: &[ProtocolRegistries],
+    dirs: &CrateDirs,
+) -> Result<(), KeysError> {
+    for registry in HISTORY_REGISTRIES {
+        let owner = owners
+            .iter()
+            .find(|owner| owner.registry == registry)
+            .ok_or_else(|| KeysError::NotGenerated {
+                file: registry.to_owned(),
+            })?;
+        let (ValueType::Enum(name) | ValueType::NoStdEnum(name)) = owner.value else {
+            return Err(KeysError::NotGenerated {
+                file: registry.to_owned(),
+            });
+        };
+        let report = registries
+            .get(registry)
+            .ok_or_else(|| KeysError::NotGenerated {
+                file: registry.to_owned(),
+            })?;
+        let module = constant_name::identity(registry)?;
+        let path = dirs.source(owner.krate, &format!("{module}_keys"))?;
+        let file = files
+            .get_mut(&path)
+            .ok_or_else(|| KeysError::NotGenerated { file: path.clone() })?;
+        let key_order = if file.contains(ENUM_MACRO) {
+            "mcrs_minecraft_registries::static_key::KeyOrder"
+        } else {
+            "mcrs_minecraft_static_registry::KeyOrder"
+        };
+        file.push_str(&history_text(registry, name, key_order, report, protocols)?);
+    }
+    Ok(())
+}
+
+fn history_text(
+    registry: &str,
+    name: &str,
+    key_order: &str,
+    report: &registries::Registry,
+    protocols: &[ProtocolRegistries],
+) -> Result<String, KeysError> {
+    let native = by_protocol_id(registry, report)?;
+    let variants: BTreeMap<&str, (usize, String)> =
+        constant_name::constants(registry, native.iter().copied(), &[])?
+            .into_iter()
+            .enumerate()
+            .map(|(id, (constant, key))| (key, (id, constant_name::variant(&constant))))
+            .collect();
+    let stem = constant_name::identity(registry)?.to_ascii_uppercase();
+    let mut out = format!("\nuse {key_order};\n");
+    for ProtocolRegistries { protocol, lists } in protocols {
+        let Some(keys) = lists.get(registry) else {
+            continue;
+        };
+        let mut ids: Vec<Option<usize>> = vec![None; native.len()];
+        let mut typed = Vec::with_capacity(keys.len());
+        let mut retired = String::new();
+        for (old, key) in keys.iter().enumerate() {
+            if let Some((id, variant)) = variants.get(key.as_str()) {
+                if let Some(slot) = ids.get_mut(*id) {
+                    *slot = Some(old);
+                }
+                typed.push(format!("Some({name}::{variant}),"));
+            } else {
+                typed.push("None,".to_owned());
+                let constant = constant_name::constant(registry, key)?;
+                retired.push_str(&format!(
+                    "\npub const {constant}_{protocol}: u32 = {old};\n"
+                ));
+            }
+        }
+        let names: Vec<String> = keys.iter().map(|key| format!("{key:?},")).collect();
+        let ids: Vec<String> = ids
+            .iter()
+            .map(|id| id.map_or_else(|| "None,".to_owned(), |id| format!("Some({id}),")))
+            .collect();
+        out.push_str(&format!(
+            "\n#[rustfmt::skip]\npub static {stem}_{protocol}: KeyOrder<{name}> = KeyOrder::new(\n    &[\n{}    ],\n    &[\n{}    ],\n    &[\n{}    ],\n);\n",
+            packed(&names),
+            packed(&typed),
+            packed(&ids),
+        ));
+        out.push_str(&retired);
+    }
+    Ok(out)
+}
+
+fn packed(items: &[String]) -> String {
+    let mut out = String::new();
+    let mut line = String::new();
+    for item in items {
+        if !line.is_empty() && line.len() + item.len() + 1 > PACKED_WIDTH {
+            out.push_str(&format!("        {line}\n"));
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(item);
+    }
+    if !line.is_empty() {
+        out.push_str(&format!("        {line}\n"));
+    }
+    out
 }

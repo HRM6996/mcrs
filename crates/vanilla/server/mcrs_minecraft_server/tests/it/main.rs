@@ -107,4 +107,6 @@ mod world {
 mod host_app;
 #[path = "common/mock_connection.rs"]
 mod mock_connection;
+#[path = "common/packet_viewer.rs"]
+mod packet_viewer;
 mod support;

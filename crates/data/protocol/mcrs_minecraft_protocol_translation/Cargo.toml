@@ -12,21 +12,37 @@ workspace = true
 
 [features]
 default = []
-oldest-777 = ["dep:mcrs_minecraft_protocol_translation_777"]
+oldest-777 = [
+    "dep:mcrs_minecraft_protocol_translation_777",
+    "dep:mcrs_minecraft_protocol_translation_rules",
+]
 oldest-776 = ["oldest-777", "dep:mcrs_minecraft_protocol_translation_776"]
 oldest-775 = ["oldest-776", "dep:mcrs_minecraft_protocol_translation_775"]
+oldest-774 = ["oldest-775", "dep:mcrs_minecraft_protocol_translation_774"]
+oldest-773 = ["oldest-774", "dep:mcrs_minecraft_protocol_translation_773"]
+oldest-772 = ["oldest-773", "dep:mcrs_minecraft_protocol_translation_772"]
+oldest-771 = ["oldest-772", "dep:mcrs_minecraft_protocol_translation_771"]
 
 [dependencies]
 mcrs_minecraft_protocol.workspace = true
+mcrs_minecraft_protocol_translation_771 = { workspace = true, optional = true }
+mcrs_minecraft_protocol_translation_772 = { workspace = true, optional = true }
+mcrs_minecraft_protocol_translation_773 = { workspace = true, optional = true }
+mcrs_minecraft_protocol_translation_774 = { workspace = true, optional = true }
 mcrs_minecraft_protocol_translation_775 = { workspace = true, optional = true }
 mcrs_minecraft_protocol_translation_776 = { workspace = true, optional = true }
 mcrs_minecraft_protocol_translation_777 = { workspace = true, optional = true }
 mcrs_minecraft_protocol_translation_core.workspace = true
+mcrs_minecraft_protocol_translation_rules = { workspace = true, optional = true }
 tracing.workspace = true
 
 [dev-dependencies]
+mcrs_minecraft_protocol_serverbound.workspace = true
+mcrs_minecraft_protocol_clientbound.workspace = true
 mcrs_minecraft_entity_type_key.workspace = true
-mcrs_minecraft_protocol_translation = { path = ".", features = ["oldest-775"] }
+mcrs_minecraft_item_shape.workspace = true
+mcrs_minecraft_item_stack_wire.workspace = true
+mcrs_minecraft_protocol_translation = { path = ".", features = ["oldest-771"] }
 mcrs_test_alloc.workspace = true
 serde.workspace = true
 serde_json.workspace = true

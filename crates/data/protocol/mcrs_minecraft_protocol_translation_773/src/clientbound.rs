@@ -1,0 +1,100 @@
+use mcrs_minecraft_protocol::{VarInt, VarLong};
+
+use mcrs_minecraft_protocol_clientbound::packet_ids::v773::play_clientbound as target;
+use mcrs_minecraft_protocol_translation_core::{Editor, Frame, TranslateError};
+use mcrs_minecraft_protocol_translation_rules::map_explosion;
+use mcrs_minecraft_protocol_translation_rules::map_particle;
+use mcrs_minecraft_protocol_translation_rules::{Ctx, Handled, OptionsLoss, Stacks};
+
+use crate::stack;
+use crate::state::State;
+
+const BORDER_HEAD: usize = 32;
+const BORDER_SIZES: usize = 16;
+const MILLISECONDS_PER_TICK: i64 = 50;
+const TICKS_PER_SECOND: i32 = 20;
+
+pub(crate) fn initialize_border(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let session = &mut *c.session;
+    let mut degraded = false;
+    c.out.edit(
+        &mut session.edits,
+        target::INITIALIZE_BORDER,
+        frame.body,
+        |e| {
+            e.bytes(BORDER_HEAD)?;
+            lerp_time(e)?;
+            e.read::<VarInt>()?;
+            e.read::<VarInt>()?;
+            degraded = warning_time(e)?;
+            Ok(())
+        },
+    )?;
+    session.count_degraded(u64::from(degraded));
+    Ok(Handled::Done)
+}
+
+pub(crate) fn border_lerp_size(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    c.out
+        .edit(
+            &mut c.session.edits,
+            target::SET_BORDER_LERP_SIZE,
+            frame.body,
+            |e| {
+                e.bytes(BORDER_SIZES)?;
+                lerp_time(e)
+            },
+        )
+        .map(|()| Handled::Done)
+}
+
+pub(crate) fn border_warning_delay(
+    c: &mut Ctx<'_, State>,
+    frame: Frame<'_>,
+) -> Result<Handled, TranslateError> {
+    let session = &mut *c.session;
+    let mut degraded = false;
+    c.out.edit(
+        &mut session.edits,
+        target::SET_BORDER_WARNING_DELAY,
+        frame.body,
+        |e| {
+            degraded = warning_time(e)?;
+            Ok(())
+        },
+    )?;
+    session.count_degraded(u64::from(degraded));
+    Ok(Handled::Done)
+}
+
+fn lerp_time(e: &mut Editor<'_, '_>) -> Result<(), TranslateError> {
+    let time = e.read::<VarLong>()?;
+    let milliseconds = time.value().0.saturating_mul(MILLISECONDS_PER_TICK);
+    e.replace(&time, &VarLong(milliseconds))
+}
+
+fn warning_time(e: &mut Editor<'_, '_>) -> Result<bool, TranslateError> {
+    let time = e.read::<VarInt>()?;
+    let ticks = time.value().0;
+    let seconds = ticks
+        .saturating_add(TICKS_PER_SECOND / 2)
+        .checked_div_euclid(TICKS_PER_SECOND)
+        .ok_or(TranslateError::Internal)?;
+    e.replace(&time, &VarInt(seconds))?;
+    Ok(ticks.checked_rem_euclid(TICKS_PER_SECOND) != Some(0))
+}
+
+pub(crate) fn explosion(
+    stacks: &mut Stacks<'_>,
+    e: &mut Editor<'_, '_>,
+) -> Result<(), TranslateError> {
+    map_explosion(stacks, e, |stacks, e| {
+        map_particle(stacks, e, stack::down, OptionsLoss::Counted)
+    })
+}

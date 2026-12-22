@@ -1,9 +1,8 @@
-use bevy_app::{App, Plugin};
+use bevy_app::App;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use mcrs_minecraft_engine_dimension::AddDimensionPlugins;
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
 use mcrs_minecraft_nbt_serde::tag_deserializer::from_tag;
@@ -187,63 +186,43 @@ struct PersistedCodec {
     apply: Apply,
 }
 
-#[derive(Default, Resource)]
+#[derive(Clone, Default, Resource)]
 pub struct PersistedRegistry {
     codecs: Vec<PersistedCodec>,
+    closed: bool,
 }
 
 impl PersistedRegistry {
-    pub fn new() -> Self {
-        Self::default()
+    #[must_use]
+    pub fn close_and_copy(&mut self) -> Self {
+        self.closed = true;
+        self.clone()
     }
 
-    pub fn register_codec(
-        &mut self,
-        keys: &'static [&'static str],
-        scope: PersistScope,
-        capture: Capture,
-        apply: Apply,
-    ) -> Result<(), PersistedError> {
-        for codec in &self.codecs {
-            let overlaps = codec.keys.iter().any(|key| keys.contains(key));
-            if overlaps && codec.keys != keys {
-                return Err(PersistedError::OverlappingKeys {
-                    keys,
-                    existing: codec.keys,
-                });
-            }
+    fn register_codec(&mut self, codec: PersistedCodec) -> Result<(), PersistedRegistrationError> {
+        let keys = codec.keys;
+        if self.closed {
+            return Err(PersistedRegistrationError::Closed(keys));
         }
-        self.codecs.retain(|codec| codec.keys != keys);
-        self.codecs.push(PersistedCodec {
-            keys,
-            scope,
-            capture,
-            apply,
-        });
+        let Some(existing) = self
+            .codecs
+            .iter_mut()
+            .find(|existing| existing.keys.iter().any(|key| keys.contains(key)))
+        else {
+            self.codecs.push(codec);
+            return Ok(());
+        };
+        let same_keys = existing.keys.iter().all(|key| keys.contains(key))
+            && keys.iter().all(|key| existing.keys.contains(key));
+        if !same_keys {
+            return Err(PersistedRegistrationError::OverlappingKeys {
+                keys,
+                existing: existing.keys,
+            });
+        }
+        tracing::warn!(?keys, "a persisted codec replaces the earlier one");
+        *existing = codec;
         Ok(())
-    }
-
-    pub fn register<T>(
-        &mut self,
-        keys: &'static [&'static str],
-        scope: PersistScope,
-    ) -> Result<(), PersistedError>
-    where
-        T: Component + Serialize + DeserializeOwned,
-    {
-        self.register_codec(keys, scope, capture_component::<T>, apply_component::<T>)
-    }
-
-    pub fn register_as<T, F>(
-        &mut self,
-        keys: &'static [&'static str],
-        scope: PersistScope,
-    ) -> Result<(), PersistedError>
-    where
-        T: Component,
-        F: PersistedForm<T>,
-    {
-        self.register_codec(keys, scope, capture_form::<T, F>, apply_form::<T, F>)
     }
 
     pub fn file_keys(&self) -> impl Iterator<Item = &'static str> + '_ {
@@ -253,7 +232,7 @@ impl PersistedRegistry {
             .flat_map(|codec| codec.keys.iter().copied())
     }
 
-    pub fn file_key(&self, key: &str) -> Option<&'static str> {
+    fn file_key(&self, key: &str) -> Option<&'static str> {
         self.file_keys().find(|claimed| *claimed == key)
     }
 
@@ -319,7 +298,7 @@ pub trait PersistedAppExt {
         &mut self,
         keys: &'static [&'static str],
         scope: PersistScope,
-    ) -> &mut Self
+    ) -> Result<(), PersistedRegistrationError>
     where
         T: Component + Serialize + DeserializeOwned;
 
@@ -327,7 +306,7 @@ pub trait PersistedAppExt {
         &mut self,
         keys: &'static [&'static str],
         scope: PersistScope,
-    ) -> &mut Self
+    ) -> Result<(), PersistedRegistrationError>
     where
         T: Component,
         F: PersistedForm<T>;
@@ -338,9 +317,7 @@ pub trait PersistedAppExt {
         scope: PersistScope,
         capture: Capture,
         apply: Apply,
-    ) -> &mut Self;
-
-    fn add_persistence_plugin(&mut self, plugin: impl Plugin + Clone) -> &mut Self;
+    ) -> Result<(), PersistedRegistrationError>;
 }
 
 impl PersistedAppExt for App {
@@ -348,31 +325,23 @@ impl PersistedAppExt for App {
         &mut self,
         keys: &'static [&'static str],
         scope: PersistScope,
-    ) -> &mut Self
+    ) -> Result<(), PersistedRegistrationError>
     where
         T: Component + Serialize + DeserializeOwned,
     {
-        self.world_mut()
-            .get_resource_or_init::<PersistedRegistry>()
-            .register::<T>(keys, scope)
-            .unwrap_or_else(|err| tracing::error!("persisted codec not registered: {err}"));
-        self
+        self.register_persisted_codec(keys, scope, capture_component::<T>, apply_component::<T>)
     }
 
     fn register_persisted_as<T, F>(
         &mut self,
         keys: &'static [&'static str],
         scope: PersistScope,
-    ) -> &mut Self
+    ) -> Result<(), PersistedRegistrationError>
     where
         T: Component,
         F: PersistedForm<T>,
     {
-        self.world_mut()
-            .get_resource_or_init::<PersistedRegistry>()
-            .register_as::<T, F>(keys, scope)
-            .unwrap_or_else(|err| tracing::error!("persisted codec not registered: {err}"));
-        self
+        self.register_persisted_codec(keys, scope, capture_form::<T, F>, apply_form::<T, F>)
     }
 
     fn register_persisted_codec(
@@ -381,17 +350,15 @@ impl PersistedAppExt for App {
         scope: PersistScope,
         capture: Capture,
         apply: Apply,
-    ) -> &mut Self {
+    ) -> Result<(), PersistedRegistrationError> {
         self.world_mut()
             .get_resource_or_init::<PersistedRegistry>()
-            .register_codec(keys, scope, capture, apply)
-            .unwrap_or_else(|err| tracing::error!("persisted codec not registered: {err}"));
-        self
-    }
-
-    fn add_persistence_plugin(&mut self, plugin: impl Plugin + Clone) -> &mut Self {
-        self.add_plugins(plugin.clone());
-        self.add_dimension_plugin(plugin)
+            .register_codec(PersistedCodec {
+                keys,
+                scope,
+                capture,
+                apply,
+            })
     }
 }
 
@@ -470,6 +437,22 @@ fn insert<T: Component>(
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum PersistedRegistrationError {
+    #[error(
+        "the codec over {keys:?} shares some keys, but not all, with the codec over {existing:?}"
+    )]
+    OverlappingKeys {
+        keys: &'static [&'static str],
+        existing: &'static [&'static str],
+    },
+    #[error(
+        "the codec over {0:?} comes too late or from a dimension world; register it on the main app before the first dimension opens"
+    )]
+    Closed(&'static [&'static str]),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PersistedError {
     #[error("no entity {0:?}")]
@@ -482,13 +465,6 @@ pub enum PersistedError {
     NoRegistry,
     #[error("{path}: no component claims the key `{key}`")]
     UnclaimedFileKey { path: String, key: String },
-    #[error(
-        "the codec over {keys:?} shares some keys, but not all, with the codec over {existing:?}"
-    )]
-    OverlappingKeys {
-        keys: &'static [&'static str],
-        existing: &'static [&'static str],
-    },
     #[error("the player has no {0}")]
     Incomplete(&'static str),
     #[error("encoding {key}: {source}")]
@@ -512,43 +488,58 @@ mod tests {
     #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
     struct Counter(u32);
 
+    fn codec<T>(keys: &'static [&'static str], scope: PersistScope) -> PersistedCodec
+    where
+        T: Component + Serialize + DeserializeOwned,
+    {
+        PersistedCodec {
+            keys,
+            scope,
+            capture: capture_component::<T>,
+            apply: apply_component::<T>,
+        }
+    }
+
     #[test]
     fn a_codec_that_shares_some_keys_with_another_is_refused_and_changes_nothing() {
-        let mut registry = PersistedRegistry::new();
+        let mut registry = PersistedRegistry::default();
         registry
-            .register::<Counter>(&["X", "Y"], PersistScope::Persisted)
+            .register_codec(codec::<Counter>(&["X", "Y"], PersistScope::Persisted))
             .unwrap();
-        let refused = registry.register::<Counter>(&["X"], PersistScope::Persisted);
+        let refused = registry.register_codec(codec::<Counter>(&["X"], PersistScope::Persisted));
 
-        assert!(matches!(
+        assert_eq!(
             refused,
-            Err(PersistedError::OverlappingKeys {
-                keys: ["X"],
-                existing: ["X", "Y"]
+            Err(PersistedRegistrationError::OverlappingKeys {
+                keys: &["X"],
+                existing: &["X", "Y"],
             })
-        ));
+        );
         assert_eq!(registry.file_keys().collect::<Vec<_>>(), ["X", "Y"]);
     }
 
     #[test]
-    fn a_codec_over_the_same_keys_replaces_the_first() {
-        let mut registry = PersistedRegistry::new();
+    fn a_codec_over_the_same_keys_replaces_the_first_in_its_place() {
+        let mut registry = PersistedRegistry::default();
         registry
-            .register::<Counter>(&["X", "Y"], PersistScope::TravelOnly)
+            .register_codec(codec::<Counter>(&["X", "Y"], PersistScope::TravelOnly))
             .unwrap();
         registry
-            .register::<Counter>(&["X", "Y"], PersistScope::Persisted)
+            .register_codec(codec::<Counter>(&["Z"], PersistScope::Persisted))
             .unwrap();
-        assert_eq!(registry.file_keys().collect::<Vec<_>>(), ["X", "Y"]);
+        registry
+            .register_codec(codec::<Counter>(&["Y", "X"], PersistScope::Persisted))
+            .unwrap();
+        assert_eq!(registry.file_keys().collect::<Vec<_>>(), ["Y", "X", "Z"]);
     }
 
     #[test]
     fn a_registered_component_survives_a_snapshot_round_trip() {
         let mut world = World::new();
         let entity = world.spawn(Counter(7)).id();
-        let mut registry = PersistedRegistry::new();
+        let mut registry = PersistedRegistry::default();
         registry
-            .register::<Counter>(&["test:counter"], PersistScope::Persisted)
+            .register_codec(codec::<Counter>(&["test:counter"], PersistScope::Persisted))
             .unwrap();
 
         let snapshot = registry
@@ -565,9 +556,9 @@ mod tests {
     fn a_component_that_is_not_there_is_not_saved() {
         let mut world = World::new();
         let entity = world.spawn_empty().id();
-        let mut registry = PersistedRegistry::new();
+        let mut registry = PersistedRegistry::default();
         registry
-            .register::<Counter>(&["test:counter"], PersistScope::Persisted)
+            .register_codec(codec::<Counter>(&["test:counter"], PersistScope::Persisted))
             .unwrap();
 
         let snapshot = registry
@@ -581,7 +572,7 @@ mod tests {
     fn an_unknown_snapshot_key_is_an_error() {
         let mut world = World::new();
         let entity = world.spawn_empty().id();
-        let registry = PersistedRegistry::new();
+        let registry = PersistedRegistry::default();
         let mut snapshot = PersistedSnapshot::new();
         snapshot.insert("test:unknown", NbtTag::Int(1));
 
@@ -602,9 +593,9 @@ mod tests {
     fn a_component_over_two_keys_is_stored_under_each_key() {
         let mut world = World::new();
         let entity = world.spawn(Spot { x: 1, y: 2 }).id();
-        let mut registry = PersistedRegistry::new();
+        let mut registry = PersistedRegistry::default();
         registry
-            .register::<Spot>(&["X", "Y"], PersistScope::Persisted)
+            .register_codec(codec::<Spot>(&["X", "Y"], PersistScope::Persisted))
             .unwrap();
 
         let snapshot = registry
@@ -622,9 +613,12 @@ mod tests {
     fn a_travel_only_component_is_not_in_the_file_capture() {
         let mut world = World::new();
         let entity = world.spawn(Counter(7)).id();
-        let mut registry = PersistedRegistry::new();
+        let mut registry = PersistedRegistry::default();
         registry
-            .register::<Counter>(&["test:counter"], PersistScope::TravelOnly)
+            .register_codec(codec::<Counter>(
+                &["test:counter"],
+                PersistScope::TravelOnly,
+            ))
             .unwrap();
 
         assert!(

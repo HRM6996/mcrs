@@ -5,9 +5,10 @@ use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
 
 use crate::body::{Preferred, block_state, keys};
 
+pub(crate) const SHERD_SIDES: [&str; 4] = ["back", "left", "right", "front"];
+
 const BRICK: &str = "minecraft:brick";
 const SHERDS: &str = "sherds";
-const SHERD_SIDES: [&str; 4] = ["back", "left", "right", "front"];
 const STATE_FIELDS: [&str; 6] = [
     "BlockState",
     "block_state",

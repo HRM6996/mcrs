@@ -6,10 +6,7 @@ use bevy_math::DVec3;
 use mcrs_minecraft_attribute_key::ModifierOperation;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_command_engine::CommandPlugin;
-use mcrs_minecraft_engine_bridge::{OutboundQueue, dispatch_encode};
-use mcrs_minecraft_engine_bus::{PacketPayload, to};
-use mcrs_minecraft_engine_connection::BridgeTelemetry;
-use mcrs_minecraft_engine_connection::ServerSideConnection;
+use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_damage::{Died, RespawnRequest};
 use mcrs_minecraft_engine_dimension::{AddDimensionPlugins, DimensionLabel};
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -32,15 +29,13 @@ use mcrs_minecraft_item::Text;
 use mcrs_minecraft_lang::Language;
 use mcrs_minecraft_motion_state::BodyState;
 use mcrs_minecraft_nbt::nbt_tag::NbtTag;
-use mcrs_minecraft_network::OutboundReceiver;
 use mcrs_minecraft_pose::Pose;
-use mcrs_minecraft_protocol::table::Decoded;
+use mcrs_minecraft_protocol::Bounded;
 use mcrs_minecraft_protocol::table::game_clientbound::ClientboundGamePacket as BasePacket;
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Bounded, Decode, VarInt};
 use mcrs_minecraft_protocol_clientbound::KeptPlayerData;
 use mcrs_minecraft_protocol_clientbound::clientbound::{PositionPath, VecDelta};
-use mcrs_minecraft_protocol_clientbound::table::game_clientbound::{self, ClientboundGamePacket};
+use mcrs_minecraft_protocol_clientbound::table::game_clientbound::ClientboundGamePacket;
 use mcrs_minecraft_protocol_field::entity::MetaDataValue;
 use mcrs_minecraft_protocol_field::position_delta;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChatCommand;
@@ -53,7 +48,7 @@ use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 
 use crate::command::commands::load_stone_column;
 use crate::host_app::{self, Arrival, PlayServer, sent_to};
-use crate::mock_connection;
+use crate::packet_viewer::PacketViewer;
 use crate::support::chats;
 
 const OPERATOR: Uuid = Uuid::from_u128(1);
@@ -110,71 +105,38 @@ struct SeenEntry {
 }
 
 struct Viewer {
-    world: World,
-    connection: Entity,
-    frames: OutboundReceiver,
+    packets: PacketViewer,
     seen: Vec<Seen>,
     positions: Vec<(i32, DVec3)>,
 }
 
 impl Viewer {
     fn new() -> Self {
-        let mut world = World::new();
-        world.init_resource::<BridgeTelemetry>();
-        world.init_resource::<mcrs_minecraft_engine_bridge::PendingConnections>();
-        let (raw, frames) = mock_connection::make_mock_raw_connection();
-        let connection = world
-            .spawn((
-                ServerSideConnection { raw: Box::new(raw) },
-                OutboundQueue::default(),
-            ))
-            .id();
         Self {
-            world,
-            connection,
-            frames,
+            packets: PacketViewer::new(),
             seen: Vec::new(),
             positions: Vec::new(),
         }
     }
 
     fn receive(&mut self, payloads: Vec<PacketPayload>) {
-        let mut queue = self
-            .world
-            .get_mut::<OutboundQueue>(self.connection)
-            .unwrap();
-        for data in payloads {
-            if matches!(data, PacketPayload::Replication(_)) {
-                queue.push(to(PlayerSession(0), data));
-            }
-        }
-        self.world.run_system_cached(dispatch_encode).unwrap();
-        while let Ok(frames) = self.frames.try_recv() {
-            let mut rest: &[u8] = &frames;
-            while !rest.is_empty() {
-                let length = VarInt::decode(&mut rest).unwrap().0 as usize;
-                let (mut frame, tail) = rest.split_at(length);
-                rest = tail;
-                let id = VarInt::decode(&mut frame).unwrap().0;
-                if let Decoded::Packet(packet) = game_clientbound::decode(id, &mut frame).unwrap() {
-                    assert!(
-                        frame.is_empty(),
-                        "packet {id} has {} trailing bytes",
-                        frame.len()
-                    );
-                    self.apply(packet);
-                }
-            }
-        }
+        let replicated = payloads
+            .into_iter()
+            .filter(|data| matches!(data, PacketPayload::Replication(_)));
+        self.packets.receive(replicated, |packet| {
+            self.seen.extend(Seen::of(packet, &mut self.positions));
+        });
     }
+}
 
-    fn apply(&mut self, packet: ClientboundGamePacket<'_>) {
-        let seen = match packet {
+impl Seen {
+    fn of(packet: ClientboundGamePacket<'_>, positions: &mut Vec<(i32, DVec3)>) -> Option<Self> {
+        Some(match packet {
             ClientboundGamePacket::Base(BasePacket::ClientboundBundleDelimiter(_)) => {
                 Seen::Delimiter
             }
             ClientboundGamePacket::ClientboundAddEntity(add) => {
-                self.positions.push((add.id.0, add.pos));
+                positions.push((add.id.0, add.pos));
                 Seen::Add {
                     id: add.id.0,
                     kind: add.kind,
@@ -208,7 +170,7 @@ impl Viewer {
             },
             ClientboundGamePacket::ClientboundRemoveEntities(remove) => {
                 let ids: Vec<i32> = remove.entity_ids.iter().map(|id| id.0).collect();
-                self.positions.retain(|(id, _)| !ids.contains(id));
+                positions.retain(|(id, _)| !ids.contains(id));
                 Seen::Remove { ids }
             }
             ClientboundGamePacket::ClientboundUpdateAttributes(update) => Seen::Attributes {
@@ -231,7 +193,7 @@ impl Viewer {
                     .collect(),
             },
             ClientboundGamePacket::ClientboundMoveEntityPos(step) => {
-                self.step(step.entity_id.0, &step.delta);
+                follow(positions, step.entity_id.0, &step.delta);
                 Seen::Move {
                     id: step.entity_id.0,
                 }
@@ -241,7 +203,7 @@ impl Viewer {
                     PositionPath::Linear(to) => *to,
                     PositionPath::Stepped { steps, .. } => steps.last().unwrap().position,
                 };
-                self.place(sync.entity_id.0, to);
+                place(positions, sync.entity_id.0, to);
                 Seen::Sync {
                     id: sync.entity_id.0,
                     on_ground: sync.on_ground,
@@ -250,26 +212,25 @@ impl Viewer {
             ClientboundGamePacket::ClientboundSetEntityMotion(motion) => Seen::Motion {
                 id: motion.entity_id.0,
             },
-            _ => return,
-        };
-        self.seen.push(seen);
+            _ => return None,
+        })
     }
+}
 
-    fn place(&mut self, id: i32, to: DVec3) {
-        if let Some((_, at)) = self.positions.iter_mut().find(|(seen, _)| *seen == id) {
-            *at = to;
-        }
+fn place(positions: &mut [(i32, DVec3)], id: i32, to: DVec3) {
+    if let Some((_, at)) = positions.iter_mut().find(|(seen, _)| *seen == id) {
+        *at = to;
     }
+}
 
-    fn step(&mut self, id: i32, delta: &VecDelta) {
-        let steps: Vec<[i16; 3]> = match delta {
-            VecDelta::Linear(delta) => vec![*delta],
-            VecDelta::Stepped { steps, .. } => steps.iter().map(|step| step.delta).collect(),
-        };
-        if let Some((_, at)) = self.positions.iter_mut().find(|(seen, _)| *seen == id) {
-            for delta in steps {
-                *at = position_delta::decode(*at, delta);
-            }
+fn follow(positions: &mut [(i32, DVec3)], id: i32, delta: &VecDelta) {
+    let steps: Vec<[i16; 3]> = match delta {
+        VecDelta::Linear(delta) => vec![*delta],
+        VecDelta::Stepped { steps, .. } => steps.iter().map(|step| step.delta).collect(),
+    };
+    if let Some((_, at)) = positions.iter_mut().find(|(seen, _)| *seen == id) {
+        for delta in steps {
+            *at = position_delta::decode(*at, delta);
         }
     }
 }

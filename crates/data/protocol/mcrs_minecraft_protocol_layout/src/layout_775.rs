@@ -1,0 +1,86 @@
+use mcrs_minecraft_item_component_key::data_component_predicate_type_keys::DATA_COMPONENT_PREDICATE_TYPE_775;
+use mcrs_minecraft_item_component_key::data_component_type_keys::DATA_COMPONENT_TYPE_775;
+use mcrs_minecraft_item_key::item_keys::ITEM_775;
+use mcrs_minecraft_item_shape::SHAPES_775;
+use mcrs_minecraft_protocol_field::ENTITY_DATA_775;
+
+use crate::layout::BYTE;
+use crate::layout::Layout;
+use mcrs_minecraft_item_table::COMPONENT_DEFAULTS_775;
+use mcrs_minecraft_item_table::DEFAULT_PATCHES_775;
+
+use crate::layout::Layouts;
+use crate::layout::PacketIndex;
+use crate::layout::PacketLayout;
+use crate::layout::PacketTable;
+use crate::layout::STRING;
+use crate::layout::TEXT;
+use crate::layout_776::LAYOUTS_776;
+use mcrs_minecraft_protocol::ConnectionState;
+use mcrs_minecraft_protocol::PacketSide;
+use mcrs_minecraft_protocol::table::PacketNames;
+use mcrs_minecraft_protocol_clientbound::packet_ids::PACKET_NAMES_775 as CLIENTBOUND_NAMES;
+use mcrs_minecraft_protocol_serverbound::packet_ids::PACKET_NAMES_775 as SERVERBOUND_NAMES;
+
+const TEAM: Layout = Layout::Record(&[
+    TEXT,
+    BYTE,
+    Layout::VarInt,
+    Layout::VarInt,
+    Layout::VarInt,
+    TEXT,
+    TEXT,
+    Layout::Rest,
+]);
+
+const NAMES: [&[PacketNames]; 2] = [CLIENTBOUND_NAMES, SERVERBOUND_NAMES];
+
+const TABLES: &[PacketTable] = &[PacketTable {
+    state: ConnectionState::Game,
+    side: PacketSide::Clientbound,
+    packets: &[PacketLayout::new(
+        "set_player_team",
+        Layout::Record(&[
+            STRING,
+            Layout::Switch(&[TEAM, Layout::Rest, TEAM, Layout::Rest, Layout::Rest]),
+        ]),
+    )],
+}];
+
+static INDEX: [Option<&PacketLayout>; PacketIndex::size(&NAMES)] =
+    PacketIndex::resolve(&NAMES, TABLES, Some(&LAYOUTS_776));
+
+pub(crate) static LAYOUTS_775: Layouts = Layouts {
+    protocol: 775,
+    command_arguments: &mcrs_minecraft_command_tree::COMMAND_ARGUMENTS_775,
+    level_particles_head: Some(46),
+    particles: Some(&mcrs_minecraft_particle::PARTICLES_775),
+    base: Some(&LAYOUTS_776),
+    stacks: SHAPES_775,
+    entity_data: ENTITY_DATA_775,
+    items: Some(&ITEM_775),
+    data_component_types: Some(&DATA_COMPONENT_TYPE_775),
+    data_component_predicate_types: Some(&DATA_COMPONENT_PREDICATE_TYPE_775),
+    entity_types: Some(&mcrs_minecraft_entity_type_key::entity_type_keys::ENTITY_TYPE_775),
+    block_entity_types: Some(
+        &mcrs_minecraft_block_key::block_entity_type_keys::BLOCK_ENTITY_TYPE_775,
+    ),
+    particle_types: Some(&mcrs_minecraft_particle_key::particle_type_keys::PARTICLE_TYPE_775),
+    slot_displays: Some(&mcrs_minecraft_recipe_key::slot_display_keys::SLOT_DISPLAY_775),
+    attributes: Some(&mcrs_minecraft_attribute_key::attribute_keys::ATTRIBUTE_775),
+    environment_attributes: Some(&mcrs_minecraft_environment_key::environment_attribute_keys::ENVIRONMENT_ATTRIBUTE_775),
+    test_environment_definition_types: Some(&mcrs_minecraft_game_registries::test_environment_definition_type_keys::TEST_ENVIRONMENT_DEFINITION_TYPE_775),
+    entity_sub_predicate_types: Some(&mcrs_minecraft_predicate_key::entity_sub_predicate_type_keys::ENTITY_SUB_PREDICATE_TYPE_775),
+    custom_stats: Some(&mcrs_minecraft_predicate_key::custom_stat_keys::CUSTOM_STAT_775),
+    enchantment_effect_component_types: Some(&mcrs_minecraft_enchantment_key::enchantment_effect_component_type_keys::ENCHANTMENT_EFFECT_COMPONENT_TYPE_775),
+    enchantment_entity_effect_types: Some(&mcrs_minecraft_enchantment_key::enchantment_entity_effect_type_keys::ENCHANTMENT_ENTITY_EFFECT_TYPE_775),
+    enchantment_level_based_value_types: Some(&mcrs_minecraft_enchantment_key::enchantment_level_based_value_type_keys::ENCHANTMENT_LEVEL_BASED_VALUE_TYPE_775),
+    enchantment_location_based_effect_types: Some(&mcrs_minecraft_enchantment_key::enchantment_location_based_effect_type_keys::ENCHANTMENT_LOCATION_BASED_EFFECT_TYPE_775),
+    enchantment_value_effect_types: Some(&mcrs_minecraft_enchantment_key::enchantment_value_effect_type_keys::ENCHANTMENT_VALUE_EFFECT_TYPE_775),
+    consume_effect_types: None,
+    decorated_pot_patterns: None,
+    default_patches: Some(&DEFAULT_PATCHES_775),
+    component_defaults: Some(&COMPONENT_DEFAULTS_775),
+    tables: TABLES,
+    index: PacketIndex::new(&NAMES, &INDEX),
+};

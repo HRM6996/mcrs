@@ -48,17 +48,19 @@ use mcrs_minecraft_item_shape::ValueSplit;
 use crate::lenient_value::LenientValue;
 use crate::number_seed::NumberSeed;
 use crate::page_bound;
+use crate::page_bound::count_fits;
+use crate::page_bound::string_fits;
 use crate::scalar::NumberSource;
 use crate::scalar::Scalar;
 use crate::stack_key::BoundKey;
 use crate::stack_key::ID;
+use crate::stack_key::REMOVAL_MARKER;
 use crate::stack_key::SlotKey;
 use crate::stack_key::StackKey;
+use crate::stack_key::TAG_MARKER;
 use crate::written::Earlier;
 use crate::written::Written;
 
-const TAG_MARKER: char = '#';
-const REMOVAL_MARKER: char = '!';
 const MAX_COUNT: i32 = 99;
 const VALUE: u8 = 0;
 const REMOVAL: u8 = 1;
@@ -267,6 +269,7 @@ fn case_index(cases: Cases<'_>, slot: usize) -> Option<usize> {
 enum Keyed {
     Component(ComponentType, NodeId),
     Predicate(bool, u16),
+    PredicateOnly(u16),
 }
 
 impl<'t, L: NameLookup> SavedReader<'t, L> {
@@ -553,15 +556,7 @@ impl<'t, L: NameLookup> SavedReader<'t, L> {
         chars: Option<CharRange>,
         out: &mut Vec<u8>,
     ) -> Result<(), ShapeError> {
-        let length = text.encode_utf16().count();
-        if !u32::try_from(length).is_ok_and(|length| length <= max) {
-            return Err(self.bad());
-        }
-        if let Some(range) = chars
-            && text
-                .encode_utf16()
-                .any(|unit| !(range.first..=range.last).contains(&u32::from(unit)))
-        {
+        if !string_fits(text, max, chars) {
             return Err(self.bad());
         }
         self.count(text.len(), out)?;
@@ -584,8 +579,7 @@ impl<'t, L: NameLookup> SavedReader<'t, L> {
     }
 
     fn check_count(self, count: usize, min: u32, max: u32) -> Result<(), ShapeError> {
-        let count = u32::try_from(count).map_err(|_| self.bad())?;
-        if (min..=max).contains(&count) {
+        if count_fits(count, min, max) {
             Ok(())
         } else {
             Err(self.bad())
@@ -1400,6 +1394,11 @@ impl<'t, L: NameLookup> SavedReader<'t, L> {
                 let kind = DataComponentType::get(location).ok_or(self.bad())?;
                 Ok(Keyed::Predicate(false, kind.id().number()))
             }
+            Roots::PredicateOnly => {
+                let location = self.location(name)?;
+                let predicate = DataComponentPredicateType::get(location).ok_or(self.bad())?;
+                Ok(Keyed::PredicateOnly(predicate.id().number()))
+            }
         }
     }
 
@@ -1429,6 +1428,12 @@ impl<'t, L: NameLookup> SavedReader<'t, L> {
                         let tag: NbtTag = map.next_value()?;
                         self.encode(&tag, out).map_err(fail)?;
                     }
+                }
+                Keyed::PredicateOnly(id) => {
+                    let id = i32::from(id);
+                    self.var_int(id, out).map_err(fail)?;
+                    let root = self.splitter().predicate_root(id).map_err(fail)?;
+                    map.next_value_seed(self.seed(root, out))?;
                 }
             }
             count = count.saturating_add(1);

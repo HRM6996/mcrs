@@ -53,7 +53,6 @@ mcrs_minecraft_engine_dimension.workspace = true
 mcrs_minecraft_engine_column_lifecycle.workspace = true
 mcrs_minecraft_engine_world.workspace = true
 mcrs_minecraft_engine_player.workspace = true
-mcrs_minecraft_engine_player_flow.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 bevy_ecs = { workspace = true, features = ["multi_threaded"] }
@@ -76,6 +75,10 @@ mcrs_minecraft_nbt_serde.workspace = true
 oldest-777 = ["mcrs_minecraft_engine_connection/oldest-777"]
 oldest-776 = ["oldest-777", "mcrs_minecraft_engine_connection/oldest-776"]
 oldest-775 = ["oldest-776", "mcrs_minecraft_engine_connection/oldest-775"]
+oldest-774 = ["oldest-775", "mcrs_minecraft_engine_connection/oldest-774"]
+oldest-773 = ["oldest-774", "mcrs_minecraft_engine_connection/oldest-773"]
+oldest-772 = ["oldest-773", "mcrs_minecraft_engine_connection/oldest-772"]
+oldest-771 = ["oldest-772", "mcrs_minecraft_engine_connection/oldest-771"]
 default = ["client-jar"]
 client-jar = ["dep:mcrs_minecraft_client_jar"]
 world-access = ["mcrs_minecraft_engine_cells/world-access", "mcrs_minecraft_engine_edge/world-access"]

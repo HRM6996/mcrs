@@ -12,9 +12,13 @@ mod shape_file;
 mod shapes_file;
 mod target;
 
+pub use constant_name::key_variants;
 pub use crate_dirs::CrateDirs;
 pub use error::KeysError;
-pub use item_shapes::{add_historical_file, add_key_files, historical_protocols};
+pub use item_shapes::{
+    ProtocolRegistries, add_historical_file, add_history, add_key_files, historical_protocols,
+    protocol_registries,
+};
 pub use shape_file::{SHAPES, ShapeFile};
 pub use shapes_file::parse;
 pub use target::CATALOG_CRATE;

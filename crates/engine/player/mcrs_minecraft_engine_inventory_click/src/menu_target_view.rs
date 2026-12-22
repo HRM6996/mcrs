@@ -1,3 +1,5 @@
+use core::ops::Range;
+
 use bevy_ecs::entity::Entity;
 use mcrs_minecraft_engine_inventory_menu::MenuButtons;
 use mcrs_minecraft_engine_inventory_menu::MenuParts;
@@ -15,6 +17,7 @@ pub struct MenuTargetView<'w> {
     pub(crate) layout: &'w MenuLayout,
     pub(crate) parts: &'w MenuParts,
     pub(crate) buttons: MenuButtons,
+    pub(crate) shown: Option<Range<u16>>,
     pub(crate) slots: ClickSlots<'w>,
 }
 
@@ -24,6 +27,7 @@ impl MenuTargetView<'_> {
             layout: self.layout,
             parts: self.parts,
             buttons: self.buttons,
+            shown: self.shown.clone(),
             slots: &self.slots,
         }
     }

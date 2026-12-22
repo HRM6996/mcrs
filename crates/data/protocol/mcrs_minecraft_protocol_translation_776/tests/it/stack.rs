@@ -1,14 +1,25 @@
+use crate::components::{newer_id, older_id, retired};
+use mcrs_minecraft_item_component_key::data_component_type_keys::{
+    DataComponentType, MAP_COLOR_776, SWING_ANIMATION_776,
+};
+use mcrs_minecraft_protocol::{ConnectionState, PacketSide};
+use mcrs_minecraft_protocol_layout::layouts;
 use std::collections::BTreeMap;
 
 use mcrs_minecraft_item_shape::{SHAPES_776, SHAPES_777};
+use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::Encode;
 use mcrs_minecraft_protocol::VarInt;
+use mcrs_minecraft_protocol::frame::Translated;
 use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
-use mcrs_minecraft_protocol_layout::{FlagWidth, LAYOUTS_778, Layout, Walker};
-use mcrs_minecraft_protocol_translation_776::registry_ids::{v776 as older, v777 as newer};
-use mcrs_minecraft_protocol_translation_776::stack;
-use mcrs_minecraft_protocol_translation_776::stack::Stacks;
-use mcrs_minecraft_protocol_translation_core::{Cursor, HopContext, Schema, TranslateError};
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777 as clientbound_v777;
+use mcrs_minecraft_protocol_field::{EntityDataValue, IdValue};
+use mcrs_minecraft_protocol_layout::{FlagWidth, Layout, Walker};
+use mcrs_minecraft_protocol_serverbound::packet_ids::v776 as serverbound_v776;
+use mcrs_minecraft_protocol_translation_776::State;
+use mcrs_minecraft_protocol_translation_core::{
+    Counters, Frame, HopContext, Phase, Records, Schema, SessionState, Settings, TranslateError,
+};
 
 use crate::driver::id;
 
@@ -50,16 +61,135 @@ fn stack_of(item: i32, added: &[(u16, Vec<u8>)], removed: &[u16]) -> Vec<u8> {
     out
 }
 
+type Entry = fn(
+    &HopContext,
+    &mut SessionState,
+    &mut State,
+    Phase,
+    Frame<'_>,
+    Records<'_>,
+) -> Result<Translated, TranslateError>;
+
+struct Carrier<'a> {
+    entry: Entry,
+    id: i32,
+    head: &'a [u8],
+    tail: &'a [u8],
+    counter: fn(&Counters) -> u64,
+}
+
+fn walked(
+    hop: &HopContext,
+    carrier: &Carrier<'_>,
+    input: &[u8],
+) -> Result<(Vec<u8>, u64), TranslateError> {
+    let mut state = SessionState::new(Settings::default(), hop.newer, hop.older).unwrap();
+    let creative = carrier.id == serverbound_v776::play_serverbound::SET_CREATIVE_MODE_SLOT;
+    let body = [carrier.head, input, carrier.tail].concat();
+    let body = if creative {
+        crate::driver::lengthed(&SHAPES_776, &body)
+    } else {
+        body
+    };
+    let mut buf = Vec::new();
+    let frame = Frame {
+        id: carrier.id,
+        body: &body,
+    };
+    let translated = (carrier.entry)(
+        hop,
+        &mut state,
+        &mut State::default(),
+        Phase::Game,
+        frame,
+        Records { buf: &mut buf },
+    );
+    if translated.is_err() {
+        assert!(buf.is_empty());
+    }
+    let written = match translated? {
+        Translated::Written => {
+            let (length, mut packet) = buf.split_first_chunk::<4>().unwrap();
+            assert_eq!(
+                usize::try_from(u32::from_be_bytes(*length)).unwrap(),
+                packet.len()
+            );
+            VarInt::decode(&mut packet).unwrap();
+            packet.to_vec()
+        }
+        Translated::Unchanged => body,
+    };
+    let written = if creative {
+        crate::driver::unlengthed(&written)
+    } else {
+        written
+    };
+    let inner = written
+        .strip_prefix(carrier.head)
+        .and_then(|rest| rest.strip_suffix(carrier.tail))
+        .unwrap();
+    Ok((inner.to_vec(), (carrier.counter)(&state.counters)))
+}
+
+const CURSOR: Carrier<'static> = Carrier {
+    entry: crate::driver::hop_down,
+    id: clientbound_v777::play_clientbound::SET_CURSOR_ITEM,
+    head: &[],
+    tail: &[],
+    counter: |counters| counters.degraded,
+};
+
+const CREATIVE_SLOT: Carrier<'static> = Carrier {
+    entry: crate::driver::hop_up,
+    id: serverbound_v776::play_serverbound::SET_CREATIVE_MODE_SLOT,
+    head: &[0, 0],
+    tail: &[],
+    counter: |counters| counters.pruned,
+};
+
+fn stonecutter_result(protocol: i32) -> (Vec<u8>, Vec<u8>) {
+    let display = |name: &str| {
+        let display = id(
+            protocol,
+            "minecraft:slot_display",
+            &format!("minecraft:{name}"),
+        );
+        var(display)
+    };
+    let stonecutter = id(
+        protocol,
+        "minecraft:recipe_display",
+        "minecraft:stonecutter",
+    );
+    let head = [
+        var(0),
+        var(stonecutter),
+        display("empty"),
+        display("item_stack"),
+    ]
+    .concat();
+    (head, display("empty"))
+}
+
+fn template_down(hop: &HopContext, input: &[u8]) -> Result<(Vec<u8>, u64), TranslateError> {
+    let (head, tail) = stonecutter_result(777);
+    assert_eq!(stonecutter_result(776), (head.clone(), tail.clone()));
+    let carrier = Carrier {
+        entry: crate::driver::hop_down,
+        id: clientbound_v777::play_clientbound::PLACE_GHOST_RECIPE,
+        head: &head,
+        tail: &tail,
+        counter: |counters| counters.degraded,
+    };
+    walked(hop, &carrier, input)
+}
+
+fn edited(hop: &HopContext, input: &[u8]) -> Result<(Vec<u8>, u64), TranslateError> {
+    walked(hop, &CURSOR, input)
+}
+
 fn counted(input: &[u8]) -> (Vec<u8>, u64) {
-    let hop = hop();
-    let mut dropped = 0;
-    let mut out = Vec::new();
-    let mut cursor = Cursor::new(input, &mut out);
-    let mut stacks = Stacks::new(&hop.down, &[], &mut dropped);
-    stack::down(&mut stacks, &mut cursor).unwrap();
-    cursor.mark();
-    assert!(cursor.rest().is_empty());
-    (out, dropped)
+    edited(&hop(), input).unwrap()
 }
 
 fn down(input: &[u8]) -> Vec<u8> {
@@ -67,14 +197,7 @@ fn down(input: &[u8]) -> Vec<u8> {
 }
 
 fn up(input: &[u8]) -> Vec<u8> {
-    let hop = hop();
-    let mut dropped = 0;
-    let mut out = Vec::new();
-    let mut cursor = Cursor::new(input, &mut out);
-    stack::up(&mut Stacks::new(&hop.up, &[], &mut dropped), &mut cursor).unwrap();
-    cursor.mark();
-    assert!(cursor.rest().is_empty());
-    out
+    walked(&hop(), &CREATIVE_SLOT, input).unwrap().0
 }
 
 fn item(protocol: i32, key: &str) -> i32 {
@@ -89,41 +212,33 @@ fn description() -> Vec<u8> {
 fn an_attack_animation_removal_and_a_swing_animation_removal_swap() {
     let apple = |protocol| item(protocol, "minecraft:apple");
     assert_eq!(
-        up(&stack_of(
-            apple(776),
-            &[],
-            &[older::data_component_type::SWING_ANIMATION]
-        )),
+        up(&stack_of(apple(776), &[], &[retired(SWING_ANIMATION_776)])),
         stack_of(
             apple(777),
             &[],
-            &[newer::data_component_type::ATTACK_ANIMATION]
+            &[newer_id(DataComponentType::AttackAnimation)]
         )
     );
     assert_eq!(
         down(&stack_of(
             apple(777),
             &[],
-            &[newer::data_component_type::ATTACK_ANIMATION]
+            &[newer_id(DataComponentType::AttackAnimation)]
         )),
-        stack_of(
-            apple(776),
-            &[],
-            &[older::data_component_type::SWING_ANIMATION]
-        )
+        stack_of(apple(776), &[], &[retired(SWING_ANIMATION_776)])
     );
 }
 
 #[test]
 fn a_map_color_is_removed_going_up_and_the_count_follows() {
     let apple = |protocol| item(protocol, "minecraft:apple");
-    let kept = (older::data_component_type::MAX_STACK_SIZE, var(16));
-    let colour = (older::data_component_type::MAP_COLOR, vec![0, 1, 2, 3]);
+    let kept = (older_id(DataComponentType::MaxStackSize), var(16));
+    let colour = (retired(MAP_COLOR_776), vec![0, 1, 2, 3]);
     assert_eq!(
         up(&stack_of(apple(776), &[colour, kept.clone()], &[])),
         stack_of(
             apple(777),
-            &[(newer::data_component_type::MAX_STACK_SIZE, var(16))],
+            &[(newer_id(DataComponentType::MaxStackSize), var(16))],
             &[]
         )
     );
@@ -135,8 +250,8 @@ fn pot_decorations_change_between_a_list_of_items_and_four_optional_stacks() {
     let brick = |protocol| item(protocol, "minecraft:brick");
     let apple = |protocol| item(protocol, "minecraft:apple");
     let side = |item: i32| [vec![1], var(item), var(1), var(0), var(0)].concat();
-    let pots_776 = |list: Vec<u8>| (older::data_component_type::POT_DECORATIONS, list);
-    let pots_777 = |sides: Vec<u8>| (newer::data_component_type::POT_DECORATIONS, sides);
+    let pots_776 = |list: Vec<u8>| (older_id(DataComponentType::PotDecorations), list);
+    let pots_777 = |sides: Vec<u8>| (newer_id(DataComponentType::PotDecorations), sides);
     let short_776 = [var(2), var(sherd(776)), var(brick(776))].concat();
     let present_777 = [
         side(sherd(777)),
@@ -199,8 +314,8 @@ fn sherds_of_block_entity_data_go_up_as_four_present_id_only_sides() {
         let of =
             |protocol, kind, data| stack_of(apple(protocol), &[(kind, value(protocol, data))], &[]);
         assert_eq!(
-            up(&of(776, older::data_component_type::BLOCK_ENTITY_DATA, old)),
-            of(777, newer::data_component_type::BLOCK_ENTITY_DATA, new)
+            up(&of(776, older_id(DataComponentType::BlockEntityData), old)),
+            of(777, newer_id(DataComponentType::BlockEntityData), new)
         );
     }
 }
@@ -208,42 +323,44 @@ fn sherds_of_block_entity_data_go_up_as_four_present_id_only_sides() {
 #[test]
 fn a_trim_material_is_named_by_an_asset_in_776_and_by_a_palette_in_777() {
     let apple = |protocol| item(protocol, "minecraft:apple");
-    let pattern = var(1);
-    let material_776 = |asset: &str, map: Vec<u8>| {
-        [vec![0], text(asset), map, description(), pattern.clone()].concat()
-    };
-    let material_777 =
-        |palette: &str| [vec![0], text(palette), description(), pattern.clone()].concat();
     let darker = [var(1), text("minecraft:iron"), text("iron_darker")].concat();
-    for (asset, map) in [("iron", darker), ("amethyst", var(0))] {
-        let palette = format!("minecraft:trim/{asset}");
-        assert_eq!(
-            up(&stack_of(
-                apple(776),
-                &[(
-                    older::data_component_type::TRIM,
-                    material_776(asset, map.clone())
-                )],
-                &[]
-            )),
-            stack_of(
-                apple(777),
-                &[(newer::data_component_type::TRIM, material_777(&palette))],
-                &[]
-            )
-        );
-        assert_eq!(
-            down(&stack_of(
-                apple(777),
-                &[(newer::data_component_type::TRIM, material_777(&palette))],
-                &[]
-            )),
-            stack_of(
-                apple(776),
-                &[(older::data_component_type::TRIM, material_776(asset, map))],
-                &[]
-            )
-        );
+    let holders = [
+        (
+            older_id(DataComponentType::Trim),
+            newer_id(DataComponentType::Trim),
+            var(1),
+        ),
+        (
+            older_id(DataComponentType::ProvidesTrimMaterial),
+            newer_id(DataComponentType::ProvidesTrimMaterial),
+            Vec::new(),
+        ),
+    ];
+    for (older_type, newer_type, tail) in holders {
+        let material_776 = |asset: &str, map: Vec<u8>| {
+            [vec![0], text(asset), map, description(), tail.clone()].concat()
+        };
+        let material_777 =
+            |palette: &str| [vec![0], text(palette), description(), tail.clone()].concat();
+        for (asset, map) in [("iron", darker.clone()), ("amethyst", var(0))] {
+            let palette = format!("minecraft:trim/{asset}");
+            assert_eq!(
+                up(&stack_of(
+                    apple(776),
+                    &[(older_type, material_776(asset, map.clone()))],
+                    &[]
+                )),
+                stack_of(apple(777), &[(newer_type, material_777(&palette))], &[])
+            );
+            assert_eq!(
+                down(&stack_of(
+                    apple(777),
+                    &[(newer_type, material_777(&palette))],
+                    &[]
+                )),
+                stack_of(apple(776), &[(older_type, material_776(asset, map))], &[])
+            );
+        }
     }
 }
 
@@ -263,14 +380,14 @@ fn an_inline_instrument_gains_and_loses_its_durability_damage() {
         up(&stack_of(
             apple(776),
             &[(
-                older::data_component_type::INSTRUMENT,
+                older_id(DataComponentType::Instrument),
                 instrument_776.clone()
             )],
             &[]
         )),
         stack_of(
             apple(777),
-            &[(newer::data_component_type::INSTRUMENT, instrument_777)],
+            &[(newer_id(DataComponentType::Instrument), instrument_777)],
             &[]
         )
     );
@@ -279,12 +396,12 @@ fn an_inline_instrument_gains_and_loses_its_durability_damage() {
     assert_eq!(
         down(&stack_of(
             apple(777),
-            &[(newer::data_component_type::INSTRUMENT, zero)],
+            &[(newer_id(DataComponentType::Instrument), zero)],
             &[]
         )),
         stack_of(
             apple(776),
-            &[(older::data_component_type::INSTRUMENT, floored)],
+            &[(older_id(DataComponentType::Instrument), floored)],
             &[]
         )
     );
@@ -301,7 +418,7 @@ fn a_teleport_effect_gains_and_loses_its_particle_flag() {
         up(&stack_of(
             apple(776),
             &[(
-                older::data_component_type::CONSUMABLE,
+                older_id(DataComponentType::Consumable),
                 consumable_776.clone()
             )],
             &[]
@@ -309,7 +426,7 @@ fn a_teleport_effect_gains_and_loses_its_particle_flag() {
         stack_of(
             apple(777),
             &[(
-                newer::data_component_type::CONSUMABLE,
+                newer_id(DataComponentType::Consumable),
                 consumable_777.clone()
             )],
             &[]
@@ -318,12 +435,12 @@ fn a_teleport_effect_gains_and_loses_its_particle_flag() {
     assert_eq!(
         down(&stack_of(
             apple(777),
-            &[(newer::data_component_type::CONSUMABLE, consumable_777)],
+            &[(newer_id(DataComponentType::Consumable), consumable_777)],
             &[]
         )),
         stack_of(
             apple(776),
-            &[(older::data_component_type::CONSUMABLE, consumable_776)],
+            &[(older_id(DataComponentType::Consumable), consumable_776)],
             &[]
         )
     );
@@ -357,7 +474,7 @@ fn a_potion_predicate_wraps_its_value_going_up_and_unwraps_it_going_down() {
         vec![0],
     ]
     .concat();
-    let can_break = older::data_component_type::CAN_BREAK;
+    let can_break = older_id(DataComponentType::CanBreak);
     assert_eq!(
         up(&stack_of(
             apple(776),
@@ -388,7 +505,7 @@ fn a_potion_predicate_wraps_its_value_going_up_and_unwraps_it_going_down() {
 fn a_potion_predicate_without_potions_is_cut_going_down() {
     let apple = |protocol| item(protocol, "minecraft:apple");
     let other = vec![10, 1, 0, 1, b'a', 1, 0];
-    let can_break = older::data_component_type::CAN_BREAK;
+    let can_break = older_id(DataComponentType::CanBreak);
     assert_eq!(
         down(&stack_of(
             apple(777),
@@ -402,15 +519,15 @@ fn a_potion_predicate_without_potions_is_cut_going_down() {
 #[test]
 fn each_entry_that_the_down_hop_removes_from_a_stack_is_counted() {
     let apple = |protocol| item(protocol, "minecraft:apple");
-    let waxed = newer::data_component_type::WAXED;
-    let compostable = newer::data_component_type::COMPOSTABLE;
+    let waxed = newer_id(DataComponentType::Waxed);
+    let compostable = newer_id(DataComponentType::Compostable);
     let can_break = |protocol| match protocol {
-        777 => newer::data_component_type::CAN_BREAK,
-        _ => older::data_component_type::CAN_BREAK,
+        777 => newer_id(DataComponentType::CanBreak),
+        _ => older_id(DataComponentType::CanBreak),
     };
     let bundle = |protocol| match protocol {
-        777 => newer::data_component_type::BUNDLE_CONTENTS,
-        _ => older::data_component_type::BUNDLE_CONTENTS,
+        777 => newer_id(DataComponentType::BundleContents),
+        _ => older_id(DataComponentType::BundleContents),
     };
     let predicate = |protocol, entry: Vec<u8>| {
         let count = var(i32::from(!entry.is_empty()));
@@ -435,8 +552,8 @@ fn each_entry_that_the_down_hop_removes_from_a_stack_is_counted() {
     ]
     .concat();
     let size = |protocol| match protocol {
-        777 => (newer::data_component_type::MAX_STACK_SIZE, var(16)),
-        _ => (older::data_component_type::MAX_STACK_SIZE, var(16)),
+        777 => (newer_id(DataComponentType::MaxStackSize), var(16)),
+        _ => (older_id(DataComponentType::MaxStackSize), var(16)),
     };
     let table = [
         (
@@ -485,22 +602,22 @@ fn each_value_that_the_down_hop_loses_inside_a_component_is_counted() {
     let instrument = |protocol| {
         kind(
             protocol,
-            newer::data_component_type::INSTRUMENT,
-            older::data_component_type::INSTRUMENT,
+            newer_id(DataComponentType::Instrument),
+            older_id(DataComponentType::Instrument),
         )
     };
     let consumable = |protocol| {
         kind(
             protocol,
-            newer::data_component_type::CONSUMABLE,
-            older::data_component_type::CONSUMABLE,
+            newer_id(DataComponentType::Consumable),
+            older_id(DataComponentType::Consumable),
         )
     };
     let pots = |protocol| {
         kind(
             protocol,
-            newer::data_component_type::POT_DECORATIONS,
-            older::data_component_type::POT_DECORATIONS,
+            newer_id(DataComponentType::PotDecorations),
+            older_id(DataComponentType::PotDecorations),
         )
     };
     let single =
@@ -602,9 +719,9 @@ fn string(text: &str) -> NbtTag {
 
 #[test]
 fn a_substituted_cushion_or_straw_bed_gets_the_stack_size_and_cushions_lose_the_equippable() {
-    let stack_size = |value| (older::data_component_type::MAX_STACK_SIZE, var(value));
-    let equippable = older::data_component_type::EQUIPPABLE;
-    let kept = (older::data_component_type::REPAIR_COST, var(3));
+    let stack_size = |value| (older_id(DataComponentType::MaxStackSize), var(value));
+    let equippable = older_id(DataComponentType::Equippable);
+    let kept = (older_id(DataComponentType::RepairCost), var(3));
     let colors = [
         "white",
         "orange",
@@ -650,15 +767,15 @@ fn a_substituted_cushion_or_straw_bed_gets_the_stack_size_and_cushions_lose_the_
         down(&stack_of(
             white,
             &[
-                (newer::data_component_type::MAX_STACK_SIZE, var(8)),
-                (newer::data_component_type::REPAIR_COST, var(3)),
+                (newer_id(DataComponentType::MaxStackSize), var(8)),
+                (newer_id(DataComponentType::RepairCost), var(3)),
             ],
-            &[newer::data_component_type::EQUIPPABLE]
+            &[newer_id(DataComponentType::Equippable)]
         )),
         stack_of(
             carpet,
             &[
-                (older::data_component_type::MAX_STACK_SIZE, var(8)),
+                (older_id(DataComponentType::MaxStackSize), var(8)),
                 kept.clone()
             ],
             &[equippable]
@@ -689,33 +806,33 @@ fn nested_stack_of(item: i32, added: &[(u16, Vec<u8>)]) -> Vec<u8> {
 fn a_nested_straw_bed_gets_the_stack_size_of_its_patch_in_each_holder() {
     let bed = item(777, "minecraft:straw_bed");
     let snow = item(776, "minecraft:snow");
-    let size = [(older::data_component_type::MAX_STACK_SIZE, var(16))];
+    let size = [(older_id(DataComponentType::MaxStackSize), var(16))];
     let list = |stack: Vec<u8>| [var(1), stack].concat();
     let slots = |stack: Vec<u8>| [var(2), vec![0], vec![1], stack].concat();
     let cases: [(u16, u16, fn(Vec<u8>) -> Vec<u8>); 5] = [
         (
-            newer::data_component_type::BUNDLE_CONTENTS,
-            older::data_component_type::BUNDLE_CONTENTS,
+            newer_id(DataComponentType::BundleContents),
+            older_id(DataComponentType::BundleContents),
             list,
         ),
         (
-            newer::data_component_type::CHARGED_PROJECTILES,
-            older::data_component_type::CHARGED_PROJECTILES,
+            newer_id(DataComponentType::ChargedProjectiles),
+            older_id(DataComponentType::ChargedProjectiles),
             list,
         ),
         (
-            newer::data_component_type::CONTAINER,
-            older::data_component_type::CONTAINER,
+            newer_id(DataComponentType::Container),
+            older_id(DataComponentType::Container),
             slots,
         ),
         (
-            newer::data_component_type::USE_REMAINDER,
-            older::data_component_type::USE_REMAINDER,
+            newer_id(DataComponentType::UseRemainder),
+            older_id(DataComponentType::UseRemainder),
             |stack| stack,
         ),
         (
-            newer::data_component_type::SULFUR_CUBE_CONTENT,
-            older::data_component_type::SULFUR_CUBE_CONTENT,
+            newer_id(DataComponentType::SulfurCubeContent),
+            older_id(DataComponentType::SulfurCubeContent),
             |stack| stack,
         ),
     ];
@@ -771,12 +888,12 @@ fn a_map_decoration_of_a_new_structure_becomes_a_red_marker() {
     assert_eq!(
         down(&stack_of(
             map,
-            &[(newer::data_component_type::MAP_DECORATIONS, source)],
+            &[(newer_id(DataComponentType::MapDecorations), source)],
             &[]
         )),
         stack_of(
             map_776,
-            &[(older::data_component_type::MAP_DECORATIONS, expected)],
+            &[(older_id(DataComponentType::MapDecorations), expected)],
             &[]
         )
     );
@@ -837,7 +954,7 @@ fn a_decorated_pot_stack_gets_the_sherd_list_and_the_block_state_form() {
         down(&stack_of(
             apple(777),
             &[(
-                newer::data_component_type::BLOCK_ENTITY_DATA,
+                newer_id(DataComponentType::BlockEntityData),
                 value(777, &data)
             )],
             &[]
@@ -845,7 +962,7 @@ fn a_decorated_pot_stack_gets_the_sherd_list_and_the_block_state_form() {
         stack_of(
             apple(776),
             &[(
-                older::data_component_type::BLOCK_ENTITY_DATA,
+                older_id(DataComponentType::BlockEntityData),
                 value(776, &expected)
             )],
             &[]
@@ -935,12 +1052,12 @@ fn the_entity_data_of_a_stack_gets_the_block_state_form_and_the_substitute_entit
         assert_eq!(
             down(&stack_of(
                 apple(777),
-                &[(newer::data_component_type::ENTITY_DATA, source)],
+                &[(newer_id(DataComponentType::EntityData), source)],
                 &[]
             )),
             stack_of(
                 apple(776),
-                &[(older::data_component_type::ENTITY_DATA, expected)],
+                &[(older_id(DataComponentType::EntityData), expected)],
                 &[]
             )
         );
@@ -965,9 +1082,9 @@ fn a_bucket_entity_keeps_its_fields_going_down_and_gets_the_block_state_form_goi
     ]);
     let of = |protocol, value: &Vec<u8>| {
         let kind = if protocol == 776 {
-            older::data_component_type::BUCKET_ENTITY_DATA
+            older_id(DataComponentType::BucketEntityData)
         } else {
-            newer::data_component_type::BUCKET_ENTITY_DATA
+            newer_id(DataComponentType::BucketEntityData)
         };
         stack_of(apple(protocol), &[(kind, value.clone())], &[])
     };
@@ -1049,6 +1166,16 @@ fn locate<F: FnMut(u16)>(
         Layout::Switch(cases) => {
             let case = &cases[length(input)];
             locate(walker, case, input, found);
+        }
+        Layout::EntityData(table) => {
+            let mut ahead = *input;
+            let serializer = var_int(&mut ahead);
+            if table.value(serializer) == Some(EntityDataValue::Id(IdValue::Stack)) {
+                *input = ahead;
+                locate(walker, &Layout::Stack, input, found);
+            } else {
+                walker.walk(layout, input).unwrap();
+            }
         }
         Layout::Flags { .. }
         | Layout::Masked { .. }
@@ -1157,28 +1284,32 @@ fn collect(protocol: i32) -> Found {
         "{root}/crates/data/protocol/mcrs_minecraft_protocol_layout/tests/fixtures/{protocol}-items.cap"
     ))
     .unwrap();
-    let shapes = if protocol == 776 {
-        SHAPES_776
-    } else {
-        SHAPES_777
-    };
-    let mut walker = Walker::new(shapes, |_| {});
+    let layouts = layouts(protocol).unwrap();
+    let mut walker = Walker::new(layouts.stacks, |_| {});
     let mut found = Found::default();
     let mut rest = bytes.strip_prefix(MAGIC).unwrap();
     while !rest.is_empty() {
         let (head, tail) = rest.split_at(HEADER);
         let (mut packet, tail) = tail.split_at(be(&head[14..18]));
         rest = tail;
-        let side = if head[8] == 0 {
-            "serverbound"
+        let (side, side_kind) = if head[8] == 0 {
+            ("serverbound", PacketSide::Serverbound)
         } else {
-            "clientbound"
+            ("clientbound", PacketSide::Clientbound)
         };
-        let state = ["handshake", "status", "login", "configuration", "play"][usize::from(head[9])];
+        let (state, state_kind) = [
+            ("handshake", ConnectionState::Handshaking),
+            ("status", ConnectionState::Status),
+            ("login", ConnectionState::Login),
+            ("configuration", ConnectionState::Configuration),
+            ("play", ConnectionState::Game),
+        ][usize::from(head[9])];
         let table = format!("{state}/{side}");
-        let name = names[&table][length(&mut packet)].trim_start_matches("minecraft:");
-        if let Some(layout) = LAYOUTS_778.find(&table, name) {
-            locate(&mut walker, layout, &mut packet, &mut found);
+        let id = length(&mut packet);
+        let name = names[&table][id].trim_start_matches("minecraft:");
+        let described = layouts.packet(state_kind, side_kind, i32::try_from(id).unwrap());
+        if let Some(described) = described {
+            locate(&mut walker, &described.layout, &mut packet, &mut found);
             assert!(packet.is_empty(), "{table} {name}");
         }
     }
@@ -1195,7 +1326,6 @@ fn check(stacks: &[Vec<u8>], shapes: mcrs_minecraft_item_shape::ShapeTable<'_>, 
 #[test]
 fn every_stack_of_a_26_2_session_rewrites_up_and_every_stack_of_a_26_3_session_rewrites_down() {
     let hop = hop();
-    let mut dropped = 0;
     let older_session = collect(776);
     let newer_session = collect(777);
     assert!(older_session.stacks.len() > 500);
@@ -1203,29 +1333,17 @@ fn every_stack_of_a_26_2_session_rewrites_up_and_every_stack_of_a_26_3_session_r
 
     let mut rewritten = Vec::new();
     for source in &older_session.stacks {
-        let mut out = Vec::new();
-        let mut cursor = Cursor::new(source, &mut out);
-        stack::up(&mut Stacks::new(&hop.up, &[], &mut dropped), &mut cursor).unwrap();
-        cursor.mark();
-        assert!(cursor.rest().is_empty());
-        rewritten.push(out);
+        rewritten.push(walked(&hop, &CREATIVE_SLOT, source).unwrap().0);
     }
     check(&rewritten, SHAPES_777, &Layout::Stack);
 
     let mut rewritten = Vec::new();
     let mut unmapped = 0;
     for source in &newer_session.stacks {
-        let mut out = Vec::new();
-        let mut cursor = Cursor::new(source, &mut out);
-        match stack::down(&mut Stacks::new(&hop.down, &[], &mut dropped), &mut cursor) {
-            Ok(()) => {
-                cursor.mark();
-                assert!(cursor.rest().is_empty());
-                rewritten.push(out);
-            }
+        match edited(&hop, source) {
+            Ok((out, _)) => rewritten.push(out),
             Err(TranslateError::MissingMapping { domain, .. }) => {
                 assert_eq!(domain, hop.down.item.domain());
-                assert!(out.is_empty());
                 unmapped += 1;
             }
             Err(error) => panic!("{error:?}"),
@@ -1235,14 +1353,8 @@ fn every_stack_of_a_26_2_session_rewrites_up_and_every_stack_of_a_26_3_session_r
 
     let mut rewritten = Vec::new();
     for source in &newer_session.templates {
-        let mut out = Vec::new();
-        let mut cursor = Cursor::new(source, &mut out);
-        match stack::template_down(&mut Stacks::new(&hop.down, &[], &mut dropped), &mut cursor) {
-            Ok(()) => {
-                cursor.mark();
-                assert!(cursor.rest().is_empty());
-                rewritten.push(out);
-            }
+        match template_down(&hop, source) {
+            Ok((out, _)) => rewritten.push(out),
             Err(TranslateError::MissingMapping { domain, .. }) => {
                 assert_eq!(domain, hop.down.item.domain());
                 unmapped += 1;

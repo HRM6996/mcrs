@@ -569,29 +569,12 @@ correct tool for drops. A main-hand item is a correct tool for a block when the 
 `minecraft:tool` component that matches the block and has a value for `correct_for_drops` has the
 value true. Thus a wooden pickaxe has the speed 2 on iron ore, but is not a correct tool for it.
 
-**BRK-PRG-004** (`source_suggested`, semantic). The eyes of the player are in water when this test
-is true:
+**BRK-PRG-004** (`source_suggested`, semantic). The test "the eyes of the player are in water" is
+FLD-EYE-001 of `entity-fluids.md`, with the eye height of the current pose (BRK-RCH-003). The vanilla
+client uses the same test for its own player, for the rate of CBK-SRV-003 and for the underwater
+vision timer of `client-medium-fog.md`, CMFG-WATR-001. Let `E` be the position of the eyes, and let
+`C` be the block cell that contains `E`.
 
-1. Let `E` be the position of the player plus the eye height of its current pose (BRK-RCH-003).
-2. Let `C` be the block cell that contains `E`.
-3. The cell `C` holds a fluid of the fluid tag `#minecraft:water`. A waterlogged block holds water.
-4. The `y` of `E` is below the bottom of `C` plus the surface height `H` of that fluid in `C`.
-   `H` is the surface height of `client-fog.md`, CFOG-TYPE-001, step 5:
-   - 1 when the fluid is a source and the bottom face of the support shape of the block above `C`
-     passes the full test (`block-support.md`, SUP-FACE-001 and SUP-FACE-002);
-   - else 1 when the cell above `C` holds the same fluid;
-   - else the amount of the fluid divided by 9.
-
-This test is the camera test of CFOG-TYPE-001, step 1, with `E` in place of the camera position.
-The vanilla client uses the same test for its own player, for the rate of CBK-SRV-003 and for the
-underwater vision timer of `client-medium-fog.md`, CMFG-WATR-001.
-
-- `E` has no vertical offset. The test must not move `E` down, for example by `1/9`. Such a test
-  gives a wrong result when `E` is in the top `1/9` of the water.
-- The eye test and the camera test use the same `H`. The test must not replace `H` with the height
-  that ignores the support shape of the block above.
-- A water source under a lid gives the full height 1. Thus the eyes of a player in the top `1/9` of
-  such a source are in water. A water source with air above has the height `8/9`.
 - A `y` of `E` that is exactly equal to the top of the fluid, or exactly equal to the bottom of `C`,
   has the kind unspecified. A parity test must not compare it. In normal play, the eye height and the
   position of a player do not give such a value.

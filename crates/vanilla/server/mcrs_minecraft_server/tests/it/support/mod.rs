@@ -156,12 +156,9 @@ pub fn column_sections(
         .iter()
         .map(|&y| {
             let (blocks, biomes) = saved
-                .iter()
-                .position(|section| i32::from(section.y) == y)
-                .map(|index| {
-                    let section = saved.swap_remove(index);
-                    (section.block_states, section.biomes)
-                })
+                .extract_if(.., |section| i32::from(section.y) == y)
+                .next()
+                .map(|section| (section.block_states, section.biomes))
                 .unwrap_or_default();
             Some((
                 mcrs_minecraft_chunk::VoxelPalette(blocks.unwrap_or_default()),

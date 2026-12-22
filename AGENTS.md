@@ -127,6 +127,11 @@ the loaded assets instead of hand-writing lists: a data pack that adds a track,
 a biome or a clock is picked up without a code change. A shape is a `Serialize`
 / `Deserialize` implementation, validated at load.
 
+A limit on what a screen shows is one input. The gesture and the planner both
+read it. Do not add a second planning method for one screen. An entry that the
+screen hides does not exist for a click: the menu view hides it in one place. Do
+not add a check for each click kind.
+
 ## ECS
 
 Classify each stored value as authoritative truth, derived, materialized
@@ -173,6 +178,13 @@ Each boundary has one mechanism. Do not add another.
 
 - Main app to a dimension sub-app, and back: a field of `DimInput` and a field of
   `DimOutput` (`SubAppWorld<DimInput, DimOutput>`). Nothing else crosses.
+- The host owns the persisted codecs. A dimension gets a closed copy when it is built.
+  Registration closes for good when the first dimension is built. See RFD 6, "Persisted codecs".
+- One host plugin owns both halves of a feature: it registers the codecs and calls
+  `add_dimension_plugin` for the systems. The dimension half is `pub(crate)`. The host plugin
+  does not derive `Clone`, so `add_dimension_plugin` refuses it at compile time. The engine's
+  own player systems are the exception: `DimCellsPlugin` registers their codecs, and the
+  dimension builder of the same crate adds `DimPlayerPlugin`.
 - Main world to render world: a small `Copy` setting uses Bevy `ExtractResource`.
   A buffer moves in an extract system that takes `ResMut<MainWorld>`, as
   `extract_entities` does in `mcrs_minecraft_entity_render`.
@@ -252,6 +264,8 @@ See the skill `rust-style`.
   find in code you touch in the same change.
 - Commit messages are plain, domain-focused Conventional Commits. No task name
   and no private planning id in code, tests, comments or commits.
+- A lint finding points at a design problem one level up. Do not split a
+  function to satisfy `too_many_lines`; ask why the code is long, and fix that.
 
 ## Testing
 

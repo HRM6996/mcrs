@@ -7,7 +7,9 @@ use bevy_app::App;
 use bevy_app::FixedUpdate;
 use bevy_ecs::message::Messages;
 use bevy_ecs::world::Mut;
+use mcrs_minecraft_dimension_key::dimension_keys::OVERWORLD;
 use mcrs_minecraft_engine_bus::OutboundPlayerPacket;
+use mcrs_minecraft_engine_dimension::DimensionPlugins;
 use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_item::ItemCommandsExt;
 use mcrs_minecraft_engine_item::ItemPlugin;
@@ -62,6 +64,11 @@ fn app(table: ItemTable, players: u64) -> App {
             InventorySyncPlugin,
             InventoryPersistencePlugin,
         ));
+    let plugins = app
+        .world_mut()
+        .remove_resource::<DimensionPlugins>()
+        .expect("the persistence plugin adds a dimension plugin");
+    plugins.build(&OVERWORLD.into(), app.main_mut());
     let world = app.world_mut();
     for session in 0..players {
         let player = world.spawn((Player, Owner(PlayerSession(session)))).id();

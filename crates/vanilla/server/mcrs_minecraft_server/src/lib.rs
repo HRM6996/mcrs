@@ -13,8 +13,7 @@ pub use item_entities::VanillaItemEntityPlugin;
 pub use minecraft_server_plugins::{
     MinecraftServerPlugins, VanillaBlockPlacePlugin, VanillaChatPlugin, VanillaCreativeRangePlugin,
     VanillaDeathDropsPlugin, VanillaDeathMessagesPlugin, VanillaEntityAttributesPlugin,
-    VanillaEntityPhysicsPlugin, VanillaItemPlugin, VanillaPlayerAttackPlugin,
-    VanillaPlayerPosePlugin, VanillaRespawnPlugin, VanillaSprintAttributePlugin,
-    VanillaSwingPlugin,
+    VanillaEntityPhysicsPlugin, VanillaPlayerAttackPlugin, VanillaPlayerPosePlugin,
+    VanillaSprintAttributePlugin, VanillaSwingPlugin,
 };
 pub use vanilla_blocks::{VANILLA_BAKE, VanillaBlocksPlugin};

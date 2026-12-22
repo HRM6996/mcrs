@@ -1,99 +1,189 @@
-use mcrs_minecraft_protocol::frame::Translated;
-use mcrs_minecraft_protocol::{EndpointProfile, PROTOCOL_26_3};
-use mcrs_minecraft_protocol_translation_core::ids::{v777, v778};
-use mcrs_minecraft_protocol_translation_core::{
-    Frame, HopContext, Phase, Records, SessionState, TextPacket, TranslateError,
+use mcrs_minecraft_protocol::PROTOCOL_26_3;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777::configuration_clientbound as configuration_target;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v777::play_clientbound as target;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778::configuration_clientbound as configuration_source;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v778::play_clientbound as source;
+use mcrs_minecraft_protocol_serverbound::packet_ids::v777 as serverbound_v777;
+use mcrs_minecraft_protocol_serverbound::packet_ids::v777::play_serverbound as upward;
+use mcrs_minecraft_protocol_translation_core::Phase;
+use mcrs_minecraft_protocol_translation_rules::Handled;
+use mcrs_minecraft_protocol_translation_rules::{
+    HookRow, Hooks, Hop, LevelEvents, NodeChecks, PhaseHook, award_stats_round_trip, command_tree,
+    creative_slot_packet, dropped, level_event, no_known_packs, section_blocks_update, update_tags,
 };
 
-use crate::chunk;
-use crate::clientbound;
-use crate::configuration;
-use crate::data::HOP_COMPLETE;
-use crate::serverbound;
+use crate::configuration::HOVERS;
+use crate::state::State;
+use crate::{chunk, clientbound, commands, configuration, serverbound, stack};
 
-#[must_use]
-pub fn profile() -> Option<&'static EndpointProfile> {
-    EndpointProfile::of(PROTOCOL_26_3)
-}
+pub static HOP: Hop<State> = Hop {
+    protocol: PROTOCOL_26_3,
+    session: SESSION,
+    hovers: &HOVERS,
+    stacks: &stack::RULES,
+    down: Hooks {
+        phases: &[PhaseHook {
+            phase: Phase::Configuration,
+            hook: configuration::release_held,
+        }],
+        packets: DOWN,
+    },
+    up: Hooks {
+        phases: &[],
+        packets: UP,
+    },
+};
 
-#[must_use]
-pub fn complete() -> bool {
-    HOP_COMPLETE
-}
+const _: () = assert!(HOP.unique(), "a key of the hop 777 table has two rules");
 
-#[must_use]
-pub fn session_scope(phase: Phase, id: i32) -> bool {
-    phase == Phase::Game && clientbound::is_session(id)
-}
+const SESSION: &[i32] = &[
+    source::ADD_ENTITY,
+    source::ADD_ENTITY_MOTION,
+    source::CONTAINER_CLOSE,
+    source::CONTAINER_SET_CONTENT,
+    source::CONTAINER_SET_DATA,
+    source::CONTAINER_SET_SLOT,
+    source::OPEN_SCREEN,
+    source::REMOVE_ENTITIES,
+    source::SET_ENTITY_DATA,
+];
 
-pub fn down(
-    hop: &HopContext,
-    state: &mut SessionState,
-    phase: Phase,
-    frame: Frame<'_>,
-    out: &mut Records<'_>,
-) -> Result<Translated, TranslateError> {
-    let Frame { id, body } = frame;
-    let written = match phase {
-        Phase::Login => login_down(state, id, body, out)?,
-        Phase::Configuration => {
-            chunk::configure(&mut state.dimensions, id, body)?;
-            configuration::down(hop, state, id, body, out)?
-        }
-        Phase::Game => {
-            chunk::down(hop, state, id, body, out)?
-                || configuration::play_down(hop, state, id, body, out)?
-                || clientbound::down(hop, state, id, body, out)?
-        }
-    };
-    Ok(translated(written))
-}
+const ZOMBIE_BECOMES_DROWNED: i32 = 1040;
+const HUSK_BECOMES_ZOMBIE: i32 = 1041;
+const POINTED_DRIPSTONE_LANDS: i32 = 1045;
+const ICICLE_LANDS: i32 = 1055;
+const ZOMBIE_BECOMES_FROSTBITE: i32 = 1056;
+const FROSTBITE_BECOMES_ZOMBIE: i32 = 1057;
+const DROWNED_BECOMES_ZOMBIE: i32 = 1058;
 
-pub fn session_down(
-    hop: &HopContext,
-    state: &mut SessionState,
-    phase: Phase,
-    frame: Frame<'_>,
-    out: &mut Records<'_>,
-) -> Result<Translated, TranslateError> {
-    if !session_scope(phase, frame.id) {
-        return down(hop, state, phase, frame, out);
-    }
-    clientbound::session(hop, state, frame.id, frame.body, out).map(translated)
-}
+const RENAMED_LEVEL_EVENTS: [(i32, i32); 4] = [
+    (ICICLE_LANDS, POINTED_DRIPSTONE_LANDS),
+    (ZOMBIE_BECOMES_FROSTBITE, ZOMBIE_BECOMES_DROWNED),
+    (FROSTBITE_BECOMES_ZOMBIE, HUSK_BECOMES_ZOMBIE),
+    (DROWNED_BECOMES_ZOMBIE, HUSK_BECOMES_ZOMBIE),
+];
 
-pub fn up(
-    hop: &HopContext,
-    state: &mut SessionState,
-    phase: Phase,
-    frame: Frame<'_>,
-    out: &mut Records<'_>,
-) -> Result<Translated, TranslateError> {
-    serverbound::up(hop, state, phase, frame, out).map(translated)
-}
+const DOWN: &[HookRow<State>] = &[
+    HookRow::new(
+        Phase::Configuration,
+        configuration_source::REGISTRY_DATA,
+        |c, f| {
+            chunk::configure(&mut c.session.dimensions, f.body)?;
+            configuration::registry_data(c, f.body).map(|()| Handled::Done)
+        },
+    ),
+    HookRow::new(
+        Phase::Configuration,
+        configuration_source::UPDATE_TAGS,
+        |c, f| update_tags(c, f, &configuration::ADDED_TAGS),
+    ),
+    HookRow::new(
+        Phase::Configuration,
+        configuration_source::COMMANDS,
+        dropped,
+    ),
+    HookRow::new(
+        Phase::Configuration,
+        configuration_source::TRANSFER,
+        |c, f| {
+            configuration::transfer(
+                c.session,
+                configuration_target::TRANSFER,
+                f.body,
+                &mut c.out,
+            )
+        },
+    ),
+    HookRow::play(source::LOGIN, |c, f| {
+        c.session.dimensions.enter_login(f.body)?;
+        clientbound::login(c.session, f.body, &mut c.out)
+    }),
+    HookRow::play(source::RESPAWN, |c, f| {
+        c.session.dimensions.enter_respawn(f.body)?;
+        clientbound::respawn(c.session, f.body, &mut c.out)
+    }),
+    HookRow::play(source::LEVEL_CHUNK_WITH_LIGHT, chunk::level_chunk_packet),
+    HookRow::play(source::CHUNKS_BIOMES, chunk::chunks_biomes_packet),
+    HookRow::play(source::SECTION_BLOCKS_UPDATE, section_blocks_update),
+    HookRow::play(source::LEVEL_EVENT, |c, f| {
+        level_event(
+            c,
+            f,
+            LevelEvents {
+                renames: &RENAMED_LEVEL_EVENTS,
+                dropped: &[],
+                block_state: &[2001, 2014, 3008],
+            },
+        )
+    }),
+    HookRow::play(source::UPDATE_TAGS, |c, f| {
+        update_tags(c, f, &configuration::ADDED_TAGS)
+    }),
+    HookRow::play(source::COMMANDS, |c, f| {
+        command_tree(
+            c,
+            f,
+            NodeChecks::Strict,
+            commands::parser,
+            commands::suggestions,
+        )
+    }),
+    HookRow::play(source::ENTITY_POSITION_SYNC, |c, f| {
+        clientbound::position_sync(&mut c.session.edits, f.body, &mut c.out)
+    }),
+    HookRow::play(source::MOVE_ENTITY_POS, |c, f| {
+        clientbound::relative_move(
+            &mut c.session.edits,
+            target::MOVE_ENTITY_POS,
+            f.body,
+            &mut c.out,
+        )
+    }),
+    HookRow::play(source::MOVE_ENTITY_POS_ROT, |c, f| {
+        clientbound::relative_move(
+            &mut c.session.edits,
+            target::MOVE_ENTITY_POS_ROT,
+            f.body,
+            &mut c.out,
+        )
+    }),
+    HookRow::play(source::EXPLODE, |c, f| {
+        clientbound::lossy(c, f, clientbound::explosion)
+    }),
+    HookRow::play(source::TRANSFER, |c, f| {
+        configuration::transfer(c.session, target::TRANSFER, f.body, &mut c.out)
+    }),
+    HookRow::play(source::LEVEL_PARTICLES, |c, f| {
+        clientbound::lossy(c, f, clientbound::particle)
+    }),
+    HookRow::play(source::AWARD_STATS, award_stats_round_trip),
+    HookRow::play(source::DEBUG_BLOCK_VALUE, dropped),
+    HookRow::play(source::DEBUG_CHUNK_VALUE, dropped),
+    HookRow::play(source::DEBUG_ENTITY_VALUE, dropped),
+    HookRow::play(source::DEBUG_EVENT, dropped),
+    HookRow::play(source::ADD_ENTITY, clientbound::add_entity_packet),
+    HookRow::play(source::ADD_ENTITY_MOTION, |c, f| {
+        clientbound::knockback(c.hop, c.session, f.body, &mut c.out)
+    }),
+    HookRow::play(source::OPEN_SCREEN, clientbound::open_screen),
+    HookRow::play(source::CONTAINER_SET_CONTENT, clientbound::container),
+    HookRow::play(source::CONTAINER_SET_SLOT, clientbound::container),
+    HookRow::play(source::CONTAINER_SET_DATA, clientbound::container),
+    HookRow::play(source::CONTAINER_CLOSE, clientbound::container),
+    HookRow::play(source::SET_ENTITY_DATA, |c, f| {
+        clientbound::entity_data(c.hop, c.session, f.body, &mut c.out)
+    }),
+];
 
-fn translated(written: bool) -> Translated {
-    if written {
-        Translated::Written
-    } else {
-        Translated::Unchanged
-    }
-}
-
-fn login_down(
-    state: &mut SessionState,
-    id: i32,
-    body: &[u8],
-    out: &mut Records<'_>,
-) -> Result<bool, TranslateError> {
-    if id != v778::login_clientbound::LOGIN_DISCONNECT {
-        return Ok(false);
-    }
-    let target = v777::login_clientbound::LOGIN_DISCONNECT;
-    let Some(degraded) = configuration::HOVERS.rewrite(out, target, TextPacket::JsonText, body)?
-    else {
-        return Ok(false);
-    };
-    state.count_degraded(degraded);
-    Ok(true)
-}
+const UP: &[HookRow<State>] = &[
+    HookRow::new(
+        Phase::Configuration,
+        serverbound_v777::configuration_serverbound::SELECT_KNOWN_PACKS,
+        no_known_packs,
+    ),
+    HookRow::play(upward::PLAYER_ACTION, serverbound::player_action),
+    HookRow::play(upward::SET_CREATIVE_MODE_SLOT, |c, f| {
+        creative_slot_packet(c, f, &stack::RULES)
+    }),
+    HookRow::play(upward::CONTAINER_CLICK, serverbound::container_click_packet),
+];

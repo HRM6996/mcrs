@@ -29,11 +29,10 @@ use mcrs_minecraft_protocol_serverbound::serverbound::{
     ServerboundPlayerCommand, ServerboundPlayerInput, ServerboundUseItemOn,
 };
 use mcrs_minecraft_save::{PlayerDat, RespawnData};
-use mcrs_minecraft_server::{
-    VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin, VanillaRespawnPlugin,
-};
+use mcrs_minecraft_server::{VanillaEntityAttributesPlugin, VanillaEntityPhysicsPlugin};
 use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
+use mcrs_minecraft_vanilla_respawn::VanillaRespawnPlugin;
 
 use crate::command::commands::{load_stone_column, load_stone_column_at};
 use crate::host_app::{self, Arrival, PlayServer, sent_to};

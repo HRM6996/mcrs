@@ -1,11 +1,12 @@
 use core::ops::Range;
 
 use mcrs_minecraft_item_component_key::component_type::ComponentType;
-use mcrs_minecraft_nbt::{double_identity, float_identity};
+use mcrs_minecraft_nbt::{
+    COMPOUND_ID, DOUBLE_ID, END_ID, FLOAT_ID, LIST_ID, double_identity, float_identity,
+    split_wire_payload,
+};
 use mcrs_minecraft_text::Text;
-use mcrs_minecraft_wire::Decode;
 use mcrs_minecraft_wire::ErrorKind;
-use mcrs_minecraft_wire::VarInt;
 use serde::Deserialize;
 
 use crate::shape::Equality;
@@ -21,22 +22,12 @@ use crate::shape::Word;
 use crate::shape_error::ShapeError;
 use crate::shape_table::ShapeTable;
 use crate::tape::TextTape;
+use crate::tape::read_array;
+use crate::tape::read_byte;
+use crate::tape::read_bytes;
+use crate::tape::read_var_int;
 
 static STACK: Shape = Shape::Stack;
-
-const NBT_END: u8 = 0;
-const NBT_BYTE: u8 = 1;
-const NBT_SHORT: u8 = 2;
-const NBT_INT: u8 = 3;
-const NBT_LONG: u8 = 4;
-const NBT_FLOAT: u8 = 5;
-const NBT_DOUBLE: u8 = 6;
-const NBT_BYTE_ARRAY: u8 = 7;
-const NBT_STRING: u8 = 8;
-const NBT_LIST: u8 = 9;
-const NBT_COMPOUND: u8 = 10;
-const NBT_INT_ARRAY: u8 = 11;
-const NBT_LONG_ARRAY: u8 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
@@ -174,13 +165,7 @@ impl<'a> ValueRef<'a> {
     }
 
     fn boolean(&self, input: &mut &[u8]) -> Result<bool, ShapeError> {
-        let (byte, rest) = input.split_first().ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        match byte {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(self.bad()),
-        }
+        self.splitter().boolean(input)
     }
 
     fn count(&self, input: &mut &[u8]) -> Result<u32, ShapeError> {
@@ -188,11 +173,7 @@ impl<'a> ValueRef<'a> {
     }
 
     fn fixed<const N: usize>(&self, input: &mut &[u8]) -> Result<[u8; N], ShapeError> {
-        let (bytes, rest) = input
-            .split_first_chunk::<N>()
-            .ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        Ok(*bytes)
+        self.splitter().fixed(input)
     }
 
     fn string(&self, input: &mut &'a [u8]) -> Result<&'a str, ShapeError> {
@@ -513,6 +494,7 @@ impl<'a> ValueView<'a> {
                 let kind = match roots {
                     Roots::Component => EntryKind::Components,
                     Roots::Predicate => EntryKind::Predicates,
+                    Roots::PredicateOnly => EntryKind::PredicatesOnly,
                 };
                 let count = value.count(input)?;
                 Self::Entries(Entries::new(here, kind, count, input))
@@ -745,6 +727,7 @@ enum EntryKind {
     Map { key: NodeId, value: NodeId },
     Components,
     Predicates,
+    PredicatesOnly,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -795,6 +778,12 @@ impl<'a> Entries<'a> {
                 }
                 let value = parent.child(Place::Nbt, &mut self.rest)?;
                 Ok((EntryKey::Component(ComponentType(id)), value))
+            }
+            EntryKind::PredicatesOnly => {
+                let id =
+                    u16::try_from(parent.var_int(&mut self.rest)?).map_err(|_| parent.bad())?;
+                let value = parent.predicate_child(id, &mut self.rest)?;
+                Ok((EntryKey::Predicate(id), value))
             }
         }
     }
@@ -1135,66 +1124,23 @@ fn name<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
     take(input, usize::from(size))
 }
 
-fn width(kind: u8) -> Option<usize> {
-    match kind {
-        NBT_BYTE => Some(1),
-        NBT_SHORT => Some(2),
-        NBT_INT | NBT_FLOAT => Some(4),
-        NBT_LONG | NBT_DOUBLE => Some(8),
-        _ => None,
-    }
-}
-
 fn skip_payload(kind: u8, input: &mut &[u8]) -> Option<()> {
-    if let Some(width) = width(kind) {
-        return take(input, width).map(drop);
-    }
-    match kind {
-        NBT_BYTE_ARRAY => {
-            let count = length(input)?;
-            take(input, count).map(drop)
-        }
-        NBT_INT_ARRAY => {
-            let count = length(input)?;
-            take(input, count.checked_mul(4)?).map(drop)
-        }
-        NBT_LONG_ARRAY => {
-            let count = length(input)?;
-            take(input, count.checked_mul(8)?).map(drop)
-        }
-        NBT_STRING => name(input).map(drop),
-        NBT_LIST => {
-            let [item] = take_array(input)?;
-            for _ in 0..length(input)? {
-                skip_payload(item, input)?;
-            }
-            Some(())
-        }
-        NBT_COMPOUND => loop {
-            let [entry] = take_array(input)?;
-            if entry == NBT_END {
-                return Some(());
-            }
-            name(input)?;
-            skip_payload(entry, input)?;
-        },
-        _ => None,
-    }
+    split_wire_payload(input, kind, 0).ok().map(drop)
 }
 
 fn same_payload(kind: u8, left: &mut &[u8], right: &mut &[u8]) -> Option<bool> {
     match kind {
-        NBT_FLOAT => {
+        FLOAT_ID => {
             let left = f32::from_be_bytes(take_array(left)?);
             let right = f32::from_be_bytes(take_array(right)?);
             Some(float_identity(left) == float_identity(right))
         }
-        NBT_DOUBLE => {
+        DOUBLE_ID => {
             let left = f64::from_be_bytes(take_array(left)?);
             let right = f64::from_be_bytes(take_array(right)?);
             Some(double_identity(left) == double_identity(right))
         }
-        NBT_LIST => {
+        LIST_ID => {
             let [item] = take_array(left)?;
             let [other] = take_array(right)?;
             let count = length(left)?;
@@ -1207,7 +1153,7 @@ fn same_payload(kind: u8, left: &mut &[u8], right: &mut &[u8]) -> Option<bool> {
             }
             Some(same)
         }
-        NBT_COMPOUND => same_compound(left, right),
+        COMPOUND_ID => same_compound(left, right),
         _ => {
             let start = *left;
             skip_payload(kind, left)?;
@@ -1244,7 +1190,7 @@ fn compound_size(input: &mut &[u8]) -> Option<usize> {
     let mut count: usize = 0;
     loop {
         let [kind] = take_array(input)?;
-        if kind == NBT_END {
+        if kind == END_ID {
             return Some(count);
         }
         name(input)?;
@@ -1256,7 +1202,7 @@ fn compound_size(input: &mut &[u8]) -> Option<usize> {
 fn compound_has(mut entries: &[u8], kind: u8, key: &[u8], value: &[u8]) -> Option<bool> {
     loop {
         let [other] = take_array(&mut entries)?;
-        if other == NBT_END {
+        if other == END_ID {
             return Some(false);
         }
         let other_key = name(&mut entries)?;
@@ -1452,6 +1398,10 @@ impl<'t> ValueSplit<'t> {
                         self.nbt(input)?;
                     }
                 }
+                Roots::PredicateOnly => {
+                    let id = self.var_int(input)?;
+                    self.value(self.predicate_root(id)?, input)?;
+                }
             }
         }
         Ok(())
@@ -1506,30 +1456,31 @@ impl<'t> ValueSplit<'t> {
     }
 
     pub fn var_int(self, input: &mut &[u8]) -> Result<i32, ShapeError> {
-        VarInt::decode(input)
-            .map(|VarInt(value)| value)
-            .map_err(|error| match error.kind() {
-                ErrorKind::UnexpectedEnd => ShapeError::UnexpectedEnd,
-                _ => self.bad(),
-            })
+        read_var_int(input, || self.bad())
     }
 
-    fn boolean(self, input: &mut &[u8]) -> Result<bool, ShapeError> {
-        let (byte, rest) = input.split_first().ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        match byte {
+    pub fn boolean(self, input: &mut &[u8]) -> Result<bool, ShapeError> {
+        match read_byte(input)? {
             0 => Ok(false),
             1 => Ok(true),
             _ => Err(self.bad()),
         }
     }
 
+    pub fn present(self, input: &mut &[u8]) -> Result<bool, ShapeError> {
+        read_byte(input).map(|byte| byte != 0)
+    }
+
+    pub fn take<'a>(self, input: &mut &'a [u8], count: usize) -> Result<&'a [u8], ShapeError> {
+        read_bytes(input, count)
+    }
+
+    pub fn fixed<const N: usize>(self, input: &mut &[u8]) -> Result<[u8; N], ShapeError> {
+        read_array(input)
+    }
+
     fn bytes(self, input: &mut &[u8], count: usize) -> Result<(), ShapeError> {
-        let (_, rest) = input
-            .split_at_checked(count)
-            .ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        Ok(())
+        read_bytes(input, count).map(drop)
     }
 
     fn nbt(self, input: &mut &[u8]) -> Result<(), ShapeError> {

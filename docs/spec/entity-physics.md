@@ -80,7 +80,7 @@ the reference implementation.
 - **Flight state**: the state of a player that flies with the abilities of creative mode or
   spectator mode.
 - **Crouch state**, **swim state**: the state of a player that crouches (PHY-INP-010), and the state
-  of a player that swims. The fluid model sets the swim state (section 12).
+  of a player that swims. POSE-SRV-003 of `player-pose.md` sets the swim state.
 - **Sprint timer**, **jump timer**: the two counters of the client for a double press of the
   forward key and of the jump key (PHY-INP-017, PHY-INP-018).
 - **Item use state**: the state of an item use of a player (PHY-INP-019).
@@ -112,7 +112,7 @@ the reference implementation.
 - **Omnidirectional air mover**: a living entity that uses the horizontal air drag on all axes
   (PHY-GRV-005).
 - **Base entity tick**: the part of the tick that each entity does before its motion. It updates
-  the fluid state (section 12).
+  the fluid state (`entity-fluids.md`).
 - **AI step**: the part of the tick of a living entity that reads the input and moves the entity.
   It is steps 4 to 15 of PHY-ORD-001, and steps 3 to 8 of PHY-ORD-002.
 - **Travel step**: the step of the AI step that moves the entity (PHY-ORD-003, PHY-ORD-004).
@@ -427,7 +427,7 @@ is the `y` of the block position.
 |-------|---------------------|
 | `scaffolding` | If the bottom of the entity is above the top of the block cube by more than `1.0E-5F` (the bottom `y` is more than `by + 1 - 1.0E-5F`) and the shift key state is off: the stable shape, the top slab from `y = 14/16` to 1 and the four corner posts of 2 × 2 pixels. Else, if the state has `distance` not 0 and `bottom` true, and the bottom of the entity is more than `by - 1.0E-5F`: the slab from `y = 0` to `2/16`. Else: the empty shape. |
 | `powder_snow` | If the fall distance of the entity is more than 2.5: the box from `(0, 0, 0)` to `(1, 0.9F, 1)`. Else, if the flag `powder_snow_solid` of the entity type is true (PHY-ORD-009): the full cube. Else, if the entity can walk on powder snow (PHY-GRV-016), its bottom is more than `by + 1 - 1.0E-5F` and its shift key state is off: the full cube. Else: the empty shape. |
-| `water`, `lava` (source state) | The empty shape, except for an entity that can stand on that fluid. That case belongs to the fluid model (section 12). |
+| `water`, `lava` (source state) | The empty shape, except for an entity that can stand on that fluid. That case is FLD-PHY-008 of `entity-fluids.md`. |
 
 **PHY-SHP-004** (`unresolved`). Some shapes depend on a block entity or on the position:
 
@@ -1140,7 +1140,7 @@ change applies at the next read.
 | `bounciness` | PHY-RST-001 | each collision below | both |
 | `scale` | PHY-BOX-003 | each change of the dimensions | both |
 | `safe_fall_distance`, `fall_damage_multiplier` | DMG-FALL-002 of `entity-damage.md` | each fall damage | both |
-| `water_movement_efficiency` | the fluid model (section 12) | | both |
+| `water_movement_efficiency` | FLD-PHY-002 of `entity-fluids.md` | | both |
 
 The base of each attribute is data of the entity type (ATR-BASE-003 of `attributes.md`). The
 attribute default applies only to a type that gives no base. A mob reads the base of its type, and
@@ -1223,7 +1223,7 @@ column "Entities" names one of them:
 | `weaving` | PHY-GRV-014 | the block effects step | both |
 | `blindness` | PHY-INP-008, PHY-INP-009 | step 6 of PHY-ORD-001 | player |
 | `freezing` | the frozen ticks (PHY-ATT-003) | after the block effects step | both |
-| `dolphins_grace` | the fluid model (section 12) | | both |
+| `dolphins_grace` | FLD-PHY-002 of `entity-fluids.md` | | both |
 
 The effects tick in the base entity tick (step 3 of PHY-ORD-001 and step 2 of PHY-ORD-002). Thus
 an effect that ends in a tick does not act in the travel step of that tick.
@@ -1296,7 +1296,7 @@ it is more than 0. Then:
 
 1. If the entity does not have the jump input, or fluids do not affect it, the jump delay changes to
    0. The entity does not jump.
-2. Else, if the fluid model has a fluid for the jump, the fluid model gets the jump (section 12).
+2. Else, if the fluid model has a fluid for the jump, the fluid model gets the jump (FLD-PHY-006).
 3. Else, if the on-ground flag is true and the jump delay is 0, the entity jumps (PHY-INP-005). The
    jump delay changes to 10.
 
@@ -1736,7 +1736,7 @@ authority updates the fall distance in the block effects step, after the travel 
 1. Let `dy` be the sum of the vertical displacements of the entity in this tick.
 2. If `dy < 0`, subtract `dy` from the fall distance.
 3. Multiply the fall distance by the fall multiplier of the fluids that the entity touched. Without
-   a fluid, the multiplier is 1 (section 12).
+   a fluid, the multiplier is 1 (FLD-PHY-001 of `entity-fluids.md`).
 4. If the on-ground flag is true and the fall distance is more than 0, apply the fall action.
    This is the fall action of the block at the effect position. It causes fall damage (section 12).
 5. If the on-ground flag is true, set the fall distance to 0.
@@ -1788,7 +1788,7 @@ does these steps for its player, in this order:
 1. Keep the old position and rotation.
 2. If the player is a spectator, it has no physics. If it is a spectator or a passenger, the
    on-ground flag changes to false.
-3. Do the base entity tick. It updates the fluid state (section 12).
+3. Do the base entity tick. It updates the fluid state (FLD-DET-002 of `entity-fluids.md`).
 4. Start the AI step: set the crouch state from `shift0` and `flight0` (PHY-INP-010). Then read
    the keys of this tick (PHY-INP-001).
 5. Push out of blocks (PHY-INP-011).
@@ -1834,7 +1834,7 @@ authority, a living entity that is not a player does these steps in one tick:
 **PHY-ORD-003** (`source_suggested`, semantic, confidence: medium). The travel step of a living
 entity selects one model:
 
-- in a fluid that affects it, and on which it cannot stand: the fluid model (section 12);
+- in a fluid that affects it, and on which it cannot stand: the fluid model (`entity-fluids.md`, section 4);
 - during elytra flight: the elytra model (section 12), except on a climbable block;
 - else: the model of this document.
 
@@ -3528,7 +3528,8 @@ equal positions and previous positions, so the rule adds no push and wakes no en
 
 This document does not state the model of each subject below.
 
-- Fluids: swimming, currents, buoyancy, the jump in a fluid, the fall multiplier of a fluid.
+- Fluids: currents, buoyancy, the jump in a fluid, the fall multiplier of a fluid
+  (`entity-fluids.md`).
 - Elytra flight.
 - Riptide. The impulse is an external impulse (PHY-SRV-007).
 - Vehicles and riders.

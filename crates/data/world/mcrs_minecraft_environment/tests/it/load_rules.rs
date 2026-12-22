@@ -3,9 +3,10 @@ use serde_json::json;
 
 use mcrs_minecraft_environment::Timeline;
 use mcrs_minecraft_environment_attribute::{
-    Argument, AttributeValue, ModifierMap, Operation, PlainValue, argb_hex,
+    Argument, AttributeValue, ModifierMap, PlainValue, argb_hex,
 };
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_environment_modifier::Operation;
 
 fn track_with_ticks(ticks: &[u32]) -> serde_json::Value {
     let keyframes: Vec<serde_json::Value> = ticks
@@ -91,4 +92,43 @@ fn a_colour_writes_back_as_the_hex_it_was_read_from() {
         assert_eq!(value.packed_argb(), Some(packed));
     }
     assert_eq!(argb_hex([1.5, -0.5, 0.5, 1.0]), "#ffff007f");
+}
+
+#[test]
+fn a_boolean_in_a_file_is_a_json_boolean() {
+    let cases = [
+        (json!(true), true),
+        (json!(false), true),
+        (json!(1), false),
+        (json!(0), false),
+        (json!({"argument": true, "modifier": "and"}), true),
+        (json!({"argument": 1, "modifier": "and"}), false),
+        (
+            json!({"argument": true, "modifier": "override", "comment": 1}),
+            true,
+        ),
+    ];
+    for (entry, loads) in cases {
+        let read = serde_json::from_value::<ModifierMap>(
+            json!({"minecraft:gameplay/water_evaporates": entry}),
+        );
+        assert_eq!(read.is_ok(), loads, "{entry}: {read:?}");
+    }
+}
+
+#[test]
+fn a_keyframe_of_a_boolean_attribute_refuses_a_number_that_is_no_boolean() {
+    let loads = |value: serde_json::Value| {
+        serde_json::from_value::<Timeline<Named>>(json!({
+            "clock": "minecraft:overworld",
+            "tracks": {"minecraft:gameplay/monsters_burn": {
+                "keyframes": [{"ticks": 0, "value": value}],
+            }},
+        }))
+        .is_ok()
+    };
+    assert_eq!(
+        [json!(true), json!(5), json!(0.5)].map(loads),
+        [true, false, false]
+    );
 }

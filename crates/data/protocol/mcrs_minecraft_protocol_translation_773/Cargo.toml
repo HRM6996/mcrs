@@ -1,0 +1,38 @@
+[package]
+name = "mcrs_minecraft_protocol_translation_773"
+description = "The translation hop between protocol 774 and protocol 773 of Minecraft: Java Edition: the rules of each changed packet in both directions, configuration, environment attributes, entities, mount screens, world border, item stacks and the data of the hop"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mcrs_minecraft_protocol_serverbound.workspace = true
+mcrs_minecraft_entity_type_key.workspace = true
+mcrs_minecraft_core.workspace = true
+mcrs_minecraft_dimension.workspace = true
+mcrs_minecraft_environment_attribute.workspace = true
+mcrs_minecraft_environment_key.workspace = true
+mcrs_minecraft_environment_modifier.workspace = true
+mcrs_minecraft_nbt_serde.workspace = true
+serde.workspace = true
+mcrs_minecraft_item_component_key.workspace = true
+mcrs_minecraft_item_shape.workspace = true
+mcrs_minecraft_item_shape_codec.workspace = true
+mcrs_minecraft_item_stack_wire.workspace = true
+mcrs_minecraft_protocol.workspace = true
+mcrs_minecraft_protocol_layout.workspace = true
+mcrs_minecraft_protocol_clientbound.workspace = true
+mcrs_minecraft_protocol_field.workspace = true
+mcrs_minecraft_protocol_translation_core.workspace = true
+mcrs_minecraft_protocol_translation_rules.workspace = true
+mcrs_minecraft_resource.workspace = true
+
+[dev-dependencies]
+mcrs_minecraft_protocol_translation = { workspace = true, features = ["oldest-774"] }
+mcrs_minecraft_snbt.workspace = true
+serde_json.workspace = true

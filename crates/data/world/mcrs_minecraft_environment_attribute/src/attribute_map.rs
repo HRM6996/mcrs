@@ -1,18 +1,20 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use mcrs_minecraft_nbt::nbt_tag::NbtTag;
+use mcrs_minecraft_nbt::nbt_tag::{NbtCompound, NbtTag};
 use mcrs_minecraft_resource::ResourceLocation;
-use serde::de::{self, MapAccess, Visitor};
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::attribute_table::info;
-use crate::attribute_value::{AttributeValue, PlainValue};
+use crate::attribute_value::{AttributeValue, PlainValue, default_value};
+use crate::color::Form;
 use crate::kind::AttributeType;
-use crate::operation::{Argument, Operation};
+use crate::operation::{Argument, ArgumentKind};
 use crate::read_error::AttributeReadError;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_environment_modifier::Operation;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum AttributeError {
@@ -34,7 +36,7 @@ pub struct ModifierEntry {
 impl ModifierEntry {
     #[must_use]
     pub fn apply(&self, subject: AttributeValue) -> AttributeValue {
-        match self.modifier.apply(&subject, &self.argument) {
+        match self.argument.apply(self.modifier, &subject) {
             Some(value) => value,
             None => subject,
         }
@@ -44,7 +46,7 @@ impl ModifierEntry {
     pub fn apply_plain(&self, subject: PlainValue) -> PlainValue {
         self.argument
             .plain()
-            .and_then(|argument| self.modifier.apply_plain(subject, argument))
+            .and_then(|argument| argument.apply(self.modifier, subject))
             .unwrap_or(subject)
     }
 }
@@ -72,11 +74,19 @@ pub fn read_argument(
     modifier: Operation,
     tag: &NbtTag,
 ) -> Result<Argument, AttributeReadError> {
+    read_argument_in(attribute, modifier, tag, Form::File)
+}
+
+fn read_argument_in(
+    attribute: EnvironmentAttribute,
+    modifier: Operation,
+    tag: &NbtTag,
+    form: Form,
+) -> Result<Argument, AttributeReadError> {
     let kind: AttributeType = info(attribute).kind;
-    let argument_kind = modifier
-        .argument_kind(kind)
+    let argument_kind = ArgumentKind::of(modifier, kind)
         .ok_or(AttributeReadError::ModifierMismatch(modifier.name()))?;
-    let argument = Argument::read(argument_kind, tag)?;
+    let argument = Argument::read_in(argument_kind, tag, form)?;
     if let (Operation::Override, Argument::Value(value)) = (modifier, &argument) {
         check_range(attribute, value)?;
     }
@@ -86,9 +96,10 @@ pub fn read_argument(
 fn read_entry(
     attribute: EnvironmentAttribute,
     tag: &NbtTag,
+    form: Form,
 ) -> Result<ModifierEntry, AttributeReadError> {
     let kind = info(attribute).kind;
-    if let Ok(value) = AttributeValue::read(kind, tag) {
+    if let Ok(value) = AttributeValue::read_in(kind, tag, form) {
         check_range(attribute, &value)?;
         return Ok(ModifierEntry {
             modifier: Operation::Override,
@@ -100,18 +111,66 @@ fn read_entry(
             "{kind:?}"
         )));
     };
-    let modifier: Operation = match fields.get("modifier") {
-        Some(NbtTag::String(name)) => name.parse()?,
-        Some(_) => return Err(AttributeReadError::ModifierNotString),
-        None => return Err(AttributeReadError::Missing("modifier")),
-    };
+    let modifier = read_operation(fields.get("modifier"))?;
     let argument = fields
         .get("argument")
         .ok_or(AttributeReadError::Missing("argument"))?;
     Ok(ModifierEntry {
         modifier,
-        argument: read_argument(attribute, modifier, argument)?,
+        argument: read_argument_in(attribute, modifier, argument, form)?,
     })
+}
+
+pub fn fold_layers<'a>(
+    attribute: EnvironmentAttribute,
+    layers: impl IntoIterator<Item = &'a NbtCompound>,
+) -> Result<AttributeValue, AttributeReadError> {
+    let key = attribute.as_static_str();
+    let mut value = default_value(attribute);
+    for tag in layers.into_iter().filter_map(|layer| layer.get(key)) {
+        value = read_entry(attribute, tag, Form::Network)?.apply(value);
+    }
+    Ok(value.sanitized(attribute))
+}
+
+fn read_operation(tag: Option<&NbtTag>) -> Result<Operation, AttributeReadError> {
+    match tag {
+        Some(NbtTag::String(name)) => Operation::from_name(name)
+            .ok_or_else(|| AttributeReadError::UnknownModifier(name.clone())),
+        Some(_) => Err(AttributeReadError::ModifierNotString),
+        None => Err(AttributeReadError::Missing("modifier")),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum FileBoolean {
+    Value(bool),
+    Modifier {
+        modifier: Option<NbtTag>,
+        argument: bool,
+    },
+    Other(IgnoredAny),
+}
+
+impl FileBoolean {
+    fn read(self, attribute: EnvironmentAttribute) -> Result<ModifierEntry, AttributeReadError> {
+        match self {
+            Self::Value(value) => read_entry(attribute, &NbtTag::Byte(i8::from(value)), Form::File),
+            Self::Modifier { modifier, argument } => {
+                let modifier = read_operation(modifier.as_ref())?;
+                Ok(ModifierEntry {
+                    modifier,
+                    argument: read_argument(
+                        attribute,
+                        modifier,
+                        &NbtTag::Byte(i8::from(argument)),
+                    )?,
+                })
+            }
+            Self::Other(_) => Err(AttributeReadError::Expected("a boolean")),
+        }
+    }
 }
 
 impl Serialize for ModifierEntry {
@@ -193,7 +252,7 @@ impl Serialize for ModifierMap {
 
 impl<'de> Deserialize<'de> for ModifierMap {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct MapVisitor;
+        struct MapVisitor(Form);
 
         impl<'de> Visitor<'de> for MapVisitor {
             type Value = ModifierMap;
@@ -205,8 +264,13 @@ impl<'de> Deserialize<'de> for ModifierMap {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ModifierMap, A::Error> {
                 let mut entries = BTreeMap::new();
                 while let Some(attribute) = map.next_key::<EnvironmentAttribute>()? {
-                    let tag: NbtTag = map.next_value()?;
-                    let entry = read_entry(attribute, &tag).map_err(|message| {
+                    let entry = match (self.0, info(attribute).kind) {
+                        (Form::File, AttributeType::Boolean) => {
+                            map.next_value::<FileBoolean>()?.read(attribute)
+                        }
+                        _ => read_entry(attribute, &map.next_value::<NbtTag>()?, self.0),
+                    };
+                    let entry = entry.map_err(|message| {
                         de::Error::custom(format!("{}: {message}", attribute.as_static_str()))
                     })?;
                     if entries.insert(attribute, entry).is_some() {
@@ -220,6 +284,11 @@ impl<'de> Deserialize<'de> for ModifierMap {
             }
         }
 
-        deserializer.deserialize_map(MapVisitor)
+        let form = if deserializer.is_human_readable() {
+            Form::File
+        } else {
+            Form::Network
+        };
+        deserializer.deserialize_map(MapVisitor(form))
     }
 }

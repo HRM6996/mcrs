@@ -1,0 +1,140 @@
+use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;
+use mcrs_minecraft_item_key::item_keys::Item;
+use mcrs_minecraft_resource::ResourceLocationBuf;
+use mcrs_minecraft_static_registry::KeyOrder;
+
+const REMOVED: char = '!';
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefaultValue {
+    Remove,
+    VarInt(u32),
+    Holder {
+        registry: &'static str,
+        key: &'static str,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DefaultPatch {
+    pub item: Item,
+    pub component: DataComponentType,
+    pub value: DefaultValue,
+}
+
+impl DefaultPatch {
+    #[must_use]
+    fn of(table: &[Self], item: Item) -> &[Self] {
+        let start = table.partition_point(|row| row.item < item);
+        let end = table.partition_point(|row| row.item <= item);
+        table.get(start..end).unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefaultItems {
+    Every,
+    Listed(&'static [Item]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComponentDefaults {
+    pub component: DataComponentType,
+    pub items: DefaultItems,
+}
+
+impl ComponentDefaults {
+    #[must_use]
+    fn has(table: &[Self], component: DataComponentType, item: Item) -> bool {
+        let Ok(index) = table.binary_search_by_key(&component, |row| row.component) else {
+            return false;
+        };
+        match table.get(index).map(|row| row.items) {
+            Some(DefaultItems::Every) => true,
+            Some(DefaultItems::Listed(items)) => items.binary_search(&item).is_ok(),
+            None => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DefaultPatches {
+    pub rows: &'static [DefaultPatch],
+    pub items: &'static KeyOrder<Item>,
+    pub components: &'static KeyOrder<DataComponentType>,
+}
+
+impl DefaultPatches {
+    #[must_use]
+    pub fn of(&self, item: u32) -> &'static [DefaultPatch] {
+        self.items
+            .key(item)
+            .map_or(&[], |item| DefaultPatch::of(self.rows, item))
+    }
+
+    #[must_use]
+    pub fn component_id(&self, component: DataComponentType) -> Option<u16> {
+        self.components.id_u16(component)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DefaultHistory {
+    pub rows: &'static [ComponentDefaults],
+    pub items: Option<&'static KeyOrder<Item>>,
+    pub components: Option<&'static KeyOrder<DataComponentType>>,
+    pub renamed: &'static [(&'static str, DataComponentType)],
+}
+
+impl DefaultHistory {
+    #[must_use]
+    pub fn has(&self, item: u32, component: u32) -> bool {
+        let item = self.items.and_then(|order| order.key(item));
+        let component = self
+            .components
+            .and_then(|order| self.component_at(order, component));
+        self.listed(item, component)
+    }
+
+    #[must_use]
+    pub fn counted(&self, item: &str, key: &str) -> bool {
+        let Some(removed) = key.strip_prefix(REMOVED) else {
+            return true;
+        };
+        self.listed(self.item_named(item), self.component_named(removed))
+    }
+
+    fn listed(&self, item: Option<Item>, component: Option<DataComponentType>) -> bool {
+        item.zip(component)
+            .is_some_and(|(item, component)| ComponentDefaults::has(self.rows, component, item))
+    }
+
+    fn component_at(
+        &self,
+        order: &KeyOrder<DataComponentType>,
+        id: u32,
+    ) -> Option<DataComponentType> {
+        order.key(id).or_else(|| {
+            let name = order.name(id)?;
+            self.renamed
+                .iter()
+                .find_map(|(renamed, key)| (*renamed == name).then_some(*key))
+        })
+    }
+
+    fn item_named(&self, name: &str) -> Option<Item> {
+        let name = ResourceLocationBuf::read(name).ok()?;
+        match self.items {
+            Some(order) => order.key(order.id_of(name.as_str())?),
+            None => Item::read(name.as_str()),
+        }
+    }
+
+    fn component_named(&self, name: &str) -> Option<DataComponentType> {
+        let name = ResourceLocationBuf::read(name).ok()?;
+        match self.components {
+            Some(order) => self.component_at(order, order.id_of(name.as_str())?),
+            None => DataComponentType::read(name.as_str()),
+        }
+    }
+}

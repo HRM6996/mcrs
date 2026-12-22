@@ -140,11 +140,8 @@ Out of scope, one line for each:
      left), `P + N + h·U − w·L` (top right), `P + N − h·U + w·L` (bottom left) and
      `P + N − h·U − w·L` (bottom right).
   4. For each point, find the block cell that contains it.
-  5. When the cell holds a fluid, let `H` be the surface height of that fluid in the cell:
-     - 1 when the fluid is a source and the bottom face of the support shape of the block above
-       the cell passes the full test (`block-support.md`, SUP-FACE-001 and SUP-FACE-002);
-     - else 1 when the cell above holds the same fluid;
-     - else the amount of the fluid divided by 9.
+  5. When the cell holds a fluid, let `H` be the surface height for the eyes of that cell
+     (`entity-fluids.md`, FLD-SURF-002).
   6. When the cell holds lava and the `y` of the point is at or below the cell bottom plus `H`,
      the medium is lava. Stop. A cell that holds water gives no medium in this step.
   7. When the cell holds no fluid or holds water, and the block is `minecraft:powder_snow`, the

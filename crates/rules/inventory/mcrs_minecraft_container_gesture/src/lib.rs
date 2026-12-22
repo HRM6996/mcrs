@@ -13,6 +13,7 @@ mod modifiers;
 mod open_drag;
 mod pointer_motion;
 mod press_kind;
+mod target_entry;
 mod viewer;
 
 pub use drag_preview::DragPreview;
@@ -25,4 +26,5 @@ pub use menu_view::MenuView;
 pub use menu_view::NoMenu;
 pub use modifiers::Modifiers;
 pub use pointer_motion::PointerMotion;
+pub use target_entry::TargetEntry;
 pub use viewer::Viewer;

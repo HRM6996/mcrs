@@ -11,10 +11,10 @@ use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqA
 use crate::constant_name;
 use crate::error::KeysError;
 use crate::shape_file::{
-    self, ArrayForm, COMPONENT_TYPE, ChoiceShape, Field, FieldDefault, FloatRange, Held,
-    InlineForm, IntForm, KeyedMapShape, KeyedValue, ListShape, MultimapShape, NbtForm, Node,
-    NodeId, Number, OutOfRange, PREDICATE_TYPE, Prefixed, ReadConstant, Scalar, ShapeFile, Single,
-    SkipConstants, StringShape, Tag, Write, mismatch,
+    self, ArrayForm, COMPONENT_TYPE, ChoiceShape, EmptyStack, EntryOrInlineShape, Field,
+    FieldDefault, FloatRange, Held, InlineForm, IntForm, KeyedMapShape, KeyedValue, ListShape,
+    MultimapShape, NbtForm, Node, NodeId, Number, OutOfRange, PREDICATE_TYPE, Prefixed,
+    ReadConstant, Scalar, ShapeFile, Single, SkipConstants, StringShape, Tag, Write, mismatch,
 };
 
 const COMPONENT_KEY: &str = "data_component_type";
@@ -30,7 +30,11 @@ pub(crate) fn historical_file(tables: &[String]) -> String {
     if tables.is_empty() {
         return String::new();
     }
-    let mut out = format!("{HISTORICAL_IMPORTS}{WALK}");
+    let mut out = String::from(HISTORICAL_IMPORTS);
+    if tables.iter().any(|table| table.contains("EmptyStack::")) {
+        out.push_str("use crate::EmptyStack;\n\n");
+    }
+    out.push_str(WALK);
     out.push_str(&tables.join("\n"));
     out
 }
@@ -340,38 +344,51 @@ impl<'f> Lowering<'f> {
                 self.id(*key)?,
                 self.id(*value)?
             ),
-            Node::Multimap(multimap) => {
-                let Node::Record { fields, .. } = self.resolve(multimap.item)? else {
-                    return Err(KeysError::MultimapItemNotRecord);
-                };
-                let key = field_index(fields, &multimap.key)?;
-                format!(
-                    "Shape::Multimap {{ item: {}, key: {key}, max: {} }}",
-                    self.id(multimap.item)?,
-                    multimap.max
-                )
-            }
+            Node::Multimap(multimap) => self.multimap(multimap)?,
             Node::KeyedMap(map) => keyed_map(map)?,
-            Node::EntryOrInline(entry) => format!(
-                "Shape::EntryOrInline {{ registry: {}, inline: {}, saved: InlineForm::{} }}",
-                name_table(&entry.registry)?,
-                match &entry.inline {
-                    Some(inline) => format!("Some({})", self.id(*inline)?),
-                    None => "None".to_owned(),
-                },
-                match entry.saved {
-                    InlineForm::Both => "Both",
-                    InlineForm::WireOnly => "WireOnly",
-                }
-            ),
+            Node::EntryOrInline(entry) => self.entry_or_inline(entry)?,
             Node::EntrySet(registry) => format!("Shape::EntrySet({})", name_table(registry)?),
             Node::Choice(choice) => self.choice(choice)?,
             Node::Stack => "Shape::Stack".to_owned(),
+            Node::WireStack(stack) => format!(
+                "Shape::WireStack(EmptyStack::{})",
+                match stack.empty {
+                    EmptyStack::Allowed => "Allowed",
+                    EmptyStack::Refused => "Refused",
+                }
+            ),
             Node::Slots(slots) => format!("Shape::Slots {{ max: {} }}", slots.max),
             Node::TypedNbt(registry) => format!("Shape::TypedNbt({})", name_table(registry)?),
             Node::SavedNbt(item) => format!("Shape::SavedNbt({})", self.id(*item)?),
             Node::Use(name) => return Err(KeysError::NamedNodeIsUse { name: name.clone() }),
         })
+    }
+
+    fn multimap(&mut self, multimap: &'f MultimapShape) -> Result<String, KeysError> {
+        let Node::Record { fields, .. } = self.resolve(multimap.item)? else {
+            return Err(KeysError::MultimapItemNotRecord);
+        };
+        let key = field_index(fields, &multimap.key)?;
+        Ok(format!(
+            "Shape::Multimap {{ item: {}, key: {key}, max: {} }}",
+            self.id(multimap.item)?,
+            multimap.max
+        ))
+    }
+
+    fn entry_or_inline(&mut self, entry: &'f EntryOrInlineShape) -> Result<String, KeysError> {
+        let inline = match &entry.inline {
+            Some(inline) => format!("Some({})", self.id(*inline)?),
+            None => "None".to_owned(),
+        };
+        let saved = match entry.saved {
+            InlineForm::Both => "Both",
+            InlineForm::WireOnly => "WireOnly",
+        };
+        Ok(format!(
+            "Shape::EntryOrInline {{ registry: {}, inline: {inline}, saved: InlineForm::{saved} }}",
+            name_table(&entry.registry)?
+        ))
     }
 
     fn record(&mut self, record: &'f [Field], bare: Option<&str>) -> Result<String, KeysError> {
@@ -489,6 +506,7 @@ fn keyed_map(map: &KeyedMapShape) -> Result<String, KeysError> {
     let roots = match (map.value, keys.as_slice()) {
         (KeyedValue::Own, [COMPONENT_KEY]) => "Component",
         (KeyedValue::Predicate, [COMPONENT_KEY, PREDICATE_KEY]) => "Predicate",
+        (KeyedValue::Predicate, [PREDICATE_KEY]) => "PredicateOnly",
         _ => {
             return Err(KeysError::KeyedMapRoots {
                 keys: keys.iter().map(|key| (*key).to_owned()).collect(),
@@ -1352,6 +1370,7 @@ fn same_shape(table: &ShapeFile, left: NodeId, right: NodeId) -> Result<bool, Ke
         (Node::Nbt(left), Node::Nbt(right)) => left == right,
         (Node::Bounds(left), Node::Bounds(right)) => left == right,
         (Node::Slots(left), Node::Slots(right)) => left == right,
+        (Node::WireStack(left), Node::WireStack(right)) => left == right,
         (Node::Optional(left), Node::Optional(right))
         | (Node::SavedNbt(left), Node::SavedNbt(right))
         | (Node::Set(left), Node::Set(right)) => same_shape(table, *left, *right)?,

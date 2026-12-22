@@ -168,7 +168,7 @@ fn plan_click(
             serial: ClickPurpose::Click.serial(),
         },
     };
-    let Ok(request) = clicks.plan(viewer, click, clicker) else {
+    let Ok(request) = clicks.plan(viewer, click, clicker, None) else {
         return Some(planned);
     };
     for op in request.ops() {

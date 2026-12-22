@@ -23,8 +23,8 @@ pub use inbound::{
 };
 pub use ops::{DefaultOpLevel, EditOps, OPS_FILE, OpList, OpListEntry, OpListError};
 pub use persisted_registry::{
-    CaptureCause, PersistScope, PersistedAppExt, PersistedError, PersistedForm, PersistedRegistry,
-    PersistedSnapshot,
+    CaptureCause, PersistScope, PersistedAppExt, PersistedError, PersistedForm,
+    PersistedRegistrationError, PersistedRegistry, PersistedSnapshot,
 };
 pub use player_entered_world::PlayerEnteredWorld;
 pub use replicated::{Replicated, Visibility};

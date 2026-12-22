@@ -143,21 +143,7 @@ files are:
 
 The tool fails when an id is not dense, a state breaks the property order, or a source is absent.
 The output holds no clock value, so a second run writes the same bytes. The tool needs Java 25 for
-every release 1.21.7 to 26.4.
-
-## The remap tables
-
-```sh
-cargo run -p mcrs_minecraft_update -- translation-remap
-```
-
-`translation-remap` reads `assets/mcrs/protocol_translation` and `assets/minecraft/version.json`,
-and needs no network. It writes `assets/mcrs/protocol_translation/remap.bin`, the files
-`generated/tables.rs` and `generated/packet_ids.rs` of the crate
-`mcrs_minecraft_protocol_translation_core`, and the file `generated/tables.rs` of the crate
-`mcrs_minecraft_protocol_translation_777`. Run it after `translation` and after a change of a
-manifest file. The output holds no clock value, so a second
-run writes the same bytes.
+every release 1.21.6 to 26.4.
 
 ## The names report
 

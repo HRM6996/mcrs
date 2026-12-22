@@ -1,27 +1,21 @@
 use bevy_ecs::prelude::*;
 use bevy_math::DVec3;
 use mcrs_engine_link::Placement;
-use mcrs_minecraft_engine_bridge::{OutboundQueue, dispatch_encode};
-use mcrs_minecraft_engine_bus::{PacketPayload, to};
+use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_channel::ToDim;
-use mcrs_minecraft_engine_connection::BridgeTelemetry;
-use mcrs_minecraft_engine_connection::ServerSideConnection;
 use mcrs_minecraft_engine_edge::MuxerPlacement;
 use mcrs_minecraft_engine_entity::Transform;
-use mcrs_minecraft_engine_session::PlayerSession;
 use mcrs_minecraft_engine_shared::InboundPlayerDespawn;
-use mcrs_minecraft_network::OutboundReceiver;
-use mcrs_minecraft_protocol::table::Decoded;
+use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol::uuid::Uuid;
-use mcrs_minecraft_protocol::{Decode, VarInt};
 use mcrs_minecraft_protocol_clientbound::clientbound::{PositionPath, VecDelta};
-use mcrs_minecraft_protocol_clientbound::table::game_clientbound::{self, ClientboundGamePacket};
+use mcrs_minecraft_protocol_clientbound::table::game_clientbound::ClientboundGamePacket;
 use mcrs_minecraft_protocol_field::position_delta;
 use mcrs_minecraft_replication_codec::{LIST_INTERVAL_TICKS, LISTED_CAP};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::host_app::{self, PlayServer, sent_to};
-use crate::mock_connection;
+use crate::packet_viewer::PacketViewer;
 
 const SLOWEST_TIER_TICKS: usize = 20;
 
@@ -120,29 +114,15 @@ impl ClientModel {
 }
 
 struct Viewer {
-    world: World,
-    connection: Entity,
-    frames: OutboundReceiver,
+    packets: PacketViewer,
     client: ClientModel,
     received_bytes: usize,
 }
 
 impl Viewer {
     fn new(own_id: i32) -> Self {
-        let mut world = World::new();
-        world.init_resource::<BridgeTelemetry>();
-        world.init_resource::<mcrs_minecraft_engine_bridge::PendingConnections>();
-        let (raw, frames) = mock_connection::make_mock_raw_connection();
-        let connection = world
-            .spawn((
-                ServerSideConnection { raw: Box::new(raw) },
-                OutboundQueue::default(),
-            ))
-            .id();
         Self {
-            world,
-            connection,
-            frames,
+            packets: PacketViewer::new(),
             client: ClientModel {
                 own_id,
                 ..ClientModel::default()
@@ -152,27 +132,11 @@ impl Viewer {
     }
 
     fn receive(&mut self, payloads: Vec<PacketPayload>) {
-        let mut queue = self
-            .world
-            .get_mut::<OutboundQueue>(self.connection)
-            .unwrap();
-        for data in payloads.into_iter().filter(is_entity_packet) {
-            queue.push(to(PlayerSession(0), data));
-        }
-        self.world.run_system_cached(dispatch_encode).unwrap();
-        while let Ok(frames) = self.frames.try_recv() {
-            self.received_bytes += frames.len();
-            let mut rest: &[u8] = &frames;
-            while !rest.is_empty() {
-                let length = VarInt::decode(&mut rest).unwrap().0 as usize;
-                let (mut frame, tail) = rest.split_at(length);
-                rest = tail;
-                let id = VarInt::decode(&mut frame).unwrap().0;
-                if let Decoded::Packet(packet) = game_clientbound::decode(id, &mut frame).unwrap() {
+        self.received_bytes +=
+            self.packets
+                .receive(payloads.into_iter().filter(is_entity_packet), |packet| {
                     self.client.apply(packet);
-                }
-            }
-        }
+                });
     }
 }
 

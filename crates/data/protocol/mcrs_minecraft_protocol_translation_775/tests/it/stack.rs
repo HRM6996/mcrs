@@ -1,6 +1,12 @@
+use crate::components::{newer_id, older_id};
+use mcrs_minecraft_item_component_key::data_component_type_keys::DataComponentType;
+use mcrs_minecraft_protocol::{ConnectionState, PacketSide};
+use mcrs_minecraft_protocol_layout::layouts;
 use std::collections::BTreeMap;
 
-use mcrs_minecraft_item_shape::{SHAPES_775, SHAPES_776};
+use crate::driver::{down, up};
+use mcrs_minecraft_item_shape::{SHAPES_775, SHAPES_776, ShapeTable};
+use mcrs_minecraft_item_stack_wire::{add_lengths, strip_lengths};
 use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::Encode;
 use mcrs_minecraft_protocol::VarInt;
@@ -8,15 +14,13 @@ use mcrs_minecraft_protocol::configuration::ClientboundRegistryData;
 use mcrs_minecraft_protocol::frame::Translated;
 use mcrs_minecraft_protocol::nbt::nbt_tag::{NbtCompound, NbtTag};
 use mcrs_minecraft_protocol::nbt::without_nbt_budget;
-use mcrs_minecraft_protocol_layout::{FlagWidth, LAYOUTS_778, Layout, Walker, When};
-use mcrs_minecraft_protocol_translation_775::registry_ids::{v775 as older, v776 as newer};
-use mcrs_minecraft_protocol_translation_775::stack;
-use mcrs_minecraft_protocol_translation_775::{down, up};
-use mcrs_minecraft_protocol_translation_776::stack::Stacks;
-use mcrs_minecraft_protocol_translation_core::ids::{v775, v776};
+use mcrs_minecraft_protocol_clientbound::packet_ids::v775 as clientbound_v775;
+use mcrs_minecraft_protocol_clientbound::packet_ids::v776 as clientbound_v776;
+use mcrs_minecraft_protocol_layout::{FlagWidth, Layout, Walker, When};
+use mcrs_minecraft_protocol_serverbound::packet_ids::v775 as serverbound_v775;
+use mcrs_minecraft_protocol_serverbound::packet_ids::v776 as serverbound_v776;
 use mcrs_minecraft_protocol_translation_core::{
-    Cursor, Frame, HolderId, HopContext, Phase, Records, Schema, SessionState, Settings,
-    TranslateError,
+    Counters, Frame, HopContext, Phase, Records, Schema, SessionState, Settings, TranslateError,
 };
 
 use crate::capture::{Record, capture, split};
@@ -136,31 +140,81 @@ pub(crate) fn typed_nbt(protocol: i32, kind: &str, fields: Vec<(&str, NbtTag)>) 
     out
 }
 
-fn run(
-    hop: &HopContext,
-    holders: &[HolderId],
-    input: &[u8],
-    walk: fn(&mut Stacks<'_>, &mut Cursor<'_, '_>) -> Result<(), TranslateError>,
-    remaps: fn(&HopContext) -> &mcrs_minecraft_protocol_translation_core::Remaps,
-) -> (Result<Vec<u8>, TranslateError>, u64) {
-    let mut dropped = 0;
-    let mut out = Vec::new();
-    let mut stacks = Stacks::new(remaps(hop), holders, &mut dropped);
-    let mut cursor = Cursor::new(input, &mut out);
-    let result = walk(&mut stacks, &mut cursor).map(|()| {
-        cursor.mark();
-        assert!(cursor.rest().is_empty());
-    });
-    (result.map(|()| out), dropped)
+type Entry = fn(
+    &HopContext,
+    &mut SessionState,
+    Phase,
+    Frame<'_>,
+    &mut Records<'_>,
+) -> Result<Translated, TranslateError>;
+
+struct Carrier {
+    entry: Entry,
+    id: i32,
+    head: &'static [u8],
+    counter: fn(&Counters) -> u64,
 }
 
-fn stack_down(input: &[u8], holders: &[HolderId]) -> (Vec<u8>, u64) {
-    let (out, dropped) = run(&hop(), holders, input, stack::down, |hop| &hop.down);
+const CURSOR: Carrier = Carrier {
+    entry: down,
+    id: clientbound_v776::play_clientbound::SET_CURSOR_ITEM,
+    head: &[],
+    counter: |counters| counters.degraded,
+};
+
+const CREATIVE_SLOT: Carrier = Carrier {
+    entry: up,
+    id: serverbound_v775::play_serverbound::SET_CREATIVE_MODE_SLOT,
+    head: &[0, 0],
+    counter: |counters| counters.pruned,
+};
+
+fn run(
+    hop: &HopContext,
+    carrier: &Carrier,
+    input: &[u8],
+) -> (Result<Vec<u8>, TranslateError>, u64) {
+    let mut state = SessionState::new(Settings::default(), hop.newer, hop.older).unwrap();
+    let creative = carrier.id == serverbound_v775::play_serverbound::SET_CREATIVE_MODE_SLOT;
+    let body = [carrier.head, input].concat();
+    let body = if creative {
+        lengthed(&SHAPES_775, &body)
+    } else {
+        body
+    };
+    let mut buf = Vec::new();
+    let frame = Frame {
+        id: carrier.id,
+        body: &body,
+    };
+    let translated = (carrier.entry)(
+        hop,
+        &mut state,
+        Phase::Game,
+        frame,
+        &mut Records { buf: &mut buf },
+    );
+    let written = translated.map(|translated| {
+        let body = match translated {
+            Translated::Written => {
+                let [(_, body)] = packets(&buf).try_into().unwrap();
+                body
+            }
+            Translated::Unchanged => body,
+        };
+        let body = if creative { unlengthed(&body) } else { body };
+        body.strip_prefix(carrier.head).unwrap().to_vec()
+    });
+    (written, (carrier.counter)(&state.counters))
+}
+
+fn stack_down(input: &[u8]) -> (Vec<u8>, u64) {
+    let (out, dropped) = run(&hop(), &CURSOR, input);
     (out.unwrap(), dropped)
 }
 
 fn stack_up(input: &[u8]) -> (Result<Vec<u8>, TranslateError>, u64) {
-    run(&hop(), &[], input, stack::up, |hop| &hop.up)
+    run(&hop(), &CREATIVE_SLOT, input)
 }
 
 fn modifier(attribute: i32) -> Vec<u8> {
@@ -188,7 +242,7 @@ fn the_26_2_only_components_and_attributes_leave_a_stack_going_down() {
         list
     };
     let content = (
-        newer::data_component_type::SULFUR_CUBE_CONTENT,
+        newer_id(DataComponentType::SulfurCubeContent),
         nested_stack_of(apple(776), &[]),
     );
     let source = stack_of(
@@ -196,34 +250,34 @@ fn the_26_2_only_components_and_attributes_leave_a_stack_going_down() {
         &[
             content,
             (
-                newer::data_component_type::ATTRIBUTE_MODIFIERS,
+                newer_id(DataComponentType::AttributeModifiers),
                 modifiers(776, &["minecraft:bounciness", "minecraft:armor"]),
             ),
-            size(newer::data_component_type::MAX_STACK_SIZE),
+            size(newer_id(DataComponentType::MaxStackSize)),
         ],
-        &[newer::data_component_type::SULFUR_CUBE_CONTENT],
+        &[newer_id(DataComponentType::SulfurCubeContent)],
     );
     let expected = stack_of(
         apple(775),
         &[
             (
-                older::data_component_type::ATTRIBUTE_MODIFIERS,
+                older_id(DataComponentType::AttributeModifiers),
                 modifiers(775, &["minecraft:armor"]),
             ),
-            size(older::data_component_type::MAX_STACK_SIZE),
+            size(older_id(DataComponentType::MaxStackSize)),
         ],
         &[],
     );
-    assert_eq!(stack_down(&source, &[]), (expected, 2));
+    assert_eq!(stack_down(&source), (expected, 2));
 }
 
 #[test]
 fn each_test_entry_of_the_sulfur_cube_content_is_removed_and_counted() {
     let apple = |protocol| item(protocol, "minecraft:apple");
-    let sulfur = newer::data_component_type::SULFUR_CUBE_CONTENT;
+    let sulfur = newer_id(DataComponentType::SulfurCubeContent);
     let can_break = |protocol| match protocol {
-        776 => newer::data_component_type::CAN_BREAK,
-        _ => older::data_component_type::CAN_BREAK,
+        776 => newer_id(DataComponentType::CanBreak),
+        _ => older_id(DataComponentType::CanBreak),
     };
     let predicate = |protocol, exact: &[Vec<u8>], partial: &[Vec<u8>]| {
         let value = [
@@ -253,7 +307,7 @@ fn each_test_entry_of_the_sulfur_cube_content_is_removed_and_counted() {
         ),
     ];
     for (source, expected, dropped) in cases {
-        assert_eq!(stack_down(&source, &[]), (expected, dropped));
+        assert_eq!(stack_down(&source), (expected, dropped));
     }
 }
 
@@ -268,30 +322,30 @@ fn a_nested_potent_sulfur_block_entity_is_removed_and_counted_and_its_removal_st
     let inner = |protocol, values: &[(u16, Vec<u8>)]| {
         [var(1), nested_stack_of(apple(protocol), values)].concat()
     };
-    let size = (newer::data_component_type::MAX_STACK_SIZE, var(16));
+    let size = (newer_id(DataComponentType::MaxStackSize), var(16));
     let source = stack_of(
         apple(776),
         &[(
-            newer::data_component_type::BUNDLE_CONTENTS,
+            newer_id(DataComponentType::BundleContents),
             inner(
                 776,
                 &[
-                    (newer::data_component_type::BLOCK_ENTITY_DATA, sulfur),
+                    (newer_id(DataComponentType::BlockEntityData), sulfur),
                     size.clone(),
                 ],
             ),
         )],
-        &[newer::data_component_type::BLOCK_ENTITY_DATA],
+        &[newer_id(DataComponentType::BlockEntityData)],
     );
     let expected = stack_of(
         apple(775),
         &[(
-            older::data_component_type::BUNDLE_CONTENTS,
+            older_id(DataComponentType::BundleContents),
             inner(775, &[size]),
         )],
-        &[older::data_component_type::BLOCK_ENTITY_DATA],
+        &[older_id(DataComponentType::BlockEntityData)],
     );
-    let (out, dropped) = stack_down(&source, &[]);
+    let (out, dropped) = stack_down(&source);
     assert_eq!((&out, dropped), (&expected, 1));
     Walker::new(SHAPES_775, |_| {})
         .body(&Layout::Stack, &out)
@@ -306,8 +360,8 @@ fn a_bed_block_entity_is_removed_going_up_and_too_many_projectiles_fail() {
     let (out, dropped) = stack_up(&stack_of(
         apple(775),
         &[
-            (older::data_component_type::BLOCK_ENTITY_DATA, bed),
-            size(older::data_component_type::MAX_STACK_SIZE),
+            (older_id(DataComponentType::BlockEntityData), bed),
+            size(older_id(DataComponentType::MaxStackSize)),
         ],
         &[],
     ));
@@ -316,7 +370,7 @@ fn a_bed_block_entity_is_removed_going_up_and_too_many_projectiles_fail() {
         (
             stack_of(
                 apple(776),
-                &[size(newer::data_component_type::MAX_STACK_SIZE)],
+                &[size(newer_id(DataComponentType::MaxStackSize))],
                 &[]
             ),
             1
@@ -331,7 +385,7 @@ fn a_bed_block_entity_is_removed_going_up_and_too_many_projectiles_fail() {
         }
         stack_of(
             apple(775),
-            &[(older::data_component_type::CHARGED_PROJECTILES, list)],
+            &[(older_id(DataComponentType::ChargedProjectiles), list)],
             &[],
         )
     };
@@ -530,7 +584,10 @@ fn locate_packet(protocol: i32, id: i32, mut body: &[u8], found: &mut Found) {
     let name = names[table][usize::try_from(id).unwrap()].trim_start_matches("minecraft:");
     let layout = match name {
         "update_advancements" => Some(&UPDATE_ADVANCEMENTS),
-        _ => LAYOUTS_778.find(table, name),
+        _ => layouts(protocol)
+            .unwrap()
+            .packet(ConnectionState::Game, PacketSide::Clientbound, id)
+            .map(|described| &described.layout),
     };
     let Some(layout) = layout else {
         found.undescribed += 1;
@@ -583,7 +640,7 @@ fn every_stack_of_a_26_2_session_goes_down_and_every_stack_of_a_26_1_session_goe
     assert!(up_found.stacks.len() > 200);
     let mut walker = Walker::new(SHAPES_776, |_| {});
     for source in &up_found.stacks {
-        let (out, dropped) = run(&hop, &[], source, stack::up, |hop| &hop.up);
+        let (out, dropped) = run(&hop, &CREATIVE_SLOT, source);
         walker.body(&Layout::Stack, &out.unwrap()).unwrap();
         assert_eq!(dropped, 0);
     }
@@ -634,7 +691,8 @@ fn configured() -> (HopContext, SessionState, i32) {
             .iter()
             .map(|(id, body)| (*id, body.as_slice()))
         {
-            if phase != Phase::Configuration || id != v775::configuration_clientbound::REGISTRY_DATA
+            if phase != Phase::Configuration
+                || id != clientbound_v775::configuration_clientbound::REGISTRY_DATA
             {
                 continue;
             }
@@ -666,7 +724,7 @@ fn a_bounce_disc_names_the_bounce_song_by_its_place_in_the_sent_registry() {
     let source = slot(stack_of(disc, &[], &[]));
     let expected = slot(stack_of(
         substitute,
-        &[(older::data_component_type::JUKEBOX_PLAYABLE, var(song + 1))],
+        &[(older_id(DataComponentType::JukeboxPlayable), var(song + 1))],
         &[],
     ));
     assert_eq!(
@@ -674,32 +732,35 @@ fn a_bounce_disc_names_the_bounce_song_by_its_place_in_the_sent_registry() {
             &hop,
             &mut state,
             Phase::Game,
-            v776::play_clientbound::CONTAINER_SET_SLOT,
+            clientbound_v776::play_clientbound::CONTAINER_SET_SLOT,
             &source
         ),
-        vec![(v775::play_clientbound::CONTAINER_SET_SLOT, expected)]
+        vec![(
+            clientbound_v775::play_clientbound::CONTAINER_SET_SLOT,
+            expected
+        )]
     );
 
-    let playable = [(older::data_component_type::JUKEBOX_PLAYABLE, var(song + 1))];
+    let playable = [(older_id(DataComponentType::JukeboxPlayable), var(song + 1))];
     let container = |disc, added: &[(u16, Vec<u8>)]| {
         [var(2), vec![0], vec![1], nested_stack_of(disc, added)].concat()
     };
     let cases = [
         (
-            newer::data_component_type::BUNDLE_CONTENTS,
-            older::data_component_type::BUNDLE_CONTENTS,
+            newer_id(DataComponentType::BundleContents),
+            older_id(DataComponentType::BundleContents),
             bundle(disc, &[]),
             bundle(substitute, &playable),
         ),
         (
-            newer::data_component_type::CONTAINER,
-            older::data_component_type::CONTAINER,
+            newer_id(DataComponentType::Container),
+            older_id(DataComponentType::Container),
             container(disc, &[]),
             container(substitute, &playable),
         ),
         (
-            newer::data_component_type::USE_REMAINDER,
-            older::data_component_type::USE_REMAINDER,
+            newer_id(DataComponentType::UseRemainder),
+            older_id(DataComponentType::UseRemainder),
             nested_stack_of(disc, &[]),
             nested_stack_of(substitute, &playable),
         ),
@@ -717,11 +778,11 @@ fn a_bounce_disc_names_the_bounce_song_by_its_place_in_the_sent_registry() {
                 &hop,
                 &mut state,
                 Phase::Game,
-                v776::play_clientbound::CONTAINER_SET_SLOT,
+                clientbound_v776::play_clientbound::CONTAINER_SET_SLOT,
                 &holder(776, source_kind, source)
             ),
             vec![(
-                v775::play_clientbound::CONTAINER_SET_SLOT,
+                clientbound_v775::play_clientbound::CONTAINER_SET_SLOT,
                 holder(775, target_kind, expected)
             )],
             "{target_kind}"
@@ -733,7 +794,7 @@ fn a_bounce_disc_names_the_bounce_song_by_its_place_in_the_sent_registry() {
 fn a_stack_in_an_entry_of_a_trade_cost_gets_its_default_patch_and_the_cost_gets_none() {
     let (hop, mut state, song) = configured();
     let (disc, substitute) = bounce(&hop);
-    let playable = [(older::data_component_type::JUKEBOX_PLAYABLE, var(song + 1))];
+    let playable = [(older_id(DataComponentType::JukeboxPlayable), var(song + 1))];
     let apple = |protocol| item(protocol, "minecraft:apple");
     let cost = |protocol, kind: u16, disc, added: &[(u16, Vec<u8>)]| {
         offers(
@@ -747,14 +808,14 @@ fn a_stack_in_an_entry_of_a_trade_cost_gets_its_default_patch_and_the_cost_gets_
             &hop,
             &mut state,
             Phase::Game,
-            v776::play_clientbound::MERCHANT_OFFERS,
-            &cost(776, newer::data_component_type::BUNDLE_CONTENTS, disc, &[])
+            clientbound_v776::play_clientbound::MERCHANT_OFFERS,
+            &cost(776, newer_id(DataComponentType::BundleContents), disc, &[])
         ),
         vec![(
-            v775::play_clientbound::MERCHANT_OFFERS,
+            clientbound_v775::play_clientbound::MERCHANT_OFFERS,
             cost(
                 775,
-                older::data_component_type::BUNDLE_CONTENTS,
+                older_id(DataComponentType::BundleContents),
                 substitute,
                 &playable
             )
@@ -773,17 +834,26 @@ fn the_trade_list_of_a_26_2_session_takes_the_bytes_of_the_26_1_session() {
             .unwrap()
             .1
     };
-    let source = find("776-items.cap", v776::play_clientbound::MERCHANT_OFFERS);
-    let expected = find("775-items.cap", v775::play_clientbound::MERCHANT_OFFERS);
+    let source = find(
+        "776-items.cap",
+        clientbound_v776::play_clientbound::MERCHANT_OFFERS,
+    );
+    let expected = find(
+        "775-items.cap",
+        clientbound_v775::play_clientbound::MERCHANT_OFFERS,
+    );
     assert_eq!(
         translate(
             &hop,
             &mut state,
             Phase::Game,
-            v776::play_clientbound::MERCHANT_OFFERS,
+            clientbound_v776::play_clientbound::MERCHANT_OFFERS,
             &source
         ),
-        vec![(v775::play_clientbound::MERCHANT_OFFERS, expected)]
+        vec![(
+            clientbound_v775::play_clientbound::MERCHANT_OFFERS,
+            expected
+        )]
     );
 }
 
@@ -815,24 +885,27 @@ fn a_26_2_only_entry_of_a_trade_cost_is_removed_and_counted() {
     let size = |kind| [var(i32::from(kind)), var(16)].concat();
     let offers = |protocol, entries: &[Vec<u8>]| offers(apple(protocol), apple(protocol), entries);
     let content = [
-        var(i32::from(newer::data_component_type::SULFUR_CUBE_CONTENT)),
+        var(i32::from(newer_id(DataComponentType::SulfurCubeContent))),
         nested_stack_of(apple(776), &[]),
     ]
     .concat();
     let source = offers(
         776,
-        &[content, size(newer::data_component_type::MAX_STACK_SIZE)],
+        &[content, size(newer_id(DataComponentType::MaxStackSize))],
     );
-    let expected = offers(775, &[size(older::data_component_type::MAX_STACK_SIZE)]);
+    let expected = offers(775, &[size(older_id(DataComponentType::MaxStackSize))]);
     assert_eq!(
         translate(
             &hop,
             &mut state,
             Phase::Game,
-            v776::play_clientbound::MERCHANT_OFFERS,
+            clientbound_v776::play_clientbound::MERCHANT_OFFERS,
             &source
         ),
-        vec![(v775::play_clientbound::MERCHANT_OFFERS, expected)]
+        vec![(
+            clientbound_v775::play_clientbound::MERCHANT_OFFERS,
+            expected
+        )]
     );
     assert_eq!(state.counters.degraded, 1);
 }
@@ -851,7 +924,7 @@ fn a_creative_slot_carries_its_stack_up() {
     };
     let mut buf = Vec::new();
     let frame = Frame {
-        id: v775::play_serverbound::SET_CREATIVE_MODE_SLOT,
+        id: serverbound_v775::play_serverbound::SET_CREATIVE_MODE_SLOT,
         body: &body(775),
     };
     let translated = up(
@@ -865,6 +938,25 @@ fn a_creative_slot_carries_its_stack_up() {
     assert!(matches!(translated, Translated::Written));
     assert_eq!(
         packets(&buf),
-        vec![(v776::play_serverbound::SET_CREATIVE_MODE_SLOT, body(776))]
+        vec![(
+            serverbound_v776::play_serverbound::SET_CREATIVE_MODE_SLOT,
+            body(776)
+        )]
     );
+}
+
+pub fn lengthed(table: &ShapeTable<'_>, body: &[u8]) -> Vec<u8> {
+    let (slot, stack) = body.split_at(2);
+    let mut out = slot.to_vec();
+    match add_lengths(table, stack, &mut out) {
+        Ok(()) => out,
+        Err(_) => body.to_vec(),
+    }
+}
+
+pub fn unlengthed(body: &[u8]) -> Vec<u8> {
+    let (slot, stack) = body.split_at(2);
+    let mut out = slot.to_vec();
+    strip_lengths(&SHAPES_776, stack, &mut out).unwrap();
+    out
 }

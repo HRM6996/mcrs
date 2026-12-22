@@ -1,7 +1,9 @@
 use mcrs_minecraft_container_click::Clicked;
+use mcrs_minecraft_container_gesture::TargetEntry;
 use mcrs_minecraft_creative_geometry::{CreativeGeometry, CreativeHit, CreativeTabKind};
 use mcrs_minecraft_gui_container::hover::{Hover, ScreenArea, ScreenHover, ScreenTarget};
 use mcrs_minecraft_gui_geometry::GuiPoint;
+use mcrs_minecraft_inventory_input::CreativeArea;
 use mcrs_minecraft_item_stack::ItemStack;
 
 use crate::creative_screen_state::CreativeScreenState;
@@ -25,6 +27,15 @@ impl GridStacks for CreativeGrid<'_> {
 impl<'a> CreativeGrid<'a> {
     pub(crate) fn stack(self, slot: u16) -> Option<&'a ItemStack> {
         self.state.grid_stack(slot, self.content)
+    }
+
+    pub(crate) fn menu_area(self) -> CreativeArea {
+        match self.state.selected().kind() {
+            CreativeTabKind::SurvivalInventory => CreativeArea::Inventory,
+            CreativeTabKind::Items | CreativeTabKind::SavedHotbars | CreativeTabKind::Search => {
+                CreativeArea::Hotbar
+            }
+        }
     }
 
     pub(crate) fn hit(self, width: i32, height: i32, pointer: GuiPoint) -> CreativeHit {
@@ -76,7 +87,11 @@ pub(crate) fn creative_hover(hit: CreativeHit) -> Hover<CreativeHit> {
     Hover::Screen(ScreenHover {
         part: hit,
         target,
-        entry: hit.menu_index(),
+        entry: match hit {
+            CreativeHit::GridSlot(slot) => Some(TargetEntry::Grid(slot)),
+            CreativeHit::DestroySlot => Some(TargetEntry::Destroy),
+            _ => hit.menu_index().map(TargetEntry::Menu),
+        },
         takes_left_press: matches!(hit, CreativeHit::Tab(_) | CreativeHit::ScrollBar),
         permits_drag: !matches!(hit, CreativeHit::GridSlot(_) | CreativeHit::DestroySlot),
     })

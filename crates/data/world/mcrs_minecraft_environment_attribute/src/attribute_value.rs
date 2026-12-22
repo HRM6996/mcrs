@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 
 use crate::attribute_table::{HeapAttribute, PlainAttribute, info};
-use crate::color;
+use crate::color::{self, Form};
 use crate::kind::AttributeType;
 use crate::mob_spawns::MobSpawnSettings;
 use crate::read_error::AttributeReadError;
@@ -17,6 +17,7 @@ use crate::value::{
 };
 use mcrs_minecraft_environment_key::activity_keys::Activity;
 use mcrs_minecraft_environment_key::environment_attribute_keys::EnvironmentAttribute;
+use mcrs_minecraft_environment_modifier::{Number, argb, pack_argb, rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlainValue {
@@ -93,12 +94,12 @@ pub fn default_plain(attribute: PlainAttribute) -> PlainValue {
     };
     use PlainValue as P;
     match attribute {
-        VisualFogColor | VisualSkyColor | VisualAmbientLightColor => P::Rgb(color::rgb(0x000000)),
-        VisualWaterFogColor => P::Rgb(color::rgb(0x050533)),
-        VisualBlockLightTint => P::Rgb(color::rgb(0xFFD88C)),
-        VisualSkyLightColor => P::Rgb(color::rgb(0xFFFFFF)),
-        VisualNightVisionColor => P::Rgb(color::rgb(0x999999)),
-        VisualSunriseSunsetColor | VisualCloudColor => P::Argb(color::argb(0x0000_0000)),
+        VisualFogColor | VisualSkyColor | VisualAmbientLightColor => P::Rgb(rgb(0x000000)),
+        VisualWaterFogColor => P::Rgb(rgb(0x050533)),
+        VisualBlockLightTint => P::Rgb(rgb(0xFFD88C)),
+        VisualSkyLightColor => P::Rgb(rgb(0xFFFFFF)),
+        VisualNightVisionColor => P::Rgb(rgb(0x999999)),
+        VisualSunriseSunsetColor | VisualCloudColor => P::Argb(argb(0x0000_0000)),
         VisualFogStartDistance
         | VisualSunAngle
         | VisualMoonAngle
@@ -158,25 +159,28 @@ fn decode<T: DeserializeOwned>(tag: &NbtTag) -> Result<T, AttributeReadError> {
         .map_err(|error| AttributeReadError::Decode(error.to_string()))
 }
 
-fn boolean(tag: &NbtTag) -> Result<bool, AttributeReadError> {
-    match tag {
-        NbtTag::Byte(0) => Ok(false),
-        NbtTag::Byte(1) => Ok(true),
-        _ => Err(AttributeReadError::Expected("a boolean")),
-    }
+fn boolean(tag: &NbtTag, form: Form) -> Result<bool, AttributeReadError> {
+    let read = match (form, tag) {
+        (Form::File, NbtTag::Byte(0)) => Some(false),
+        (Form::File, NbtTag::Byte(1)) => Some(true),
+        (Form::File, _) => None,
+        (Form::Network, tag) => color::number(tag).map(Number::boolean),
+    };
+    read.ok_or(AttributeReadError::Expected("a boolean"))
 }
 
 pub fn read_float(tag: &NbtTag) -> Result<f32, AttributeReadError> {
-    color::float(tag).ok_or(AttributeReadError::Expected("a number"))
+    color::number(tag)
+        .map(Number::float)
+        .ok_or(AttributeReadError::Expected("a number"))
 }
 
-fn read_integer(tag: &NbtTag) -> Result<i32, AttributeReadError> {
-    match tag {
-        NbtTag::Byte(value) => Ok(i32::from(*value)),
-        NbtTag::Short(value) => Ok(i32::from(*value)),
-        NbtTag::Int(value) => Ok(*value),
-        _ => Err(AttributeReadError::Expected("an int")),
-    }
+fn read_integer(tag: &NbtTag, form: Form) -> Result<i32, AttributeReadError> {
+    let read = match form {
+        Form::File => color::integer(tag).and_then(|value| i32::try_from(value).ok()),
+        Form::Network => color::number(tag).map(Number::integer),
+    };
+    read.ok_or(AttributeReadError::Expected("an int"))
 }
 
 fn tri_state(tag: &NbtTag) -> Result<TriState, AttributeReadError> {
@@ -184,29 +188,38 @@ fn tri_state(tag: &NbtTag) -> Result<TriState, AttributeReadError> {
         NbtTag::String(text) if text == "default" => Ok(TriState::Default),
         NbtTag::String(text) if text == "true" => Ok(TriState::True),
         NbtTag::String(text) if text == "false" => Ok(TriState::False),
-        other => boolean(other)
-            .map(|value| {
-                if value {
-                    TriState::True
-                } else {
-                    TriState::False
-                }
-            })
-            .map_err(|_| AttributeReadError::Expected("a boolean or `default`")),
+        NbtTag::Byte(0) => Ok(TriState::False),
+        NbtTag::Byte(1) => Ok(TriState::True),
+        _ => Err(AttributeReadError::Expected("a boolean or `default`")),
     }
 }
 
 impl AttributeValue {
     pub fn read(kind: AttributeType, tag: &NbtTag) -> Result<AttributeValue, AttributeReadError> {
+        Self::read_in(kind, tag, Form::File)
+    }
+
+    pub fn read_network(
+        kind: AttributeType,
+        tag: &NbtTag,
+    ) -> Result<AttributeValue, AttributeReadError> {
+        Self::read_in(kind, tag, Form::Network)
+    }
+
+    pub(crate) fn read_in(
+        kind: AttributeType,
+        tag: &NbtTag,
+        form: Form,
+    ) -> Result<AttributeValue, AttributeReadError> {
         use AttributeType as T;
         use PlainValue as P;
         Ok(match kind {
-            T::Boolean => AttributeValue::Plain(P::Boolean(boolean(tag)?)),
+            T::Boolean => AttributeValue::Plain(P::Boolean(boolean(tag, form)?)),
             T::TriState => AttributeValue::Plain(P::TriState(tri_state(tag)?)),
             T::Float | T::AngleDegrees => AttributeValue::Plain(P::Float(read_float(tag)?)),
-            T::Integer => AttributeValue::Plain(P::Integer(read_integer(tag)?)),
-            T::RgbColor => AttributeValue::Plain(P::Rgb(color::read_rgb(tag)?)),
-            T::ArgbColor => AttributeValue::Plain(P::Argb(color::read_argb(tag)?)),
+            T::Integer => AttributeValue::Plain(P::Integer(read_integer(tag, form)?)),
+            T::RgbColor => AttributeValue::Plain(P::Rgb(color::read_rgb(tag, form)?)),
+            T::ArgbColor => AttributeValue::Plain(P::Argb(color::read_argb(tag, form)?)),
             T::MoonPhase => AttributeValue::Plain(P::MoonPhase(decode(tag)?)),
             T::Activity => AttributeValue::Plain(P::Activity(decode(tag)?)),
             T::BedRule => AttributeValue::BedRule(decode(tag)?),
@@ -216,6 +229,30 @@ impl AttributeValue {
             T::MobSpawnSettings => AttributeValue::MobSpawnSettings(decode(tag)?),
             T::AmbientParticles => AttributeValue::AmbientParticles(decode(tag)?),
         })
+    }
+
+    #[must_use]
+    pub fn as_float(&self) -> Option<f32> {
+        match self {
+            AttributeValue::Plain(PlainValue::Float(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_boolean(&self) -> Option<bool> {
+        match self {
+            AttributeValue::Plain(PlainValue::Boolean(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_rgb(&self) -> Option<[f32; 3]> {
+        match self {
+            AttributeValue::Plain(PlainValue::Rgb(value)) => Some(*value),
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -276,17 +313,9 @@ impl Interpolation {
 impl PlainValue {
     #[must_use]
     pub(crate) fn packed_argb(self) -> Option<u32> {
-        let pack = |[red, green, blue, alpha]: [f32; 4]| {
-            u32::from_be_bytes([
-                color::byte(alpha),
-                color::byte(red),
-                color::byte(green),
-                color::byte(blue),
-            ])
-        };
         match self {
-            PlainValue::Rgb([red, green, blue]) => Some(pack([red, green, blue, 1.0])),
-            PlainValue::Argb(channels) => Some(pack(channels)),
+            PlainValue::Rgb([red, green, blue]) => Some(pack_argb([red, green, blue, 1.0])),
+            PlainValue::Argb(channels) => Some(pack_argb(channels)),
             _ => None,
         }
     }

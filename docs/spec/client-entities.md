@@ -1002,8 +1002,7 @@ from a block. The flag changes when the frog lands.
 
 - **Inputs:** the position and the bounding box of the entity; the fluids of the client world.
 - **Behavior:** in each tick, the client computes the in-water flag from its own world. The flag
-  is true when the bounding box, made smaller by 0.001 on each side, touches water below the
-  surface of that water.
+  is true when the entity is in water (`entity-fluids.md`, FLD-DET-002).
 - **Postconditions:** the query `is_in_water` is the in-water flag. The server does not send
   this flag.
 

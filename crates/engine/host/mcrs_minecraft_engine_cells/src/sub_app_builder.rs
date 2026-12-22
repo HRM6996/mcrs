@@ -161,6 +161,12 @@ fn build_cell_sub_app(app: &mut App, request: &DimSpawnRequest, cell: &CellConte
     let roots = &cell.roots;
     let layering = &cell.layering;
     let mut sub_app = SubApp::new();
+    if let Some(mut codecs) = app
+        .world_mut()
+        .get_resource_mut::<mcrs_minecraft_engine_shared::PersistedRegistry>()
+    {
+        sub_app.insert_resource(codecs.close_and_copy());
+    }
     mcrs_minecraft_engine_registries::extract_registries(app.world(), sub_app.world_mut());
 
     sub_app.init_resource::<DimInbox>();

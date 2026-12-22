@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_protocol_layout"
-description = "The byte layout of each packet of a protocol schema of Minecraft: Java Edition as constant tables, and a walker that checks a packet body against its layout"
+description = "The byte layout of each packet of a protocol schema of Minecraft: Java Edition as constant tables, a walker that checks a packet body against its layout, and the head sizes of the packets that a translation walk reads"
 version.workspace = true
 edition.workspace = true
 
@@ -11,11 +11,31 @@ doctest = false
 workspace = true
 
 [dependencies]
+mcrs_minecraft_attribute_key.workspace = true
+mcrs_minecraft_block_key.workspace = true
+mcrs_minecraft_command_tree.workspace = true
+mcrs_minecraft_enchantment_key.workspace = true
+mcrs_minecraft_entity_type_key.workspace = true
+mcrs_minecraft_environment_key.workspace = true
+mcrs_minecraft_game_registries.workspace = true
+mcrs_minecraft_item_component_key.workspace = true
+mcrs_minecraft_item_key.workspace = true
 mcrs_minecraft_item_shape.workspace = true
 mcrs_minecraft_item_stack_wire.workspace = true
+mcrs_minecraft_item_table.workspace = true
+mcrs_minecraft_particle.workspace = true
+mcrs_minecraft_particle_key.workspace = true
+mcrs_minecraft_predicate_key.workspace = true
+mcrs_minecraft_recipe_key.workspace = true
 mcrs_minecraft_protocol.workspace = true
+mcrs_minecraft_protocol_clientbound.workspace = true
+mcrs_minecraft_protocol_serverbound.workspace = true
+mcrs_minecraft_resource.workspace = true
+mcrs_minecraft_protocol_field.workspace = true
+mcrs_minecraft_static_registry.workspace = true
 
 [dev-dependencies]
 mcrs_minecraft_protocol_translation_776.workspace = true
 mcrs_minecraft_protocol_translation_core.workspace = true
+mcrs_minecraft_protocol_translation_rules.workspace = true
 serde_json.workspace = true

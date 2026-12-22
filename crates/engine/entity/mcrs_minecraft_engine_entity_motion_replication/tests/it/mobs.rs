@@ -11,10 +11,8 @@ use mcrs_minecraft_damage::DamageSource;
 use mcrs_minecraft_damage::Hit;
 use mcrs_minecraft_damage::HitOutcome;
 use mcrs_minecraft_engine_damage::Damaged;
-use mcrs_minecraft_engine_damage::Dying;
 use mcrs_minecraft_engine_dimension::{CellEntityIds, EntityIdRange};
-use mcrs_minecraft_engine_entity_motion::Gait;
-use mcrs_minecraft_engine_entity_motion::LifelessStart;
+use mcrs_minecraft_engine_entity_motion::BodyStart;
 use mcrs_minecraft_engine_entity_motion::spawn_server_body;
 use mcrs_minecraft_engine_entity_motion_replication::Appearance;
 use mcrs_minecraft_engine_entity_motion_replication::EntityMotionReplicationPlugin;
@@ -22,11 +20,9 @@ use mcrs_minecraft_engine_entity_motion_replication::NetworkIds;
 use mcrs_minecraft_engine_mob::MobExtras;
 use mcrs_minecraft_engine_mob::MobIndex;
 use mcrs_minecraft_engine_mob::MobSpawnRequest;
-use mcrs_minecraft_engine_mob::MobSwing;
+use mcrs_minecraft_engine_mob::MobSwung;
 use mcrs_minecraft_engine_mob::SpawnSetup;
 use mcrs_minecraft_engine_mob_attributes::AttributeEdit;
-use mcrs_minecraft_engine_physics::MobSwingSpec;
-use mcrs_minecraft_engine_physics::swing_mob;
 use mcrs_minecraft_engine_physics_fixtures::FLOOR;
 use mcrs_minecraft_engine_physics_fixtures::TestScene;
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
@@ -179,17 +175,13 @@ fn outcome(scene: &TestScene, pig: Entity) -> Option<HitOutcome> {
         .last()
 }
 
-fn swing(scene: &mut TestScene, pig: Entity, spec: MobSwingSpec) -> bool {
-    let tick = scene.tick;
-    let world = scene.app.world_mut();
-    let gait = world.get::<Gait>(pig).map(|gait| *gait.state());
-    let dying = world.get::<Dying>(pig).map(|dying| *dying.state());
-    let mut tracker = world.get_mut::<MobSwing>(pig).expect("pig swing");
-    let swung = swing_mob(pig, gait.as_ref(), dying.as_ref(), &mut tracker, spec, tick);
-    if let Some(swung) = swung {
-        world.write_message(swung);
-    }
-    swung.is_some()
+fn swing(scene: &mut TestScene, pig: Entity, hand: Hand, animation: SwingAnimationKind) {
+    scene.app.world_mut().write_message(MobSwung {
+        entity: pig,
+        hand,
+        animation,
+        duration: 6,
+    });
 }
 
 #[test]
@@ -358,8 +350,7 @@ fn an_accepted_mob_swing_publishes_one_swing_signal_and_no_move() {
     let pig = summon(&mut scene, DVec3::new(4.5, f64::from(FLOOR), 4.5));
     ticks(&mut scene, 5);
 
-    let stab = MobSwingSpec::new(Hand::Off, SwingAnimationKind::Stab, 6);
-    assert!(swing(&mut scene, pig, stab), "the swing starts");
+    swing(&mut scene, pig, Hand::Off, SwingAnimationKind::Stab);
     assert_eq!(
         tick(&mut scene),
         [Seen::Signal {
@@ -377,6 +368,8 @@ fn an_accepted_mob_swing_publishes_one_swing_signal_and_no_move() {
         [],
         "a stationary mob swing is cleared after publishing and does not repeat"
     );
+    swing(&mut scene, pig, Hand::Main, SwingAnimationKind::Whack);
+    assert_eq!(tick(&mut scene), [], "the cooldown refuses the next swing");
 }
 
 fn summon_pig(scene: &mut TestScene) -> Entity {
@@ -402,9 +395,8 @@ fn drop_item(scene: &mut TestScene) -> Entity {
         world.commands().entity(item),
         EntityUuid::from_u128(7),
         EntityType::Item,
-        LifelessStart::new(body),
-    )
-    .expect("an item takes a lifeless start");
+        BodyStart::new(body),
+    );
     world.flush();
     tick(scene);
     item

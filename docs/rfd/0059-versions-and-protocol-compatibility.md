@@ -3,6 +3,9 @@
 - Authors: andreypfau
 - State: published
 - Labels: architecture, protocol, network, crate
+- Superseded in part by: RFD 65 (determination "One crate for each hop": the engine is the core and one
+  engine crate, and no hop depends on another hop; Amendments 5 to 8 of RFD 65 replace the hop
+  rules of this RFD)
 
 This RFD says how mcrs relates to versions of the game. It says which version the core follows,
 which clients can join, how the network edge translates a frame of an older client, and how
@@ -97,8 +100,8 @@ each release come from the data reports of its jar. The update tool writes them.
 change a field are hand-written Rust, one hop at a time. The byte layouts of a schema are constant
 Rust tables.
 
-**The supported range** (2026-12-16). Clients of protocol 772 (releases 1.21.7 and 1.21.8) to the
-native protocol 778 (26.4). Protocols 769, 770 and 771 are out of scope.
+**The supported range** (2026-12-16). Clients of protocol 771 (release 1.21.6) to the
+native protocol 778 (26.4). Protocols 769 and 770 are out of scope.
 
 **One crate for each hop** (2026-12-16). The translation engine is one crate. Each hop between two
 adjacent protocols is one crate. A user takes the hops from the native protocol down to its oldest
@@ -146,18 +149,25 @@ A native connection uses the variant `Native` of the transform. Its frames pass 
 
 | Crate | Layer | Content |
 |---|---|---|
-| `mcrs_minecraft_protocol` | 2 | `EndpointProfile`, a closed static table with one row for each admitted protocol (775, 776, 777 and the native one); the traits `FrameTransform` and `TransformSelector`; `Identity` |
+| `mcrs_minecraft_protocol` | 2 | `EndpointProfile`, a closed static table with one row for each admitted protocol (771, 772, 773, 774, 775, 776, 777 and the native one); the traits `FrameTransform` and `TransformSelector`; `Identity` |
 | `mcrs_minecraft_network`, `mcrs_minecraft_network_server` | 3 | the reader task, the writer queue and the writer task, generic over the transform; the listener, generic over the selector (RFD 60) |
-| `mcrs_minecraft_protocol_translation_core` | 4 | schema identity, id remaps, plans, the record sink and its budget, the session state, the cursor of RFD 61, the error type |
+| `mcrs_minecraft_protocol_translation_core` | 4 | schema identity, id remaps, plans, the record sink and its budget, the session state, the editor of RFD 62, the error type |
+| `mcrs_minecraft_protocol_translation_rules` | 4 | the engine: the walks over stacks, texts, chunks, commands, particles and entity data, and the dispatch skeleton of a hop |
 | `mcrs_minecraft_protocol_translation_777` | 4 | the hop 778 to 777 |
 | `mcrs_minecraft_protocol_translation_776` | 4 | the hop 777 to 776 |
 | `mcrs_minecraft_protocol_translation_775` | 4 | the hop 776 to 775 |
-| `mcrs_minecraft_protocol_translation` | 4 | the enum `Hop` with one variant for each compiled hop, `Transform`, `Selector` and the chain that runs the hops in order |
+| `mcrs_minecraft_protocol_translation_774` | 4 | the hop 775 to 774 |
+| `mcrs_minecraft_protocol_translation_773` | 4 | the hop 774 to 773 |
+| `mcrs_minecraft_protocol_translation_772` | 4 | the hop 773 to 772 |
+| `mcrs_minecraft_protocol_translation_771` | 4 | the hop 772 to 771 |
+| `mcrs_minecraft_protocol_translation` | 4 | the enum `Hop` with one variant for each compiled hop, one state field for each compiled hop, `Transform`, `Selector` and the chain that runs the hops in order |
 | `mcrs_minecraft_protocol_layout` | 4 | the byte layouts of the schemas 772 and 778 as constant tables, and a walker that checks a body against a layout |
 | `mcrs_minecraft_engine_connection`, `mcrs_minecraft_engine_server` | 5 | the server connection and the server plugin take a `Selector` |
 
-A hop crate depends on the core. It depends on a newer hop crate only when it uses rules of that
-hop: `mcrs_minecraft_protocol_translation_775` uses rules of 776. No translation crate depends on
+A hop crate depends on the core and on the engine crate `mcrs_minecraft_protocol_translation_rules`.
+It never depends on another hop crate. A hop is a static table of rows and hooks, and the engine
+runs the skeleton (RFD 65, Amendment 7). The state that one hop reads belongs to that hop (RFD 65,
+Amendment 8). No translation crate depends on
 Bevy or tokio, and none depends directly on the registries. One hop crate uses a crate of play
 packet data: `mcrs_minecraft_protocol_translation_776` uses the shared field types of
 `mcrs_minecraft_protocol_field`. Through that crate, the registries reach each build with the hop
@@ -174,29 +184,32 @@ tables live in `mcrs_minecraft_item_shape`. The wire codec of a paletted contain
 
 ### Features
 
-The top crate has the features `oldest-777`, `oldest-776` and `oldest-775`. Each feature adds its
-hop and the hops above it. The same features exist on `mcrs_minecraft_engine_connection`, on
-`mcrs_minecraft_engine_server` and at the root of the workspace. The root default is `oldest-775`.
+The top crate has the features `oldest-777` to `oldest-771`, one for each hop. Each feature adds
+its hop and the hops above it. The same features exist on `mcrs_minecraft_engine_connection`, on
+`mcrs_minecraft_engine_server` and at the root of the workspace. The root default is `oldest-771`,
+so a client of each protocol from 771 (1.21.6) to 778 joins.
 Without a feature, `Hop` has no variant and only native clients join.
 
 A feature leaves out only the rules of a hop. The core always holds the packet ids of the schemas
-772 to 778 and the id remaps of all releases.
+771 to 778 and the id remaps of all releases.
 
-The server setting `incomplete_translation` lets a client join on a route whose rules are not all
-written. It is off by default.
+A hop whose rules are not all written is not in the default build: its feature `oldest-77N` is off.
+A hop in a default feature is complete, and the generator fails when it is not (RFD 65,
+Amendment 6). No server setting and no runtime flag admits an incomplete route.
 
 ### Data
 
-- `assets/mcrs/protocol_translation/<protocol>/` holds the reports of each release from 772 to 778.
+- `assets/mcrs/protocol_translation/<protocol>/` holds the reports of each release from 771 to 778.
 - `assets/mcrs/protocol_translation/manifest/` holds the hand-written manifest of each hop. It has
   one row for each packet in each state and direction, with its translation class, outcome, rule
   and tests.
   It also holds the item component defaults, the shape deltas and the substitutes.
 - `assets/mcrs/protocol_translation/remap.bin` holds the generated id remaps.
-- `cargo run -p mcrs_minecraft_update` writes the reports and the remaps in its steps `translation`
-  and `translation-remap`.
-- `docs/spec/translation-775.md`, `translation-776.md` and `translation-777.md` state the rules of
-  each built hop. `docs/spec/translation-claims.md` states the claims that all hops share.
+- `cargo run -p mcrs_minecraft_update -- translation` writes the reports of each protocol.
+  `cargo run -p mcrs_minecraft_translation_generator` writes the remaps.
+- `docs/spec/translation-772.md`, `translation-773.md`, `translation-774.md`,
+  `translation-775.md`, `translation-776.md` and `translation-777.md` state the rules of each built
+  hop. `docs/spec/translation-claims.md` states the claims that all hops share.
 
 ### Checks
 
@@ -206,6 +219,195 @@ written. It is off by default.
 - The tests of 776, 775, the core, the layout crate and the top crate replay recorded captures
   (`.cap` fixtures) through the chain or through the layout walker. The hop 777 has no capture
   test.
+
+## Facts between the copies of a transform
+
+This section amends section "The path of a frame".
+
+### The three copies
+
+The connection clones the transform of the handshake three times. Each copy has its own session
+state, and no copy reads the state of another copy.
+
+| Copy | Owner | Method | Input |
+|---|---|---|---|
+| Queue copy | the connection, in the application | `outbound` | each native clientbound packet, at the append |
+| Writer copy | the writer task | `frame` | each record of the queue, in wire order |
+| Reader copy | the reader task | `inbound` | each serverbound frame of the client |
+
+A fact is a value that a rule writes in one copy and that a rule reads in another copy. The reading
+copy holds the default value of the fact, and the rule gives a wrong result. These facts exist
+today:
+
+| Fact | Hop | Written in | Read in | Result today |
+|---|---|---|---|---|
+| holder ids of the default patches | 775 | queue, `registry_data` | writer, container slots and entity data | a `music_disc_bounce` in a container has no `jukebox_playable`, so the client plays the song 13 |
+| id of the session clock | 774 | queue, `registry_data` | writer, `set_time` | the clock with the id 0 sets the day time; the key order of the server hides it |
+| keys of three synchronized registries | 774 | queue, `registry_data` | reader, `set_creative_mode_slot` | a holder by key is malformed, and the session closes |
+| game mode "spectator" | 774 | queue, `login`, `respawn`, `game_event` | reader, `interact` | correct: the fact is `ReaderFacts::spectator` |
+
+The tests of `mcrs_minecraft_protocol_translation` drive three clones of one transform as the
+connection does. They show each result of the table.
+
+### What each copy sees
+
+The writer copy sees each record that the queue copy writes, in each phase. `FrameWriter` gives
+each record of a part with records, and each shared packet, to `frame`. A part with a frame of the
+shared cache skips `frame`, but only a transform with unchanged frames gets such a part. A record
+is in the client form. Only a record that a hop claims is in the native form, with a mark.
+
+So the writer copy sees no form between two hops. Hop 774 removes the registry
+`minecraft:world_clock`, so the writer copy never sees it, and it cannot derive the clock id.
+The holder ids of hop 775 are positions in the registry of the 775 form. The writer copy sees the
+registry of the oldest form. On the route to 775 that is the same registry. On the route to 774 the
+position of `minecraft:bounce` is the same in the recorded session, but no rule of hop 774 states
+that it keeps the keys and their order. A rule of hop 775 that reads the registry of a lower hop
+depends on that unstated invariant. This design does not take that dependency. The clock id needs
+the fact record in any case, so the holder ids use the same record.
+
+The reader copy sees only serverbound frames. No serverbound packet holds a registry or the game
+mode, so the reader copy cannot derive its facts either.
+
+### Rule 1: from the queue copy to the writer copy
+
+- **Self-derivation first.** When a fact is in a packet that the writer copy translates, a rule in
+  the writer copy reads it there. A fact of this section does not cross.
+- **Otherwise a fact record.** The queue copy sends the fact in the record stream. The record
+  stream is the only path from the queue to the writer task, so the fact keeps the order of the
+  records and adds no channel.
+- **Owner of the value.** The core crate holds the facts for the writer copy as one value type in
+  the session state, with a version. A rule writes a fact through a method of the session state.
+  That method adds 1 to the version, with wrapping.
+- **Write.** `chain::down` keeps the version before it runs the hops. When the version changes, the
+  chain appends one fact record after the records of the hops. The record id is `i32::MIN`. The body
+  is the value, encoded by the core with the codec of `mcrs_minecraft_protocol`.
+- **Unchanged packet.** When the hops leave the packet unchanged but the version changes, the chain
+  writes the input packet as a record, then the fact record, and returns `Written`.
+- **No hop sees the record.** The chain writes the record after the last hop. So no hop gets it in
+  `step`, and the hold of hop 777 with `Records::raw` never holds it.
+- **Id.** A mark of a claim is `-1 - id`. Only the source id `i32::MAX` gives `i32::MIN`, and no table
+  has that id. `chain::down` returns `Internal` for that source id.
+- **Read.** `chain::session_down` decodes a fact record into the session state of the writer copy.
+  It returns `Written` with no record. A body that does not decode is `Internal`.
+- **Rate.** The chain writes one fact record after each packet that changes a fact. The facts of
+  the table change only at a `registry_data` packet of the configuration phase. That is a few
+  records for each configuration.
+
+The fact record never reaches the socket:
+
+1. `FrameWriter::append` encodes the records that `frame` writes. For a fact record, `frame`
+   writes no record. `session_down` returns `Unchanged` only for an id that is not negative, so the
+   writer never encodes the input record.
+2. A part with a frame of the shared cache exists only for the variant `Native`. That variant writes
+   no fact.
+3. A close encodes only the native disconnect body, renumbered by `disconnect`. No record goes
+   through the close path. The writer task frames each batch only through `frame_into`, and it
+   drops the batches that are left after a stop.
+4. A broadcast packet goes through `translate_shared` of each connection. The fact record is in the
+   translated records of one connection, and that connection appends them to its own queue.
+   `append_unframed` carries a native packet, and only after a failure of the shared cache. Only the
+   variant `Native` uses that cache.
+5. A fact that a deferred record changes reaches the writer copy at the next fence, in order with
+   that record.
+
+`append_translated` and `append_deferred` count the records that they append. The fact record adds
+one to that count. The only reader of the count is the packet telemetry of the engine bridge, so
+this design accepts the difference.
+
+### Rule 2: from the queue copy to the reader copy
+
+- **Path.** The fact moves on the switch channel of the reader, which is the only path from the
+  connection to the reader task. The connection holds its sender: `inbound_switch` before
+  `finish_login`, then `play_switch`. The queue copy is in the same connection.
+- **Value.** The core holds the facts for the reader copy as a second value type, with its own
+  version. The core encodes it with the same codec as rule 1. The fact moves as owned `Bytes`, so
+  no state is shared.
+- **Trait change.** `FrameTransform` gets two methods with default bodies:
+  - `take_inbound_fact(&mut self) -> Option<Bytes>`. The queue copy returns the encoded facts
+    when their version changed since the last call. The default returns `None`.
+  - `apply_inbound_fact(&mut self, fact: &[u8]) -> Result<(), TransformFault>`. The reader copy
+    decodes the facts into its session state. The default returns `Ok(())`.
+
+  The change adds to a public trait of layer 2. An existing implementation compiles without a
+  change. `Identity` and the variant `Native` keep the defaults.
+- **Send.** After each call that runs `outbound`, the connection calls `take_inbound_fact`. It sends
+  the result as a new `InboundSwitch` variant on the sender that it holds.
+- **Apply.** The reader task applies each switch before it decodes the next frame. For a fact, it
+  calls `apply_inbound_fact`. An error ends the session with `EndReason::Transform`.
+
+Order guarantee: the connection sends the fact at the append of the packet that changes it. The
+writer frames that packet later. So the reader has the fact before each frame that the client sends
+after it receives the packet. A fact can arrive early, but never late. A frame that the client sends
+before it receives the packet can get the new fact. Results:
+
+- **Registry keys.** The client sends `set_creative_mode_slot` only in the play phase, after it
+  receives `finish_configuration`. The facts come before that packet, so no frame sees old keys.
+- **Game mode.** An attack that the client sends between the append and the receipt of the new game
+  mode is translated with the new game mode. A server of 1.21.11 uses its own game mode when it
+  handles the attack, so the result is the same.
+
+### Rule 3: no other direction
+
+- **From the reader copy.** No path goes from the reader task to the queue or to the writer task,
+  except through the application. A rule that needs such a fact gets a form in one copy. Examples are
+  the clock of hop 773 and the dialog and the rotation of hop 772.
+- **From the writer copy to the reader copy.** The writer task holds no sender of the switch channel.
+  This design does not add one.
+- **Precondition of the 773 clock.** A form of the 773 clock in the writer copy uses the game time of
+  each `set_time`. CMD-TIME-009 says that the server sends `set_time` every 20 ticks. The mcrs server
+  does not send it at that rate yet.
+
+### The end of a level
+
+`SessionState::passage` reads one packet of the target schema and names its effect on the session:
+
+- **A phase.** The packet changes the phase only, or it changes nothing.
+- **A level.** The packet is `login`, or it is a `respawn` to another level.
+- **The end of the game.** The packet moves the phase from the game phase to the configuration phase.
+
+The queue copy, the writer copy and the reader copy call `passage` for each frame. Each copy then
+calls `pass` with the result, so the state of the three copies ends at the same packets.
+
+- **Level end.** At a level and at the end of the game, the writer copy also calls `level_end` of each
+  hop. Hop 772 removes the list entry of each NPC. Hop 773 forgets the angers.
+- **Order.** The records of `level_end` go to the socket before the trigger packet. When `level_end`
+  writes a record, the chain writes the trigger packet after it and returns `Written`. Otherwise the
+  chain returns `Unchanged`, and the writer encodes the trigger packet. An error removes the records
+  of the call.
+- **Entity types.** `SessionState::pass` clears the entity types at a level and at the end of the
+  game. A `respawn` in the same level keeps them. The server can omit the entity removals at a
+  dimension change, because the client drops the entities at `respawn` (DIM-CHG-007).
+- **State of a hop.** At the end of the game, `Session::pass` calls `leave_game` of the state of each
+  hop. Each field of such a state ends there or in `level_end`. The next configuration can send
+  other registries and other world clocks.
+
+### Rank
+
+1. **Registry keys of hop 774.** Must be fixed. A valid creative action closes the session.
+2. **Holder ids of hop 775.** Must be fixed. The defect is in the default build. It gives a wrong
+   song with no error and no counter.
+3. **Clock id of hop 774.** It goes in the fact record of rule 1, at no added cost.
+4. **Game mode of hop 774.** It goes in the reader facts of rule 2. An attack of a spectator behind a
+   vanilla server of 26.x then translates to `spectator_action`.
+
+### Options not chosen
+
+- **Shared session state behind a lock.** The ownership rules of `CLAUDE.md` forbid `Arc`, `Mutex`
+  and atomics as shared state.
+- **A claim of `registry_data`.** The claim moves the configuration state into the writer copy. The
+  queue copy then loses the facts that it reads in `explode`, `level_particles` and the cursor.
+- **Facts from the settings at creation.** The hop would read the data pack of the server, and a
+  proxy does not know it.
+- **Derivation in the writer copy from the client form.** It ties a rule of one hop to the forms of
+  the lower hops, and the writer copy never sees the world clocks.
+- **No claim of `set_time` by hop 774.** It fixes the clock id. The 773 clock needs `set_time` in the
+  writer copy.
+- **A pruned component for an unknown key.** No session closes, but the stack loses the component.
+  It changes TR774-SB-003.
+- **A second channel from the queue to the writer.** The record stream already orders the facts.
+  Each boundary has one mechanism.
+- **A typed fact as an associated type of `FrameTransform`.** The switch type would become generic,
+  and rule 1 needs bytes in any case. One codec serves both rules.
 
 ## Errors
 
@@ -227,11 +429,15 @@ returns the same error type, so the error does not depend on the version.
 
 ## What is not done
 
-- **Protocols 774, 773 and 772.** The maintainer decided the range down to 772, but no hop crate
-  below 775 exists. The reports, the layout tables of 772 and the specifications
-  `docs/spec/translation-772.md` to `translation-774.md` exist. The hops wait for the field editor
-  of RFD 62. So the oldest client that joins today is 775 (26.1). Protocols below 772 stay out of
-  scope.
+- **Protocols below 771.** The hops 777 to 771 exist, and the root default compiles all of them.
+  The maintainer decided the range 771 to 778. Protocols below 771 stay out of scope.
+- **Open questions of the hops.** The section "Unresolved" of a hop specification lists the
+  experiments that are not done. These are TQ-02, TQ-05, TQ-07, TQ-08 and TQ-09 of
+  `translation-772.md`, TQ-05 of `translation-773.md` and TQ-09 of `translation-777.md`. The
+  code follows the rule of each item as the specification states it today.
+- **A periodic time packet.** CMD-TIME-009 lists a `set_time` with no entries each 20 ticks. The
+  mcrs server does not send it. It sends `set_time` only when a clock changes, at the end of a
+  pause, at a join and at a departure. So no hop rule can rely on that cadence.
 - **Content modules.** No module of content exists, and the core loads all content of the native
   version.
 - **The id table as a public point**, and the refusal of a version for an unknown module.
@@ -260,8 +466,9 @@ The work landed in this order. Each step kept the native client working.
 4. The hop 777, the core and the top crate. `Selector` replaced the interim selector, and the same
    change deleted the interim selector.
 5. The hops 776 and 775, and the root default `oldest-775`.
-
-The next steps are the field editor of RFD 62, then the hops 774, 773 and 772, one crate each.
+6. The field editor of RFD 62, then the hops 774, 773 and 772, one crate each.
+7. The root default `oldest-772`.
+8. The hop 772 to 771 and the root default `oldest-771`.
 
 ## Options not chosen
 
@@ -320,3 +527,28 @@ The next steps are the field editor of RFD 62, then the hops 774, 773 and 772, o
 - Issue #537: one implemented version, and the network edge translates client protocols.
 - Issue #412: one targeted version at a time, with no backward compatibility.
 - This RFD was drafted as RFD 4 in pull request #1145.
+
+## Status
+
+2026-12-20: a note of RFD 62, Amendment 3. The rules that two or more hops share leave the core for
+a new crate, `mcrs_minecraft_protocol_translation_rules`. The determination "One crate for each
+hop" keeps its direction: the engine is now two crates, and each hop is one crate. The row of the
+core in the table "Crates" loses the shared rules of the hops. The new row is:
+
+| Crate | Layer | Content |
+|---|---|---|
+| `mcrs_minecraft_protocol_translation_rules` | 4 | the rules that two or more hops share: text and hover walks, key substitutes, block state rules, saved entry names, chunk sections, hashed claims and tag joins |
+
+The top crate with no hop feature takes the core without this crate.
+
+2026-12-20: RFD 65 supersedes the engine part of the determination "One crate for each hop". Each
+hop is still one crate. The engine is now the core and two crates,
+`mcrs_minecraft_protocol_translation_stack` and `mcrs_minecraft_protocol_translation_rules`. No
+hop depends on another hop. The paragraph after the table "Crates", which lets a hop use the rules
+of a newer hop, ends when step 3 of RFD 65 is built.
+
+2026-12-20: Amendments 5 to 8 of RFD 65 replace the hop rules of this RFD. The engine is the core and
+one crate, `mcrs_minecraft_protocol_translation_rules`; the crate `mcrs_minecraft_protocol_translation_stack`
+goes. A hop is a static table, and the engine owns the skeleton. The state that one hop reads leaves
+the shared session state. The server setting `incomplete_translation` goes, and the feature of a hop
+is the only gate.

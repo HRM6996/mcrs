@@ -214,7 +214,7 @@ fn click_in_menu(
         Some(open) => {
             stacks.collect_stacks(open, &mut menu_stacks);
             let mut targets = world_and_outputs.p0();
-            let view = open.read_targets(targets.as_mut());
+            let view = open.read_targets(targets.as_mut(), None);
             let menu = MenuStacksView {
                 stacks: &menu_stacks,
                 targets: view.as_ref(),
@@ -227,6 +227,7 @@ fn click_in_menu(
                     frame,
                     viewer,
                     grid: None::<NoGrid>,
+                    creative_area: None,
                     sent,
                 },
                 hover,

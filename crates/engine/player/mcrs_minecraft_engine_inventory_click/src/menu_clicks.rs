@@ -1,3 +1,5 @@
+use core::ops::Range;
+
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
@@ -51,6 +53,7 @@ impl MenuClicks<'_, '_> {
         viewer: Entity,
         click: Click,
         clicker: MenuClicker,
+        shown: Option<Range<u16>>,
     ) -> Result<Request, MenuClickError> {
         let menu = (self.viewers.get(viewer).ok())
             .and_then(Menus::open)
@@ -77,6 +80,7 @@ impl MenuClicks<'_, '_> {
             layout,
             parts,
             buttons: *buttons,
+            shown,
             slots: &slots,
         };
         let planned = mcrs_minecraft_inventory_click::request(

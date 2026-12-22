@@ -1,4 +1,5 @@
 use core::mem;
+use core::ops::Range;
 use core::time::Duration;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab, modifiers};
 use std::collections::VecDeque;
@@ -214,8 +215,9 @@ impl OpenMenu<'_> {
     pub fn read_targets<'t>(
         self,
         targets: Option<&'t mut MenuTargets>,
+        shown: Option<Range<u16>>,
     ) -> Option<MenuTargetView<'t>> {
-        targets?.read(self.viewer, self.cursor())
+        targets?.read(self.viewer, self.cursor(), shown)
     }
 }
 

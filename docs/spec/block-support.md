@@ -100,7 +100,7 @@ survival rule of a vanilla block reads the support shape, unless the rule names 
 SUP-SNOW-001, SUP-PICKLE-001 and SUP-CARPET-002 also read the collision shape. No survival rule reads the
 outline shape. The center test also reads the support shape, for example in SUP-VEG-003, SUP-TORCH-001 and
 SUP-SPORE-001. E11 shows it: the spore blossom goes under `oak_leaves`, although the collision shape of leaves
-passes the center test. The fluid surface of `client-fog.md`, CFOG-TYPE-001, step 5, also reads the support shape.
+passes the center test. The surface height for the eyes (`entity-fluids.md`, FLD-SURF-002) also reads the support shape.
 The states of this table show the difference:
 
 | State | Support shape | Collision shape | Outline shape |

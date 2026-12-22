@@ -54,7 +54,7 @@ import { Aside } from '@astrojs/starlight/components';
 This glossary explains the terms that the mcrs code, specs and docs use. If you know Paper or Minestom, the last column of each table names the closest idea there. The match is rarely exact, so take the "Meaning" column as the definition. A dash in the last column means that there is no close idea.
 
 <Aside type="note" title="Some terms describe a design that is not built yet">
-Some of the scaling terms, such as shard, cell and tile, come from the design in `docs/cells.md` and `docs/replication.md`. Parts of that design are not built yet. [Status](/docs/en/start/status/) shows what runs today.
+Some of the scaling terms, such as shard and tile, come from the design in `docs/minecraft-bevy-sharding-architecture.md` and `docs/replication.md`. Parts of that design are not built yet. [Status](/docs/en/start/status/) shows what runs today.
 </Aside>
 
 ## Rust and Bevy
@@ -74,17 +74,16 @@ Some of the scaling terms, such as shard, cell and tile, come from the design in
 |---|---|---|
 | Domain | A domain is one area of simulation. Block updates, redstone, fluids and entities are domains. | - |
 | Shard | A shard is a logical unit of causality and ownership inside a domain. It is neither a thread nor a square of space. | - |
-| Cell | A cell owns a 3D box of hot space and is the unit of placement. Only the owner changes the chunks in its box. | Folia region, loosely. |
-| Cell tree | A cell tree is an octree over the chunk keys of one world, and its leaves are the cells. | - |
-| World (engine) | In the engine a world is one 3D space with its own cell tree. A Minecraft dimension is one world. | Bukkit `World`, Minestom `Instance`. |
+| Cell | A cell holds the world of one dimension and ticks it inline or on a thread. The code is in `mcrs_engine_cell`. | - |
+| World (engine) | In the engine a world is one 3D space with its own entities and tick. A Minecraft dimension is one world. | Bukkit `World`, Minestom `Instance`. |
 | Hot space, cold space | Hot space is the space that ticks, and a ticket keeps it hot. Cold space is data in the data layer that has no owner. | Loaded and unloaded chunks, loosely. |
 | Ticket | A ticket is a request to keep an area hot. It comes from a player simulation zone, the spawn, a chunk loader or an ender pearl. | Bukkit chunk ticket (`addPluginChunkTicket`). |
 | Data layer, store | The data layer is the versioned chunks of cold space, and the store is their storage on disk. The code is in `mcrs_engine_store`. | Minestom `ChunkLoader`, loosely. |
 | Link, placement | A link connects two parts with messages. Placement says where the far end of a link runs, which is inline or on another thread. | - |
 | Muxer, edge | The muxer is the gateway for clients. It holds the connections, decides what each client receives and encodes the bytes once for all subscribers, and an edge is one muxer process. | A proxy such as Velocity, only for the part that holds connections. |
-| Coordinator | The coordinator owns the global state and the cell tree. | - |
+| Coordinator | The coordinator owns the global state and opens the dimensions. | - |
 | Stage, ladder | A stage is a step that turns chunk data into the next level outside the tick, for example generation or light. A ladder is the chain of levels that a chunk climbs, which in Minecraft are requested, generated, lit and active. | - |
-| Tile | A tile is a square of columns, and it is the unit of entity interest and of entity work. One cell owns each tile. | - |
+| Tile | A tile is a square of columns, and it is the unit of entity interest and of entity work. | - |
 | Tile delta, tile stream | A tile delta is the entity events of one tile in one tick. A tile stream is a snapshot followed by deltas in tick order. | Entity tracker updates, loosely. |
 | Tier | A tier is a player-update speed. Nearby players update in a fast tier and distant players in a slow tier. Mobs use type-based tracking separately. | - |
 | Cap, budget | The cap limits the players one client sees, and the budget limits bytes per second spent on players. Mobs count toward neither. | - |

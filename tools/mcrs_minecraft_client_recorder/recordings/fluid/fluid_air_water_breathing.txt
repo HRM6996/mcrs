@@ -1,0 +1,162 @@
+client-ticks 2
+version 26.4
+experiment fluid_air
+step water_breathing
+instruction After Go, do nothing for 5 seconds.
+fill -8 96 -8 24 99 8 minecraft:stone
+fill -2 97 -2 2 99 2 minecraft:water
+events
+29096743 < abilities none 0.05
+29096743 < attribute minecraft:block_interaction_range 4.5
+29096743 < attribute minecraft:entity_interaction_range 3
+29096743 < attribute minecraft:movement_speed 0.10000000149011612
+29096743 < attribute minecraft:oxygen_bonus 0
+29096743 < effect minecraft:water_breathing 0
+29096743 < data self 1 int:156
+29096743 < data self 9 float:20
+29096743 < data self 11 bool:true
+29096743 < data self 16 byte:0x7f
+29096743 < teleport 5 0.5 97 0.5 0 0 0 -90 0 0
+29143473 < data self 1 int:160
+29174785 > move - - none
+29174785 > tick
+29174785 > move - - on_ground
+29175974 > tick
+29197328 < data self 1 int:164
+29243064 < data self 1 int:168
+29275183 > tick
+29275184 > move 0.5,97,0.5 - on_ground
+29275185 > tick
+29293104 < data self 1 int:172
+29341847 < data self 1 int:176
+29385562 > tick
+29385563 > tick
+29398762 < data self 1 int:180
+29441516 < data self 1 int:184
+29482941 > tick
+29482943 > tick
+29492782 < data self 1 int:188
+29545416 < data self 1 int:192
+29583980 > tick
+29585121 > tick
+29597154 < data self 1 int:196
+29646582 < data self 1 int:200
+29683118 > tick
+29683119 > tick
+29695100 < data self 1 int:204
+29743332 < data self 1 int:208
+29786740 > tick
+29786741 > tick
+29787921 > tick
+29795352 < data self 1 int:212
+29855601 < data self 1 int:216
+29889505 > tick
+29889506 > tick
+29897619 < data self 1 int:220
+29944721 < data self 1 int:224
+29993396 > tick
+29993397 > tick
+30001234 < data self 1 int:228
+30044235 < data self 1 int:232
+30089435 > tick
+30090826 > tick
+30094224 < data self 1 int:236
+30141426 < data self 1 int:240
+30189925 > tick
+30191109 > tick
+30196447 < data self 1 int:244
+30241797 < data self 1 int:248
+30293476 > move 0.5,97,0.5 - on_ground
+30293477 > tick
+30293478 > tick
+30296028 < data self 1 int:252
+30346108 < data self 1 int:256
+30396099 > tick
+30397295 > tick
+30395051 < data self 1 int:260
+30447055 < data self 1 int:264
+30494112 > tick
+30494113 > tick
+30497181 < data self 1 int:268
+30542519 < data self 1 int:272
+30599495 > tick
+30599496 > tick
+30600363 < data self 1 int:276
+30644590 < data self 1 int:280
+30695530 > tick
+30695531 > tick
+30696552 < data self 1 int:284
+30750718 < data self 1 int:288
+30796245 < data self 1 int:292
+30800027 > tick
+30804575 > tick
+30842486 < data self 1 int:296
+30897856 < data self 1 int:300
+30902802 > tick
+30902803 > tick
+31005153 > tick
+31006327 > tick
+31107341 > tick
+31108493 > tick
+31208908 > tick
+31210264 > tick
+31306576 > move 0.5,97,0.5 - on_ground
+31307750 > tick
+31307750 > tick
+31407364 > tick
+31409520 > tick
+31510613 > tick
+31510614 > tick
+31612949 > tick
+31612950 > tick
+31715494 > tick
+31715496 > tick
+31815628 > tick
+31815630 > tick
+31915398 > tick
+31915400 > tick
+32017092 > tick
+32017093 > tick
+32117753 > tick
+32117753 > tick
+32220600 > tick
+32221882 > tick
+32319906 > move 0.5,97,0.5 - on_ground
+32321145 > tick
+32321145 > tick
+32424106 > tick
+32424107 > tick
+32524108 > tick
+32524109 > tick
+32625256 > tick
+32625257 > tick
+32723633 > tick
+32724836 > tick
+32827237 > tick
+32827238 > tick
+32928844 > tick
+32928848 > tick
+33030892 > tick
+33030892 > tick
+33131957 > tick
+33131958 > tick
+33235865 > tick
+33235866 > tick
+33235879 > move 0.5,97,0.5 - on_ground
+33244362 > tick
+33354258 > tick
+33354259 > tick
+33443389 > tick
+33443390 > tick
+33544698 > tick
+33544699 > tick
+33646066 > tick
+33646067 > tick
+33751964 > tick
+33751965 > tick
+33848768 > tick
+33849952 > tick
+33953050 > tick
+33953051 > tick
+34054429 > tick
+34054430 > tick

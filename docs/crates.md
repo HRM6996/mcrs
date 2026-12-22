@@ -124,6 +124,7 @@ Use the crate that owns the item. Do not write a second copy.
 - `mcrs_minecraft_environment`: Environment timelines and world clocks
 - `mcrs_minecraft_environment_attribute`: Environment attributes, their values and their modifiers
 - `mcrs_minecraft_environment_key`: The keys of the timeline, world clock, activity and environment attribute registries
+- `mcrs_minecraft_environment_modifier`: The arithmetic of the environment attribute modifiers on plain values: the modifier ids, ranges, numeric reads and colour channels
 
 ### game
 
@@ -146,7 +147,7 @@ Use the crate that owns the item. Do not write a second copy.
 - `mcrs_minecraft_item_stack_hash`: The hash of an item stack and of each item component, and the match of a hashed stack
 - `mcrs_minecraft_item_stack_saved`: The saved form of an item stack and of each item component
 - `mcrs_minecraft_item_stack_wire`: The wire forms of an item stack: the stack, the stack with its length and the hashed stack
-- `mcrs_minecraft_item_table`: The prototype of each item kind and the effective components of an item stack
+- `mcrs_minecraft_item_table`: The prototype of each item kind and the effective components of an item stack, and the default component history of each protocol
 
 ### particle
 
@@ -162,13 +163,18 @@ Use the crate that owns the item. Do not write a second copy.
 
 - `mcrs_minecraft_protocol_clientbound`: The clientbound play-state packets of Minecraft: Java Edition with their packet table: chunks, light, recipes, advancements, trades and chat
 - `mcrs_minecraft_protocol_field`: The field types that the play-state packets of Minecraft: Java Edition share: entity metadata, hands, motion encodings and player data
-- `mcrs_minecraft_protocol_layout`: The byte layout of each packet of a protocol schema of Minecraft: Java Edition as constant tables, and a walker that checks a packet body against its layout
+- `mcrs_minecraft_protocol_layout`: The byte layout of each packet of a protocol schema of Minecraft: Java Edition as constant tables, a walker that checks a packet body against its layout, and the head sizes of the packets that a translation walk reads
 - `mcrs_minecraft_protocol_serverbound`: The serverbound play-state packets of Minecraft: Java Edition and their packet table
 - `mcrs_minecraft_protocol_translation`: Hop selection for Minecraft: Java Edition protocol translation: one variant per compiled hop and the frame transform that dispatches to it
+- `mcrs_minecraft_protocol_translation_771`: The translation hop between protocol 772 and protocol 771 of Minecraft: Java Edition: the rules of each changed packet in both directions, configuration, chunks, entities, particles, item stacks and the data of the hop
+- `mcrs_minecraft_protocol_translation_772`: The translation hop between protocol 773 and protocol 772 of Minecraft: Java Edition: the rules of each changed packet in both directions, the code of conduct, substitutes, entity data, the mannequin as an NPC, item stacks and the data of the hop
+- `mcrs_minecraft_protocol_translation_773`: The translation hop between protocol 774 and protocol 773 of Minecraft: Java Edition: the rules of each changed packet in both directions, configuration, environment attributes, entities, mount screens, world border, item stacks and the data of the hop
+- `mcrs_minecraft_protocol_translation_774`: The translation hop between protocol 775 and protocol 774 of Minecraft: Java Edition: the rules of each changed packet in both directions, configuration, chunks, time, commands, entities, particles, interaction, item stacks and the data of the hop
 - `mcrs_minecraft_protocol_translation_775`: The translation hop between protocol 776 and protocol 775 of Minecraft: Java Edition: the rules of each changed packet in both directions, login, configuration, chunks, commands, entities, particles, item stacks and the data of the hop
 - `mcrs_minecraft_protocol_translation_776`: The translation hop between protocol 777 and protocol 776 of Minecraft: Java Edition: the rules of each changed packet in both directions, configuration, chunks, commands, entities, particles, item stacks and the data of the hop
 - `mcrs_minecraft_protocol_translation_777`: The translation hop between protocol 778 and protocol 777 of Minecraft: Java Edition: the rules of each changed packet in both directions, chunks, configuration, item stacks and the data of the hop
-- `mcrs_minecraft_protocol_translation_core`: The engine of the translation between the protocol schemas of Minecraft: Java Edition: schema identity, id remaps, translation plans, the sink and its budget, the session state and the item stack view
+- `mcrs_minecraft_protocol_translation_core`: The engine of the translation between the protocol schemas of Minecraft: Java Edition: schema identity, id remaps, translation plans, the sink and its budget and the session state
+- `mcrs_minecraft_protocol_translation_rules`: The shared translation rules of Minecraft: Java Edition hops: award stats, block entities, block state rules, command trees, container click claims, entity data, hashed component claims, key substitutes, object text content, particles, saved entries, chunk sections, sound holders, tag joins and the item stack walks
 
 ### recipe
 
@@ -643,5 +649,7 @@ Use the crate that owns the item. Do not write a second copy.
 - `mcrs_minecraft_player_file_fixtures`: The temporary world directory and the game profile that the player file tests share
 - `mcrs_minecraft_render_fixtures`: The WESL resolver over named shader packages and the GPU device that the tests of the render crates share
 - `mcrs_minecraft_reports`: The models of the stored reports: the registry report, the names report and the data pack listing
+- `mcrs_minecraft_translation_generator`: Writes the remap tables and the Rust tables of the translation hops from the stored protocol translation schemas
 - `mcrs_minecraft_update`: Regenerates the data pack corpus and the client jar descriptor from a Minecraft version
+- `mcrs_schedule_fixtures`: The check that the systems of a Bevy schedule have no unordered conflicting pair, for the tests of the server and the client
 - `mcrs_test_alloc`: A global allocator that counts the allocations of the calling thread, for tests

@@ -1,0 +1,61 @@
+# The air supply, drowning and the refill in a bubble column. Rules: docs/spec/environment-damage.md,
+# section 3, and docs/spec/entity-fluids.md, FLD-BBL-001 and FLD-PHY-001.
+experiment fluid_air
+arena -8 96 -8 24 140 8
+
+step drown
+instruction After Go, do nothing for 23 seconds.
+fill -8 96 -8 24 99 8 minecraft:stone
+fill -3 100 -3 3 100 3 minecraft:stone
+fill -2 97 -2 2 100 2 minecraft:water
+run gamemode survival @a
+run effect clear @a
+start 0.5 97 0.5 -90 0
+ticks 460
+
+step water_breathing
+instruction After Go, do nothing for 5 seconds.
+fill -8 96 -8 24 99 8 minecraft:stone
+fill -2 97 -2 2 99 2 minecraft:water
+run gamemode survival @a
+run effect clear @a
+run effect give @a minecraft:water_breathing 60 0 true
+start 0.5 97 0.5 -90 0
+ticks 100
+
+step column_refill
+instruction After Go, wait 5 seconds, then hold W for 3 seconds.
+input 101 forward
+input 161 none
+fill -8 96 -8 24 103 8 minecraft:stone
+fill 0 97 0 4 99 0 minecraft:water
+fill 4 96 0 4 96 0 minecraft:soul_sand
+fill 4 97 0 4 99 0 minecraft:bubble_column[drag=false]
+run gamemode survival @a
+run effect clear @a
+start 0.5 97 0.5 -90 0
+ticks 200
+
+step drop_into_water
+instruction After Go, hold W for 1 second.
+input 61 forward
+input 81 none
+fill -8 96 -8 24 99 8 minecraft:stone
+fill 2 99 -6 22 99 6 minecraft:water
+fill -1 119 -1 0 119 1 minecraft:stone
+run gamemode survival @a
+run effect clear @a
+start 0.5 120 0.5 -90 0
+ticks 160
+
+step mount_underwater
+instruction After Go, do nothing for 5 seconds.
+fill -8 96 -8 24 99 8 minecraft:stone
+fill -2 97 -2 2 99 2 minecraft:water
+run gamemode survival @a
+run effect clear @a
+start 0.5 97 0.5 -90 0
+at 80 summon minecraft:horse 1.5 97 0.5 {NoAI:1b,Tame:1b}
+at 100 ride @p mount @e[type=minecraft:horse,limit=1]
+at 150 kill @e[type=minecraft:horse]
+ticks 160

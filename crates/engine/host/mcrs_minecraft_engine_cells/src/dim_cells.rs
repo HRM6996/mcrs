@@ -41,6 +41,7 @@ use mcrs_minecraft_engine_columns::{
 };
 use mcrs_minecraft_engine_dimension::RunningDimensions;
 use mcrs_minecraft_engine_dimension::{EntityIdRange, GameRules};
+use mcrs_minecraft_engine_player_flow::PlayerPersistencePlugin;
 use mcrs_minecraft_engine_shared::{OpList, Weather};
 use mcrs_minecraft_engine_tick::{BirthClock, GamePause, TickPace, TickState, TickTiming};
 
@@ -48,6 +49,7 @@ pub struct DimCellsPlugin;
 
 impl Plugin for DimCellsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(PlayerPersistencePlugin);
         app.init_resource::<DimCells>();
         app.init_resource::<EntityIdRanges>();
         app.init_resource::<PlayerRoster>();

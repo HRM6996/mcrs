@@ -312,6 +312,11 @@ impl<'t, L: NameLookup> WireWriter<'t, L> {
                         self.nbt(input, output)?;
                     }
                 }
+                Roots::PredicateOnly => {
+                    let id = self.var_int(input, output)?;
+                    let root = self.splitter().predicate_root(id)?;
+                    self.saved_nbt(root, input, output)?;
+                }
             }
         }
         Ok(())
@@ -407,14 +412,9 @@ impl<'t, L: NameLookup> WireWriter<'t, L> {
     }
 
     fn boolean(self, input: &mut &[u8], output: &mut Vec<u8>) -> Result<bool, ShapeError> {
-        let (byte, rest) = input.split_first().ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        output.push(*byte);
-        match byte {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(self.bad()),
-        }
+        let value = self.splitter().boolean(input)?;
+        output.push(u8::from(value));
+        Ok(value)
     }
 
     fn bound(
@@ -449,11 +449,7 @@ impl<'t, L: NameLookup> WireWriter<'t, L> {
         count: usize,
         output: &mut Vec<u8>,
     ) -> Result<(), ShapeError> {
-        let (bytes, rest) = input
-            .split_at_checked(count)
-            .ok_or(ShapeError::UnexpectedEnd)?;
-        *input = rest;
-        output.extend_from_slice(bytes);
+        output.extend_from_slice(self.splitter().take(input, count)?);
         Ok(())
     }
 

@@ -87,7 +87,6 @@ pub fn make_host_app() -> App {
     app.add_plugins(TimePlugin);
     app.insert_resource(Time::<Fixed>::from_hz(20.0));
     app.add_plugins(StatesPlugin);
-    app.add_plugins(mcrs_minecraft_engine_player_flow::PlayerPersistencePlugin);
     app.init_state::<AppState>();
 
     app.add_message::<OutboundPlayerPacket>();
@@ -491,7 +490,9 @@ pub fn replicated(packets: &[PacketPayload]) -> Vec<(i32, Vec<u8>)> {
         for chunk in chunks {
             let mut rest: &[u8] = chunk;
             while let Some((length, tail)) = rest.split_first_chunk::<4>() {
-                let (mut packet, tail) = tail.split_at(u32::from_be_bytes(*length) as usize);
+                let (mut packet, tail) = tail
+                    .split_at_checked(u32::from_be_bytes(*length) as usize)
+                    .expect("a record holds its whole length");
                 let id = VarInt::decode(&mut packet)
                     .expect("a record starts with its id")
                     .0;
