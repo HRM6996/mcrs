@@ -252,7 +252,7 @@ fn a_changed_syncable_instance_of_a_mob_is_published_once() {
     scene
         .app
         .world_mut()
-        .write_message(slow(Attribute::MovementSpeed));
+        .trigger(slow(Attribute::MovementSpeed));
     assert_eq!(
         attributes(ticks(&mut scene, 3)),
         [Seen::Attribute {
@@ -264,10 +264,7 @@ fn a_changed_syncable_instance_of_a_mob_is_published_once() {
     );
     assert_eq!(attributes(ticks(&mut scene, 10)), [], "the entry goes once");
 
-    scene
-        .app
-        .world_mut()
-        .write_message(slow(Attribute::FollowRange));
+    scene.app.world_mut().trigger(slow(Attribute::FollowRange));
     assert_eq!(
         attributes(ticks(&mut scene, 10)),
         [],

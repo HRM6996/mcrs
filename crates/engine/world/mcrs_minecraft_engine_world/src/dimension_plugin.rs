@@ -36,7 +36,6 @@ impl Plugin for DimensionPlugin {
                 SettleSet::Body,
                 SettleSet::Player,
                 SettleSet::Effects,
-                SettleSet::Attributes,
             )
                 .chain(),
         );

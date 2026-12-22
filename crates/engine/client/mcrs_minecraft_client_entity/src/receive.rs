@@ -273,7 +273,7 @@ fn on_update_attributes(
     entities: Res<NetworkEntities>,
     connections: Query<&JoinedGame>,
     living: Query<(), With<Attributes>>,
-    mut edits: MessageWriter<AttributeEdit>,
+    mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -294,7 +294,7 @@ fn on_update_attributes(
     for edit in AttributeEdit::replacements(entity, &packet.attributes) {
         match edit {
             Ok(edit) => {
-                edits.write(edit);
+                commands.trigger(edit);
             }
             Err(error) => {
                 tracing::warn!(%error, "the server sent an attribute entry that the client skips");

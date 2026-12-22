@@ -96,7 +96,7 @@ pub(crate) fn build(
 }
 
 pub(crate) fn apply(worlds: &mut Worlds, edit: AttributeEdit) {
-    worlds.world_mut().write_message(edit);
+    worlds.world_mut().trigger(edit);
 }
 
 pub(crate) fn run(

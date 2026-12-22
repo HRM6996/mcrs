@@ -12,7 +12,7 @@ use mcrs_minecraft_engine_entity_motion_state::MotionRelease;
 use mcrs_minecraft_engine_mob::MobPublish;
 use mcrs_minecraft_engine_mob::MobSpawned;
 use mcrs_minecraft_engine_mob::MobSwung;
-use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEdits};
+use mcrs_minecraft_engine_mob_attributes::AttributeChanged;
 use mcrs_minecraft_engine_player_state::OwnAttributesSet;
 use mcrs_minecraft_engine_shared::TileEvents;
 use mcrs_minecraft_engine_tick::{BirthClock, TickSet};
@@ -60,10 +60,7 @@ impl Plugin for EntityMotionReplicationPlugin {
             MotionPublish.in_set(TickSet::Project).after(MobPublish),
         );
         app.configure_sets(FixedUpdate, OwnAttributesSet.before(MobPublish));
-        app.configure_sets(
-            FixedUpdate,
-            MobPublish.after(AttributeEdits).after(DamageSet::Clamp),
-        );
+        app.configure_sets(FixedUpdate, MobPublish.after(DamageSet::Clamp));
         app.add_systems(
             FixedUpdate,
             assign_ids

@@ -1,8 +1,8 @@
-use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut, Tick};
+use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut, Ref, Tick};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{Message, MessageWriter, Messages};
 use bevy_ecs::schedule::SystemSet;
-use bevy_ecs::system::{Local, Query, Res, ResMut};
+use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::Mut;
 use mcrs_minecraft_engine_bus::{GameTime, OutboundPlayerPacket, PacketPayload, to};
 use mcrs_minecraft_engine_entity::Transform;
@@ -60,7 +60,7 @@ type Targets<'w, 's> = Query<
     (
         &'static Owner,
         Option<(Mut<'static, Transform>, Mut<'static, TeleportSync>)>,
-        Option<Mut<'static, PlayerSprinting>>,
+        Option<Ref<'static, PlayerSprinting>>,
     ),
 >;
 
@@ -71,9 +71,10 @@ pub(crate) fn apply_player_requests(
     game_time: Res<GameTime>,
     mut packets: MessageWriter<OutboundPlayerPacket>,
     mut level_loads: MessageWriter<LevelLoadStarts>,
+    mut commands: Commands,
 ) {
     for (target, group) in run.groups(messages.drain(), |request| request.player) {
-        let Ok((&Owner(session), placed, mut sprinting)) = targets.get_mut(target) else {
+        let Ok((&Owner(session), placed, sprinting)) = targets.get_mut(target) else {
             continue;
         };
         let placement = group
@@ -105,10 +106,11 @@ pub(crate) fn apply_player_requests(
                 }) => level_load = LevelLoad::Starts,
                 PlayerWrite::Place(_) => {}
                 PlayerWrite::StopSprint { read_at } => {
-                    if let Some(sprinting) = sprinting.as_mut()
+                    if let Some(sprinting) = sprinting.as_ref()
+                        && sprinting.is_sprinting()
                         && sprinting.last_changed() == read_at
                     {
-                        sprinting.set_if_neq(PlayerSprinting(false));
+                        commands.entity(target).insert(PlayerSprinting(false));
                     }
                 }
             }

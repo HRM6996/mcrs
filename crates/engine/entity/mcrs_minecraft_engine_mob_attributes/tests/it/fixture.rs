@@ -57,7 +57,7 @@ pub fn edit(
     scene
         .app
         .world_mut()
-        .write_message(AttributeEdit::instance(target, attribute, edit));
+        .trigger(AttributeEdit::instance(target, attribute, edit));
     tick(scene)
 }
 

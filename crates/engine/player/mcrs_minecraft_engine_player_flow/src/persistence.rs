@@ -776,7 +776,7 @@ fn set_movement_speed_base(world: &mut World, player: Entity) {
         .and_then(|attributes| attributes.instances().base(Attribute::MovementSpeed))
         .is_some_and(|base| base != walking);
     if differs {
-        world.write_message(AttributeEdit::instance(
+        world.trigger(AttributeEdit::instance(
             player,
             Attribute::MovementSpeed,
             InstanceEdit::SetBase(walking),

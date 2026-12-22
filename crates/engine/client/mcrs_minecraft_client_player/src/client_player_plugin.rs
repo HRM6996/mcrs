@@ -10,7 +10,7 @@ use crate::respawn_screen;
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
 use mcrs_minecraft_client_session::{JoinedGamePlugin, LocalPlayer};
 use mcrs_minecraft_engine_damage::{DamageSet, HealthRequestPlugin, HurtTimerCountPlugin};
-use mcrs_minecraft_engine_mob_attributes::{AttributeEditPlugin, AttributeEdits};
+use mcrs_minecraft_engine_mob_attributes::AttributeEditPlugin;
 
 pub struct ClientPlayerPlugin;
 
@@ -36,7 +36,7 @@ impl Plugin for ClientPlayerPlugin {
         }
         app.configure_sets(
             Update,
-            (DamageSet::FrameRequests, AttributeEdits).after(ClientNetworkSystems::Receive),
+            DamageSet::FrameRequests.after(ClientNetworkSystems::Receive),
         );
         app.init_resource::<MovementInput>()
             .add_observer(health_packets::on_set_health)

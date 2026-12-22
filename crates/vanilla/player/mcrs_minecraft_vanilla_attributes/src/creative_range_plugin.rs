@@ -1,17 +1,16 @@
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::{Changed, With};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::Populated;
+use bevy_ecs::system::{Commands, Populated};
 use mcrs_minecraft_attribute_key::ModifierOperation;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
+use mcrs_minecraft_engine_player_state::OwnAttributesSet;
+use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_resource::{ResourceLocation, rl};
-
-use crate::attribute_sources::{AttributeSources, configure_attribute_sources};
 
 struct RangeModifier {
     attribute: Attribute,
@@ -37,19 +36,18 @@ pub struct CreativeRangePlugin;
 
 impl Plugin for CreativeRangePlugin {
     fn build(&self, app: &mut App) {
-        configure_attribute_sources(app);
         app.add_systems(
             FixedUpdate,
             give_creative_ranges
-                .in_set(AttributeSources)
-                .ambiguous_with(AttributeSources),
+                .in_set(TickSet::Project)
+                .before(OwnAttributesSet),
         );
     }
 }
 
 fn give_creative_ranges(
     players: Populated<(Entity, &PlayerGameMode), (With<Attributes>, Changed<PlayerGameMode>)>,
-    mut edits: MessageWriter<AttributeEdit>,
+    mut commands: Commands,
 ) {
     for (player, mode) in &players {
         for range in &CREATIVE_RANGES {
@@ -63,7 +61,7 @@ fn give_creative_ranges(
             } else {
                 InstanceEdit::Remove(range.id.to_buf())
             };
-            edits.write(AttributeEdit::instance(player, range.attribute, edit));
+            commands.trigger(AttributeEdit::instance(player, range.attribute, edit));
         }
     }
 }

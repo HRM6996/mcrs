@@ -2,9 +2,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_client_connection::{ClientConnection, ClientNetworkSystems};
 use mcrs_minecraft_engine_entity::{Rotation, Transform as PhysicsTransform, Velocity};
-use mcrs_minecraft_engine_mob_attributes::{
-    AttributeEdit, AttributeEditPlugin, AttributeEdits, Attributes,
-};
+use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, AttributeEditPlugin, Attributes};
 use mcrs_minecraft_entity::SPRINT_MODIFIER;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier};
 use mcrs_minecraft_motion_state::OrientationState;
@@ -43,7 +41,6 @@ impl Plugin for LocalPlayerPlugin {
         if !app.is_plugin_added::<AttributeEditPlugin>() {
             app.add_plugins(AttributeEditPlugin);
         }
-        app.configure_sets(FixedUpdate, AttributeEdits.after(LocalPlayerTick));
         app.init_resource::<MovementInput>()
             .init_resource::<ScriptedInput>()
             .add_observer(attribute_packets::renew_attributes)
@@ -223,7 +220,7 @@ fn input_flags(input: MovementInput) -> PlayerInputFlags {
 
 fn give_sprint_modifier(
     players: Populated<(Entity, &Sprint), (With<LocalPlayer>, With<Attributes>, Changed<Sprint>)>,
-    mut edits: MessageWriter<AttributeEdit>,
+    mut commands: Commands,
 ) {
     for (player, sprint) in &players {
         let edit = if sprint.active {
@@ -231,7 +228,7 @@ fn give_sprint_modifier(
         } else {
             InstanceEdit::Remove(SPRINT_MODIFIER.id.to_buf())
         };
-        edits.write(AttributeEdit::instance(
+        commands.trigger(AttributeEdit::instance(
             player,
             Attribute::MovementSpeed,
             edit,
@@ -279,7 +276,7 @@ mod tests {
         let sprinting = base * (1.0 + f64::from(0.3_f32));
         let mut app = App::new();
         app.add_plugins(AttributeEditPlugin);
-        app.add_systems(Update, give_sprint_modifier.before(AttributeEdits));
+        app.add_systems(Update, give_sprint_modifier);
         let bases = mcrs_minecraft_entity::attribute_bases(EntityType::Player)
             .expect("a player has attributes");
         let player = app.world_mut().spawn((LocalPlayer, Sprint::default())).id();
@@ -306,7 +303,7 @@ mod tests {
         set_sprint(&mut app, true);
         assert_eq!(speed(&app), Some(sprinting.to_bits()));
 
-        app.world_mut().write_message(AttributeEdit {
+        app.world_mut().trigger(AttributeEdit {
             target: player,
             kind: AttributeEditKind::Replace(
                 ReceivedInstance::of(&AttributeSnapshot {

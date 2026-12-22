@@ -589,13 +589,13 @@ impl TestScene {
                 Some((attribute, InstanceEdit::Put(modifier)))
             })
             .collect();
+        self.step();
         let world = self.app.world_mut();
         for &target in pigs {
             for (attribute, edit) in &edits {
-                world.write_message(AttributeEdit::instance(target, *attribute, edit.clone()));
+                world.trigger(AttributeEdit::instance(target, *attribute, edit.clone()));
             }
         }
-        self.step();
     }
 
     fn lay_walls(&mut self, origin: i32, side: i32) {

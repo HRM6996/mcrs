@@ -149,11 +149,8 @@ fn a_sprint_stop_without_a_sprint_sends_nothing_and_changes_nothing() {
     };
     let before = last_changed(&mut server);
 
-    server
-        .world()
-        .get_mut::<PlayerSprinting>(player)
-        .unwrap()
-        .set_changed();
+    let sprinting = *server.world().get::<PlayerSprinting>(player).unwrap();
+    server.world().entity_mut(player).insert(sprinting);
     let packets = server.ticks(anchor, 2);
 
     assert_eq!(own_updates(&packets), []);
@@ -368,7 +365,7 @@ fn a_modifier_of_a_player_holds_after_a_change_of_dimension() {
             ModifierKind::Permanent,
         )
     };
-    server.world().write_message(AttributeEdit::instance(
+    server.world().trigger(AttributeEdit::instance(
         player,
         Attribute::MovementSpeed,
         InstanceEdit::Put(boost()),
@@ -478,12 +475,12 @@ fn a_player_that_leaves_and_joins_again_keeps_its_base_and_permanent_modifier() 
         )
     };
     let world = server.world();
-    world.write_message(AttributeEdit::instance(
+    world.trigger(AttributeEdit::instance(
         player,
         Attribute::MaxHealth,
         InstanceEdit::SetBase(30.0),
     ));
-    world.write_message(AttributeEdit::instance(
+    world.trigger(AttributeEdit::instance(
         player,
         Attribute::Luck,
         InstanceEdit::Put(lucky()),

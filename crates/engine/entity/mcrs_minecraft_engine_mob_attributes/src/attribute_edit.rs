@@ -1,11 +1,12 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::Message;
+use bevy_ecs::event::EntityEvent;
 use mcrs_minecraft_attribute_key::UnknownAttribute;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_entity_attribute::{AttributeSnapshot, InstanceEdit, ReceivedInstance};
 
-#[derive(Message, Clone, Debug, PartialEq)]
+#[derive(EntityEvent, Clone, Debug, PartialEq)]
 pub struct AttributeEdit {
+    #[event_target]
     pub target: Entity,
     pub kind: AttributeEditKind,
 }

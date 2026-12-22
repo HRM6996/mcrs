@@ -141,7 +141,6 @@ fn a_new_gravity_wakes_a_resting_mob() {
         Attribute::Gravity,
         InstanceEdit::SetBase(0.01),
     );
-    tick(&mut scene);
 
     let rest = scene.rest(pig);
     assert_eq!(

@@ -6,10 +6,7 @@ use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateAttribute
 use mcrs_minecraft_client_player::Sprint;
 use mcrs_minecraft_client_session::{JoinedGame, LocalPlayer, LocalPlayerSpawned, PlayerSpawn};
 
-pub(crate) fn renew_attributes(
-    event: On<LocalPlayerSpawned>,
-    mut edits: MessageWriter<AttributeEdit>,
-) {
+pub(crate) fn renew_attributes(event: On<LocalPlayerSpawned>, mut commands: Commands) {
     let kind = match event.spawn {
         PlayerSpawn::Login => AttributeEditKind::Reset,
         PlayerSpawn::Respawn(kept) if !kept.attribute_modifiers() => {
@@ -17,7 +14,7 @@ pub(crate) fn renew_attributes(
         }
         PlayerSpawn::Respawn(_) => return,
     };
-    edits.write(AttributeEdit {
+    commands.trigger(AttributeEdit {
         target: event.entity,
         kind,
     });
@@ -35,7 +32,7 @@ pub(crate) fn on_update_attributes(
     event: On<Received<ClientboundUpdateAttributes<'static>>>,
     connections: Query<&JoinedGame>,
     player: Query<Entity, With<LocalPlayer>>,
-    mut edits: MessageWriter<AttributeEdit>,
+    mut commands: Commands,
 ) {
     let Some(packet) = event.packet() else {
         return;
@@ -52,7 +49,7 @@ pub(crate) fn on_update_attributes(
     for edit in AttributeEdit::replacements(player, &packet.attributes) {
         match edit {
             Ok(edit) => {
-                edits.write(edit);
+                commands.trigger(edit);
             }
             Err(error) => {
                 warn!(%error, "the server sent an attribute entry that the client skips");

@@ -11,7 +11,7 @@ use mcrs_minecraft_engine_entity_motion_state::BodySet;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
 use mcrs_minecraft_engine_entity_motion_state::MotionSteps;
 use mcrs_minecraft_engine_entity_visual::EntityTickPlugin;
-use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEditPlugin, AttributeEdits};
+use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEditPlugin};
 use mcrs_minecraft_entity_visual::{ClientEntityTick, Motion};
 use mcrs_minecraft_server_ticking::WorldTicks;
 
@@ -86,7 +86,6 @@ impl Plugin for ClientEntityPlugin {
                 PostUpdate,
                 project_simulated_positions.in_set(ClientEntityMotion),
             )
-            .configure_sets(Update, AttributeEdits.after(ClientNetworkSystems::Receive))
             .configure_sets(
                 Update,
                 BodySet::ReceivedRequests.after(ClientNetworkSystems::Receive),
@@ -94,7 +93,7 @@ impl Plugin for ClientEntityPlugin {
             .add_systems(
                 Update,
                 sync_scale
-                    .after(AttributeEdits)
+                    .after(ClientNetworkSystems::Receive)
                     .run_if(on_message::<AttributeChanged>),
             )
             .add_systems(

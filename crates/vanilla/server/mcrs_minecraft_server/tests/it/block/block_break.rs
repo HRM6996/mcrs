@@ -373,7 +373,7 @@ fn brk_srv_012_range_modifier_allows_break_beyond_base_reach() {
         .translation = DVec3::new(f64::from(NEAR.x) - 6.5, eye_level, f64::from(NEAR.z) + 0.5);
 
     let refused = send(&mut server, &breaker, &start_action(NEAR, 5));
-    server.world().write_message(AttributeEdit::instance(
+    server.world().trigger(AttributeEdit::instance(
         player,
         Attribute::BlockInteractionRange,
         InstanceEdit::Put(InstanceModifier::new(

@@ -387,7 +387,7 @@ fn atr_net_003_a_changed_instance_of_a_tracked_mob_reaches_its_viewer_once() {
         "a pig of its type has no entry"
     );
 
-    server.world().write_message(slow(Attribute::MovementSpeed));
+    server.world().trigger(slow(Attribute::MovementSpeed));
     viewer.receive(server.ticks(operator, 3));
     assert_eq!(
         attribute_updates(&mut viewer),
@@ -404,7 +404,7 @@ fn atr_net_003_a_changed_instance_of_a_tracked_mob_reaches_its_viewer_once() {
     viewer.receive(server.ticks(operator, 10));
     assert_eq!(attribute_updates(&mut viewer), [], "the entry goes once");
 
-    server.world().write_message(slow(Attribute::FollowRange));
+    server.world().trigger(slow(Attribute::FollowRange));
     viewer.receive(server.ticks(operator, 10));
     assert_eq!(
         server

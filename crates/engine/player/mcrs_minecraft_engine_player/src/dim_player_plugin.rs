@@ -14,7 +14,7 @@ use mcrs_minecraft_engine_block_update::VoxelUpdateSet;
 use mcrs_minecraft_engine_column_streams::ColumnStreamPlugin;
 use mcrs_minecraft_engine_damage::DamageSet;
 use mcrs_minecraft_engine_entity::Player;
-use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEdits};
+use mcrs_minecraft_engine_mob_attributes::AttributeChanged;
 use mcrs_minecraft_engine_player_flow::{
     InboundPlayerDespawnSet, InboundPlayerSpawnSet, PlayerFlowPlugin,
 };
@@ -69,7 +69,6 @@ impl Plugin for DimPlayerPlugin {
         );
         app.add_message::<AttributeChanged>();
         app.add_message::<PlayerEnteredWorld>();
-        app.configure_sets(FixedUpdate, OwnAttributesSet.after(AttributeEdits));
         app.configure_sets(
             FixedPostUpdate,
             PlayerMotionSet::Teleport.before(VoxelUpdateSet::NetworkSync),

@@ -8,7 +8,7 @@ use bevy_ecs::system::IntoSystem;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_engine_bus::GameTime;
 use mcrs_minecraft_engine_entity_motion_state::MotionPass;
-use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, AttributeEdits, MobAttributesPlugin};
+use mcrs_minecraft_engine_mob_attributes::{AttributeChanged, MobAttributesPlugin};
 use mcrs_minecraft_engine_tick::{
     CommandSettle, GameTickSystems, SettleSet, TickSet, messages_pending, tick_runs_normally,
 };
@@ -137,12 +137,7 @@ impl Plugin for DamagePlugin {
                 .in_set(TickSet::WorldWrite)
                 .after(DamageSet::Report),
         );
-        app.configure_sets(
-            FixedUpdate,
-            DamageSet::Clamp
-                .in_set(TickSet::Project)
-                .after(AttributeEdits),
-        );
+        app.configure_sets(FixedUpdate, DamageSet::Clamp.in_set(TickSet::Project));
         add_command_settle(app);
         app.add_systems(
             FixedUpdate,
@@ -184,7 +179,7 @@ fn add_command_settle(app: &mut App) {
         CommandSettle,
         (
             DamageSet::PacketFilter.before(DamageSet::PacketApply),
-            DamageSet::Clamp.after(SettleSet::Attributes),
+            DamageSet::Clamp.after(SettleSet::Effects),
         ),
     );
     app.add_systems(

@@ -671,12 +671,12 @@ fn velocity_after_two_hits(other_pig: OtherPig) -> DVec3 {
         .translation = DVec3::new(5.5, 64.0, 10.5);
     let bob = arena.bob_player;
     let world = arena.server.world();
-    world.write_message(AttributeEdit::instance(
+    world.trigger(AttributeEdit::instance(
         bob,
         Attribute::AttackDamage,
         InstanceEdit::SetBase(5.0),
     ));
-    world.write_message(AttributeEdit::instance(
+    world.trigger(AttributeEdit::instance(
         bob,
         Attribute::AttackKnockback,
         InstanceEdit::SetBase(1.0),
@@ -791,7 +791,7 @@ fn a_pig_with_a_full_knockback_resistance_from_an_edit_keeps_its_velocity() {
     arena.set_mode(arena.alice_player, GameMode::Survival);
     let near = DVec3::new(6.5, 64.0, 10.5);
     let (pig, id) = arena.summon_pig(near, Summoned::Ai);
-    arena.server.world().write_message(AttributeEdit::instance(
+    arena.server.world().trigger(AttributeEdit::instance(
         pig,
         Attribute::KnockbackResistance,
         InstanceEdit::SetBase(1.0),
@@ -1268,7 +1268,7 @@ fn primary_and_sweep_compose_knockback_and_stamp_same_hit_tick() {
         .get_mut::<Transform>(arena.bob_player)
         .unwrap()
         .translation = DVec3::new(8.4, 64.0, 10.5);
-    arena.server.world().write_message(AttributeEdit::instance(
+    arena.server.world().trigger(AttributeEdit::instance(
         arena.bob_player,
         Attribute::AttackDamage,
         InstanceEdit::SetBase(0.5),

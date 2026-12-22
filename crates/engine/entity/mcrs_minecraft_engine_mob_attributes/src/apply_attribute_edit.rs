@@ -3,8 +3,9 @@ use core::mem;
 
 use bevy_ecs::change_detection::{DetectChangesMut, Mut};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::message::{MessageWriter, Messages};
-use bevy_ecs::system::{Query, ResMut};
+use bevy_ecs::message::MessageWriter;
+use bevy_ecs::observer::On;
+use bevy_ecs::system::Query;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_entity_attribute::{AttributeInstances, InstanceChange};
 
@@ -12,15 +13,12 @@ use crate::attribute_changed::AttributeChanged;
 use crate::attribute_edit::{AttributeEdit, AttributeEditKind};
 use crate::attributes::Attributes;
 
-pub(crate) fn apply_attribute_edits(
-    mut edits: ResMut<Messages<AttributeEdit>>,
+pub(crate) fn apply_attribute_edit(
+    edit: On<AttributeEdit>,
     mut changed: MessageWriter<AttributeChanged>,
     mut targets: Query<&mut Attributes>,
 ) {
-    for edit in edits.drain() {
-        let Ok(attributes) = targets.get_mut(edit.target) else {
-            continue;
-        };
+    if let Ok(attributes) = targets.get_mut(edit.target) {
         apply(attributes, &edit, &mut changed);
     }
 }
