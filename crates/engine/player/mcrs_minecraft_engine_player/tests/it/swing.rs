@@ -7,7 +7,7 @@ use mcrs_minecraft_engine_entity::Player;
 use mcrs_minecraft_engine_player::PlayerTrackerPlugin;
 use mcrs_minecraft_engine_player_flow::{OrderedPlayer, PlayerFlowPlugin, PlayerOrder, SwingOrder};
 use mcrs_minecraft_engine_player_state::PlayerFileState;
-use mcrs_minecraft_engine_player_swing::{PlayerSwingPlugin, SwingPlayer};
+use mcrs_minecraft_engine_player_swing::{PlayerSwingPlugin, SwingPlayer, SwingSource};
 use mcrs_minecraft_engine_session::{DimPlayerIndex, PlayerSession};
 use mcrs_minecraft_engine_shared::{
     InboundPlayerDespawn, InboundPlayerSpawn, Replicated, TileEvents, Visibility,
@@ -82,12 +82,13 @@ fn apply_player_swings_dedups_same_tick_and_scales_cooldown_with_unscaled_wire()
     let (mut app, player) = test_app();
     app.world_mut().write_message(SwingPlayer::new(
         player,
+        SwingSource::Punch,
         Hand::Off,
         SwingAnimationKind::Stab,
         10,
     ));
     app.world_mut()
-        .write_message(SwingPlayer::default_main(player));
+        .write_message(SwingPlayer::default_main(player, SwingSource::Punch));
     assert_eq!(
         run_and_take_swings(&mut app),
         vec![EmittedSwing {
@@ -113,7 +114,7 @@ fn apply_player_swings_dedups_same_tick_and_scales_cooldown_with_unscaled_wire()
     app.world_mut().entity_mut(player).insert(effects);
     app.world_mut().insert_resource(BirthClock(15));
     app.world_mut()
-        .write_message(SwingPlayer::default_main(player));
+        .write_message(SwingPlayer::default_main(player, SwingSource::Punch));
     assert!(
         run_and_take_swings(&mut app).is_empty(),
         "SWG-STA-005: D=10 blocks tick T+5"
@@ -121,7 +122,7 @@ fn apply_player_swings_dedups_same_tick_and_scales_cooldown_with_unscaled_wire()
 
     app.world_mut().insert_resource(BirthClock(16));
     app.world_mut()
-        .write_message(SwingPlayer::default_main(player));
+        .write_message(SwingPlayer::default_main(player, SwingSource::Punch));
     assert_eq!(
         run_and_take_swings(&mut app),
         vec![EmittedSwing {
@@ -135,7 +136,7 @@ fn apply_player_swings_dedups_same_tick_and_scales_cooldown_with_unscaled_wire()
 
     app.world_mut().insert_resource(BirthClock(21));
     app.world_mut()
-        .write_message(SwingPlayer::default_main(player));
+        .write_message(SwingPlayer::default_main(player, SwingSource::Punch));
     assert!(
         run_and_take_swings(&mut app).is_empty(),
         "SWG-STA-002/005: mining fatigue 1 expands B=6 to D=10 blocking T+5"
@@ -143,7 +144,7 @@ fn apply_player_swings_dedups_same_tick_and_scales_cooldown_with_unscaled_wire()
 
     app.world_mut().insert_resource(BirthClock(22));
     app.world_mut()
-        .write_message(SwingPlayer::default_main(player));
+        .write_message(SwingPlayer::default_main(player, SwingSource::Punch));
     assert_eq!(
         run_and_take_swings(&mut app),
         vec![EmittedSwing {
@@ -199,8 +200,9 @@ fn player_order_swing_wires_into_player_swing_pipeline_and_shares_cooldown() {
     );
 
     app.world_mut().insert_resource(BirthClock(14));
-    app.world_mut().write_message(SwingPlayer::command(
+    app.world_mut().write_message(SwingPlayer::new(
         player,
+        SwingSource::Command,
         Hand::Main,
         SwingAnimationKind::Whack,
         6,

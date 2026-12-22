@@ -6,7 +6,7 @@ use bevy_ecs::schedule::common_conditions::on_message;
 use mcrs_minecraft_engine_item_commit::CommitPlugin;
 use mcrs_minecraft_engine_item_commit::RequestDrop;
 use mcrs_minecraft_engine_item_request::RequestSourceAppExt;
-use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSimulateSet};
+use mcrs_minecraft_engine_player_swing::SwingPlayer;
 use mcrs_minecraft_engine_tick::TickSet;
 use mcrs_minecraft_player_holders::PlayerHoldersPlugin;
 
@@ -45,16 +45,11 @@ impl Plugin for VanillaInventoryPlugin {
         )
         .add_systems(
             FixedUpdate,
-            (
-                swing_on_hand_drop
-                    .run_if(on_message::<RequestDrop>)
-                    .in_set(TickSet::Simulate)
-                    .after(SwingSimulateSet),
-                launch_drops
-                    .run_if(on_message::<RequestDrop>)
-                    .in_set(InventorySet::Drops),
-            ),
+            launch_drops
+                .run_if(on_message::<RequestDrop>)
+                .in_set(InventorySet::Drops),
         )
+        .add_observer(swing_on_hand_drop)
         .add_observer(close_menu_moves)
         .add_observer(apply_inventory_action);
     }

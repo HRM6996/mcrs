@@ -29,7 +29,7 @@ use mcrs_minecraft_engine_item::{
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_player_state::TeleportSync;
 use mcrs_minecraft_engine_player_state::{PlayerBody, ShiftKey};
-use mcrs_minecraft_engine_player_swing::SwingPlayer;
+use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSource};
 use mcrs_minecraft_engine_section::WorldView;
 use mcrs_minecraft_engine_session::{Owner, PlayerSession};
 use mcrs_minecraft_engine_shared::PlayerOpLevel;
@@ -524,7 +524,13 @@ fn placement_swing(player: Entity, hand: Hand, animation: Option<SwingAnimation>
         SwingKind::Whack => SwingAnimationKind::Whack,
         SwingKind::Stab => SwingAnimationKind::Stab,
     };
-    SwingPlayer::new(player, hand, kind, animation.duration.max(0))
+    SwingPlayer::new(
+        player,
+        SwingSource::Interaction,
+        hand,
+        kind,
+        animation.duration.max(0),
+    )
 }
 
 fn block_item(

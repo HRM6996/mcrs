@@ -50,47 +50,49 @@ pub struct SwingSimulateSet;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerSwing(pub SwingTracker);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum SwingEligibility {
-    #[default]
-    AliveActor,
-    CommandTarget,
+pub enum SwingSource {
+    Punch,
+    Stab,
+    Interaction,
+    Drop,
+    Command,
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SwingPlayer {
     pub player: Entity,
+    pub source: SwingSource,
     pub hand: Hand,
     pub animation: SwingAnimationKind,
     pub duration: i32,
-    pub recipients: SwingRecipients,
-    pub eligibility: SwingEligibility,
 }
 
 impl SwingPlayer {
     #[must_use]
     pub const fn new(
         player: Entity,
+        source: SwingSource,
         hand: Hand,
         animation: SwingAnimationKind,
         duration: i32,
     ) -> Self {
         Self {
             player,
+            source,
             hand,
             animation,
             duration,
-            recipients: SwingRecipients::Observers,
-            eligibility: SwingEligibility::AliveActor,
         }
     }
 
     #[must_use]
-    pub const fn default_main(player: Entity) -> Self {
+    pub const fn default_main(player: Entity, source: SwingSource) -> Self {
         Self::new(
             player,
+            source,
             Hand::Main,
             SwingAnimationKind::Whack,
             DEFAULT_DURATION,
@@ -98,19 +100,13 @@ impl SwingPlayer {
     }
 
     #[must_use]
-    pub const fn command(
-        player: Entity,
-        hand: Hand,
-        animation: SwingAnimationKind,
-        duration: i32,
-    ) -> Self {
-        Self {
-            player,
-            hand,
-            animation,
-            duration,
-            recipients: SwingRecipients::SelfAndObservers,
-            eligibility: SwingEligibility::CommandTarget,
+    pub const fn recipients(&self) -> SwingRecipients {
+        match self.source {
+            SwingSource::Command => SwingRecipients::SelfAndObservers,
+            SwingSource::Punch
+            | SwingSource::Stab
+            | SwingSource::Interaction
+            | SwingSource::Drop => SwingRecipients::Observers,
         }
     }
 }
@@ -132,17 +128,15 @@ impl PendingPlayerSwings {
 }
 
 fn player_can_swing(
-    eligibility: SwingEligibility,
+    source: SwingSource,
     mode: Option<&PlayerGameMode>,
     dying: Option<&DyingState>,
 ) -> bool {
-    match eligibility {
-        SwingEligibility::AliveActor => {
-            let spectator = mode.is_some_and(|mode| mode.0 == GameMode::Spectator);
-            !spectator && dying.is_none()
-        }
-        SwingEligibility::CommandTarget => !dying.is_some_and(DyingState::corpse_removed),
+    if source == SwingSource::Command {
+        return !dying.is_some_and(DyingState::corpse_removed);
     }
+    let spectator = mode.is_some_and(|mode| mode.0 == GameMode::Spectator);
+    !spectator && dying.is_none()
 }
 
 fn apply_player_swings(
@@ -161,7 +155,7 @@ fn apply_player_swings(
         let Ok((mode, effects, dying, mut swing)) = players.get_mut(request.player) else {
             continue;
         };
-        if !player_can_swing(request.eligibility, mode, dying.map(Dying::state)) {
+        if !player_can_swing(request.source, mode, dying.map(Dying::state)) {
             continue;
         }
         if !swing.0.can_start(now) {
@@ -188,65 +182,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn player_can_swing_enforces_action_and_command_eligibility_matrix() {
+    fn player_can_swing_allows_an_action_of_a_living_player_and_a_command() {
         let dying = |death_time| DyingState { death_time };
         let cases = [
-            (SwingEligibility::AliveActor, None, None, true),
+            (SwingSource::Punch, None, None, true),
             (
-                SwingEligibility::AliveActor,
+                SwingSource::Punch,
                 Some(PlayerGameMode(GameMode::Survival)),
                 None,
                 true,
             ),
             (
-                SwingEligibility::AliveActor,
+                SwingSource::Punch,
                 Some(PlayerGameMode(GameMode::Spectator)),
                 None,
                 false,
             ),
             (
-                SwingEligibility::AliveActor,
+                SwingSource::Punch,
                 Some(PlayerGameMode(GameMode::Survival)),
                 Some(dying(0)),
                 false,
             ),
             (
-                SwingEligibility::AliveActor,
+                SwingSource::Punch,
                 Some(PlayerGameMode(GameMode::Survival)),
                 Some(dying(1)),
                 false,
             ),
-            (SwingEligibility::CommandTarget, None, None, true),
+            (SwingSource::Command, None, None, true),
             (
-                SwingEligibility::CommandTarget,
+                SwingSource::Command,
                 Some(PlayerGameMode(GameMode::Spectator)),
                 None,
                 true,
             ),
             (
-                SwingEligibility::CommandTarget,
+                SwingSource::Command,
                 Some(PlayerGameMode(GameMode::Survival)),
                 Some(dying(0)),
                 true,
             ),
             (
-                SwingEligibility::CommandTarget,
+                SwingSource::Command,
                 Some(PlayerGameMode(GameMode::Survival)),
                 Some(dying(19)),
                 true,
             ),
             (
-                SwingEligibility::CommandTarget,
+                SwingSource::Command,
                 Some(PlayerGameMode(GameMode::Survival)),
                 Some(dying(20)),
                 false,
             ),
         ];
-        for (eligibility, mode, dying, expected) in cases {
+        for (source, mode, dying, expected) in cases {
             assert_eq!(
-                player_can_swing(eligibility, mode.as_ref(), dying.as_ref()),
+                player_can_swing(source, mode.as_ref(), dying.as_ref()),
                 expected,
-                "eligibility={eligibility:?} mode={mode:?} dying={dying:?}",
+                "source={source:?} mode={mode:?} dying={dying:?}",
             );
         }
     }

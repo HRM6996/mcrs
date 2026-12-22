@@ -14,7 +14,7 @@ use mcrs_minecraft_resource::ResourceKeyBuf;
 
 use crate::dimension_change::DimensionChangeError;
 use mcrs_minecraft_engine_player_state::{Arrival, ChangeGameMode, PlayerRequest, TeleportSync};
-use mcrs_minecraft_engine_player_swing::{PlayerSwing, SwingPlayer};
+use mcrs_minecraft_engine_player_swing::{PlayerSwing, SwingPlayer, SwingSource};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlayerOrder {
@@ -160,8 +160,9 @@ pub fn swing(
     let mut messages = world
         .get_resource_mut::<Messages<SwingPlayer>>()
         .ok_or(DimensionChangeError::NoSwingMessages)?;
-    messages.write(SwingPlayer::command(
+    messages.write(SwingPlayer::new(
         player,
+        SwingSource::Command,
         order.hand,
         order.animation,
         order.duration,

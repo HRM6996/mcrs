@@ -60,7 +60,7 @@ fn publish_player_swings(
                         hand: swing.hand,
                         animation: swing.animation,
                         duration: swing.duration,
-                        recipients: swing.recipients,
+                        recipients: swing.recipients(),
                     }
                     .into(),
                 ),

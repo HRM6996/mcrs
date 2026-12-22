@@ -9,7 +9,7 @@ use bevy_ecs::system::Query;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_player_state::UnloadedClient;
-use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSimulateSet};
+use mcrs_minecraft_engine_player_swing::{SwingPlayer, SwingSimulateSet, SwingSource};
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_item_shape::Holds;
@@ -43,13 +43,7 @@ impl Plugin for SwingPlugin {
 #[derive(Message, Clone, Copy, Debug)]
 struct PendingSwingInput {
     player: Entity,
-    kind: SwingInputKind,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SwingInputKind {
-    Punch,
-    Stab,
+    source: SwingSource,
 }
 
 fn on_punch(
@@ -61,7 +55,7 @@ fn on_punch(
     }
     pending.write(PendingSwingInput {
         player: received.entity,
-        kind: SwingInputKind::Punch,
+        source: SwingSource::Punch,
     });
 }
 
@@ -75,7 +69,7 @@ fn on_player_action(
     if packet.action == PlayerAction::Stab {
         pending.write(PendingSwingInput {
             player: received.entity,
-            kind: SwingInputKind::Stab,
+            source: SwingSource::Stab,
         });
     }
 }
@@ -88,15 +82,20 @@ fn protocol_kind(kind: SwingKind) -> SwingAnimationKind {
     }
 }
 
-fn swing_for_animation(player: Entity, animation: Option<SwingAnimation>) -> SwingPlayer {
+fn swing_for_animation(
+    player: Entity,
+    source: SwingSource,
+    animation: Option<SwingAnimation>,
+) -> SwingPlayer {
     match animation {
         Some(animation) => SwingPlayer::new(
             player,
+            source,
             Hand::Main,
             protocol_kind(animation.kind),
             animation.duration.max(0),
         ),
-        None => SwingPlayer::default_main(player),
+        None => SwingPlayer::default_main(player, source),
     }
 }
 
@@ -115,30 +114,15 @@ fn process_swing_inputs(
         }
         let main_stack =
             slots.and_then(|slots| slots.get(usize::from(selected.map_or(0, |slot| slot.0))));
-        let animation = match input.kind {
-            SwingInputKind::Punch => {
-                main_stack
-                    .and_then(|stack| stacks.view(stack))
-                    .and_then(|view| {
-                        let animation: Option<AttackAnimation> = view.get();
-                        animation.map(|animation| animation.0)
-                    })
+        let view = main_stack.and_then(|stack| stacks.view(stack));
+        if input.source == SwingSource::Stab {
+            let piercing: Option<PiercingWeapon> = view.as_ref().and_then(Holds::get);
+            if piercing.is_none() {
+                continue;
             }
-            SwingInputKind::Stab => {
-                let Some(stack) = main_stack else {
-                    continue;
-                };
-                let Some(view) = stacks.view(stack) else {
-                    continue;
-                };
-                let piercing: Option<PiercingWeapon> = view.get();
-                if piercing.is_none() {
-                    continue;
-                }
-                let animation: Option<AttackAnimation> = view.get();
-                animation.map(|animation| animation.0)
-            }
-        };
-        swings.write(swing_for_animation(input.player, animation));
+        }
+        let animation: Option<AttackAnimation> = view.and_then(|view| view.get());
+        let animation = animation.map(|animation| animation.0);
+        swings.write(swing_for_animation(input.player, input.source, animation));
     }
 }
