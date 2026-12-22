@@ -1,5 +1,5 @@
-use bevy_ecs::change_detection::Mut;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::message::MessageId;
 use bevy_ecs::message::Messages;
 use bevy_ecs::system::Command;
 use bevy_ecs::world::World;
@@ -25,45 +25,41 @@ impl Command for ApplyInventoryInput {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        if let Some(id) = world.write_message(self.0) {
-            apply_input(world, id.id);
+        if let Some(id) = world.write_message(self.0.clone()) {
+            apply_input(world, &self.0, id);
         }
     }
 }
 
-fn apply_input(world: &mut World, id: usize) {
-    let change = world.try_resource_scope(|world, inputs: Mut<Messages<InventoryInput>>| {
-        let (input, id) = inputs.get_message(id)?;
-        let (applied, change) = match *input {
-            InventoryInput::Click { .. } => match apply_click(world, input, id) {
-                Ok(change) => (Ok(()), change),
-                Err(error) => {
-                    tracing::warn!(%error, "an inventory input did not apply");
-                    (Ok(()), None)
-                }
-            },
-            InventoryInput::CreativeSet { player, .. } => (
-                world.run_system_cached_with(apply_creative_packet, input),
-                Some(MenuViewChange::CreativeSet { player, input: id }),
-            ),
-            InventoryInput::Close { player } => {
-                world.commands().entity(player).close_menu_from_viewer();
+fn apply_input(world: &mut World, input: &InventoryInput, id: MessageId<InventoryInput>) {
+    let (applied, change) = match *input {
+        InventoryInput::Click { .. } => match apply_click(world, input, id) {
+            Ok(change) => (Ok(()), change),
+            Err(error) => {
+                tracing::warn!(%error, "an inventory input did not apply");
                 (Ok(()), None)
             }
-            InventoryInput::Hand { player, action } => (Ok(()), apply_hand(world, player, action)),
-            InventoryInput::SelectSlot { player, slot } => {
-                if let Ok(slot) = u8::try_from(slot) {
-                    request_action(world, player, InventoryActionKind::SelectSlot(slot));
-                }
-                (Ok(()), None)
-            }
-        };
-        if let Err(error) = applied {
-            tracing::warn!(%error, "an inventory input did not apply");
+        },
+        InventoryInput::CreativeSet { player, .. } => (
+            world.run_system_cached_with(apply_creative_packet, input),
+            Some(MenuViewChange::CreativeSet { player, input: id }),
+        ),
+        InventoryInput::Close { player } => {
+            world.commands().entity(player).close_menu_from_viewer();
+            (Ok(()), None)
         }
-        change
-    });
-    if let Some(Some(change)) = change {
+        InventoryInput::Hand { player, action } => (Ok(()), apply_hand(world, player, action)),
+        InventoryInput::SelectSlot { player, slot } => {
+            if let Ok(slot) = u8::try_from(slot) {
+                request_action(world, player, InventoryActionKind::SelectSlot(slot));
+            }
+            (Ok(()), None)
+        }
+    };
+    if let Err(error) = applied {
+        tracing::warn!(%error, "an inventory input did not apply");
+    }
+    if let Some(change) = change {
         world.trigger(change);
     }
     world.flush();
