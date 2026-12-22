@@ -1538,11 +1538,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_engine_connection::connection::ServerSideConnection::disconnect",
-      "fingerprint": "1e1b333745c1e9fc"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_engine_damage::bake_damage_types::ImmunityTable",
       "fingerprint": "78276d16da344ca6"
     },
