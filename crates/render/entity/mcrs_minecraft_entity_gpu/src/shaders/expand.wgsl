@@ -1,6 +1,3 @@
-const DEFINITION: u32 = #{DEFINITION}u;
-const LANES: u32 = #{LANES}u;
-
 var<workgroup> group_faces: array<atomic<u32>, 8>;
 var<workgroup> group_faces_base: array<u32, 8>;
 var<workgroup> group_cutout_faces: array<atomic<u32>, 8>;
@@ -87,7 +84,7 @@ fn expand(
     let count = min(atomicLoad(&counters[COUNTER_VISIBLE + DEFINITION]), frame.visible_capacity);
     let mob = id.x / LANES;
     if (mob < count) {
-        index = DEFINITION * frame.visible_capacity + mob;
+        index = atomicLoad(&counters[COUNTER_VISIBLE_BASE + DEFINITION]) + mob;
         let entry = visible[index];
         if (entry.x != NO_SLOT) {
             let state = states[entry.x];

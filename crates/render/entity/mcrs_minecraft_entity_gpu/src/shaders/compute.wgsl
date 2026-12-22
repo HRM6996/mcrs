@@ -21,6 +21,7 @@
 @group(0) @binding(22) var<storage, read> impostor_pairs: array<u32>;
 @group(0) @binding(24) var<storage, read_write> impostor_draws: array<ImpostorDraw>;
 @group(0) @binding(25) var<storage, read> impostor_covers: array<vec4<f32>>;
+@group(0) @binding(26) var<uniform> definitions: array<DefinitionRecord, DEFINITIONS>;
 
 struct ScatterEntry {
     slot: u32,
@@ -30,23 +31,19 @@ struct ScatterEntry {
 
 const WORKGROUP: u32 = 64u;
 const SCATTER_FRESH: u32 = 0x80000000u;
-const DEFINITIONS: u32 = #{DEFINITIONS}u;
-const ARRAYS: u32 = #{ARRAYS}u;
-const EXPAND_LANES = #{EXPAND_LANES};
-const BOX_SIZES = #{BOX_SIZES};
-const VARIANTS: u32 = #{VARIANTS}u;
-const MODELS: u32 = #{MODELS}u;
-const BONES: u32 = #{BONES}u;
-const FIRST_COVER: u32 = #{FIRST_COVER}u;
 const COUNTER_BONES: u32 = 0u;
-const COUNTER_VISIBLE: u32 = 1u;
-const COUNTER_FACES: u32 = 17u;
-const COUNTER_DROPPED: u32 = 25u;
+const COUNTER_FACES: u32 = 1u;
+const COUNTER_CUTOUT_FACES: u32 = 9u;
+const COUNTER_DROPPED: u32 = 17u;
+const COUNTER_IMPOSTORS: u32 = 18u;
+const COUNTER_CUTOUT_IMPOSTORS: u32 = 19u;
+const COUNTER_SMALL_IMPOSTORS: u32 = 20u;
+const COUNTER_VISIBLE_CLAIMED: u32 = 21u;
+const COUNTER_VISIBLE_PACKED: u32 = 22u;
+const COUNTER_VISIBLE: u32 = 24u;
+const COUNTER_VISIBLE_BASE: u32 = COUNTER_VISIBLE + DEFINITIONS;
+const COUNTER_VISIBLE_CURSOR: u32 = COUNTER_VISIBLE + 2u * DEFINITIONS;
 const NO_SLOT: u32 = 0xffffffffu;
-const COUNTER_IMPOSTORS: u32 = 26u;
-const COUNTER_CUTOUT_IMPOSTORS: u32 = 27u;
-const COUNTER_SMALL_IMPOSTORS: u32 = 28u;
-const COUNTER_CUTOUT_FACES: u32 = 29u;
 const NO_IMPOSTOR: u32 = 0xffffffffu;
 
 fn current_tick(slot: u32) -> u32 {
@@ -75,8 +72,8 @@ fn scatter_ticks(@builtin(global_invocation_id) id: vec3<u32>) {
 
 var<workgroup> group_bones: atomic<u32>;
 var<workgroup> group_bones_base: u32;
-var<workgroup> group_visible: array<atomic<u32>, 16>;
-var<workgroup> group_visible_base: array<u32, 16>;
+var<workgroup> group_visible: atomic<u32>;
+var<workgroup> group_visible_base: u32;
 var<workgroup> group_impostors: atomic<u32>;
 var<workgroup> group_impostors_base: u32;
 
@@ -139,10 +136,8 @@ fn cull(
         }
         if (local == 0u) {
             atomicStore(&group_bones, 0u);
+            atomicStore(&group_visible, 0u);
             atomicStore(&group_impostors, 0u);
-        }
-        if (local < 16u) {
-            atomicStore(&group_visible[local], 0u);
         }
         workgroupBarrier();
         let slot = first + local;
@@ -171,12 +166,11 @@ fn cull(
                     keep = definition < DEFINITIONS && bone_count != 0u;
                     if (keep) {
                         ready = (flags & CULL_FULL_RIG_ONLY) == 0u && impostor_ready(state);
-                        var sizes = BOX_SIZES;
-                        let size = sizes[definition];
-                        let baby = select(1.0, size.y, (state.flags & STATE_BABY) != 0u);
+                        let info = definitions[definition];
+                        let baby = select(1.0, info.baby_scale, (state.flags & STATE_BABY) != 0u);
                         let scale = unpack2x16float(state.light_scale >> 16u).x;
                         let distance = max(length(centre - frame.camera_offset), 1e-3);
-                        let height = size.x * baby * scale * frame.projection_scale / distance;
+                        let height = info.box_height * baby * scale * frame.projection_scale / distance;
                         impostor = ready && height < frame.height_threshold;
                     }
                 }
@@ -187,33 +181,36 @@ fn cull(
         var visible_offset = 0u;
         if (full) {
             bone_offset = atomicAdd(&group_bones, bone_count);
-            visible_offset = atomicAdd(&group_visible[definition], 1u);
+            visible_offset = atomicAdd(&group_visible, 1u);
         }
         workgroupBarrier();
         if (local == 0u) {
-            group_bones_base = atomicAdd(&counters[COUNTER_BONES], atomicLoad(&group_bones));
-        }
-        if (local < DEFINITIONS) {
-            let count = atomicLoad(&group_visible[local]);
-            if (count != 0u) {
-                group_visible_base[local] = atomicAdd(&counters[COUNTER_VISIBLE + local], count);
+            let bones_total = atomicLoad(&group_bones);
+            if (bones_total != 0u) {
+                group_bones_base = atomicAdd(&counters[COUNTER_BONES], bones_total);
+            }
+            let visible_total = atomicLoad(&group_visible);
+            if (visible_total != 0u) {
+                group_visible_base = atomicAdd(&counters[COUNTER_VISIBLE_CLAIMED], visible_total);
             }
         }
         workgroupBarrier();
         if (full) {
             let first_bone = group_bones_base + bone_offset;
-            let index = group_visible_base[definition] + visible_offset;
-            let fits = first_bone + bone_count <= frame.bone_capacity;
-            if (index < frame.visible_capacity) {
-                visible[definition * frame.visible_capacity + index] =
+            let scratch = group_visible_base + visible_offset;
+            let bones_fit = first_bone + bone_count <= frame.bone_capacity;
+            let visible_fit = scratch < frame.visible_capacity;
+            let fits = bones_fit && visible_fit;
+            if (visible_fit) {
+                visible[frame.visible_capacity + scratch] =
                     select(vec2<u32>(NO_SLOT), vec2<u32>(slot, first_bone), fits);
             }
-            if (!fits || index >= frame.visible_capacity) {
-                if (ready) {
-                    impostor = true;
-                } else {
-                    atomicAdd(&counters[COUNTER_DROPPED], 1u);
-                }
+            if (fits) {
+                atomicAdd(&counters[COUNTER_VISIBLE + definition], 1u);
+            } else if (ready) {
+                impostor = true;
+            } else {
+                atomicAdd(&counters[COUNTER_DROPPED], 1u);
             }
         }
         var impostor_offset = 0u;
@@ -236,39 +233,72 @@ fn cull(
     }
 }
 
-@compute @workgroup_size(1)
-fn dispatch_args() {
-    for (var definition = 0u; definition < DEFINITIONS; definition = definition + 1u) {
-        let count = min(atomicLoad(&counters[COUNTER_VISIBLE + definition]), frame.visible_capacity);
-        indirect[definition * 3u] = (count + WORKGROUP - 1u) / WORKGROUP;
-        indirect[definition * 3u + 1u] = 1u;
-        indirect[definition * 3u + 2u] = 1u;
-        var lanes_of = EXPAND_LANES;
-        let lanes = count * lanes_of[definition];
-        let expand = DEFINITIONS * 3u + definition * 3u;
-        indirect[expand] = min((lanes + WORKGROUP - 1u) / WORKGROUP, 65535u);
-        indirect[expand + 1u] = 1u;
-        indirect[expand + 2u] = 1u;
+@compute @workgroup_size(64)
+fn bucket_visible(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(num_workgroups) grid: vec3<u32>,
+) {
+    let claimed = min(atomicLoad(&counters[COUNTER_VISIBLE_CLAIMED]), frame.visible_capacity);
+    let stride = grid.x * WORKGROUP;
+    for (var i = id.x; i < claimed; i = i + stride) {
+        let entry = visible[frame.visible_capacity + i];
+        if (entry.x == NO_SLOT) {
+            continue;
+        }
+        let definition = state_definition(states[entry.x]);
+        let at = atomicAdd(&counters[COUNTER_VISIBLE_CURSOR + definition], 1u);
+        if (at < frame.visible_capacity) {
+            visible[at] = entry;
+        }
     }
 }
 
 @compute @workgroup_size(1)
+fn dispatch_args() {
+    let claimed = min(atomicLoad(&counters[COUNTER_VISIBLE_CLAIMED]), frame.visible_capacity);
+    let bucket = DEFINITIONS * 6u;
+    indirect[bucket] = min((claimed + WORKGROUP - 1u) / WORKGROUP, 65535u);
+    indirect[bucket + 1u] = 1u;
+    indirect[bucket + 2u] = 1u;
+    var base = 0u;
+    for (var definition = 0u; definition < DEFINITIONS; definition = definition + 1u) {
+        let count = min(
+            atomicLoad(&counters[COUNTER_VISIBLE + definition]),
+            frame.visible_capacity - base,
+        );
+        atomicStore(&counters[COUNTER_VISIBLE_BASE + definition], base);
+        atomicStore(&counters[COUNTER_VISIBLE_CURSOR + definition], base);
+        indirect[definition * 3u] = min((count + WORKGROUP - 1u) / WORKGROUP, 65535u);
+        indirect[definition * 3u + 1u] = 1u;
+        indirect[definition * 3u + 2u] = 1u;
+        let lanes = count * definitions[definition].expand_lanes;
+        let expand = DEFINITIONS * 3u + definition * 3u;
+        indirect[expand] = min((lanes + WORKGROUP - 1u) / WORKGROUP, 65535u);
+        indirect[expand + 1u] = 1u;
+        indirect[expand + 2u] = 1u;
+        base = base + count;
+    }
+    atomicStore(&counters[COUNTER_VISIBLE_PACKED], base);
+}
+
+@compute @workgroup_size(1)
 fn draw_args() {
+    let draw_first = DEFINITIONS * 6u + 3u;
     for (var layer_array = 0u; layer_array < ARRAYS; layer_array = layer_array + 1u) {
         let count = min(atomicLoad(&counters[COUNTER_FACES + layer_array]), frame.face_capacity);
-        let draw = DEFINITIONS * 6u + layer_array * 4u;
+        let draw = draw_first + layer_array * 4u;
         indirect[draw] = 4u;
         indirect[draw + 1u] = count;
         indirect[draw + 2u] = layer_array * frame.face_capacity * 4u;
         indirect[draw + 3u] = 0u;
         let cutout = min(atomicLoad(&counters[COUNTER_CUTOUT_FACES + layer_array]), frame.face_capacity);
-        let cutout_draw = DEFINITIONS * 6u + ARRAYS * 4u + 12u + layer_array * 4u;
+        let cutout_draw = draw_first + ARRAYS * 4u + 12u + layer_array * 4u;
         indirect[cutout_draw] = 4u;
         indirect[cutout_draw + 1u] = cutout;
         indirect[cutout_draw + 2u] = ((layer_array + 1u) * frame.face_capacity - cutout) * 4u;
         indirect[cutout_draw + 3u] = 0u;
     }
-    let impostor_draw = DEFINITIONS * 6u + ARRAYS * 4u;
+    let impostor_draw = draw_first + ARRAYS * 4u;
     let impostors = min(atomicLoad(&counters[COUNTER_IMPOSTORS]), frame.slot_count);
     indirect[impostor_draw] = impostors * 6u;
     indirect[impostor_draw + 1u] = 1u;
@@ -281,7 +311,7 @@ fn draw_args() {
 
 @compute @workgroup_size(1)
 fn impostor_draw_args() {
-    let impostor_draw = DEFINITIONS * 6u + ARRAYS * 4u;
+    let impostor_draw = DEFINITIONS * 6u + 3u + ARRAYS * 4u;
     indirect[impostor_draw] = atomicLoad(&counters[COUNTER_CUTOUT_IMPOSTORS]) * 6u;
     let small = atomicLoad(&counters[COUNTER_SMALL_IMPOSTORS]);
     let small_draw = impostor_draw + 8u;

@@ -17,8 +17,8 @@ use crate::pose_program::{PoseProgram, PoseProgramError};
 use crate::records::{HIDEABLE_ENTRIES, MAX_LAYERS};
 
 pub const NO_PALETTE: u16 = u16::MAX;
-pub const MAX_DEFINITIONS: usize = 16;
 pub const MAX_ARRAYS: usize = 8;
+const MAX_DEFINITIONS: usize = u16::MAX as usize;
 
 #[derive(Clone, Copy, Debug)]
 pub struct DefinitionSource<'a> {

@@ -37,6 +37,7 @@ pub(crate) struct DefinitionGpu {
 pub(crate) struct Pipelines {
     pub(crate) scatter: ComputePipeline,
     pub(crate) cull: ComputePipeline,
+    pub(crate) bucket_visible: ComputePipeline,
     pub(crate) dispatch_args: ComputePipeline,
     pub(crate) draw_args: ComputePipeline,
     pub(crate) draw: RenderPipeline,
@@ -70,6 +71,7 @@ impl Pipelines {
             bind_group_layouts: &[Some(&layouts.cull), Some(&layouts.pyramid)],
             immediate_size: 0,
         });
+        let bucket_layout = compute_layout_of(&layouts.bucket);
         let pose_layout = compute_layout_of(&layouts.pose);
         let expand_layout = compute_layout_of(&layouts.expand);
         let prepare_layout = compute_layout_of(&layouts.prepare);
@@ -93,6 +95,7 @@ impl Pipelines {
         };
         let scatter = pipeline(&scatter_layout, &compute_module, "scatter_ticks");
         let cull = pipeline(&cull_layout, &compute_module, "cull");
+        let bucket_visible = pipeline(&bucket_layout, &compute_module, "bucket_visible");
         let dispatch_args = pipeline(&args_pipeline_layout, &compute_module, "dispatch_args");
         let draw_args = pipeline(&args_pipeline_layout, &compute_module, "draw_args");
         let impostor_draw_args =
@@ -115,10 +118,7 @@ impl Pipelines {
                     let module = module(&definition.identifier, &source);
                     pipeline(&pose_layout, &module, "pose")
                 });
-                let source = header.clone()
-                    + &EXPAND
-                        .replace("#{DEFINITION}", &index.to_string())
-                        .replace("#{LANES}", &definition.expand_lanes.to_string());
+                let source = expand_source(&header, index, definition);
                 let expand = pipeline(&expand_layout, &module("entity expand", &source), "expand");
                 DefinitionGpu { pose, expand }
             })
@@ -129,6 +129,7 @@ impl Pipelines {
         Self {
             scatter,
             cull,
+            bucket_visible,
             dispatch_args,
             draw_args,
             draw,
@@ -160,52 +161,23 @@ fn pose_source(
     )
 }
 
+fn expand_source(header: &str, index: usize, definition: &DefinitionTables) -> String {
+    format!(
+        "{header}const DEFINITION: u32 = {index}u;\nconst LANES: u32 = {}u;\n{EXPAND}",
+        definition.expand_lanes,
+    )
+}
+
 fn compute_header(library: &EntityLibrary) -> String {
     let definitions_count = library.definitions.len().max(1);
     let arrays_count = library.arrays.len().clamp(1, MAX_ARRAYS);
-    let lanes: Vec<String> = (0..definitions_count)
-        .map(|index| {
-            library
-                .definitions
-                .get(index)
-                .map_or(1, |definition| definition.expand_lanes)
-                .to_string()
-                + "u"
-        })
-        .collect();
-    let box_sizes: Vec<String> = (0..definitions_count)
-        .map(|index| {
-            let (height, baby) = library
-                .definitions
-                .get(index)
-                .map_or((1.0, 1.0), |definition| {
-                    (definition.box_height, definition.baby_scale)
-                });
-            format!("vec2<f32>({height:?}, {baby:?})")
-        })
-        .collect();
     let variants_count = library.variants.len().max(1);
+    let models_count = library.models.len().max(1);
+    let bones_count = library.bones.len().max(1);
     let first_cover = library.impostor_frames.len() * IMPOSTOR_VIEWS;
-    COMMON.to_owned()
-        + VISIBILITY_WGSL
-        + &COMPUTE
-            .replace("#{DEFINITIONS}", &definitions_count.to_string())
-            .replace("#{ARRAYS}", &arrays_count.to_string())
-            .replace(
-                "#{EXPAND_LANES}",
-                &format!("array<u32, {definitions_count}>({})", lanes.join(", ")),
-            )
-            .replace(
-                "#{BOX_SIZES}",
-                &format!(
-                    "array<vec2<f32>, {definitions_count}>({})",
-                    box_sizes.join(", ")
-                ),
-            )
-            .replace("#{VARIANTS}", &variants_count.to_string())
-            .replace("#{MODELS}", &library.models.len().max(1).to_string())
-            .replace("#{BONES}", &library.bones.len().max(1).to_string())
-            .replace("#{FIRST_COVER}", &first_cover.to_string())
+    format!(
+        "{COMMON}{VISIBILITY_WGSL}const DEFINITIONS: u32 = {definitions_count}u;\nconst ARRAYS: u32 = {arrays_count}u;\nconst VARIANTS: u32 = {variants_count}u;\nconst MODELS: u32 = {models_count}u;\nconst BONES: u32 = {bones_count}u;\nconst FIRST_COVER: u32 = {first_cover}u;\n{COMPUTE}",
+    )
 }
 
 fn draw_source(models: usize, variants: usize, depth_compare: wgpu::CompareFunction) -> String {
@@ -541,9 +513,10 @@ mod tests {
 
     use super::*;
     use crate::counts_readback::{
-        COUNTER_DROPPED, COUNTER_FACES, COUNTER_IMPOSTORS, COUNTER_VISIBLE,
+        COUNTER_DROPPED, COUNTER_FACES, COUNTER_IMPOSTORS, COUNTER_VISIBLE, COUNTER_VISIBLE_PACKED,
     };
     use crate::frame_uniform::FrameUniform;
+    use crate::gpu_buffers::DefinitionRecord;
     use crate::gpu_layouts as layouts;
     use mcrs_minecraft_entity_library::{
         CULL_FULL_RIG_ONLY, CULL_VALID, CULL_VIEWS_SHIFT, CullRecord, EntityPack, NO_PALETTE,
@@ -592,6 +565,7 @@ mod tests {
             ("ModelRecord", size_of::<ModelRecord>()),
             ("BoneRecord", size_of::<BoneRecord>()),
             ("Variant", size_of::<VariantRecord>()),
+            ("DefinitionRecord", size_of::<DefinitionRecord>()),
         ];
         for (name, size) in sizes {
             assert_eq!(struct_size(&module, name), Some(size), "the size of {name}");
@@ -613,6 +587,7 @@ mod tests {
                 i64::from(face_shade::shader_index(CardinalLight::Nether)),
             ),
             ("COUNTER_VISIBLE", COUNTER_VISIBLE as i64),
+            ("COUNTER_VISIBLE_PACKED", COUNTER_VISIBLE_PACKED as i64),
             ("COUNTER_FACES", COUNTER_FACES as i64),
             ("COUNTER_DROPPED", COUNTER_DROPPED as i64),
             ("COUNTER_IMPOSTORS", COUNTER_IMPOSTORS as i64),
@@ -711,6 +686,7 @@ mod tests {
             &[
                 ("scatter_ticks", &layouts::SCATTER),
                 ("cull", &layouts::CULL),
+                ("bucket_visible", &layouts::BUCKET),
                 ("dispatch_args", &layouts::ARGS),
                 ("draw_args", &layouts::ARGS),
                 ("impostor_draw_args", &layouts::ARGS),
@@ -725,10 +701,7 @@ mod tests {
             let program = definition.program.as_ref().unwrap();
             let pose = pose_source(&header, &library, index, definition, program);
             check_bindings(&definition.identifier, &pose, &[("pose", &layouts::POSE)]);
-            let expand = header.clone()
-                + &EXPAND
-                    .replace("#{DEFINITION}", &index.to_string())
-                    .replace("#{LANES}", &definition.expand_lanes.to_string());
+            let expand = expand_source(&header, index, definition);
             check_bindings(
                 &definition.identifier,
                 &expand,

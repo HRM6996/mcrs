@@ -14,8 +14,8 @@ mod variants;
 pub use capacities::Capacities;
 pub use cpu_inputs::{InputFrame, input_record};
 pub use entity_library::{
-    DefinitionSource, DefinitionTables, EntityLibrary, MAX_ARRAYS, MAX_DEFINITIONS, NO_PALETTE,
-    TextureArray, TextureImage, VariantRecord,
+    DefinitionSource, DefinitionTables, EntityLibrary, MAX_ARRAYS, NO_PALETTE, TextureArray,
+    TextureImage, VariantRecord,
 };
 pub use entity_pack::{EntityPack, PackEntity};
 pub use frame_queries::{FrameQueries, VariantEntry, pose_from_name, pose_name};

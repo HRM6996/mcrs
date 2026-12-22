@@ -1,17 +1,77 @@
+use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use wgpu::{Buffer, BufferDescriptor, BufferUsages, CommandEncoder, Device};
 
+use crate::counts_readback::COUNTER_VISIBLE;
 use crate::frame_uniform::FrameUniform;
 use mcrs_minecraft_entity_library::{
-    Capacities, CullRecord, EntityLibrary, MAX_ARRAYS, MAX_DEFINITIONS, ScatterEntry, StateRecord,
+    Capacities, CullRecord, DefinitionTables, EntityLibrary, MAX_ARRAYS, ScatterEntry, StateRecord,
     TickRecord,
 };
 
-pub(crate) const COUNTERS: u64 = 64;
 const VISIBLE_BYTES: u64 = 8;
 const BONE_MATRIX_BYTES: u64 = 48;
 const INSTANCE_BYTES: u64 = 80;
 const FACE_BYTES: u64 = 8;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct DefinitionRecord {
+    box_height: f32,
+    baby_scale: f32,
+    expand_lanes: u32,
+    spare: u32,
+}
+
+impl DefinitionRecord {
+    fn from_tables(definition: &DefinitionTables) -> Self {
+        Self {
+            box_height: definition.box_height,
+            baby_scale: definition.baby_scale,
+            expand_lanes: definition.expand_lanes,
+            spare: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct IndirectLayout {
+    pub(crate) expand_base: u64,
+    pub(crate) bucket_args: u64,
+    pub(crate) draw_base: u64,
+    pub(crate) impostor_draw: u64,
+    pub(crate) impostor_prepare: u64,
+    pub(crate) impostor_small: u64,
+    pub(crate) cutout_draw_base: u64,
+    pub(crate) bytes: u64,
+}
+
+impl IndirectLayout {
+    pub(crate) fn new(definitions: u64, arrays: u64) -> Self {
+        let expand = definitions.saturating_mul(3);
+        let bucket = definitions.saturating_mul(6);
+        let draw = bucket.saturating_add(3);
+        let impostor = draw.saturating_add(arrays.saturating_mul(4));
+        let impostor_prepare = impostor.saturating_add(4);
+        let impostor_small = impostor.saturating_add(8);
+        let cutout = impostor.saturating_add(12);
+        let total = cutout.saturating_add(arrays.saturating_mul(4));
+        Self {
+            expand_base: expand.saturating_mul(4),
+            bucket_args: bucket.saturating_mul(4),
+            draw_base: draw.saturating_mul(4),
+            impostor_draw: impostor.saturating_mul(4),
+            impostor_prepare: impostor_prepare.saturating_mul(4),
+            impostor_small: impostor_small.saturating_mul(4),
+            cutout_draw_base: cutout.saturating_mul(4),
+            bytes: total.saturating_mul(4),
+        }
+    }
+}
+
+fn counter_words(definitions: u64) -> u64 {
+    (COUNTER_VISIBLE as u64).saturating_add(definitions.saturating_mul(3))
+}
 
 #[must_use]
 pub fn fitting_capacities(
@@ -22,8 +82,13 @@ pub fn fitting_capacities(
     let binding = limits
         .max_storage_buffer_binding_size
         .min(limits.max_buffer_size);
-    let definitions = library.definitions.len().clamp(1, MAX_DEFINITIONS) as u64;
+    let definitions = library.definitions.len().max(1) as u64;
     let arrays = library.arrays.len().clamp(1, MAX_ARRAYS) as u64;
+    if counter_words(definitions).saturating_mul(4) > binding
+        || IndirectLayout::new(definitions, arrays).bytes > binding
+    {
+        return None;
+    }
     let max_bones = u64::from(
         library
             .definitions
@@ -41,9 +106,9 @@ pub fn fitting_capacities(
             .unwrap_or(1),
     );
     let per_rig = [
-        definitions.saturating_mul(VISIBLE_BYTES),
+        2u64.saturating_mul(VISIBLE_BYTES),
         max_bones.saturating_mul(BONE_MATRIX_BYTES),
-        definitions.saturating_mul(INSTANCE_BYTES),
+        INSTANCE_BYTES,
         arrays
             .saturating_mul(max_lanes)
             .saturating_mul(3)
@@ -131,6 +196,7 @@ pub(crate) struct StaticBuffers {
     pub(crate) cuboids: Buffer,
     pub(crate) variants: Buffer,
     pub(crate) cutout: Buffer,
+    pub(crate) definitions: Buffer,
 }
 
 impl StaticBuffers {
@@ -148,6 +214,22 @@ impl StaticBuffers {
                 contents,
                 usage,
             })
+        };
+        let definitions: Vec<DefinitionRecord> = library
+            .definitions
+            .iter()
+            .map(DefinitionRecord::from_tables)
+            .collect();
+        let default = [DefinitionRecord {
+            box_height: 1.0,
+            baby_scale: 1.0,
+            expand_lanes: 1,
+            spare: 0,
+        }];
+        let definitions_slice = if definitions.is_empty() {
+            &default[..]
+        } else {
+            &definitions
         };
         let (uniform, storage) = (BufferUsages::UNIFORM, BufferUsages::STORAGE);
         Self {
@@ -168,6 +250,11 @@ impl StaticBuffers {
                 uniform,
             ),
             cutout: table("entity cutout", &library.cutout, storage),
+            definitions: table(
+                "entity definitions",
+                bytemuck::cast_slice(definitions_slice),
+                uniform,
+            ),
         }
     }
 }
@@ -179,14 +266,12 @@ pub(crate) struct FrameBuffers {
     pub(crate) instances: Buffer,
     pub(crate) faces: Buffer,
     pub(crate) counters: Buffer,
-    pub(crate) counters_zero: Buffer,
     pub(crate) indirect: Buffer,
     pub(crate) scatter: Buffer,
     pub(crate) scatter_capacity: u32,
     pub(crate) impostors: Buffer,
     pub(crate) impostor_draws: Buffer,
-    pub(crate) draw_base: u64,
-    pub(crate) impostor_args: u64,
+    pub(crate) indirect_layout: IndirectLayout,
 }
 
 const IMPOSTOR_DRAW_BYTES: u64 = 128;
@@ -226,10 +311,10 @@ impl FrameBuffers {
             })
         };
         let storage = BufferUsages::STORAGE | BufferUsages::COPY_SRC;
-        let draw_base = definitions.max(1) as u64 * 24;
-        let impostor_args = draw_base + arrays.clamp(1, MAX_ARRAYS) as u64 * 16;
-        let definitions = definitions.clamp(1, MAX_DEFINITIONS) as u64;
+        let definitions = definitions.max(1) as u64;
         let arrays = arrays.clamp(1, MAX_ARRAYS) as u64;
+        let indirect_layout = IndirectLayout::new(definitions, arrays);
+        let counters_bytes = counter_words(definitions) * 4;
         let rigs = u64::from(capacities.full_rigs);
         Self {
             uniform: buffer(
@@ -237,21 +322,13 @@ impl FrameBuffers {
                 size_of::<FrameUniform>() as u64,
                 BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             ),
-            visible: buffer(
-                "entity visible",
-                definitions * rigs * VISIBLE_BYTES,
-                storage,
-            ),
+            visible: buffer("entity visible", 2 * rigs * VISIBLE_BYTES, storage),
             bone_matrices: buffer(
                 "entity bone matrices",
                 u64::from(capacities.bones) * BONE_MATRIX_BYTES,
                 storage,
             ),
-            instances: buffer(
-                "entity instances",
-                definitions * rigs * INSTANCE_BYTES,
-                storage,
-            ),
+            instances: buffer("entity instances", rigs * INSTANCE_BYTES, storage),
             faces: buffer(
                 "entity faces",
                 arrays * u64::from(capacities.faces) * FACE_BYTES,
@@ -259,17 +336,12 @@ impl FrameBuffers {
             ),
             counters: buffer(
                 "entity counters",
-                COUNTERS * 4,
+                counters_bytes,
                 storage | BufferUsages::COPY_DST | BufferUsages::COPY_SRC,
             ),
-            counters_zero: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("entity counters zero"),
-                contents: &[0u8; (COUNTERS * 4) as usize],
-                usage: BufferUsages::COPY_SRC,
-            }),
             indirect: buffer(
                 "entity indirect",
-                (definitions * 6 + arrays * 8 + 12) * 4,
+                indirect_layout.bytes,
                 storage | BufferUsages::INDIRECT,
             ),
             scatter: buffer(
@@ -280,13 +352,12 @@ impl FrameBuffers {
             scatter_capacity: scatter_capacity.max(1),
             impostors: impostor_list(device, scatter_capacity),
             impostor_draws: impostor_draws(device, scatter_capacity),
-            draw_base,
-            impostor_args,
+            indirect_layout,
         }
     }
 
     pub(crate) fn reset_counters(&self, encoder: &mut CommandEncoder) {
-        encoder.copy_buffer_to_buffer(&self.counters_zero, 0, &self.counters, 0, COUNTERS * 4);
+        encoder.clear_buffer(&self.counters, 0, None);
     }
 }
 
@@ -369,6 +440,17 @@ mod tests {
         let bones_library = test_library(1, 40, 1);
         let bones_fitted = fitting_capacities(&bones_library, 75_000, &default_limits).unwrap();
         assert_eq!(bones_fitted.full_rigs, 69_905);
+
+        let mut many_definitions = test_library(1, 8, 1);
+        many_definitions.definitions = (0..256)
+            .map(|index| DefinitionTables {
+                identifier: format!("test:def_{index}"),
+                ..many_definitions.definitions[0].clone()
+            })
+            .collect();
+        let single = fitting_capacities(&test_library(1, 8, 1), 75_000, &default_limits).unwrap();
+        let many = fitting_capacities(&many_definitions, 75_000, &default_limits).unwrap();
+        assert_eq!(many.full_rigs, single.full_rigs);
 
         let mut tiny_limits = default_limits;
         tiny_limits.max_storage_buffer_binding_size = 16;

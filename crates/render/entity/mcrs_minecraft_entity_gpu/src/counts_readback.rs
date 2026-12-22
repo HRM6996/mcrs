@@ -5,13 +5,14 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use wgpu::{Buffer, BufferUsages, CommandEncoder, Device, MapRangeError};
 
-use crate::gpu_buffers::COUNTERS;
-use mcrs_minecraft_entity_library::{MAX_ARRAYS, MAX_DEFINITIONS};
+use mcrs_minecraft_entity_library::MAX_ARRAYS;
 
-pub(crate) const COUNTER_VISIBLE: usize = 1;
-pub(crate) const COUNTER_FACES: usize = 17;
-pub(crate) const COUNTER_DROPPED: usize = 25;
-pub(crate) const COUNTER_IMPOSTORS: usize = 26;
+const FIXED_COUNTERS: usize = 24;
+pub(crate) const COUNTER_FACES: usize = 1;
+pub(crate) const COUNTER_DROPPED: usize = 17;
+pub(crate) const COUNTER_IMPOSTORS: usize = 18;
+pub(crate) const COUNTER_VISIBLE_PACKED: usize = 22;
+pub(crate) const COUNTER_VISIBLE: usize = FIXED_COUNTERS;
 const RING: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +34,7 @@ impl EntityFrameCounts {
                 .fold(0u32, |total, value| total.saturating_add(*value))
         };
         Self {
-            full_rigs: sum(COUNTER_VISIBLE, MAX_DEFINITIONS),
+            full_rigs: counters.get(COUNTER_VISIBLE_PACKED).copied().unwrap_or(0),
             impostors: counters.get(COUNTER_IMPOSTORS).copied().unwrap_or(0),
             faces: sum(COUNTER_FACES, MAX_ARRAYS),
             dropped: counters.get(COUNTER_DROPPED).copied().unwrap_or(0),
@@ -82,7 +83,7 @@ impl CountsReadback {
             .map(|_| {
                 let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("entity counts readback"),
-                    size: COUNTERS * 4,
+                    size: (FIXED_COUNTERS * 4) as u64,
                     usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -98,7 +99,7 @@ impl CountsReadback {
             .iter_mut()
             .find(|(_, stage)| matches!(stage, Stage::Free))
         {
-            encoder.copy_buffer_to_buffer(counters, 0, buffer, 0, COUNTERS * 4);
+            encoder.copy_buffer_to_buffer(counters, 0, buffer, 0, (FIXED_COUNTERS * 4) as u64);
             *stage = Stage::Copied;
         }
     }

@@ -81,10 +81,9 @@ fn prepare(@builtin(global_invocation_id) id: vec3<u32>) {
         u32(light.x) | (u32(light.y) << 16u),
         select(0u, 1u, overlay.a < 1.0),
     );
-    var sizes = BOX_SIZES;
-    let size = sizes[min(state_definition(state), DEFINITIONS - 1u)];
-    let baby = select(1.0, size.y, (state.flags & STATE_BABY) != 0u);
-    let pixels = size.x * baby * scale * frame.projection_scale / max(length(to_camera), 1e-3);
+    let info = definitions[min(state_definition(state), DEFINITIONS - 1u)];
+    let baby = select(1.0, info.baby_scale, (state.flags & STATE_BABY) != 0u);
+    let pixels = info.box_height * baby * scale * frame.projection_scale / max(length(to_camera), 1e-3);
     if (pixels < SMALL_HEIGHT) {
         let rect = draw.rects[first];
         let cover = impostor_covers[FIRST_COVER + layer_entry(state, first) * VIEWS + view];
