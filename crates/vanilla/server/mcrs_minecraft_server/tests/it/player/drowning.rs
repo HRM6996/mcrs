@@ -4,12 +4,13 @@ use mcrs_minecraft_attribute_key::ModifierOperation;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_block_key::block_keys::Block;
+use mcrs_minecraft_damage::Air;
 use mcrs_minecraft_engine_bus::PacketPayload;
 use mcrs_minecraft_engine_dimension::{GameRules, InDimension};
 use mcrs_minecraft_engine_entity::Transform;
 use mcrs_minecraft_engine_host::BirthClockPlugin;
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, Attributes};
-use mcrs_minecraft_engine_player_state::{PlayerFileState, player_network_id};
+use mcrs_minecraft_engine_player_state::player_network_id;
 use mcrs_minecraft_engine_section::WorldViewMut;
 use mcrs_minecraft_engine_tick::{PaceEdit, TickPace};
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier, ModifierKind};
@@ -106,11 +107,7 @@ impl Arena {
     }
 
     fn air(&mut self) -> i16 {
-        self.server
-            .world()
-            .get::<PlayerFileState>(self.player)
-            .unwrap()
-            .air
+        self.server.world().get::<Air>(self.player).unwrap().ticks()
     }
 
     fn tick_packets(&mut self, ticks: usize) -> Vec<PacketPayload> {
@@ -253,12 +250,7 @@ fn bubble_column_immunity_and_gamerule_control_drowning() {
             .get_mut::<PlayerGameMode>(arena.player)
             .unwrap()
             .0 = mode;
-        arena
-            .server
-            .world()
-            .get_mut::<PlayerFileState>(arena.player)
-            .unwrap()
-            .air = 200;
+        *arena.server.world().get_mut::<Air>(arena.player).unwrap() = Air::new(200);
         let _ = arena.tick_packets(5);
         assert_eq!(arena.air(), 220, "{mode:?} must refill air underwater");
     }
@@ -269,12 +261,7 @@ fn bubble_column_immunity_and_gamerule_control_drowning() {
         .get_mut::<PlayerGameMode>(arena.player)
         .unwrap()
         .0 = GameMode::Survival;
-    arena
-        .server
-        .world()
-        .get_mut::<PlayerFileState>(arena.player)
-        .unwrap()
-        .air = 300;
+    *arena.server.world().get_mut::<Air>(arena.player).unwrap() = Air::new(300);
     arena
         .server
         .world()

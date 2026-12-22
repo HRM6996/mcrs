@@ -2,8 +2,8 @@
 
 extern crate alloc;
 
+mod air;
 mod damage_source;
-mod damage_tags;
 mod damage_type_rules;
 mod defence;
 mod dying_state;
@@ -17,9 +17,9 @@ mod hurt_timers_state;
 mod knockback;
 mod max_health;
 
+pub use air::{Air, AirStep, Breath};
 pub use damage_source::DamageSource;
-pub use damage_tags::DamageTags;
-pub use damage_type_rules::DamageTypeRules;
+pub use damage_type_rules::{DamageTags, DamageTypeRules};
 pub use defence::Defence;
 pub use dying_state::DyingState;
 pub use health_state::HealthState;

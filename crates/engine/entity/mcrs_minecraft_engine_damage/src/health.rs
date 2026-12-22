@@ -6,11 +6,12 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Commands;
 use bevy_ecs::world::DeferredWorld;
-use mcrs_minecraft_damage::{DyingState, HealthState, HitRecordState, HurtTimersState};
+use mcrs_minecraft_damage::{Air, DyingState, HealthState, HitRecordState, HurtTimersState};
 use mcrs_minecraft_engine_entity::Player;
 
 #[derive(Component, Debug, PartialEq)]
 #[require(
+    Air,
     HurtTimers = HurtTimers::new(HurtTimersState::default()),
     HitRecord = HitRecord::new(HitRecordState::default()),
 )]
@@ -277,6 +278,10 @@ impl TimerWork {
 }
 
 impl WorkList {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Entity> {
+        self.entities.iter().copied()
+    }
+
     fn deduplicate(&mut self, merged: &mut Vec<Entity>) {
         let Some((carried, added)) = self.entities.split_at_mut_checked(self.sorted) else {
             return;

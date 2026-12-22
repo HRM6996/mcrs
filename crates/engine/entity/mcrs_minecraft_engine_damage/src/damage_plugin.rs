@@ -23,7 +23,9 @@ use crate::RespawnRequest;
 use crate::apply_hits::ApplyOrder;
 use crate::apply_hits::{apply_command_hits, apply_hits};
 use crate::bake_damage_types::{ImmunityTable, bake_damage_types, bake_immunity};
-use crate::count_timers::{count_player_timers, count_timers, has_other_timers, has_player_timers};
+use crate::count_timers::{
+    cool_players, count_player_timers, count_timers, has_other_timers, has_player_timers,
+};
 use crate::health::TimerWork;
 use crate::health_request::{ClampCursor, apply_health_requests, clamp_health};
 use crate::pending_hits::{CommandHits, has_command_hits, has_pending_hits};
@@ -59,13 +61,21 @@ impl Plugin for HurtTimerCountPlugin {
                 .run_if(tick_runs_normally)
                 .in_set(GameTickSystems),
         );
-        app.configure_sets(FixedUpdate, DamageSet::PlayerCount.in_set(GameTickSystems));
+        app.configure_sets(
+            FixedUpdate,
+            (DamageSet::PlayerCooldown, DamageSet::PlayerCount)
+                .chain()
+                .in_set(GameTickSystems),
+        );
         app.add_systems(
             FixedUpdate,
             (
                 count_timers
                     .run_if(has_other_timers)
                     .in_set(DamageSet::Count),
+                cool_players
+                    .run_if(has_player_timers)
+                    .in_set(DamageSet::PlayerCooldown),
                 count_player_timers
                     .run_if(has_player_timers)
                     .in_set(DamageSet::PlayerCount),
@@ -123,6 +133,11 @@ impl Plugin for DamagePlugin {
                 DamageSet::Collect,
                 DamageSet::Filter,
                 DamageSet::Apply,
+                DamageSet::PlayerCooldown,
+                DamageSet::PlayerCollect,
+                DamageSet::PlayerFilter,
+                DamageSet::PlayerApply,
+                DamageSet::PlayerCount,
                 DamageSet::Report,
             )
                 .chain()
@@ -132,8 +147,7 @@ impl Plugin for DamagePlugin {
         );
         app.configure_sets(
             FixedUpdate,
-            (DamageSet::PlayerCount, DamageSet::Requests)
-                .chain()
+            DamageSet::Requests
                 .in_set(TickSet::WorldWrite)
                 .after(DamageSet::Report),
         );
@@ -159,6 +173,10 @@ impl Plugin for DamagePlugin {
                     .with_input(ApplyOrder::Target)
                     .run_if(has_pending_hits)
                     .in_set(DamageSet::Apply),
+                apply_hits
+                    .with_input(ApplyOrder::Target)
+                    .run_if(has_pending_hits)
+                    .in_set(DamageSet::PlayerApply),
                 apply_health_requests
                     .run_if(messages_pending::<HealthRequest>)
                     .in_set(DamageSet::Requests),

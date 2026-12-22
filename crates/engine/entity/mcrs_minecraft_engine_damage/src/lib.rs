@@ -14,7 +14,7 @@ mod respawn_request;
 mod spawn_health;
 
 pub use apply_hits::{Defences, TargetDefences};
-pub use bake_damage_types::ImmunityTable;
+pub use bake_damage_types::{ImmunityTable, damage_type_id};
 pub use crowd_count::{Crowd, CrowdCounts, CrowdMember, Seat};
 pub use damage_plugin::{DamagePlugin, HealthRequestPlugin, HurtTimerCountPlugin};
 pub use damage_request::{DamageRequest, HitKey, HitTarget};

@@ -6,6 +6,7 @@ use bevy_ecs::prelude::{
 };
 use bytes::Bytes;
 use mcrs_engine_tile_delta::{EntityEvent, ViewerId};
+use mcrs_minecraft_damage::Air;
 use mcrs_minecraft_engine_damage::{Dying, Health};
 use mcrs_minecraft_engine_dimension::{DimensionTypeConfig, InDimension};
 use mcrs_minecraft_engine_entity::{Player, Transform};
@@ -20,7 +21,7 @@ use mcrs_minecraft_text::{Color, IntoText, RawText, Text};
 use crate::publish_pose::pose_entries;
 use mcrs_minecraft_engine_player_flow::AnnounceJoin;
 use mcrs_minecraft_engine_player_state::{
-    ListedGameMode, PlayerFileState, PlayerSprinting, ShiftKey, player_network_id,
+    ListedGameMode, PlayerSprinting, ShiftKey, player_network_id,
 };
 use mcrs_minecraft_engine_shared::{GameProfile, Replicated, TileEvents, Visibility};
 
@@ -72,7 +73,7 @@ pub fn publish_player_tiles(
                 &PlayerSprinting,
                 Option<&Health>,
                 Option<&Dying>,
-                Option<&PlayerFileState>,
+                Option<&Air>,
             ),
             Has<HiddenPlayer>,
         ),
@@ -90,7 +91,7 @@ pub fn publish_player_tiles(
         game_mode,
         announce,
         attributes,
-        (&body_pose, &shift, &sprinting, health, dying, file_state),
+        (&body_pose, &shift, &sprinting, health, dying, air),
         hidden,
     ) in &mut players
     {
@@ -118,9 +119,7 @@ pub fn publish_player_tiles(
                         pose: pose(&transform),
                         game_mode,
                         attributes: attributes.map(stored_attributes).unwrap_or_default(),
-                        entries: pose_entries(
-                            body_pose, shift, sprinting, health, dying, file_state,
-                        ),
+                        entries: pose_entries(body_pose, shift, sprinting, health, dying, air),
                     })
                     .into(),
                 ),

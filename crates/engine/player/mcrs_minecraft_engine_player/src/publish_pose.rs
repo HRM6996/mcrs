@@ -4,6 +4,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::system::{Populated, ResMut};
 use mcrs_engine_tile_delta::EntityEvent;
+use mcrs_minecraft_damage::Air;
 use mcrs_minecraft_engine_damage::{Dying, Health};
 use mcrs_minecraft_engine_session::Owner;
 use mcrs_minecraft_pose::Pose;
@@ -14,9 +15,7 @@ use mcrs_minecraft_protocol_field::entity_data_index::{SHARED_FLAG_SHIFT, SHARED
 use mcrs_minecraft_replication::{PlayerData, PlayerEntries};
 
 use mcrs_minecraft_engine_bus::{OutboundPlayerPacket, send_own_entity_state};
-use mcrs_minecraft_engine_player_state::{
-    PlayerFileState, PlayerSprinting, ShiftKey, player_network_id,
-};
+use mcrs_minecraft_engine_player_state::{PlayerSprinting, ShiftKey, player_network_id};
 use mcrs_minecraft_engine_shared::{Replicated, TileEvents};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -27,7 +26,7 @@ type PoseInputsChanged = Or<(
     Changed<ShiftKey>,
     Changed<PlayerSprinting>,
     Changed<Health>,
-    Changed<PlayerFileState>,
+    Changed<Air>,
 )>;
 
 pub(crate) fn publish_pose(
@@ -39,7 +38,7 @@ pub(crate) fn publish_pose(
             &PlayerSprinting,
             Option<&Health>,
             Option<&Dying>,
-            Option<&PlayerFileState>,
+            Option<&Air>,
             &mut OwnPoseEntries,
             Option<&Replicated>,
         ),
@@ -48,19 +47,10 @@ pub(crate) fn publish_pose(
     mut writer: MessageWriter<OutboundPlayerPacket>,
     mut events: Option<ResMut<TileEvents>>,
 ) {
-    for (
-        &Owner(session),
-        &pose,
-        &shift,
-        &sprinting,
-        health,
-        dying,
-        file_state,
-        mut own,
-        replicated,
-    ) in &mut players
+    for (&Owner(session), &pose, &shift, &sprinting, health, dying, air, mut own, replicated) in
+        &mut players
     {
-        let entries = pose_entries(pose, shift, sprinting, health, dying, file_state);
+        let entries = pose_entries(pose, shift, sprinting, health, dying, air);
         let changed = entries.changed_from(&own.0);
         if changed.is_empty() {
             continue;
@@ -88,7 +78,7 @@ pub(crate) fn pose_entries(
     sprinting: PlayerSprinting,
     health: Option<&Health>,
     dying: Option<&Dying>,
-    file_state: Option<&PlayerFileState>,
+    air: Option<&Air>,
 ) -> PlayerEntries {
     let mut entries = PlayerEntries {
         pose,
@@ -100,8 +90,8 @@ pub(crate) fn pose_entries(
     if sprinting.is_sprinting() {
         entries.shared_flags |= SHARED_FLAG_SPRINT;
     }
-    if let Some(file_state) = file_state {
-        entries.air_supply = file_state.air;
+    if let Some(air) = air {
+        entries.air_supply = air.ticks();
     }
     if let Some(health) = health {
         entries.health = health.state().health;

@@ -6,11 +6,11 @@ use mcrs_minecraft_damage::DamageTags;
 use mcrs_minecraft_damage::DamageTypeRules;
 use mcrs_minecraft_entity::EntityTypeData;
 use mcrs_minecraft_entity_data_key::damage_type_tag_keys;
-use mcrs_minecraft_entity_data_key::registry_keys::DamageType;
+use mcrs_minecraft_entity_data_key::registry_keys::{DAMAGE_TYPE, DamageType};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_type_key::entity_type_tag_keys;
 use mcrs_minecraft_registries::CurrentRegistries;
-use mcrs_minecraft_resource::TagKey;
+use mcrs_minecraft_resource::{ResourceKey, TagKey};
 
 struct TagBit {
     tag: TagKey<'static, DamageType>,
@@ -59,6 +59,21 @@ const TAGS: [TagBit; 10] = [
         bit: DamageTags::IS_FREEZING,
     },
 ];
+
+#[must_use]
+pub fn damage_type_id(
+    registries: &CurrentRegistries,
+    key: ResourceKey<'static, DamageType>,
+) -> Option<u32> {
+    let id = registries.id_of(DAMAGE_TYPE.location(), key.location());
+    if id.is_none() {
+        tracing::error!(
+            damage_type = %key.location(),
+            "the registries hold no such damage type; its hits do not occur"
+        );
+    }
+    id.map(u32::from)
+}
 
 pub(crate) fn bake_damage_types(
     registries: Res<CurrentRegistries>,

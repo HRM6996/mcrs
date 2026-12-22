@@ -300,8 +300,6 @@ pub struct PlayerFileState {
     pub fall_distance: f64,
     #[serde(rename = "Fire")]
     pub fire: i16,
-    #[serde(rename = "Air")]
-    pub air: i16,
     #[serde(rename = "Invulnerable")]
     pub invulnerable: bool,
     #[serde(rename = "PortalCooldown")]
@@ -416,7 +414,6 @@ impl Default for PlayerFileState {
             motion: [0.0; 3],
             fall_distance: 0.0,
             fire: 0,
-            air: 300,
             invulnerable: false,
             portal_cooldown: 0,
             invulnerable_time: 0,

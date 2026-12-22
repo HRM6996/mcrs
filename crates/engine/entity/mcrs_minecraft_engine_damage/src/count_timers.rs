@@ -32,6 +32,17 @@ pub(crate) fn count_timers(
     });
 }
 
+pub(crate) fn cool_players(mut work: ResMut<TimerWork>, mut players: Query<&mut HurtTimers>) {
+    for entity in work.players().iter() {
+        let Ok(mut timers) = players.get_mut(entity) else {
+            continue;
+        };
+        let mut next = *timers.state();
+        next.decrease_damage_cooldown();
+        timers.set_if_neq(HurtTimers::new(next));
+    }
+}
+
 pub(crate) fn count_player_timers(
     mut work: ResMut<TimerWork>,
     mut players: Query<(&mut HurtTimers, Option<&mut Dying>)>,
@@ -41,7 +52,6 @@ pub(crate) fn count_player_timers(
             return false;
         };
         let mut next = *timers.state();
-        next.decrease_damage_cooldown();
         next.decrease_hurt_time();
         timers.set_if_neq(HurtTimers::new(next));
         advance(dying) || next.is_counting()
