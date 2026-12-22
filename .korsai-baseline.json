@@ -1413,11 +1413,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_datapack::pack::AvailablePack::embedded",
-      "fingerprint": "d63cbc31f053f3e9"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_engine_access::banlist::BanList::add",
       "fingerprint": "0a8f3be851981979"
     },
@@ -3553,11 +3548,6 @@
     },
     {
       "rule": "pub-without-workspace-user",
-      "key": "mcrs_minecraft_resource_set::atlas::PaletteMapping",
-      "fingerprint": "8454e4f6a04ca70c"
-    },
-    {
-      "rule": "pub-without-workspace-user",
       "key": "mcrs_minecraft_resource_set::atlas::SpriteRegistry::sprite",
       "fingerprint": "3890976aacedd0e8"
     },
@@ -5410,11 +5400,6 @@
       "rule": "shim-reexport",
       "key": "mcrs_minecraft_registries::WireNames",
       "fingerprint": "2079cdb582533d56"
-    },
-    {
-      "rule": "shim-reexport",
-      "key": "mcrs_minecraft_resource_set::is_resource::is_resource",
-      "fingerprint": "2110e7cd523b1689"
     },
     {
       "rule": "silent-error",
