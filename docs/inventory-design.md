@@ -298,6 +298,7 @@ the serial of `RequestId`.
 ```rust
 pub struct InventoryServerPlugin;
 #[derive(Message)] #[non_exhaustive] pub enum InventoryInput { Click { .. }, Close { .. }, Hand { .. }, CreativeSet { .. }, SelectSlot { .. } }
+pub struct ApplyInventoryInput(pub InventoryInput);      // a `Command`
 pub struct ClaimedSlot { pub index: u16, pub view: SlotView }
 #[derive(Component)] #[component(immutable)] pub struct ContainerId(pub u8);
 #[derive(Event)] pub enum MenuViewChange {
@@ -348,11 +349,12 @@ The sync reads `ContainerId`, `MenuViewChange`, `InventoryInput` and `MenuSlots`
 
 | Name | Contract |
 |-|-|
-| `InventoryServerPlugin` | Applies each `InventoryInput` when the server handles its packet. |
+| `InventoryServerPlugin` | Adds the messages and the plugins that `ApplyInventoryInput` needs. |
+| `ApplyInventoryInput` | The one way to apply an `InventoryInput`. The command writes the message `InventoryInput` and applies it before the next packet. A server that checks the packets itself queues this command from its packet observer. |
 | `InventorySyncPlugin` | In `inventory_server_sync`. Syncs each open menu and the held slot of each player in `InventoryServerSet::Sync`. |
-| `InventoryDecodePlugin` | In `inventory_server_decode`. Decodes the five inventory packets of a client into `InventoryInput`. A server that checks the packets itself does not add it. |
+| `InventoryDecodePlugin` | In `inventory_server_decode`. Decodes the five inventory packets of a client and queues one `ApplyInventoryInput` for each. A server that checks the packets itself does not add it. |
 | `InventoryServerSet::Sync` | In `inventory_server_sync`. The comparison and the packets. After `TickSet::Project` and `InventorySet::Drops`, before `TickSet::Output`. |
-| `InventoryInput` | One decoded inventory packet with its Java fields. Read only for a user. |
+| `InventoryInput` | One decoded inventory packet with its Java fields. The message is a record for readers. A write of the message applies nothing. |
 | `ClaimedSlot` | A field type of `InventoryInput::Click`: the menu entry and the client view that the click gives for it. |
 | `ContainerId` | A component of a menu: the Java container id. The sync inserts it when the menu opens. It does not change. |
 | `MenuViewChange` | Triggered after one input. `Resend` asks for the full content of the menu. `Click` and `CreativeSet` name the input that holds the client claims. `RejectedSwap` names the player and the hotbar slot that the player selected at the swap. |
