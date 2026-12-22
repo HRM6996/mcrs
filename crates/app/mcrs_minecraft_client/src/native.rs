@@ -22,7 +22,9 @@ use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_inventory_menu::Menus;
+use mcrs_minecraft_font::Font;
 use mcrs_minecraft_game_mode::Abilities;
+use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_container::menu_screen_kind::MenuScreenKind;
 use mcrs_minecraft_gui_in_world::PauseScreen;
 use mcrs_minecraft_registries::CurrentRegistries;
@@ -228,21 +230,14 @@ pub fn run() -> AppExit {
             capture: knobs.capture_path(),
         })
     })
-    .init_resource::<mcrs_minecraft_gui_atlas::StitchRequests>()
+    .init_resource::<StitchRequests>()
     .add_systems(
         First,
         show_world.run_if(
             any_match_filter::<Added<LocalPlayer>>.or_else(any_component_removed::<LocalPlayer>),
         ),
     )
-    .add_systems(
-        Update,
-        mcrs_minecraft_client_terrain::block_catalog::load_gui_atlas
-            .run_if(resource_exists::<ActiveResourceSet>)
-            .run_if(not(resource_exists::<
-                mcrs_minecraft_gui_atlas::GuiAtlasLayout,
-            >)),
-    )
+    .add_systems(Update, load_gui_atlas.run_if(resource_added::<Font>))
     .add_systems(
         Update,
         log_registry_counts.run_if(resource_exists_and_changed::<CurrentRegistries>),
@@ -571,6 +566,15 @@ fn world_folder(path: PathBuf) -> PathBuf {
         std::process::exit(1);
     }
     path
+}
+
+fn load_gui_atlas(
+    pack: Res<ActiveResourceSet>,
+    font: Res<Font>,
+    requests: Res<StitchRequests>,
+    commands: Commands,
+) {
+    mcrs_minecraft_gui_atlas::load_gui_atlas(pack.files(), &font, &requests, commands);
 }
 
 fn log_registry_counts(registries: Res<CurrentRegistries>) {

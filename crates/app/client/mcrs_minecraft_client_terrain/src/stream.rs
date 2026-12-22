@@ -235,7 +235,7 @@ fn frame_start(time: &Time<Real>) -> Instant {
         reason = "the tints are derived only after the registries change"
     )
 )]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(9))]
+#[cfg_attr(mcrs_lint, mcrs::alloc_sites(7))]
 fn derive_biome_tints(
     registries: Res<CurrentRegistries>,
     pack: Res<ActiveResourceSet>,

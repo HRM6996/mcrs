@@ -5,9 +5,6 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use mcrs_minecraft_block::definition::{BlockDefinitions, Blocks};
 use mcrs_minecraft_block_model::block_catalog::{self, Catalog};
 use mcrs_minecraft_block_model::catalog_failure::CatalogFailure;
-use mcrs_minecraft_font::{ClientLanguage, Font, FontOptions};
-use mcrs_minecraft_gui_atlas::StitchRequests;
-use mcrs_minecraft_gui_atlas::inflate_zip;
 use mcrs_minecraft_item_model::item_model_bake::{BakedItems, ItemModels, bake_all as bake_items};
 use mcrs_minecraft_item_model::item_model_error::ItemBakeError;
 use mcrs_minecraft_mesh_block::block::BlockInfo;
@@ -16,7 +13,6 @@ use mcrs_minecraft_render_sprites::{Animation, AtlasUpdate, STILL, SpriteUpload}
 use mcrs_minecraft_render_terrain::{Upload, Uploads};
 use mcrs_minecraft_resource_set::active_resource_set::ActiveResourceSet;
 use mcrs_minecraft_resource_set::atlas::SpriteMark;
-use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 
 #[derive(Resource)]
 pub struct BlockCatalog {
@@ -42,47 +38,6 @@ enum ItemBake {
     Skipped,
     Baked(Box<ItemModels>),
     Failed(ItemBakeError),
-}
-
-pub fn load_gui_atlas(
-    pack: Res<ActiveResourceSet>,
-    requests: Res<StitchRequests>,
-    mut failed: Local<bool>,
-    mut commands: Commands,
-) {
-    if *failed {
-        return;
-    }
-    if let Err(reason) = load_gui(&pack, &requests, commands.reborrow()) {
-        *failed = true;
-        error!("cannot load the text of the GUI and of the world: {reason}");
-    }
-}
-
-fn load_gui(
-    pack: &ResourceSet,
-    requests: &StitchRequests,
-    mut commands: Commands,
-) -> Result<(), String> {
-    let pack = pack.files();
-    let loaded = Font::load(pack, FontOptions::default(), inflate_zip).map_err(|failure| {
-        for notice in &failure.notices {
-            warn!("{notice}");
-        }
-        format!("the font: {}", failure.error)
-    })?;
-    for notice in &loaded.notices {
-        warn!("{notice}");
-    }
-    mcrs_minecraft_gui_atlas::load_gui_atlas(pack, &loaded.font, requests, commands.reborrow());
-    commands.insert_resource(loaded.font);
-    let translations =
-        ClientLanguage::load(pack).map_err(|error| format!("the translations: {error}"))?;
-    for error in &translations.skipped {
-        warn!("{error}");
-    }
-    commands.insert_resource(translations.language);
-    Ok(())
 }
 
 impl BlockCatalog {

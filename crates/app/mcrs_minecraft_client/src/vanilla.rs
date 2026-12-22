@@ -12,11 +12,11 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use mcrs_engine_link::{Stage, Step, TaskEnd, TaskId, TaskOutcome};
 use mcrs_minecraft_client_jar::{self as client_jar, Files, IndexLayer, Stepped, is_resource};
 
-use mcrs_minecraft_font::{Font, FontOptions, ImageSource, Span};
+use mcrs_minecraft_font::{ClientLanguage, Font, FontError, FontOptions, ImageSource, Span};
 use mcrs_minecraft_gui_atlas::inflate_zip;
 use mcrs_minecraft_gui_primitives::draw_centered_text;
 use mcrs_minecraft_gui_scene::GuiQuad;
-use mcrs_minecraft_resource_set::active_resource_set::load_on_enter;
+use mcrs_minecraft_resource_set::active_resource_set::{ActiveResourceSet, load_on_enter};
 use mcrs_minecraft_resource_set::resource_set::{ResourcePack, ResourceSet};
 use mcrs_minecraft_resource_set::vanilla_source::fill;
 
@@ -110,7 +110,11 @@ pub fn register(app: &mut App, packs: Vec<ResourcePack>) {
     let abandoned = Arc::new(AtomicBool::new(false));
     let stage = AssetStage::new(root, objects, Arc::clone(&abandoned));
     app.insert_resource(Fetch(Fetcher::new(stage), abandoned))
-        .init_resource::<Loading>();
+        .init_resource::<Loading>()
+        .add_systems(
+            Update,
+            load_text.run_if(resource_added::<ActiveResourceSet>),
+        );
 }
 
 type Pick = fn(&str) -> bool;
@@ -551,19 +555,40 @@ fn load_font(
     }
 }
 
-fn font_pages(files: Files) -> Result<(Font, Vec<(usize, Image)>), String> {
-    let pack = ResourceSet::from_files(files).map_err(|error| format!("the font pack: {error}"))?;
-    let loaded =
-        Font::load(pack.files(), FontOptions::default(), inflate_zip).map_err(|failure| {
-            for notice in &failure.notices {
-                warn!("{notice}");
-            }
-            failure.error.to_string()
-        })?;
-    for notice in &loaded.notices {
+fn read_font(pack: &ResourceSet) -> Result<Font, FontError> {
+    let (font, notices) = match Font::load(pack.files(), FontOptions::default(), inflate_zip) {
+        Ok(loaded) => (Ok(loaded.font), loaded.notices),
+        Err(failure) => (Err(failure.error), failure.notices),
+    };
+    for notice in &notices {
         warn!("{notice}");
     }
-    let font = loaded.font;
+    font
+}
+
+fn load_text(pack: Res<ActiveResourceSet>, mut commands: Commands) {
+    match read_font(&pack) {
+        Ok(font) => commands.insert_resource(font),
+        Err(error) => error!("the GUI and the world have no text: {error}"),
+    }
+    let language = match ClientLanguage::load(pack.files()) {
+        Ok(loaded) => {
+            for error in &loaded.skipped {
+                warn!("{error}");
+            }
+            loaded.language
+        }
+        Err(error) => {
+            error!("each text shows its translation key: {error}");
+            ClientLanguage::default()
+        }
+    };
+    commands.insert_resource(language);
+}
+
+fn font_pages(files: Files) -> Result<(Font, Vec<(usize, Image)>), String> {
+    let pack = ResourceSet::from_files(files).map_err(|error| format!("the font pack: {error}"))?;
+    let font = read_font(&pack).map_err(|error| error.to_string())?;
     let pages = font
         .bitmap_pages()
         .map(|(source, page)| {
