@@ -82,38 +82,35 @@ fn joined(features: &[ResourceLocationBuf]) -> String {
 impl fmt::Display for PackDiagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PackDiagnostic::MissingPack { pack } => write!(f, "missing data pack {pack}"),
+            PackDiagnostic::MissingPack { pack } => write!(f, "missing pack {pack}"),
             PackDiagnostic::UnavailablePack { pack, reason } => {
-                write!(f, "data pack {pack} is not available: {reason}")
+                write!(f, "pack {pack} is not available: {reason}")
             }
             PackDiagnostic::UnknownCompatibility { pack, reason } => {
-                write!(f, "data pack {pack} has unknown compatibility: {reason}")
+                write!(f, "pack {pack} has unknown compatibility: {reason}")
             }
             PackDiagnostic::OverlaySkipped {
                 pack,
                 directory,
                 reason,
-            } => write!(
-                f,
-                "overlay {directory} of data pack {pack} skipped: {reason}"
-            ),
+            } => write!(f, "overlay {directory} of pack {pack} skipped: {reason}"),
             PackDiagnostic::PackFeaturesDisabled { pack, features } => write!(
                 f,
-                "data pack {pack} removed: it requests disabled features {}",
+                "pack {pack} removed: it requests disabled features {}",
                 joined(features)
             ),
-            PackDiagnostic::PackFound { pack } => write!(f, "found new data pack {pack}"),
+            PackDiagnostic::PackFound { pack } => write!(f, "found new pack {pack}"),
             PackDiagnostic::PackNotAppended { pack, features } => write!(
                 f,
-                "new data pack {pack} not enabled: it requests disabled features {}",
+                "new pack {pack} not enabled: it requests disabled features {}",
                 joined(features)
             ),
             PackDiagnostic::FeaturePackAppended { pack } => {
                 write!(f, "enabled feature pack {pack} for the world's features")
             }
-            PackDiagnostic::EmptyStack => f.write_str("no data pack selected, using vanilla"),
+            PackDiagnostic::EmptyStack => f.write_str("no pack selected, using vanilla"),
             PackDiagnostic::FilterIgnored { pack, reason } => {
-                write!(f, "filter of data pack {pack} ignored: {reason}")
+                write!(f, "filter of pack {pack} ignored: {reason}")
             }
             PackDiagnostic::InvalidFileName {
                 pack,
@@ -122,7 +119,7 @@ impl fmt::Display for PackDiagnostic {
                 ..
             } => write!(
                 f,
-                "file {path} in namespace {namespace} of data pack {pack} ignored: not a valid identifier"
+                "file {path} in namespace {namespace} of pack {pack} ignored: not a valid identifier"
             ),
         }
     }

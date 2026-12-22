@@ -225,7 +225,7 @@ Use the crate that owns the item. Do not write a second copy.
 - `mcrs_minecraft_attribute_key`: The attribute vocabulary of an entity: the attribute keys, their definitions, their modifier operations and the fold of a base value and its modifiers
 - `mcrs_minecraft_command_tree`: The nodes of the command tree that the commands packet carries
 - `mcrs_minecraft_container_click`: The content of a container click as a plain value: the click kind, the button and the clicked menu entry, with its wire codec
-- `mcrs_minecraft_datapack`: The data pack stack: pack selection, pack.mcmeta, overlays, filters and the files each pack contributes
+- `mcrs_minecraft_datapack`: The stack of data packs or resource packs: pack selection, pack.mcmeta, overlays, filters and the files each pack contributes
 - `mcrs_minecraft_heightmap`: The four column heightmaps, the block state predicates they test, and the descent that builds them
 - `mcrs_minecraft_instrument`: The value of the instrument registry: its sound event, use duration, range, description and durability damage.
 - `mcrs_minecraft_keys`: Names of the vanilla registries no crate keys by a type, and the entries of those with a typed reader

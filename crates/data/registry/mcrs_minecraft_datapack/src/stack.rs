@@ -5,8 +5,8 @@ use crate::filter::Filter;
 use crate::metadata::{self, Metadata};
 use crate::pack::PackKind;
 use crate::{
-    AvailablePack, Features, KnownPack, PackDiagnostic, PackSelection, PackStack, StackedPack,
-    VANILLA_PACK,
+    AvailablePack, Features, KnownPack, PackDiagnostic, PackSelection, PackStack, PackType,
+    StackedPack, VANILLA_PACK,
 };
 
 struct Candidate<'a> {
@@ -39,6 +39,7 @@ fn known_pack(pack: &AvailablePack) -> Option<KnownPack> {
 }
 
 fn candidates<'a>(
+    pack_type: PackType,
     available: &'a [AvailablePack],
     features: &Features,
     diagnostics: &mut Vec<PackDiagnostic>,
@@ -54,13 +55,15 @@ fn candidates<'a>(
                 filter: None,
                 overlays: Vec::new(),
             }),
-            (PackKind::Embedded, _) => Ok(Metadata {
+            (PackKind::Embedded, None) => Ok(Metadata {
                 features: Vec::new(),
                 filter: None,
                 overlays: Vec::new(),
             }),
             (_, None) => Err("pack.mcmeta is missing".to_owned()),
-            (_, Some(bytes)) => metadata::read(&pack.id, bytes, &features.known, diagnostics),
+            (_, Some(bytes)) => {
+                metadata::read(pack_type, &pack.id, bytes, &features.known, diagnostics)
+            }
         };
         match metadata {
             Ok(metadata) => out.push(Candidate { pack, metadata }),
@@ -213,13 +216,14 @@ pub enum StackMode {
 }
 
 pub fn pack_stack(
+    pack_type: PackType,
     selection: &PackSelection,
     available: &[AvailablePack],
     features: &Features,
     mode: StackMode,
 ) -> SelectedStack {
     let mut diagnostics = Vec::new();
-    let candidates = candidates(available, features, &mut diagnostics);
+    let candidates = candidates(pack_type, available, features, &mut diagnostics);
     let mut chosen: Vec<&Candidate<'_>> = Vec::new();
 
     if mode == StackMode::Safe {
@@ -251,6 +255,7 @@ pub fn pack_stack(
     let packs = stacked(chosen, &mut diagnostics);
     SelectedStack {
         stack: PackStack {
+            pack_type,
             packs,
             enabled_features,
         },

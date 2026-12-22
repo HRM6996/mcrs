@@ -17,7 +17,7 @@ pub use entry_path::entry_path;
 pub use json::{JsonError, read_json};
 pub use pack::{
     AvailablePack, Features, KnownPack, PackContent, PackFile, PackFiles, PackIndex, PackSelection,
-    PackStack, StackedPack, VANILLA_PACK,
+    PackStack, PackType, StackedPack, VANILLA_PACK,
 };
 pub use pack_conflict::PackConflict;
 pub use root::{

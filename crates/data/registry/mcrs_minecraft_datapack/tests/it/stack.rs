@@ -3,8 +3,8 @@ use std::fs;
 
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_datapack::{
-    AvailablePack, Features, KnownPack, Level, PackDiagnostic, PackSelection, SelectedStack,
-    StackMode, pack_stack,
+    AvailablePack, Features, KnownPack, Level, PackDiagnostic, PackFiles, PackSelection, PackType,
+    SelectedStack, StackMode, pack_stack,
 };
 
 use mcrs_minecraft_client_jar::vanilla_dir;
@@ -47,6 +47,7 @@ struct Case {
 fn assert_stacks(cases: Vec<Case>) {
     for case in cases {
         let SelectedStack { stack, diagnostics } = pack_stack(
+            PackType::Data,
             &case.selection,
             &case.available,
             &features(case.world_features),
@@ -282,6 +283,7 @@ fn enabled_features_are_the_union_of_the_stack_and_the_world() {
     ];
     for (world, expected) in cases {
         let SelectedStack { stack, .. } = pack_stack(
+            PackType::Data,
             &selection(&["vanilla", "file/a"], &[]),
             &[
                 AvailablePack::vanilla(),
@@ -309,6 +311,7 @@ fn assert_metadata_outcomes(cases: &[(&str, Option<&str>, Outcome)]) {
     for &(name, meta, ref outcome) in cases {
         let pack = AvailablePack::zip("p.zip", meta.map(|m| m.as_bytes().to_vec()));
         let SelectedStack { stack, diagnostics } = pack_stack(
+            PackType::Data,
             &selection(&["vanilla", "file/p.zip"], &[]),
             &[AvailablePack::vanilla(), pack],
             &features(None),
@@ -477,6 +480,7 @@ fn known_packs_are_offered_in_stack_order_for_built_in_packs_only() {
     )
     .unwrap();
     let SelectedStack { stack, .. } = pack_stack(
+        PackType::Data,
         &selection(&["vanilla", "file/x", "trade_rebalance"], &[]),
         &[
             AvailablePack::vanilla(),
@@ -500,4 +504,96 @@ fn known_packs_are_offered_in_stack_order_for_built_in_packs_only() {
         },
     ];
     assert_eq!(offered, expected.iter().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_resource_pack_stack_reads_the_assets_root_and_the_resource_format() {
+    const FORMAT: &str = r#""min_format":FMT,"max_format":FMT"#;
+    let of_format = |text: &str, major: u32| {
+        text.replace("FORMAT", &FORMAT.replace("FMT", &major.to_string()))
+            .into_bytes()
+    };
+    let resource = VERSION.pack_version.resource_major;
+    let data = VERSION.pack_version.data_major;
+    assert_ne!(resource, data);
+    let overlay =
+        r#"{"pack":{"description":"x",FORMAT},"overlays":{"entries":[{"directory":"o",FORMAT}]}}"#;
+    let filter = r#"{"pack":{"description":"x",FORMAT},"filter":{"block":[{"path":"^lang/"}]}}"#;
+    let cases: [(&str, Option<Vec<u8>>, &[&str]); 5] = [
+        (
+            "no metadata",
+            None,
+            &[
+                "vanilla assets/minecraft/lang/a.json",
+                "vanilla assets/minecraft/textures/a.png",
+                "above assets/minecraft/lang/a.json",
+            ],
+        ),
+        (
+            "an overlay of the resource format",
+            Some(of_format(overlay, resource)),
+            &[
+                "vanilla assets/minecraft/lang/a.json",
+                "vanilla assets/minecraft/textures/a.png",
+                "above o/assets/minecraft/lang/a.json",
+            ],
+        ),
+        (
+            "an overlay of the data format",
+            Some(of_format(overlay, data)),
+            &[
+                "vanilla assets/minecraft/lang/a.json",
+                "vanilla assets/minecraft/textures/a.png",
+                "above assets/minecraft/lang/a.json",
+            ],
+        ),
+        (
+            "a filter hides the file of the base pack",
+            Some(of_format(filter, resource)),
+            &[
+                "vanilla assets/minecraft/textures/a.png",
+                "above assets/minecraft/lang/a.json",
+            ],
+        ),
+        (
+            "invalid metadata",
+            Some(b"{".to_vec()),
+            &[
+                "vanilla assets/minecraft/lang/a.json",
+                "vanilla assets/minecraft/textures/a.png",
+            ],
+        ),
+    ];
+    for (name, metadata, expected) in cases {
+        let SelectedStack { stack, .. } = pack_stack(
+            PackType::Resource,
+            &selection(&["vanilla", "above"], &[]),
+            &[
+                AvailablePack::vanilla(),
+                AvailablePack::embedded("above", metadata),
+            ],
+            &Features::vanilla(),
+            StackMode::Normal,
+        );
+        let mut files = PackFiles::default();
+        for (pack, path) in [
+            ("vanilla", "assets/minecraft/lang/a.json"),
+            ("vanilla", "assets/minecraft/textures/a.png"),
+            ("vanilla", "data/minecraft/recipe/a.json"),
+            ("above", "assets/minecraft/lang/a.json"),
+            ("above", "o/assets/minecraft/lang/a.json"),
+            ("above", "data/minecraft/recipe/a.json"),
+        ] {
+            files.insert(pack, path, Vec::new());
+        }
+        let (visible, _) = stack.files(&mut files);
+        let visible: Vec<String> = visible
+            .iter()
+            .map(|file| {
+                let pack = stack.get(file.pack).map_or("", |pack| pack.id());
+                format!("{pack} {}", file.path)
+            })
+            .collect();
+        assert_eq!(visible, expected, "{name}");
+    }
 }

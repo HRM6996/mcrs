@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use mcrs_minecraft_datapack::{
-    AvailablePack, Features, PackFiles, PackSelection, SelectedStack, StackMode, pack_stack,
+    AvailablePack, Features, PackFiles, PackSelection, PackType, SelectedStack, StackMode,
+    pack_stack,
 };
 use mcrs_minecraft_registries::{
     Declaration, Diagnostic, Diagnostics, IdSet, KeySet, Named, Namer, Ref, Registries,
@@ -218,6 +219,7 @@ impl Packs {
 
     pub fn stack(&self) -> SelectedStack {
         pack_stack(
+            PackType::Data,
             &self.selection,
             &self.available,
             &self.features,

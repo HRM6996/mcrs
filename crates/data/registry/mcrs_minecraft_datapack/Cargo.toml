@@ -1,6 +1,6 @@
 [package]
 name = "mcrs_minecraft_datapack"
-description = "The data pack stack: pack selection, pack.mcmeta, overlays, filters and the files each pack contributes"
+description = "The stack of data packs or resource packs: pack selection, pack.mcmeta, overlays, filters and the files each pack contributes"
 version.workspace = true
 edition.workspace = true
 

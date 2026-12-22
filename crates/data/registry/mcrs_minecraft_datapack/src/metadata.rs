@@ -5,21 +5,22 @@ use mcrs_minecraft_resource::ResourceLocationBuf;
 use serde::de::{self, IgnoredAny, Visitor};
 use serde::{Deserialize, Deserializer};
 
-use crate::PackDiagnostic;
 use crate::filter::FilterSection;
 use crate::json::read_json;
 use crate::lenient::Lenient;
+use crate::{PackDiagnostic, PackType};
 
 const LAST_LEGACY_FORMAT: u32 = 81;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Format(u32, u32);
 
-fn current() -> Format {
-    Format(
-        VERSION.pack_version.data_major,
-        VERSION.pack_version.data_minor,
-    )
+fn current(pack_type: PackType) -> Format {
+    let version = &VERSION.pack_version;
+    match pack_type {
+        PackType::Data => Format(version.data_major, version.data_minor),
+        PackType::Resource => Format(version.resource_major, version.resource_minor),
+    }
 }
 
 pub(crate) struct Metadata {
@@ -237,6 +238,7 @@ fn overlay_range(entry: &OverlayEntry) -> Result<(Format, Format), String> {
 }
 
 pub(crate) fn read(
+    pack_type: PackType,
     pack: &str,
     bytes: &[u8],
     known_features: &[ResourceLocationBuf],
@@ -264,7 +266,7 @@ pub(crate) fn read(
     let mut overlays = Vec::new();
     for entry in root.overlays.map(|o| o.entries).unwrap_or_default() {
         match overlay_range(&entry) {
-            Ok((low, high)) if (low..=high).contains(&current()) => {
+            Ok((low, high)) if (low..=high).contains(&current(pack_type)) => {
                 overlays.push(entry.directory.0);
             }
             Ok(_) => {}

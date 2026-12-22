@@ -9,6 +9,21 @@ use crate::filter::Filter;
 pub const VANILLA_PACK: &str = "vanilla";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackType {
+    Data,
+    Resource,
+}
+
+impl PackType {
+    fn content_root(self) -> &'static str {
+        match self {
+            PackType::Data => "data",
+            PackType::Resource => "assets",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PackKind {
     Vanilla,
     Feature,
@@ -57,11 +72,11 @@ impl AvailablePack {
         }
     }
 
-    pub fn embedded(id: impl Into<String>) -> Self {
+    pub fn embedded(id: impl Into<String>, metadata: Option<Vec<u8>>) -> Self {
         Self {
             id: id.into(),
             kind: PackKind::Embedded,
-            metadata: None,
+            metadata,
         }
     }
 
@@ -114,6 +129,8 @@ pub struct KnownPack {
 pub struct PackIndex(u16);
 
 impl PackIndex {
+    pub const LOWEST: Self = Self(0);
+
     pub fn index(self) -> usize {
         usize::from(self.0)
     }
@@ -147,8 +164,9 @@ impl StackedPack {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct PackStack {
+    pub(crate) pack_type: PackType,
     pub(crate) packs: Vec<StackedPack>,
     pub(crate) enabled_features: Vec<ResourceLocationBuf>,
 }
@@ -189,13 +207,14 @@ impl PackStack {
             .iter_mut()
             .map(|(pack, contents)| (pack.as_str(), contents))
             .collect();
+        let content_root = self.pack_type.content_root();
         let mut out = Vec::new();
         for (pack_index, pack) in (0..=u16::MAX).map(PackIndex).zip(&self.packs) {
             let Some(contents) = by_pack.remove(pack.id()) else {
                 continue;
             };
-            let roots: Vec<String> = std::iter::once("data/".to_owned())
-                .chain(pack.overlays.iter().map(|o| format!("{o}/data/")))
+            let roots: Vec<String> = std::iter::once(format!("{content_root}/"))
+                .chain(pack.overlays.iter().map(|o| format!("{o}/{content_root}/")))
                 .collect();
             let mut merged = Merged::new();
             for (path, content) in contents.iter_mut() {
