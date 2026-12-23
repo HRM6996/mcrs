@@ -20,8 +20,26 @@ const MODEL_ATLASES: [(ResourceLocation<'static>, SpriteAtlas); 2] = [
     (rl!("minecraft:blocks"), SpriteAtlas::Block),
 ];
 
+const OBJECT_ATLASES: [&str; 12] = [
+    "banner_patterns",
+    "blocks",
+    "celestials",
+    "chests",
+    "decorated_pot",
+    "gui",
+    "items",
+    "map_decorations",
+    "paintings",
+    "particles",
+    "shield_patterns",
+    "shulker_boxes",
+];
+
 #[derive(Default)]
-pub(crate) struct Atlases(Vec<ModelAtlas>);
+pub(crate) struct Atlases {
+    model: Vec<ModelAtlas>,
+    extra: HashMap<&'static str, ModelAtlas>,
+}
 
 struct ModelAtlas {
     sprites: SpriteAtlas,
@@ -124,16 +142,32 @@ pub(crate) enum Listing<T> {
     Unlisted,
 }
 
+fn object_atlas(location: ResourceLocation<'_>) -> Option<&'static str> {
+    if location.namespace() != DEFAULT_NAMESPACE {
+        return None;
+    }
+    OBJECT_ATLASES
+        .into_iter()
+        .find(|&name| name == location.path())
+}
+
 impl Atlases {
     pub(crate) fn load(pack: &ResourceSet, notices: &mut Vec<AtlasNotice>) -> Self {
-        let atlases = MODEL_ATLASES
+        let model = MODEL_ATLASES
             .into_iter()
             .map(|(atlas, sprites)| ModelAtlas {
                 sprites,
                 atlas: AtlasSources::load(pack, atlas, notices),
             })
             .collect();
-        Self(atlases)
+        Self {
+            model,
+            extra: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn is_object_atlas(location: ResourceLocation<'_>) -> bool {
+        object_atlas(location).is_some()
     }
 
     pub(crate) fn find(
@@ -143,7 +177,7 @@ impl Atlases {
         notices: &mut Vec<AtlasNotice>,
     ) -> Listing<(SpriteAtlas, Origin<'_>)> {
         let mut found = Listing::Unlisted;
-        for model in &mut self.0 {
+        for model in &mut self.model {
             match model.atlas.find(pack, name, notices) {
                 Listing::Listed(origin) => return Listing::Listed((model.sprites, origin)),
                 Listing::Removed => found = Listing::Removed,
@@ -153,8 +187,42 @@ impl Atlases {
         found
     }
 
+    pub(crate) fn find_in(
+        &mut self,
+        pack: &ResourceSet,
+        atlas: ResourceLocation<'_>,
+        sprite: ResourceLocation<'_>,
+        notices: &mut Vec<AtlasNotice>,
+    ) -> Option<Listing<(SpriteAtlas, Origin<'_>)>> {
+        let name = object_atlas(atlas)?;
+        let id = format!("{DEFAULT_NAMESPACE}:{name}");
+        if let Some(index) = self.model.iter().position(|entry| entry.atlas.id == id)
+            && let Some(entry) = self.model.get_mut(index)
+        {
+            return Some(match entry.atlas.find(pack, sprite, notices) {
+                Listing::Listed(origin) => Listing::Listed((entry.sprites, origin)),
+                Listing::Removed => Listing::Removed,
+                Listing::Unlisted => Listing::Unlisted,
+            });
+        }
+        let sprites = if name == "items" {
+            SpriteAtlas::Item
+        } else {
+            SpriteAtlas::Block
+        };
+        let entry = self.extra.entry(name).or_insert_with(|| ModelAtlas {
+            sprites,
+            atlas: AtlasSources::load(pack, atlas, notices),
+        });
+        Some(match entry.atlas.find(pack, sprite, notices) {
+            Listing::Listed(origin) => Listing::Listed((entry.sprites, origin)),
+            Listing::Removed => Listing::Removed,
+            Listing::Unlisted => Listing::Unlisted,
+        })
+    }
+
     pub(crate) fn sprites(&self, pack: &ResourceSet) -> BTreeMap<String, Origin<'_>> {
-        let sources = self.0.iter().flat_map(|model| &model.atlas.sources);
+        let sources = self.model.iter().flat_map(|model| &model.atlas.sources);
         sources.flat_map(|source| source.sprites(pack)).collect()
     }
 }
@@ -655,7 +723,7 @@ impl PaletteMapping {
 
 #[cfg(test)]
 pub(crate) fn permutation_count(pack: &ResourceSet) -> usize {
-    let atlases = Atlases::load(pack, &mut Vec::new()).0;
+    let atlases = Atlases::load(pack, &mut Vec::new()).model;
     let sources = atlases.iter().flat_map(|model| &model.atlas.sources);
     sources
         .map(|source| match source {
@@ -935,7 +1003,11 @@ mod tests {
         ] {
             let mut notices = Vec::new();
             let atlases = Atlases::load(&stacked(&definitions), &mut notices);
+<<<<<<< HEAD
             assert_eq!(atlases.0[1].atlas.sources.len(), 2);
+=======
+            assert_eq!(atlases.model[1].sources.len(), 2);
+>>>>>>> fdc47e7b (feat(gui): draw atlas object glyphs in GUI text)
             assert_eq!(
                 notices,
                 [AtlasNotice::BrokenPalette {
