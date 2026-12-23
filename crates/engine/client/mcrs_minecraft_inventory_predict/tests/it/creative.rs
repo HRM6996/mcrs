@@ -15,6 +15,7 @@ use mcrs_minecraft_game_mode::Abilities;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_inventory_input::CreativeArea;
 use mcrs_minecraft_inventory_input::CreativeClick;
+use mcrs_minecraft_inventory_input::GridSlotAccess;
 use mcrs_minecraft_inventory_input::MenuAction;
 use mcrs_minecraft_inventory_input::MenuInput;
 use mcrs_minecraft_item_registries::registry_names::RegistryNames;
@@ -71,7 +72,7 @@ fn the_drop_counter_passes_a_burst_of_creative_drops_and_refuses_the_next() {
         .insert(Abilities::new(GameMode::Creative));
     let shown = stack(STONE, 1);
     let throw = MenuAction::Creative(CreativeClick {
-        area: CreativeArea::Grid(Some(shown.clone())),
+        area: CreativeArea::Grid(Some(shown.clone()), GridSlotAccess::Open),
         click: Click {
             kind: ClickKind::Throw,
             button: 0,
@@ -113,7 +114,7 @@ fn the_drop_counter_decays_by_one_each_fixed_tick() {
         .insert(Abilities::new(GameMode::Creative));
     let shown = stack(STONE, 1);
     let throw = MenuAction::Creative(CreativeClick {
-        area: CreativeArea::Grid(Some(shown.clone())),
+        area: CreativeArea::Grid(Some(shown.clone()), GridSlotAccess::Open),
         click: Click {
             kind: ClickKind::Throw,
             button: 0,
@@ -166,7 +167,10 @@ fn a_denied_creative_drop_sends_no_packet_and_keeps_the_cursor() {
         .insert(Abilities::new(GameMode::Creative));
     let shown = stack(STONE, 1);
     for action in [
-        creative(CreativeArea::Grid(Some(shown)), ClickKind::PickUp),
+        creative(
+            CreativeArea::Grid(Some(shown), GridSlotAccess::Open),
+            ClickKind::PickUp,
+        ),
         creative(CreativeArea::Inventory, ClickKind::PickUp),
     ] {
         app.world_mut().write_message(MenuInput {
