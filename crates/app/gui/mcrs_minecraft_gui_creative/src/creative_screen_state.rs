@@ -188,9 +188,11 @@ impl CreativeScreenState {
                 content,
                 result: &self.result,
             },
-            CreativeTabKind::SavedHotbars | CreativeTabKind::SurvivalInventory => {
-                CreativeTabView::Stacks(&[])
-            }
+            CreativeTabKind::SavedHotbars => match content.saved_hotbars() {
+                Some(stacks) => CreativeTabView::SavedHotbars(stacks.as_slice()),
+                None => CreativeTabView::Stacks(&[]),
+            },
+            CreativeTabKind::SurvivalInventory => CreativeTabView::Stacks(&[]),
         }
     }
 
@@ -282,6 +284,7 @@ impl CreativeScreenState {
 #[derive(Clone, Copy, Debug)]
 pub enum CreativeTabView<'a> {
     Stacks(&'a [ItemStack]),
+    SavedHotbars(&'a [Option<ItemStack>]),
     Search {
         content: &'a CreativeTabContent,
         result: &'a [usize],
@@ -293,6 +296,7 @@ impl<'a> CreativeTabView<'a> {
     pub fn len(&self) -> usize {
         match self {
             Self::Stacks(stacks) => stacks.len(),
+            Self::SavedHotbars(stacks) => stacks.len(),
             Self::Search { result, .. } => result.len(),
         }
     }
@@ -306,6 +310,7 @@ impl<'a> CreativeTabView<'a> {
     pub fn get(&self, index: usize) -> Option<&'a ItemStack> {
         match self {
             Self::Stacks(stacks) => stacks.get(index),
+            Self::SavedHotbars(stacks) => stacks.get(index).and_then(Option::as_ref),
             Self::Search { content, result } => content.search_stack(*result.get(index)?),
         }
     }
