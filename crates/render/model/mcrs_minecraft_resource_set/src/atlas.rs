@@ -4,7 +4,7 @@ use crate::atlas_sources::{Atlases, Listing, Origin};
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::{ArrayPlan, MISSING_SPRITE, SpriteAtlas, SpriteLimits};
 use crate::sprite_error::SpriteError;
-use crate::sprite_image::{Source, argb, rgba};
+use crate::sprite_image::Source;
 use bevy::prelude::*;
 use core::num::NonZero;
 use mcrs_minecraft_mesh_format::pack::{MAX_SPRITE_ARRAYS, MAX_SPRITES};
@@ -240,9 +240,7 @@ impl SpriteRegistry {
                 origin: Origin::Permuted { texture, mapping },
             } => {
                 let mut source = Source::image(pack, texture, atlas)?;
-                for pixel in source.data.as_chunks_mut::<4>().0 {
-                    *pixel = rgba(mapping.apply(argb(pixel)));
-                }
+                mapping.recolor(&mut source.data);
                 Ok(source)
             }
             Listing::Listed {

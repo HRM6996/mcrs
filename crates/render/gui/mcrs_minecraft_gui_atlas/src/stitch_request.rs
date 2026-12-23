@@ -1,4 +1,3 @@
-use bevy::math::UVec2;
 use bevy::prelude::*;
 use mcrs_minecraft_resource::ResourceLocation;
 
@@ -14,7 +13,6 @@ pub enum StitchRequest {
     Background {
         texture: ResourceLocation<'static>,
         region: &'static str,
-        extent: UVec2,
     },
 }
 
@@ -25,13 +23,9 @@ impl StitchRequest {
         })
     }
 
-    pub fn background(texture: ResourceLocation<'static>, extent: UVec2) -> Option<Self> {
+    pub fn background(texture: ResourceLocation<'static>) -> Option<Self> {
         let region = background_region(texture)?;
-        Some(Self::Background {
-            texture,
-            region,
-            extent,
-        })
+        Some(Self::Background { texture, region })
     }
 
     pub const fn region(self) -> &'static str {
@@ -61,19 +55,8 @@ impl StitchRequests {
 
     fn insert(&mut self, request: StitchRequest) {
         let region = request.region();
-        let Some(known) = self.0.iter_mut().find(|known| known.region() == region) else {
+        if !self.0.iter().any(|known| known.region() == region) {
             self.0.push(request);
-            return;
-        };
-        if let (
-            StitchRequest::Background {
-                extent: known_extent,
-                ..
-            },
-            StitchRequest::Background { extent, .. },
-        ) = (known, request)
-        {
-            *known_extent = known_extent.max(extent);
         }
     }
 }
