@@ -142,7 +142,13 @@ Confidence: medium. Experiment: CTRL-EXP-01.
 - **Inputs:** W and H.
 - **Behavior:**
   1. The screen keeps the title, the form and the footer of CTRL-SCR-002.
-  2. The list holds one row: "Mouse Settings...", 150 × 20, alone at the index 0.
+  2. The list holds two rows, each with one widget of 150 × 20 at the index 0:
+     - Row 0: "Mouse Settings...".
+     - Row 1: `options.operatorItemsTab`, "Operator Items Tab", a Boolean cycle button (WID-CYC-001,
+       step 4) with the caption form "name and value" (`options.generic_value` with `options.on` or
+       `options.off`). The default is OFF. It has no tooltip. An activation flips the value of the
+       option. The client writes the options file as CTRL-DEV-002 and `client-menu.md`,
+       MENU-DEV-011, state.
   3. Escape, "Done" and "Mouse Settings..." act as CTRL-SCR-001 states.
   4. The widgets go to the screen in this order: the title, the list, "Done" (MENU-SUB-001,
      step 5). This is also the order of the Tab navigation (WID-FOC-004).
@@ -152,16 +158,18 @@ Confidence: medium. Experiment: CTRL-EXP-01.
 |--------|---------------------|
 | title "Controls" | (192, 12, 43, 9) |
 | "Mouse Settings..." | (58, 37, 150, 20) |
+| "Operator Items Tab" | (58, 62, 150, 20) |
 | "Done" | (113, 214, 200, 20) |
 
-  The row of "Mouse Settings..." has the top 35 and the height 25. The content height is 29, so
-  the list does not scroll.
+  The row of "Mouse Settings..." has the top 35 and the height 25. The row of "Operator Items Tab"
+  has the top 60 and the height 25. The content height is 54, so the list does not scroll.
 
 Provenance: `design` for the set of widgets. The owner decided on 2026-11-13 that a screen shows
-only the widgets whose function mcrs has (`client-menu.md`, MENU-DEV-002), and that the mcrs
-subset of "Controls" holds only "Mouse Settings...". `source_suggested` for the positions;
-`black_box_confirmed` for the title width. Kind: layout. Confidence: medium. Experiment:
-CTRL-EXP-01.
+only the widgets whose function mcrs has (`client-menu.md`, MENU-DEV-002). mcrs has the option
+"Operator Items Tab", so the mcrs subset of "Controls" holds "Mouse Settings..." and "Operator
+Items Tab". `source_suggested` for the positions; `black_box_confirmed` for the title width and
+the English text. Kind: layout for the positions, semantic for the actions. Confidence: medium.
+Experiment: CTRL-EXP-01.
 
 ---
 
@@ -343,14 +351,15 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: 
 ### CTRL-SAVE-001: When these screens write the options file
 
 - **Observer:** the options file, as the client reads it at the next start.
-- **Behavior:** MENU-SAVE-001, step 2, applies to "Controls" and to "Mouse Settings". Thus the
-  client writes the options file at these moments:
+- **Behavior:** MENU-SAVE-001, steps 1 and 2, apply to "Controls" and to "Mouse Settings". Thus
+  the client writes the options file at these moments:
   1. "Controls" opens: the screen that opened it is removed.
-  2. "Mouse Settings" opens: "Controls" is removed.
-  3. "Mouse Settings" closes: it is removed, and "Controls" opens again.
-  4. "Controls" closes: it is removed, and its parent screen opens.
+  2. A cycle button on "Controls" activates (MENU-SAVE-001, step 1).
+  3. "Mouse Settings" opens: "Controls" is removed.
+  4. "Mouse Settings" closes: it is removed, and "Controls" opens again.
+  5. "Controls" closes: it is removed, and its parent screen opens.
 - **Postconditions:**
-  - A change of Sensitivity writes nothing at once. The write of step 3 includes it.
+  - A change of Sensitivity writes nothing at once. The write of step 4 includes it.
   - At a stop of the client with "Controls" or "Mouse Settings" open, MENU-SAVE-002 applies.
     mcrs acts as MENU-DEV-005 states.
 
@@ -461,31 +470,35 @@ Decides: item 1 of section 9.
 
 - **Rule:** CTRL-SCR-003, CTRL-MOUSE-003.
 - **Reference:** each screen shows all the widgets of CTRL-SCR-002 and CTRL-MOUSE-002.
-- **Visible to the client:** yes. "Controls" shows only "Mouse Settings...". "Mouse Settings"
-  shows only Sensitivity. mcrs has no invert option: its turn is the vanilla turn with the
-  invert options off.
+- **Visible to the client:** yes. "Controls" shows only "Mouse Settings..." and "Operator Items
+  Tab". "Mouse Settings" shows only Sensitivity. mcrs has no invert option: its turn is the
+  vanilla turn with the invert options off.
 - **Test:** a differential test compares the bounds of each widget of mcrs with the rules of the
   mcrs subset. It does not compare them with a vanilla capture.
 
-### CTRL-DEV-002: Sensitivity writes the options file after its change
+### CTRL-DEV-002: Options write the options file after their change
 
-- **Rule:** CTRL-SAVE-001; the edge case of CTRL-VAL-001; the postconditions of CTRL-SCR-001
-  and CTRL-MOUSE-001 for the options file.
-- **Reference:** the rules. A change of Sensitivity writes nothing at once. Each removal of
-  "Controls" or of "Mouse Settings" writes the options file.
+- **Rule:** CTRL-SAVE-001; the edge case of CTRL-VAL-001; CTRL-SCR-003, step 2; the postconditions
+  of CTRL-SCR-001 and CTRL-MOUSE-001 for the options file.
+- **Reference:** the rules. A change of Sensitivity writes nothing at once, and a cycle button on
+  "Controls" writes at activation. Each removal of "Controls" or of "Mouse Settings" writes the
+  options file.
 - **mcrs:** `client-menu.md`, MENU-DEV-011, applies to these screens:
   1. A drag of Sensitivity writes the options file one time, at the release of the left button.
   2. A key step of Sensitivity in change mode writes the options file at once.
-  3. The open and the close of "Controls" and of "Mouse Settings" write nothing.
-  4. Sensitivity is not in the client information. Its change sends no `client_information`.
+  3. A left press of "Operator Items Tab" changes the option at the press and writes the options
+     file at the release of the left button. An activation key writes the options file at once.
+  4. The open and the close of "Controls" and of "Mouse Settings" write nothing.
+  5. Sensitivity and "Operator Items Tab" are not in the client information. Their changes send no
+     `client_information`.
 - **Reason:** as MENU-DEV-011 states.
 - **Visible to the client:** yes, in the time of the options file. A crash or a kill of the
-  process can occur while "Mouse Settings" is open. Then mcrs starts with the value of
-  Sensitivity at the last release of the left button. The reference starts with the value of its
-  last write.
+  process can occur while "Controls" or "Mouse Settings" is open. Then mcrs starts with the values
+  at the last release of the left button or key activation. The reference starts with the values of
+  its last write.
 - **Test:** a differential test does not compare the time of the options file (CTRL-EXP-01 to
-  CTRL-EXP-03). It compares the value of Sensitivity in the file after the left button is up and
-  each write ended.
+  CTRL-EXP-03). It compares the option values in the file after the left button is up and each
+  write ended.
 
 Provenance: `design`. Kind: semantic. Confidence: high.
 

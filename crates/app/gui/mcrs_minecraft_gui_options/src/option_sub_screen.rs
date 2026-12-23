@@ -3,10 +3,11 @@ use mcrs_minecraft_gui_geometry::{
     BUTTON_HEIGHT, BUTTON_WIDTH, FOOTER_HEIGHT, GuiExtent, GuiRect, HEADER_HEIGHT,
 };
 use mcrs_minecraft_gui_layout::{Child, HeaderContentFooter, LayoutCell, text_line_extent};
-use mcrs_minecraft_widget_kernel::{WidgetId, WidgetList};
+use mcrs_minecraft_widget_kernel::{CycleButton, WidgetId, WidgetList};
 
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_font::Font;
+use mcrs_minecraft_gui_menu::option_caption;
 
 pub(crate) const TITLE: WidgetId = WidgetId(0);
 pub(crate) const DONE: WidgetId = WidgetId(1);
@@ -111,4 +112,28 @@ impl OptionList {
             WidgetKind::WidgetList(self.list),
         )
     }
+}
+
+pub(crate) fn boolean_button(
+    language: &ClientLanguage,
+    id: WidgetId,
+    name_key: &str,
+    value: bool,
+) -> Widget {
+    Widget::new(
+        id,
+        GuiRect::default(),
+        boolean_caption(language, name_key, value),
+        WidgetKind::CycleButton(CycleButton::boolean(value)),
+    )
+}
+
+fn boolean_caption(language: &ClientLanguage, name_key: &str, value: bool) -> String {
+    let value = if value { "options.on" } else { "options.off" };
+    option_caption(
+        language,
+        "options.generic_value",
+        name_key,
+        language.get(value),
+    )
 }

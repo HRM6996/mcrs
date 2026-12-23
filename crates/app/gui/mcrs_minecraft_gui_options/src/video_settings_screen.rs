@@ -13,7 +13,7 @@ use mcrs_minecraft_widget_kernel::KeyModifiers;
 use mcrs_minecraft_widget_kernel::{CycleButton, Slider, WidgetId};
 
 use crate::option_screen::{OptionInput, OptionLayout, OptionScreen};
-use crate::option_sub_screen::{self, OptionList, option_sub_screen};
+use crate::option_sub_screen::{self, OptionList, boolean_button, option_sub_screen};
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
 use mcrs_minecraft_gui_menu::Menu;
 use mcrs_minecraft_gui_menu::WidgetTooltip;
@@ -95,15 +95,6 @@ pub(crate) fn video_settings_screen(
         improved_transparency,
         done,
     ])
-}
-
-fn boolean_button(language: &ClientLanguage, id: WidgetId, name_key: &str, value: bool) -> Widget {
-    Widget::new(
-        id,
-        GuiRect::default(),
-        boolean_caption(language, name_key, value),
-        WidgetKind::CycleButton(CycleButton::boolean(value)),
-    )
 }
 
 fn display_widgets(
@@ -328,16 +319,6 @@ fn brightness_caption(language: &ClientLanguage, brightness: f32) -> String {
         percent.to_string()
     };
     option_caption(language, "options.generic_value", "options.gamma", &value)
-}
-
-fn boolean_caption(language: &ClientLanguage, name_key: &str, value: bool) -> String {
-    let value = if value { "options.on" } else { "options.off" };
-    option_caption(
-        language,
-        "options.generic_value",
-        name_key,
-        language.get(value),
-    )
 }
 
 fn max_framerate_caption(language: &ClientLanguage, max_framerate: u16) -> String {
