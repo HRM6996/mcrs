@@ -152,6 +152,9 @@ impl BroadcastMarks {
         }
         self.active_many = 0;
         self.many.truncate(MAX_POOLED_SECTIONS);
+        if self.many.capacity() > MAX_POOLED_SECTIONS {
+            self.many.shrink_to(MAX_POOLED_SECTIONS);
+        }
     }
 }
 
@@ -418,5 +421,6 @@ mod tests {
         assert!(broadcast_marks(&mut marks, []).is_empty());
         assert_eq!(marks.active_many, 0);
         assert_eq!(marks.many.len(), MAX_POOLED_SECTIONS);
+        assert!(marks.many.capacity() <= MAX_POOLED_SECTIONS);
     }
 }
