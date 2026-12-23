@@ -41,7 +41,7 @@ use mcrs_minecraft_registry_receive::{Received, receive};
 use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocationBuf};
 
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
-use crate::joined_game::{JoinedGamePlugin, PlayPhase};
+use crate::joined_game::{JoinedGamePlugin, PlayPhase, WorldSpawn};
 use crate::receive_error::ReceiveError;
 use crate::received::{received, received_tags};
 use crate::session::session_boundary;
@@ -381,7 +381,9 @@ fn clear_derived_tables(
         *clocks = WorldClocks::default();
     }
     for connection in &connections {
-        commands.entity(connection).remove::<PlayPhase>();
+        commands
+            .entity(connection)
+            .remove::<(PlayPhase, WorldSpawn)>();
     }
 }
 

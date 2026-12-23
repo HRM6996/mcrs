@@ -29,6 +29,7 @@ use mcrs_minecraft_gui_container::container_screen::placed_at;
 use mcrs_minecraft_gui_container::item_tooltip_plugin::ItemTooltipPlugin;
 use mcrs_minecraft_gui_container::menu_item_tooltip::tooltip_sources_changed;
 use mcrs_minecraft_gui_container::menu_screen::slot_sprites;
+use mcrs_minecraft_gui_item_icon::DynamicIconContext;
 use mcrs_minecraft_gui_menu::capture_key;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -139,7 +140,11 @@ impl Plugin for CreativeScreenPlugin {
                             .or_else(resource_changed::<CreativeTextTooltip>)
                             .or_else(resource_exists_and_changed::<ClientLanguage>)
                             .or_else(tooltip_sources_changed)
-                            .or_else(slot_view_changed()),
+                            .or_else(slot_view_changed())
+                            .or_else(
+                                any_with_component::<CreativeScreen>
+                                    .and_then(resource_exists_and_changed::<DynamicIconContext>),
+                            ),
                     ),
             );
         app.world_mut().spawn(CreativeLayer);

@@ -40,6 +40,7 @@ use mcrs_minecraft_gui_debug::DebugScreenSet;
 use mcrs_minecraft_gui_in_world::PausePlugin;
 use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys, DebugChordSystems};
 use mcrs_minecraft_gui_screen::ScreenStack;
+use mcrs_minecraft_gui_slots::DynamicIconSystems;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
 const FLY_SPEED_MIN: f32 = 0.0;
@@ -105,21 +106,22 @@ impl Plugin for ClientInputPlugin {
                         .run_if(wheel_has_notches),
                 ),
             )
+            .configure_sets(Update, TeleportSystems.before(DynamicIconSystems))
             .add_systems(
                 Update,
                 (
-<<<<<<< HEAD
-                    apply_mouse_look.run_if(on_message::<WindowEvent>.or_else(
-                        any_match_filter::<(With<PrimaryWindow>, Changed<CursorOptions>)>,
-                    )),
-                    grab_cursor_on_click,
-                )
-                    .chain()
-                    .after(DebugChordSystems::Handle)
-                    .after(TeleportSystems)
-                    .before(DebugScreenSet::Collect),
-=======
-                    (apply_mouse_look, grab_cursor_on_click).chain(),
+                    (
+                        apply_mouse_look
+                            .run_if(on_message::<WindowEvent>.or_else(
+                                any_match_filter::<(With<PrimaryWindow>, Changed<CursorOptions>)>,
+                            ))
+                            .before(DynamicIconSystems),
+                        grab_cursor_on_click,
+                    )
+                        .chain()
+                        .after(DebugChordSystems::Handle)
+                        .after(TeleportSystems)
+                        .before(DebugScreenSet::Collect),
                     apply_creative_hotbar
                         .run_if(
                             on_message::<CreativeHotbarRequest>
@@ -129,7 +131,6 @@ impl Plugin for ClientInputPlugin {
                         .before(InventoryClientSet::Predict)
                         .before(CreativeContentSystems),
                 ),
->>>>>>> a0de03f7 (feat(creative): implement saved hotbars, creative_slot_lock and hotbar.nbt storage)
             );
         #[cfg(not(target_family = "wasm"))]
         app.add_systems(

@@ -1,4 +1,4 @@
-use bevy::input::InputPlugin;
+﻿use bevy::input::InputPlugin;
 use bevy::math::{IRect, Rect};
 use bevy::prelude::*;
 use bevy::time::Real;
@@ -917,4 +917,14 @@ fn assert_custom_tab_tooltip_zero_alloc(app: &mut App) {
         .map(|span| span.text.as_str())
         .collect();
     assert_eq!(title, ["Tools & Utilities"]);
+}
+
+#[test]
+fn the_creative_screen_draws_its_tabs_slots_tooltips_and_drag_and_resets_on_open() {
+    the_creative_screen_draws_the_tabs_the_background_and_the_slots_of_the_selected_tab();
+    the_open_clears_the_search_and_the_scroll_and_keeps_the_tab();
+    a_steady_frame_over_a_tab_draws_its_title_without_allocation();
+    a_drag_over_the_hotbar_previews_the_split_and_the_rest_of_the_carried_stack();
+    dynamic_icons_in_the_creative_search_tab_refresh_when_context_changes();
+    the_creative_screen_shows_the_item_tooltip_of_the_hovered_slot_with_the_creative_parts();
 }

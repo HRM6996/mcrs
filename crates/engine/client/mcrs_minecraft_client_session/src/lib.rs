@@ -21,7 +21,7 @@ pub use custom_payload::{CustomPayload, CustomPayloadAppExt, CustomPayloadChanne
 pub use entity_data::{AcceptedEntityData, EntityDataPlugin};
 pub use game_packets::GAME_CLIENTBOUND;
 pub use hud_visibility::{HudVisibility, hud_hidden};
-pub use joined_game::{CurrentDimension, JoinSettings, JoinedGame, JoinedGamePlugin};
+pub use joined_game::{CurrentDimension, JoinSettings, JoinedGame, JoinedGamePlugin, WorldSpawn};
 pub use player::{LocalPlayer, LocalPlayerSpawned, PlayerSpawn, look_direction};
 pub use player_view::{
     ChunkCacheCenter, ChunkCacheRadius, PlayerViewPlugin, RequestedViewDistance,
