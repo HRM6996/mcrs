@@ -849,10 +849,8 @@ square (RPL-DEV-009). Confidence: medium.
 ### RPL-TEX-008: The textures of the GUI
 
 - **Behavior:**
-  1. A GUI sprite `<namespace>:<path>` is the winning file of
-     `assets/<namespace>/textures/gui/sprites/<path>.png`. The GUI sprite
-     `<namespace>:mob_effect/<name>` is the file `textures/mob_effect/<name>.png` of its namespace.
-     The atlas definition `minecraft:gui` has no effect.
+  1. The GUI sprites come from the atlas definition `minecraft:gui` (RPL-ATLAS-001 to
+     RPL-ATLAS-004). A sprite name that the atlas does not hold shows the missing texture.
   2. When the image or the metadata of a GUI sprite is defective, only that sprite shows the
      missing texture (GSPR-META-002, GSPR-MISS-001).
   3. When the background texture of a container is unreadable or absent, the missing texture covers
@@ -861,13 +859,13 @@ square (RPL-DEV-009). Confidence: medium.
   4. When the glint texture is unreadable or absent, the glint samples the missing texture with the
      nearest filter, and the texture repeats (GSPR-GLINT-001). The items stay visible, and an item
      without the glint does not change.
-  5. One pixel of a background texture is one GUI unit. The client draws only the pixels of the
-     source rectangle that the rule of the screen states (CCS-LAY-002 of
-     `client-container-screen.md`). It draws nothing for the part of that rectangle that is outside
-     the image.
+  5. A container background image is a sheet of 256 × 256 units (CCS-LAY-002 of
+     `client-container-screen.md`, CINV-LAY-001 of `client-inventory.md`, and CCI-LAY-001 of
+     `client-creative-inventory.md`), and the game mode switcher background image is a sheet of
+     128 × 128 units (CGMS-LAY-001 of `client-game-mode-switcher.md`), for each image size. The
+     client draws each source rectangle as fractions of its sheet.
 
-Provenance: `source_suggested` for items 2 to 4; `design` for items 1 and 5. Kind: semantic for
-items 2 to 4, deviation for item 1 (RPL-DEV-012) and item 5 (RPL-DEV-013). Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 ### RPL-TEX-009: The colormaps
 
@@ -1291,29 +1289,17 @@ This experiment has no run. The rules RPL-DEF-003 and RPL-TEX-010 state the expe
 
 ### RPL-DEV-012: Images that do not use their atlas definition
 
-- **Rule:** RPL-TEX-005, item 5; RPL-TEX-006; RPL-TEX-008, item 1.
-- **Reference:** the GUI sprites come from the atlas `minecraft:gui`. The sun, the moon and the End
-  flash come from the atlas `minecraft:celestials`. A block entity such as a chest, a shulker box
-  or a banner uses its own atlas. A source of a pack can add, rename or remove these sprites. A
-  name that the atlas does not have shows the missing texture.
+- **Rule:** RPL-TEX-005, item 5; RPL-TEX-006.
+- **Reference:** the sun, the moon and the End flash come from the atlas `minecraft:celestials`. A
+  block entity such as a chest, a shulker box or a banner uses its own atlas. A source of a pack
+  can add, rename or remove these sprites. A name that the atlas does not have shows the missing
+  texture.
 - **Reason:** mcrs finds these images by their path. The vanilla atlas definitions take the images
   from the same paths, so a pack that only replaces images has the same result.
 - **Visible to the client:** yes, only with a pack that changes one of these atlas definitions.
   With mcrs, the sources and the filters of these definitions have no effect.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare a pack that changes one of these definitions.
-
-### RPL-DEV-013: A container background with another size
-
-- **Rule:** RPL-TEX-008, item 5.
-- **Reference:** the full image is a sheet of 256 × 256 units, with each number of pixels. Thus an
-  image of 512 × 512 pixels shows the same background with four times the detail.
-- **Reason:** mcrs cuts the background at a fixed size in pixels. The result is the same for each
-  image with the size of the vanilla image.
-- **Visible to the client:** yes, only with an image of another size. With a larger image, the
-  player sees only the top left part of the background.
-- **Bug reference:** none.
-- **Test:** a differential test compares a background only with an image of 256 × 256 pixels.
 
 ### RPL-DEV-014: Numbers and types that the reference converts
 
