@@ -158,6 +158,7 @@ pub(crate) fn load_creative_hotbar(world: &mut World, viewer: Entity, slots: [Ho
 fn plan_hotbar_load(
     (In(viewer), In(slots)): (In<Entity>, In<[HotbarSlotWrite; 9]>),
     players: Query<(Option<&Abilities>, Option<&PlayerGameMode>, &Slots)>,
+    table: Option<Res<ItemTable>>,
     names: StackNames,
 ) -> Option<PreparedHotbarLoad> {
     let (abilities, game_mode, holder_slots) = players.get(viewer).ok()?;
@@ -166,6 +167,7 @@ fn plan_hotbar_load(
     if !creative_flag || spectator || holder_slots.len() < slots.len() {
         return None;
     }
+    let table = table?;
     let names = names.names()?;
     let mut writes = Vec::with_capacity(slots.len());
     let mut packets = Vec::with_capacity(slots.len());
@@ -173,6 +175,11 @@ fn plan_hotbar_load(
         let HotbarSlotWrite::Set(stack) = write else {
             continue;
         };
+        if let Some(stack) = stack.as_ref()
+            && stack.count().get() > capacity(&table, stack)
+        {
+            continue;
+        }
         let Some(item) = with_length(stack.as_ref(), &names) else {
             continue;
         };
@@ -528,7 +535,7 @@ fn grid_cursor(
             let count = if quick_move {
                 capacity(table, shown)
             } else {
-                shown.count().get()
+                shown.count().get().min(capacity(table, shown))
             };
             with_count(shown, count)
         }
