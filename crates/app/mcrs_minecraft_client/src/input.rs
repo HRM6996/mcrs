@@ -6,6 +6,7 @@ use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, WindowEvent};
 use mcrs_minecraft_client_chat::Chat;
+use mcrs_minecraft_client_connection::ClientNetworkSystems;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_slots::Slots;
@@ -124,6 +125,7 @@ impl Plugin for ClientInputPlugin {
                             on_message::<CreativeHotbarRequest>
                                 .or_else(pending_hotbar_requests_ready),
                         )
+                        .after(ClientNetworkSystems::Receive)
                         .before(InventoryClientSet::Predict)
                         .before(CreativeContentSystems),
                 ),

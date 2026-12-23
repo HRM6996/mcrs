@@ -415,6 +415,9 @@ fn encode_nbt(rows: &HotbarRows) -> Result<Vec<u8>, mcrs_minecraft_nbt::Error> {
     for (key, row) in ROW_KEYS.into_iter().zip(rows.iter()) {
         root.put_list(key, row.to_vec());
     }
+    if root.depth(MAX_DEPTH) > MAX_DEPTH {
+        return Err(mcrs_minecraft_nbt::Error::TooDeep);
+    }
     Nbt::new(String::new(), root)
         .write()
         .map(|bytes| bytes.to_vec())
@@ -503,12 +506,20 @@ fn parse_patch_key(key: &str) -> Option<(PatchKeyKind, ResourceLocationBuf)> {
     Some((kind, name))
 }
 
+const MAX_SAVED_ELEMENT_DEPTH: u32 = MAX_DEPTH - 2;
+
 fn encode_saved_element(stack: Option<&ItemStack>, names: &RegistryNames<'_>) -> NbtTag {
     let Some(stack) = stack else {
         return empty_compound();
     };
     match write_saved_optional(Some(stack.as_template()), names) {
-        Ok(compound) => NbtTag::Compound(compound),
+        Ok(compound) if compound.depth(MAX_SAVED_ELEMENT_DEPTH) <= MAX_SAVED_ELEMENT_DEPTH => {
+            NbtTag::Compound(compound)
+        }
+        Ok(_) => {
+            error!("saved hotbar stack exceeds file NBT depth limit");
+            encode_partial_stack(stack, names)
+        }
         Err(error) => {
             error!(?error, "saved hotbar stack does not encode");
             encode_partial_stack(stack, names)
@@ -518,19 +529,26 @@ fn encode_saved_element(stack: Option<&ItemStack>, names: &RegistryNames<'_>) ->
 
 fn encode_partial_stack(stack: &ItemStack, names: &RegistryNames<'_>) -> NbtTag {
     let mut partial = ItemTemplate::new(stack.kind(), stack.count());
-    if write_saved(&partial, names).is_err() {
+    let Ok(base) = write_saved(&partial, names) else {
+        return empty_compound();
+    };
+    if base.depth(MAX_SAVED_ELEMENT_DEPTH) > MAX_SAVED_ELEMENT_DEPTH {
         return empty_compound();
     }
     for entry in stack.patch() {
         let mut probe = ItemTemplate::new(stack.kind(), stack.count());
         probe.put_entry(entry.clone());
-        if write_saved(&probe, names).is_ok() {
+        if let Ok(compound) = write_saved(&probe, names)
+            && compound.depth(MAX_SAVED_ELEMENT_DEPTH) <= MAX_SAVED_ELEMENT_DEPTH
+        {
             partial.put_entry(entry.clone());
         }
     }
     match write_saved(&partial, names) {
-        Ok(compound) => NbtTag::Compound(compound),
-        Err(_) => empty_compound(),
+        Ok(compound) if compound.depth(MAX_SAVED_ELEMENT_DEPTH) <= MAX_SAVED_ELEMENT_DEPTH => {
+            NbtTag::Compound(compound)
+        }
+        _ => empty_compound(),
     }
 }
 
@@ -884,10 +902,15 @@ mod tests {
         };
 
         let at_limit = nested(MAX_DEPTH - 3);
+        assert!(encode_nbt(&at_limit).is_ok());
         let at_limit_bytes = encode_root(root_from_rows(&at_limit));
         assert_eq!(decode_nbt(&at_limit_bytes), at_limit);
 
         let over_limit = nested(MAX_DEPTH - 2);
+        assert!(matches!(
+            encode_nbt(&over_limit),
+            Err(mcrs_minecraft_nbt::Error::TooDeep)
+        ));
         let over_limit_bytes = encode_root(root_from_rows(&over_limit));
         assert_eq!(decode_nbt(&over_limit_bytes), empty_rows());
     }
