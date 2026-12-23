@@ -11,7 +11,7 @@ use mcrs_minecraft_client_camera::CursorFocus;
 use mcrs_minecraft_client_options::ClientOptions;
 use mcrs_minecraft_client_player::{LocalPlayerTick, MovementInput};
 use mcrs_minecraft_client_session::LocalPlayer;
-use mcrs_minecraft_client_world::attack_input::AttackInput;
+use mcrs_minecraft_client_world::attack_input::{AttackInput, AttackInputSet};
 use mcrs_minecraft_client_world::hotbar_sync::SelectSlot;
 use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelNotches};
 use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds};
@@ -43,17 +43,15 @@ impl Plugin for ClientInputPlugin {
             .add_systems(FixedUpdate, read_movement)
             .add_systems(
                 RunFixedMainLoop,
-                (
-                    read_attack_input,
-                    read_hotbar_keys
-                        .run_if(cursor_grabbed_without_screen)
-                        .before(WheelInputSet::Apply),
-                )
+                read_hotbar_keys
+                    .run_if(cursor_grabbed_without_screen)
+                    .before(WheelInputSet::Apply)
                     .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
             )
             .add_systems(
                 RunFixedMainLoop,
                 (
+                    read_attack_input.in_set(AttackInputSet::Read),
                     read_wheel
                         .in_set(WheelInputSet::Read)
                         .run_if(on_message::<MouseWheel>),
@@ -125,7 +123,9 @@ fn read_attack_input(
     mut input: ResMut<AttackInput>,
 ) {
     let screen_open = cursor.grab_mode == CursorGrabMode::None || !screens.none();
-    let presses = if !screen_open && buttons.just_pressed(MouseButton::Left) {
+    let presses = if screen_open {
+        0
+    } else if buttons.just_pressed(MouseButton::Left) {
         input.presses.saturating_add(1)
     } else {
         input.presses
