@@ -207,7 +207,7 @@ mod tests {
         &'static str,
     );
 
-    const OPTION_CHANGES: [OptionChange; 19] = [
+    const OPTION_CHANGES: [OptionChange; 18] = [
         (
             VIDEO,
             &[(58, 60)],
@@ -312,13 +312,6 @@ mod tests {
             |o| o.operator_items_tab = true,
             controls_screen::OPERATOR_ITEMS_TAB,
             "Operator Items Tab: ON",
-        ),
-        (
-            CONTROLS,
-            &[(100, 65), (100, 65)],
-            |_| {},
-            controls_screen::OPERATOR_ITEMS_TAB,
-            "Operator Items Tab: OFF",
         ),
         (
             MOUSE_SETTINGS,

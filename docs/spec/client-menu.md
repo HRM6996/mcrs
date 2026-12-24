@@ -9,11 +9,10 @@ Source of these values: `assets/minecraft/version.json`, and `assets/mcrs/report
 for the packet ids.
 
 This document states the pause screen and the options screens of the vanilla client. It
-states each option (section 4), except Sensitivity (`client-controls.md`,
-CTRL-VAL-001), and the packets that Render Distance and
-Simulation Distance cause. It uses the terms of `client-widget.md` and `client-list.md` and cites
-their rules for each widget, layout and background. The document does not prescribe an
-architecture.
+states each option (section 4), except the options of `client-controls.md`, section 3. It
+states the packets that Render Distance and Simulation Distance cause. It uses the terms of
+`client-widget.md` and `client-list.md` and cites their rules for each widget, layout and
+background. The document does not prescribe an architecture.
 
 ## 0. Conventions
 
@@ -836,7 +835,7 @@ The rules MENU-DIST-001 to MENU-DIST-005 state the effect of Render Distance and
 Distance. The rules MENU-DISP-001 to MENU-DISP-005 state the effect of Max Framerate, VSync and
 Fullscreen. `client-fog.md` states the effect of Improved Fog and of Improved Transparency. `client-widget.md`,
 WID-SCR-005, states the effect of Menu Background Blur.
-`client-controls.md`, CTRL-VAL-001, states the option Sensitivity.
+`client-controls.md`, section 3, states the options of "Controls" and of "Mouse Settings".
 
 ### MENU-VAL-001: FOV
 
@@ -1425,9 +1424,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 - **Observer:** the options file, as the client reads it at the next start.
 - **Behavior:** the client writes the options file at these moments:
-  1. after each change of the value of an option cycle button by an activation. Smooth
-     Lighting, Clouds, GUI Scale, VSync, Fullscreen, Improved Fog and Improved Transparency are
-     such buttons;
+  1. after each change of the value of an option cycle button by an activation. An option cycle
+     button is a cycle button that shows an option, for example Smooth Lighting;
   2. each time that the options screen or an option sub-screen is removed: it closes, or
      another screen replaces it. For example, the options screen is removed when a sub-screen
      opens;
@@ -1721,7 +1719,7 @@ Provenance: `source_suggested`. Kind: layout. Confidence: medium.
 - **Rule:** MENU-SAVE-001; steps 2, 3 and 5 and the first two postconditions of MENU-DIST-002;
   the last postcondition of MENU-DIST-004, of MENU-SUB-002 and of MENU-SCALE-003; the
   postconditions of MENU-OPT-001; the moments of MENU-SAVE-003, step 4. `client-controls.md`,
-  CTRL-DEV-002, applies this entry to Sensitivity.
+  CTRL-DEV-002, applies this entry to the options of that document.
 - **Reference:** the rules. The client writes the options file at the moments of MENU-SAVE-001.
   A change of a slider and a change by the Ctrl wheel wait for the removal of the options screen
   or of an option sub-screen. In the play state, the client sends `client_information` at the
