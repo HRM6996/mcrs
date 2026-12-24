@@ -301,10 +301,11 @@ fn degrees_per_motion_unit(sensitivity: f32) -> f32 {
 pub(crate) fn apply_mouse_look(
     motion: Res<AccumulatedMouseMotion>,
     options: Res<ClientOptions>,
-    window: Single<&CursorOptions, With<PrimaryWindow>>,
+    window: Single<(&Window, &CursorOptions), With<PrimaryWindow>>,
     transform: Single<&mut PhysicsTransform, With<LocalPlayer>>,
 ) {
-    if window.grab_mode == CursorGrabMode::None || motion.delta == Vec2::ZERO {
+    let (window, cursor) = *window;
+    if !window.focused || cursor.grab_mode == CursorGrabMode::None || motion.delta == Vec2::ZERO {
         return;
     }
     let turn = motion.delta * degrees_per_motion_unit(options.sensitivity);
