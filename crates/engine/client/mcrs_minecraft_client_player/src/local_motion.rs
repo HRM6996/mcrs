@@ -74,11 +74,14 @@ pub(crate) fn on_local_player_spawned(
     mut commands: Commands,
 ) {
     if let Ok((mode, transform)) = player.get(event.entity) {
-        commands.entity(event.entity).insert((
+        let mut player = commands.entity(event.entity);
+        player.insert((
             LocalMotion::spawned(mode.0, transform.translation),
-            SyncedData::default(),
             LastSentInput::default(),
         ));
+        if !event.spawn.kept().entity_data() {
+            player.insert(SyncedData::default());
+        }
     }
 }
 
