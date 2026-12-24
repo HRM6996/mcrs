@@ -17,8 +17,9 @@ use mcrs_minecraft_client_world::wheel_input::{WheelInput, WheelInputSet, WheelN
 use mcrs_minecraft_game_mode::{Abilities, AbilitySpeeds};
 use mcrs_minecraft_gui_container::click_state::notches_per_unit;
 use mcrs_minecraft_gui_container::item_key_codes;
+use mcrs_minecraft_gui_debug::DebugScreenSet;
 use mcrs_minecraft_gui_in_world::PausePlugin;
-use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys};
+use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys, DebugChordSystems};
 use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_slots::DynamicIconSystems;
 
@@ -70,14 +71,19 @@ impl Plugin for ClientInputPlugin {
                         )),
                     grab_cursor_on_click,
                 )
-                    .chain(),
+                    .chain()
+                    .after(DebugChordSystems::Handle)
+                    .before(DebugScreenSet::Collect),
             );
         #[cfg(not(target_family = "wasm"))]
         app.add_systems(
             Update,
-            toggle_fullscreen.run_if(bevy::input::common_conditions::input_just_pressed(
-                KeyCode::F11,
-            )),
+            toggle_fullscreen
+                .run_if(bevy::input::common_conditions::input_just_pressed(
+                    KeyCode::F11,
+                ))
+                .after(DebugChordSystems::Handle)
+                .before(apply_mouse_look),
         );
     }
 
