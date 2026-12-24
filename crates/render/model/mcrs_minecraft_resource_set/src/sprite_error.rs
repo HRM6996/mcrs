@@ -44,6 +44,14 @@ pub enum SpriteError {
         base: usize,
         target: usize,
     },
+    BrokenPalette {
+        id: String,
+    },
+    RegionOutOfBounds {
+        id: String,
+        path: String,
+        image: (u32, u32),
+    },
     Location(InvalidResourceLocation),
 }
 
@@ -88,6 +96,14 @@ impl fmt::Display for SpriteError {
             SpriteError::PaletteSize { base, target } => {
                 write!(f, "PaletteMapping has different sizes: {base} != {target}")
             }
+            SpriteError::BrokenPalette { id } => {
+                write!(f, "the palette of {id} failed to load")
+            }
+            SpriteError::RegionOutOfBounds { id, path, image } => write!(
+                f,
+                "{id} names a region outside {path} of {}x{}",
+                image.0, image.1
+            ),
             SpriteError::Location(error) => write!(
                 f,
                 "the resource location `{}`: {}",

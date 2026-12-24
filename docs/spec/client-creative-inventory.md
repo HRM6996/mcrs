@@ -1000,7 +1000,8 @@ tabs in step 3. Confidence: medium. Experiment: CCI-EXP-002.
 | icon position (16 × 16) | (`x + 5`, −19) | (`x + 5`, 139) |
 
   2. `N` is `min(max(c, 0), 6) + 1`. `c` is the column of the tab in CCI-TAB-001. The sprite fills
-     the button rectangle. The sprites are in `textures/gui/sprites/` of the resource pack.
+     the button rectangle. The sprites come from the atlas `minecraft:gui`
+     (`resource-pack-layers.md`, RPL-TEX-008).
   3. The order of draw: the unselected tab buttons, the background, the thumb of the scroll bar,
      then the selected tab button with its icon.
   4. While the pointer is in the button rectangle of a tab, the screen shows a tooltip with the

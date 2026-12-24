@@ -23,6 +23,7 @@ use mcrs_minecraft_gui_slots::MenuStacks;
 
 const RECIPE_BOOK_BUTTON: GuiRect = GuiRect::new(104, 61, 20, 18);
 const DRAG_FILL: u32 = 0x80FF_FFFF;
+const CONTAINER_SHEET: f32 = 256.0;
 
 pub const SLOT_HIGHLIGHT_BACK: &str = "container/slot_highlight_back";
 pub const SLOT_HIGHLIGHT_FRONT: &str = "container/slot_highlight_front";
@@ -203,6 +204,26 @@ fn recipe_book(out: &mut impl QuadSink, corner: GuiPoint, pointer: GuiPoint) {
     ));
 }
 
+fn background_region_quad(region: IRect, top_left: IVec2, part: BackgroundPart) -> GuiQuad {
+    let source = IRect::new(
+        part.source.x,
+        part.source.y,
+        part.source.x.saturating_add(part.source.width),
+        part.source.y.saturating_add(part.source.height),
+    );
+    let at = top_left + part.destination.ivec2();
+    let origin = region.min.as_vec2();
+    let sheet = region.size().as_vec2();
+    GuiQuad::Texels {
+        rect: IRect::from_corners(at, at + source.size()),
+        texels: Rect::from_corners(
+            origin + source.min.as_vec2() / CONTAINER_SHEET * sheet,
+            origin + source.max.as_vec2() / CONTAINER_SHEET * sheet,
+        ),
+        color: WHITE,
+    }
+}
+
 pub fn background(
     atlas: &GuiAtlasLayout,
     top_left: IVec2,
@@ -213,21 +234,7 @@ pub fn background(
     else {
         return;
     };
-    let source = IRect::new(
-        part.source.x,
-        part.source.y,
-        part.source.x.saturating_add(part.source.width),
-        part.source.y.saturating_add(part.source.height),
-    );
-    let at = top_left + part.destination.ivec2();
-    out.push(GuiQuad::Texels {
-        rect: IRect::from_corners(at, at + source.size()),
-        texels: Rect::from_corners(
-            (region.min + source.min).as_vec2(),
-            (region.min + source.max).as_vec2(),
-        ),
-        color: WHITE,
-    });
+    out.push(background_region_quad(region, top_left, part));
 }
 
 #[cfg(test)]
@@ -571,5 +578,71 @@ mod tests {
     fn the_menu_screen_previews_a_drag_and_draws_a_chest() {
         a_drag_of_ten_over_three_empty_entries_previews_three_and_caps_the_small_one();
         a_chest_screen_draws_the_background_labels_and_stacks_of_its_menu_type();
+    }
+
+    #[test]
+    fn the_container_background_scales_as_a_fraction_of_the_sheet() {
+        let geometry =
+            MenuGeometry::of_layout(&MenuLayout::of(MenuType::Generic9x3).unwrap()).unwrap();
+        let parts: Vec<_> = geometry.background().collect();
+        let top_left = IVec2::new(5, 7);
+        for (origin, side, expected) in [
+            (
+                IVec2::new(10, 20),
+                512,
+                [
+                    GuiQuad::Texels {
+                        rect: IRect::from_corners(top_left, top_left + IVec2::new(176, 71)),
+                        texels: Rect::from_corners(Vec2::new(10.0, 20.0), Vec2::new(362.0, 162.0)),
+                        color: WHITE,
+                    },
+                    GuiQuad::Texels {
+                        rect: IRect::from_corners(
+                            top_left + IVec2::new(0, 71),
+                            top_left + IVec2::new(176, 167),
+                        ),
+                        texels: Rect::from_corners(Vec2::new(10.0, 272.0), Vec2::new(362.0, 464.0)),
+                        color: WHITE,
+                    },
+                ],
+            ),
+            (
+                IVec2::new(40, 50),
+                16,
+                [
+                    GuiQuad::Texels {
+                        rect: IRect::from_corners(top_left, top_left + IVec2::new(176, 71)),
+                        texels: Rect::from_corners(Vec2::new(40.0, 50.0), Vec2::new(51.0, 54.4375)),
+                        color: WHITE,
+                    },
+                    GuiQuad::Texels {
+                        rect: IRect::from_corners(
+                            top_left + IVec2::new(0, 71),
+                            top_left + IVec2::new(176, 167),
+                        ),
+                        texels: Rect::from_corners(
+                            Vec2::new(40.0, 57.875),
+                            Vec2::new(51.0, 63.875),
+                        ),
+                        color: WHITE,
+                    },
+                ],
+            ),
+        ] {
+            let region = IRect::from_corners(origin, origin + IVec2::splat(side));
+            let quads: Vec<_> = parts
+                .iter()
+                .map(|part| background_region_quad(region, top_left, *part))
+                .collect();
+            assert_eq!(quads, expected, "side {side}");
+        }
+        let unknown = BackgroundPart::new(
+            ResourceLocation::read("minecraft:textures/gui/container/unknown.png").unwrap(),
+            parts[0].source,
+            parts[0].destination,
+        );
+        let mut out = Vec::new();
+        background(&ATLAS.layout, top_left, unknown, &mut out);
+        assert!(out.is_empty());
     }
 }

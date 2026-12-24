@@ -13,8 +13,8 @@ architecture.
 ### 0.1 Terms
 
 - **GUI unit**: as `client-chat.md`, section 0.1, defines it.
-- **GUI sprite**: an image of the GUI atlas. The name `ns:p` of a GUI sprite is the file
-  `assets/ns/textures/gui/sprites/p.png` of the resource pack.
+- **GUI sprite**: an image of the atlas `minecraft:gui` (`resource-pack-layers.md`, RPL-TEX-008).
+  A resource pack can add, replace or remove it through `atlases/gui.json`.
 - **Sprite metadata**: the file with the same path as the image and the extra extension
   `.mcmeta`. It is JSON.
 - **Scaling**: the value of the field `gui.scaling` of the sprite metadata (GSPR-META-001).

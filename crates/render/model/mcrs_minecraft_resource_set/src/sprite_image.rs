@@ -68,20 +68,12 @@ impl Source {
         }
     }
 
-    fn rows(&self, rectangle: Rectangle) -> impl Iterator<Item = &[u8]> {
-        let columns = rectangle.x as usize..(rectangle.x + rectangle.width) as usize;
-        self.data
-            .as_chunks::<4>()
-            .0
-            .chunks((self.width as usize).max(1))
-            .skip(rectangle.y as usize)
-            .take(rectangle.height as usize)
-            .map(move |row| row.get(columns.clone()).unwrap_or_default().as_flattened())
-    }
-
     pub(crate) fn crop(self, rectangle: &Rectangle) -> Self {
         Self {
-            data: self.rows(*rectangle).flatten().copied().collect(),
+            data: rows_of(&self.data, self.width, *rectangle)
+                .flatten()
+                .copied()
+                .collect(),
             width: rectangle.width,
             height: rectangle.height,
             ..self
@@ -94,12 +86,38 @@ impl Source {
         index: u32,
     ) -> impl Iterator<Item = &[u8]> {
         let columns = self.width.checked_div(width).unwrap_or(1).max(1);
-        self.rows(Rectangle {
-            x: index % columns * width,
-            y: index / columns * height,
-            width,
-            height,
-        })
+        rows_of(
+            &self.data,
+            self.width,
+            Rectangle {
+                x: index % columns * width,
+                y: index / columns * height,
+                width,
+                height,
+            },
+        )
+    }
+}
+
+fn rows_of(pixels: &[u8], width: u32, rectangle: Rectangle) -> impl Iterator<Item = &[u8]> {
+    let columns = rectangle.x as usize..rectangle.x.saturating_add(rectangle.width) as usize;
+    pixels
+        .as_chunks::<4>()
+        .0
+        .chunks((width as usize).max(1))
+        .skip(rectangle.y as usize)
+        .take(rectangle.height as usize)
+        .map(move |row| row.get(columns.clone()).unwrap_or_default().as_flattened())
+}
+
+pub(crate) fn crop_image(image: &RgbaImage, rectangle: &Rectangle) -> RgbaImage {
+    RgbaImage {
+        rgba: rows_of(&image.rgba, image.width, *rectangle)
+            .flatten()
+            .copied()
+            .collect(),
+        width: rectangle.width,
+        height: rectangle.height,
     }
 }
 

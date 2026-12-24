@@ -12,3 +12,5 @@ pub mod sprite_atlas;
 pub mod sprite_error;
 pub mod sprite_image;
 pub mod vanilla_source;
+
+pub use atlas_sources::{AtlasSources, AtlasSprite, SpriteMetadata};
