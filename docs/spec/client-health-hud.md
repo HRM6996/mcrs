@@ -122,9 +122,9 @@ Out of scope:
 - **Inputs:** a `set_health` packet (play clientbound 107); a `set_entity_data` packet (play
   clientbound 102) for the entity id of the local player with the index 9.
 - **Behavior:**
-  1. After a `login`, or after a `respawn` with the bit `0x02` of the data to keep clear, the new
-     local player has the health value 20 until the first of these packets. After a `respawn` with
-     the bit `0x02` set, the new local player keeps the health value of the old local player.
+  1. After a `respawn` with the bit `0x02` of the data to keep set, the local player keeps its
+     health value. After each other `respawn` and after a `login`, the health value is 20 until the
+     first of these packets.
   2. The client sets the health value to the first field of `set_health`, an `f32`.
   3. The client sets the health value to the `f32` value of the index 9 of `set_entity_data`.
   4. The last packet of the two kinds gives the health value.
@@ -157,9 +157,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 - **Behavior:**
   1. The index 17 of a player is an `f32`, the absorption value. Its default is 0.
   2. The absorption `A` is the absorption value rounded up.
-  3. After a `respawn` with the bit `0x02` of the data to keep set, the new local player keeps the
-     absorption value of the old local player. After a `login`, or after a `respawn` with that bit
-     clear, the absorption value is 0.
+  3. After a `respawn` with the bit `0x02` of the data to keep set, the local player keeps its
+     absorption value. After each other `respawn` and after a `login`, the absorption value is 0.
 - **Postconditions:** the effect `absorption` gives 4 points for each level (`status-effects.md`).
   Thus the level 1 gives `A = 4` and two absorption hearts.
 
@@ -189,9 +188,8 @@ Provenance: `source_suggested`. Kind: wire. Confidence: medium.
      CENTS-DATA-003, step 4).
   4. The duration, the level and the flags of `update_mob_effect` do not change the result of
      step 1. An effect with the duration 0 or −1 is present.
-  5. After a `respawn` with the bit `0x02` of the data to keep set, the new local player keeps the
-     value of the index 7. After a `login`, or after a `respawn` with that bit clear, the value
-     is 0.
+  5. After a `respawn` with the bit `0x02` of the data to keep set, the local player keeps its
+     value of the index 7. After each other `respawn` and after a `login`, the value is 0.
 - **Postconditions:** a new local player after a `respawn` packet has no effect until the next
   `update_mob_effect`. The data to keep does not change this.
 
