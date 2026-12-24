@@ -41,17 +41,9 @@ impl OptionToggle {
             WidgetKind::CycleButton(CycleButton::boolean(value)),
         )
     }
-}
 
-pub(crate) fn flip_toggle(
-    toggles: &[OptionToggle],
-    options: &mut ClientOptions,
-    id: WidgetId,
-) -> bool {
-    let Some(toggle) = toggles.iter().find(|toggle| toggle.id == id) else {
-        return false;
-    };
-    let value = (toggle.option)(options);
-    *value = !*value;
-    true
+    pub(crate) fn flip(&self, options: &mut ClientOptions) {
+        let value = (self.option)(options);
+        *value = !*value;
+    }
 }

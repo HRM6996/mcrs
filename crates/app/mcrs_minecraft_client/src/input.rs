@@ -308,45 +308,10 @@ fn degrees_per_motion_unit(sensitivity: f32) -> f32 {
     DEGREES_PER_MOTION_UNIT * 8.0 * factor.powi(3)
 }
 
-#[derive(Clone, Copy)]
 struct MotionGate {
     window: Entity,
     focused: bool,
     captured: bool,
-}
-
-impl MotionGate {
-    fn new(entity: Entity, window: &Window, cursor: &CursorOptions) -> Self {
-        Self {
-            window: entity,
-            focused: window.focused,
-            captured: cursor.grab_mode != CursorGrabMode::None,
-        }
-    }
-
-    fn motion<'a>(
-        &mut self,
-        events: impl Iterator<Item = &'a WindowEvent>,
-        cursor: &CursorOptions,
-    ) -> Vec2 {
-        let mut motion = Vec2::ZERO;
-        for event in events {
-            match event {
-                WindowEvent::MouseMotion(event) if self.focused => motion += event.delta,
-                WindowEvent::WindowFocused(event) if event.window == self.window => {
-                    self.focused = event.focused;
-                }
-                _ => {}
-            }
-        }
-        let captured_before = self.captured;
-        self.captured = cursor.grab_mode != CursorGrabMode::None;
-        if captured_before && self.captured {
-            motion
-        } else {
-            Vec2::ZERO
-        }
-    }
 }
 
 fn apply_mouse_look(
@@ -362,15 +327,31 @@ fn apply_mouse_look(
         return;
     };
     let (entity, window, cursor) = *window;
+    let captured = cursor.grab_mode != CursorGrabMode::None;
     let mut gate = last_gate
+        .take()
         .filter(|gate| gate.window == entity)
-        .unwrap_or_else(|| MotionGate::new(entity, window, cursor));
-    let motion = gate.motion(events.read(), cursor);
-    *last_gate = Some(gate);
+        .unwrap_or(MotionGate {
+            window: entity,
+            focused: window.focused,
+            captured,
+        });
+    let mut motion = Vec2::ZERO;
+    for event in events.read() {
+        match event {
+            WindowEvent::MouseMotion(event) if gate.focused => motion += event.delta,
+            WindowEvent::WindowFocused(event) if event.window == entity => {
+                gate.focused = event.focused;
+            }
+            _ => {}
+        }
+    }
+    let stayed_captured = gate.captured && captured;
+    *last_gate = Some(MotionGate { captured, ..gate });
     let Some(transform) = transform else {
         return;
     };
-    if motion == Vec2::ZERO {
+    if !stayed_captured || motion == Vec2::ZERO {
         return;
     }
     let turn = motion * degrees_per_motion_unit(options.sensitivity);
