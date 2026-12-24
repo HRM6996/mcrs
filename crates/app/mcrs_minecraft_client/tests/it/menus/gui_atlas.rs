@@ -42,15 +42,10 @@ fn the_gui_atlas_holds_every_region_and_the_digit_widths() {
     let missing = atlas.region("missing");
     for request in stitch_requests().iter() {
         let region = request.region();
-        let path = match request {
-            StitchRequest::Sprite { .. } => {
-                format!("minecraft/textures/gui/sprites/{region}.png")
-            }
-            StitchRequest::Background { extent, .. } => {
-                assert_eq!(atlas.region(region).size().as_uvec2(), extent, "{region}");
-                format!("minecraft/textures/gui/{region}.png")
-            }
-        };
+        let path = request.texture_path();
+        if let StitchRequest::Background { extent, .. } = request {
+            assert_eq!(atlas.region(region).size().as_uvec2(), extent, "{region}");
+        }
         assert!(pack.image_within(&path, 2048).is_ok(), "{path}");
         assert_ne!(atlas.region(region), missing, "{region}");
     }

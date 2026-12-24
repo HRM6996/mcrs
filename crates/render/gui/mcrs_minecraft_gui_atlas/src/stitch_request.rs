@@ -29,6 +29,17 @@ impl StitchRequest {
             Self::Sprite { region } | Self::Background { region, .. } => region,
         }
     }
+
+    pub fn texture_path(self) -> String {
+        match self {
+            Self::Sprite { region } => {
+                format!("{NAMESPACE}/{TEXTURE_FOLDER}sprites/{region}{TEXTURE_SUFFIX}")
+            }
+            Self::Background { region, .. } => {
+                format!("{NAMESPACE}/{TEXTURE_FOLDER}{region}{TEXTURE_SUFFIX}")
+            }
+        }
+    }
 }
 
 pub fn background_region(texture: ResourceLocation<'static>) -> Option<&'static str> {
@@ -72,6 +83,14 @@ impl Extend<StitchRequest> for StitchRequests {
     fn extend<T: IntoIterator<Item = StitchRequest>>(&mut self, requests: T) {
         for request in requests {
             self.insert(request);
+        }
+    }
+}
+
+impl Extend<&'static str> for StitchRequests {
+    fn extend<T: IntoIterator<Item = &'static str>>(&mut self, sprites: T) {
+        for region in sprites {
+            self.insert(StitchRequest::Sprite { region });
         }
     }
 }

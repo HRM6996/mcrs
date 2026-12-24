@@ -52,9 +52,9 @@ pub struct CreativeScreenPlugin;
 
 impl Plugin for CreativeScreenPlugin {
     fn build(&self, app: &mut App) {
-        app.world_mut()
-            .get_resource_or_init::<StitchRequests>()
-            .extend(creative_stitch_requests());
+        let mut requests = app.world_mut().get_resource_or_init::<StitchRequests>();
+        requests.extend(creative_stitch_requests());
+        requests.extend(slot_sprites());
         if !app.is_plugin_added::<ItemTooltipPlugin>() {
             app.add_plugins(ItemTooltipPlugin);
         }
@@ -242,7 +242,6 @@ pub(crate) fn creative_stitch_requests() -> impl Iterator<Item = StitchRequest> 
     CreativeGeometry::sprites()
         .filter_map(StitchRequest::sprite)
         .chain(CreativeTabKind::backgrounds().filter_map(background_request))
-        .chain(slot_sprites())
 }
 
 pub(crate) fn open_creative_screen(

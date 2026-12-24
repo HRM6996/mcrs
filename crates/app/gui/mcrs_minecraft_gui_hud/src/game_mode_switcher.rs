@@ -123,20 +123,12 @@ impl Plugin for GameModeSwitcherPlugin {
         let mut keys = app.world_mut().get_resource_or_init::<DebugChordKeys>();
         keys.register(SWITCH);
         keys.register(SPECTATE);
-        app.world_mut()
-            .get_resource_or_init::<StitchRequests>()
-            .extend([
-                StitchRequest::Background {
-                    region: WINDOW_REGION,
-                    extent: WINDOW.as_uvec2(),
-                },
-                StitchRequest::Sprite {
-                    region: SLOT_SPRITE,
-                },
-                StitchRequest::Sprite {
-                    region: SELECTION_SPRITE,
-                },
-            ]);
+        let mut requests = app.world_mut().get_resource_or_init::<StitchRequests>();
+        requests.extend([StitchRequest::Background {
+            region: WINDOW_REGION,
+            extent: WINDOW.as_uvec2(),
+        }]);
+        requests.extend([SLOT_SPRITE, SELECTION_SPRITE]);
         app.add_message::<DebugFeedback>()
             .init_resource::<SwitcherText>()
             .add_observer(despawn_without_entry::<GameModeSwitcher>)

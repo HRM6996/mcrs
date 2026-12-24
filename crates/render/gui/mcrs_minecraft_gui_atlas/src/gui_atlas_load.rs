@@ -271,7 +271,7 @@ impl Loading<'_> {
     }
 
     fn sprite(&mut self, name: &'static str) -> Option<Scaling> {
-        let path = format!("minecraft/textures/gui/sprites/{name}.png");
+        let path = StitchRequest::Sprite { region: name }.texture_path();
         let metadata = self.pack.metadata(&path);
         let scaling = Scaling::read(metadata.map(|file| file.bytes.as_slice()))
             .inspect_err(|error| {
@@ -288,7 +288,11 @@ impl Loading<'_> {
     }
 
     fn background(&mut self, name: &'static str, extent: UVec2) {
-        let path = format!("minecraft/textures/gui/{name}.png");
+        let path = StitchRequest::Background {
+            region: name,
+            extent,
+        }
+        .texture_path();
         let image = self.read(name, &path).map_or_else(
             || RgbaImage::missing().resized(extent.x, extent.y),
             |image| image.canvas(extent.x, extent.y),
@@ -408,8 +412,7 @@ mod tests {
             ResourceLocation::new("minecraft", "textures/gui/container/inventory.png").unwrap(),
             UVec2::new(176, 166),
         ));
-        requests
-            .extend(["hud/hotbar", "hud/crosshair"].map(|region| StitchRequest::Sprite { region }));
+        requests.extend(["hud/hotbar", "hud/crosshair"]);
         let pixels = |parts: &GuiAtlasParts, region: &str| {
             let rect = parts.layout.region(region);
             let stride = parts.layout.width as usize;

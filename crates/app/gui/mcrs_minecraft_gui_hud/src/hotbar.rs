@@ -13,7 +13,7 @@ use mcrs_minecraft_item_icon::Overlays;
 use mcrs_minecraft_player_holders::PlayerHolders;
 
 use crate::hud_visibility::{HudVisibility, hud_blocked};
-use mcrs_minecraft_gui_atlas::{StitchRequest, StitchRequests};
+use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_item_icon::SlotIcon;
 use mcrs_minecraft_gui_scene::GuiBand;
@@ -119,9 +119,7 @@ impl Plugin for HotbarPlugin {
         app.world_mut().spawn(HotbarLayer);
         app.world_mut()
             .get_resource_or_init::<StitchRequests>()
-            .extend(
-                [HOTBAR, SELECTION, OFFHAND_LEFT].map(|region| StitchRequest::Sprite { region }),
-            );
+            .extend([HOTBAR, SELECTION, OFFHAND_LEFT]);
         app.add_systems(
             PostUpdate,
             hotbar_draw

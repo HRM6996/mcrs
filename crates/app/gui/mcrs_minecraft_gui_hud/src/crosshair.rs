@@ -21,7 +21,7 @@ use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_voxel::BlockPos;
 
-use mcrs_minecraft_gui_atlas::{StitchRequest, StitchRequests};
+use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_scene::DebugOverlay;
 use mcrs_minecraft_gui_scene::GuiBand;
 use mcrs_minecraft_gui_scene::GuiLayer;
@@ -57,15 +57,12 @@ impl Plugin for CrosshairPlugin {
         app.world_mut().spawn(CrosshairLayer);
         app.world_mut()
             .get_resource_or_init::<StitchRequests>()
-            .extend(
-                [
-                    CROSSHAIR_SPRITE,
-                    INDICATOR_FULL_SPRITE,
-                    INDICATOR_BACKGROUND_SPRITE,
-                    INDICATOR_PROGRESS_SPRITE,
-                ]
-                .map(|region| StitchRequest::Sprite { region }),
-            );
+            .extend([
+                CROSSHAIR_SPRITE,
+                INDICATOR_FULL_SPRITE,
+                INDICATOR_BACKGROUND_SPRITE,
+                INDICATOR_PROGRESS_SPRITE,
+            ]);
         app.init_resource::<CrosshairAim>()
             .init_resource::<SpectatorBlocks>()
             .add_systems(
