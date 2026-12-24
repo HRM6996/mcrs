@@ -66,3 +66,6 @@ mcrs_minecraft_engine_section.workspace = true
 
 [features]
 world-access = []
+
+[dev-dependencies]
+mcrs_minecraft_engine_column_streams = { workspace = true, features = ["world-access"] }
