@@ -598,8 +598,13 @@ pub fn own_body<P: Packet>(packet: &PacketPayload) -> Option<&[u8]> {
     (id.0 == P::ID).then_some(rest)
 }
 
-pub fn own_bodies<P: Packet>(packets: &[PacketPayload]) -> impl Iterator<Item = &[u8]> {
-    packets.iter().filter_map(own_body::<P>)
+pub fn own_decoded<'a, P: Packet + Decode<'a>>(
+    packets: &'a [PacketPayload],
+) -> impl Iterator<Item = P> {
+    packets
+        .iter()
+        .filter_map(own_body::<P>)
+        .map(|mut body| P::decode(&mut body).unwrap())
 }
 
 pub fn health_updates(packets: &[PacketPayload]) -> Vec<f32> {

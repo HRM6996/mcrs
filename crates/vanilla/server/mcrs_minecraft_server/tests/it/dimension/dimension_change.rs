@@ -19,7 +19,6 @@ use mcrs_minecraft_engine_shared::{EditOps, GameProfile, PlayerFlying, PlayerOpL
 use mcrs_minecraft_engine_tick::TickPace;
 use mcrs_minecraft_environment::{AdvanceTime, WorldClock};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
-use mcrs_minecraft_protocol::Decode;
 use mcrs_minecraft_protocol::VarInt;
 use mcrs_minecraft_protocol::client_information::ChatMode;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -43,7 +42,7 @@ use mcrs_minecraft_vanilla_command::VanillaCommandsPlugin;
 use mcrs_minecraft_vanilla_command_set::VanillaCommands;
 
 use crate::command::chat::line;
-use crate::host_app::{self, PlayServer, own_bodies};
+use crate::host_app::{self, PlayServer, own_decoded};
 use crate::support::{
     LevelStep, changes, client_information, level_steps, op_statuses, row, rows_hold,
 };
@@ -144,8 +143,7 @@ fn the_change_packets_carry_the_player(
         respawn < event && event < moved && moved < loading,
         "respawn {respawn}, level {event}, position {moved}, chunk load start {loading}"
     );
-    let first = own_bodies::<ClientboundSetEntityData>(&packets[respawn..])
-        .map(|mut body| ClientboundSetEntityData::decode(&mut body).unwrap())
+    let first = own_decoded::<ClientboundSetEntityData>(&packets[respawn..])
         .next()
         .expect("the client keeps its old entries, so the server states them again");
     let told: Vec<u8> = first.metadata.0.iter().map(|entry| entry.index).collect();
