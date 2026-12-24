@@ -14,7 +14,7 @@ use mcrs_minecraft_client_chat::{Chat, ChatOptions};
 use mcrs_minecraft_client_options::TextBackground;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_font::{ClientLanguage, Font, Hover, Span, SpanEvents, Wrap, text_spans, wrap};
-use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
+use mcrs_minecraft_gui_atlas::{GuiAtlasLayout, StitchRequest, StitchRequests};
 use mcrs_minecraft_gui_hud::{HudVisibility, hud_hidden};
 use mcrs_minecraft_gui_menu_draw::{EditBoxRun, draw_edit_box_part};
 use mcrs_minecraft_gui_primitives::Tooltip;
@@ -314,7 +314,7 @@ pub(crate) fn draw(
         at: mouse,
         language: &language,
         tooltip: &mut *tooltip,
-        icon: atlas.chat_modified().size(),
+        icon: atlas.region(MODIFIED_ICON).size(),
     });
     let hovered = chat_lines(
         size,
@@ -412,6 +412,11 @@ pub struct ChatDrawPlugin;
 impl Plugin for ChatDrawPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut().spawn(ChatLayer);
+        app.world_mut()
+            .get_resource_or_init::<StitchRequests>()
+            .extend([StitchRequest::Sprite {
+                region: MODIFIED_ICON,
+            }]);
         app.add_systems(
             PostUpdate,
             draw.in_set(GuiPhase::Draw).run_if(

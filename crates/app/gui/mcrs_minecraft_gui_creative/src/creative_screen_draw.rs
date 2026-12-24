@@ -263,7 +263,7 @@ fn draw_slots(
     let top_left = geometry.window().ivec2();
     let highlight = hit.corner().map(|corner| top_left + corner.ivec2());
     if let Some(at) = highlight {
-        layer.push(highlight_sprite(at, "container/slot_highlight_back"));
+        layer.push(highlight_sprite(at, menu_screen::SLOT_HIGHLIGHT_BACK));
     }
     for slot in geometry.slots() {
         let Some(corner) = slot.corner() else {
@@ -279,7 +279,7 @@ fn draw_slots(
         }
     }
     if let Some(at) = highlight {
-        layer.push(highlight_sprite(at, "container/slot_highlight_front"));
+        layer.push(highlight_sprite(at, menu_screen::SLOT_HIGHLIGHT_FRONT));
     }
 }
 

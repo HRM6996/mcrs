@@ -20,48 +20,10 @@ pub struct GuiImageHandles {
 }
 
 const GLINT: &str = "misc/enchanted_glint_item";
-const SWITCHER: &str = "container/gamemode_switcher";
-pub(crate) const SWITCHER_WIDTH: u32 = 125;
-pub(crate) const SWITCHER_HEIGHT: u32 = 75;
 pub const BLANK: &str = "blank";
 pub(crate) const MISSING: &str = "missing";
 pub(crate) const MISSING_GLYPH: &str = "font/missing";
 pub(crate) const GLYPH_CACHE: &str = "glyph cache";
-
-pub const GUI_TEXTURES: [&str; 24] = [
-    "hud/hotbar",
-    "hud/hotbar_selection",
-    "hud/hotbar_offhand_left",
-    "hud/food_empty",
-    "hud/food_full",
-    "hud/food_half",
-    "hud/crosshair",
-    "hud/crosshair_attack_indicator_full",
-    "hud/crosshair_attack_indicator_background",
-    "hud/crosshair_attack_indicator_progress",
-    "container/slot_highlight_back",
-    "container/slot_highlight_front",
-    "container/slot/helmet",
-    "container/slot/chestplate",
-    "container/slot/leggings",
-    "container/slot/boots",
-    "container/slot/shield",
-    "recipe_book/button",
-    "recipe_book/button_highlighted",
-    SWITCHER,
-    "gamemode_switcher/slot",
-    "gamemode_switcher/selection",
-    GLINT,
-    "icon/chat_modified",
-];
-
-fn texture_path(name: &str) -> String {
-    match name {
-        SWITCHER => format!("minecraft/textures/gui/{name}.png"),
-        GLINT => format!("minecraft/textures/{name}.png"),
-        _ => format!("minecraft/textures/gui/sprites/{name}.png"),
-    }
-}
 
 pub struct GuiAtlasParts {
     pub layout: GuiAtlasLayout,
@@ -163,19 +125,7 @@ pub fn build_gui_atlas(
         loading.keep(id.name(), image);
     }
     let sprite_scalings = GuiSpriteId::ALL.map(|id| (id, loading.sprite(id.name())));
-    let mut glint = None;
-    for name in GUI_TEXTURES {
-        match name {
-            GLINT => glint = loading.read(name, &texture_path(name)),
-            SWITCHER => {
-                let extent = UVec2::new(SWITCHER_WIDTH, SWITCHER_HEIGHT);
-                loading.background(name, &texture_path(name), extent);
-            }
-            _ => {
-                loading.sprite(name);
-            }
-        }
-    }
+    let glint = loading.read(GLINT, &format!("minecraft/textures/{GLINT}.png"));
     for request in requests.iter() {
         match request {
             StitchRequest::Sprite { region } => {
@@ -255,10 +205,6 @@ pub fn build_gui_atlas(
     let glyph_origin = regions
         .get(GLYPH_CACHE)
         .map_or(IVec2::ZERO, |region| region.min);
-    let chat_modified = regions
-        .get("icon/chat_modified")
-        .copied()
-        .unwrap_or_default();
     let layout = GuiAtlasLayout {
         width: sheet.width,
         height: sheet.height,
@@ -269,7 +215,6 @@ pub fn build_gui_atlas(
         page_origins,
         missing_glyph,
         glyph_origin,
-        chat_modified,
     };
     GuiAtlasParts {
         layout,
@@ -337,7 +282,7 @@ impl Loading<'_> {
     }
 
     fn sprite(&mut self, name: &'static str) -> Option<Scaling> {
-        let path = texture_path(name);
+        let path = format!("minecraft/textures/gui/sprites/{name}.png");
         let metadata = self.pack.metadata(&path);
         let scaling = Scaling::read(metadata.map(|file| file.bytes.as_slice()))
             .inspect_err(|error| {
@@ -473,6 +418,8 @@ mod tests {
             ResourceLocation::new("minecraft", "textures/gui/container/inventory.png").unwrap(),
             UVec2::new(176, 166),
         ));
+        requests
+            .extend(["hud/hotbar", "hud/crosshair"].map(|region| StitchRequest::Sprite { region }));
         let pixels = |parts: &GuiAtlasParts, region: &str| {
             let rect = parts.layout.region(region);
             let stride = parts.layout.width as usize;

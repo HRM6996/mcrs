@@ -28,6 +28,7 @@ use mcrs_minecraft_gui_container::container_screen::placed_at;
 use mcrs_minecraft_gui_container::item_tooltip_plugin::ItemTooltipPlugin;
 use mcrs_minecraft_gui_container::menu_background::background_request;
 use mcrs_minecraft_gui_container::menu_item_tooltip::tooltip_sources_changed;
+use mcrs_minecraft_gui_container::menu_screen::slot_sprites;
 use mcrs_minecraft_gui_menu::capture_key;
 use mcrs_minecraft_gui_scene::GuiPhase;
 use mcrs_minecraft_gui_scene::GuiSize;
@@ -241,6 +242,7 @@ pub(crate) fn creative_stitch_requests() -> impl Iterator<Item = StitchRequest> 
     CreativeGeometry::sprites()
         .filter_map(StitchRequest::sprite)
         .chain(CreativeTabKind::backgrounds().filter_map(background_request))
+        .chain(slot_sprites())
 }
 
 pub(crate) fn open_creative_screen(

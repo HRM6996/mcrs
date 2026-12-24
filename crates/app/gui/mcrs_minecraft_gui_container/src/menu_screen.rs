@@ -11,7 +11,7 @@ use mcrs_minecraft_menu_geometry::{BackgroundPart, MenuGeometry};
 use crate::menu_label_text::MenuLabelText;
 use mcrs_minecraft_font::Font;
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
-use mcrs_minecraft_gui_atlas::background_region;
+use mcrs_minecraft_gui_atlas::{StitchRequest, background_region};
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_item_icon::SlotIcon;
 use mcrs_minecraft_gui_scene::GuiLayer;
@@ -24,15 +24,36 @@ use mcrs_minecraft_gui_slots::MenuStacks;
 const RECIPE_BOOK_BUTTON: GuiRect = GuiRect::new(104, 61, 20, 18);
 const DRAG_FILL: u32 = 0x80FF_FFFF;
 
+pub const SLOT_HIGHLIGHT_BACK: &str = "container/slot_highlight_back";
+pub const SLOT_HIGHLIGHT_FRONT: &str = "container/slot_highlight_front";
+const RECIPE_BOOK: &str = "recipe_book/button";
+const RECIPE_BOOK_HIGHLIGHTED: &str = "recipe_book/button_highlighted";
+const EMPTY_ICONS: [(u16, &str); 5] = [
+    (slots::ARMOR_HEAD, "container/slot/helmet"),
+    (slots::ARMOR_CHEST, "container/slot/chestplate"),
+    (slots::ARMOR_LEGS, "container/slot/leggings"),
+    (slots::ARMOR_FEET, "container/slot/boots"),
+    (slots::OFFHAND, "container/slot/shield"),
+];
+
 pub fn empty_icon(menu: u16) -> Option<&'static str> {
-    match menu {
-        slots::ARMOR_HEAD => Some("container/slot/helmet"),
-        slots::ARMOR_CHEST => Some("container/slot/chestplate"),
-        slots::ARMOR_LEGS => Some("container/slot/leggings"),
-        slots::ARMOR_FEET => Some("container/slot/boots"),
-        slots::OFFHAND => Some("container/slot/shield"),
-        _ => None,
-    }
+    EMPTY_ICONS
+        .iter()
+        .find_map(|&(slot, icon)| (slot == menu).then_some(icon))
+}
+
+pub fn slot_sprites() -> impl Iterator<Item = StitchRequest> {
+    EMPTY_ICONS
+        .into_iter()
+        .map(|(_, icon)| icon)
+        .chain([SLOT_HIGHLIGHT_BACK, SLOT_HIGHLIGHT_FRONT])
+        .map(|region| StitchRequest::Sprite { region })
+}
+
+pub(crate) fn recipe_book_sprites() -> impl Iterator<Item = StitchRequest> {
+    [RECIPE_BOOK, RECIPE_BOOK_HIGHLIGHTED]
+        .into_iter()
+        .map(|region| StitchRequest::Sprite { region })
 }
 
 pub(crate) fn recipe_book_button(corner: GuiPoint) -> GuiRect {
@@ -94,11 +115,7 @@ pub fn menu_screen(
         Clicked::Outside | Clicked::Nowhere => None,
     };
     if let Some(at) = highlight {
-        layer.push(sprite(
-            at,
-            IVec2::new(24, 24),
-            "container/slot_highlight_back",
-        ));
+        layer.push(sprite(at, IVec2::new(24, 24), SLOT_HIGHLIGHT_BACK));
     }
     let carried_stack = stacks.carried();
     let carried = carried_stack.and_then(&icon_of);
@@ -124,11 +141,7 @@ pub fn menu_screen(
         }
     }
     if let Some(at) = highlight {
-        layer.push(sprite(
-            at,
-            IVec2::new(24, 24),
-            "container/slot_highlight_front",
-        ));
+        layer.push(sprite(at, IVec2::new(24, 24), SLOT_HIGHLIGHT_FRONT));
     }
     draw_carried(layer, carried, drag, cursor);
 }
@@ -182,9 +195,9 @@ fn recipe_book(out: &mut impl QuadSink, corner: GuiPoint, pointer: GuiPoint) {
         button_area.min,
         button_area.size(),
         if button.contains_point(pointer) {
-            "recipe_book/button_highlighted"
+            RECIPE_BOOK_HIGHLIGHTED
         } else {
-            "recipe_book/button"
+            RECIPE_BOOK
         },
     ));
 }
