@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
-use bevy::input::mouse::{AccumulatedMouseMotion, MouseWheel};
+use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
-use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, WindowEvent};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_game_mode::PlayerGameMode;
@@ -38,6 +38,7 @@ impl Plugin for ClientInputPlugin {
         let read_movement = read_movement.before(mcrs_minecraft_client_dev::ScriptedFlightSystems);
         app.init_resource::<AttackInput>()
             .add_message::<SelectSlot>()
+            .add_message::<WindowEvent>()
             .add_systems(PreUpdate, track_cursor_focus)
             .add_systems(FixedUpdate, read_movement)
             .add_systems(
@@ -61,7 +62,14 @@ impl Plugin for ClientInputPlugin {
                         .run_if(wheel_has_notches),
                 ),
             )
-            .add_systems(Update, (apply_mouse_look, grab_cursor_on_click).chain());
+            .add_systems(
+                Update,
+                (
+                    apply_mouse_look.run_if(on_message::<WindowEvent>),
+                    grab_cursor_on_click,
+                )
+                    .chain(),
+            );
         #[cfg(not(target_family = "wasm"))]
         app.add_systems(
             Update,
@@ -298,17 +306,47 @@ fn degrees_per_motion_unit(sensitivity: f32) -> f32 {
     DEGREES_PER_MOTION_UNIT * 8.0 * factor.powi(3)
 }
 
+fn motion_with_focus<'a>(
+    events: impl Iterator<Item = &'a WindowEvent>,
+    window: Entity,
+    focused_at_end: bool,
+) -> Vec2 {
+    let mut motion = Vec2::ZERO;
+    let mut since_focus_change = Vec2::ZERO;
+    for event in events {
+        match event {
+            WindowEvent::MouseMotion(event) => since_focus_change += event.delta,
+            WindowEvent::WindowFocused(event) if event.window == window => {
+                let before = std::mem::take(&mut since_focus_change);
+                if !event.focused {
+                    motion += before;
+                }
+            }
+            _ => {}
+        }
+    }
+    if focused_at_end {
+        motion += since_focus_change;
+    }
+    motion
+}
+
 pub(crate) fn apply_mouse_look(
-    motion: Res<AccumulatedMouseMotion>,
+    mut events: MessageReader<WindowEvent>,
     options: Res<ClientOptions>,
-    window: Single<(&Window, &CursorOptions), With<PrimaryWindow>>,
-    transform: Single<&mut PhysicsTransform, With<LocalPlayer>>,
+    window: Option<Single<(Entity, &Window, &CursorOptions), With<PrimaryWindow>>>,
+    transform: Option<Single<&mut PhysicsTransform, With<LocalPlayer>>>,
 ) {
-    let (window, cursor) = *window;
-    if !window.focused || cursor.grab_mode == CursorGrabMode::None || motion.delta == Vec2::ZERO {
+    let (Some(window), Some(transform)) = (window, transform) else {
+        events.clear();
+        return;
+    };
+    let (entity, window, cursor) = *window;
+    let motion = motion_with_focus(events.read(), entity, window.focused);
+    if cursor.grab_mode == CursorGrabMode::None || motion == Vec2::ZERO {
         return;
     }
-    let turn = motion.delta * degrees_per_motion_unit(options.sensitivity);
+    let turn = motion * degrees_per_motion_unit(options.sensitivity);
     let rotation = transform.rotation.turn(turn.x, turn.y);
     transform
         .into_inner()
