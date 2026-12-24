@@ -20,6 +20,7 @@ use crate::fuse::burn_fuses;
 use crate::network_entities::{NetworkEntities, clear_network_entities};
 use crate::orb_interpolation::step_orb_turns;
 use crate::passengers::{seat_local_player, stop_local_passenger, stop_passengers};
+use crate::pickup_flight::step_pickup_flights;
 use crate::receive::{self, EntityDamaged, sync_scale};
 use crate::remembered_vehicle::RememberedVehicle;
 use crate::remove_spent_entities::remove_spent_entities;
@@ -85,7 +86,7 @@ impl Plugin for ClientEntityPlugin {
                         .after(ClientEntityMotion)
                         .before(SendMovement)
                         .run_if(any_with_component::<Riding>),
-                    (burn_fuses, remove_spent_entities)
+                    (burn_fuses, remove_spent_entities, step_pickup_flights)
                         .chain()
                         .in_set(WorldTicks)
                         .after(MotionPass),
