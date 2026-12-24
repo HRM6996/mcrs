@@ -1,5 +1,7 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_player::{LocalPlayerBody, LocalPlayerTick, PreviousPosition};
+use mcrs_minecraft_client_player::{
+    LocalMotion, LocalPlayerBody, LocalPlayerTick, PreviousPosition,
+};
 use mcrs_minecraft_client_session::{InSession, LocalPlayer};
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::{CameraEntity, CameraMode, host_living_entity};
@@ -57,8 +59,8 @@ fn spawn_local_player_body(
 }
 
 #[must_use]
-fn views_of(mode: CameraMode, data: &SyncedData, game_mode: GameMode) -> EntityViews {
-    let drawn = !mode.is_first_person() || data.pose == Pose::Sleeping;
+fn views_of(mode: CameraMode, pose: Pose, data: &SyncedData, game_mode: GameMode) -> EntityViews {
+    let drawn = !mode.is_first_person() || pose == Pose::Sleeping;
     let hidden = data.is_invisible() && game_mode != GameMode::Spectator;
     if !drawn || hidden {
         EntityViews(0)
@@ -93,6 +95,7 @@ fn place_local_player_body(
         (
             &PhysicsTransform,
             &PreviousPosition,
+            &LocalMotion,
             &SyncedData,
             Option<&PlayerGameMode>,
         ),
@@ -103,7 +106,7 @@ fn place_local_player_body(
         (With<LocalPlayerBody>, Without<LocalPlayer>),
     >,
 ) {
-    let (transform, previous, source, game_mode) = player.into_inner();
+    let (transform, previous, local, source, game_mode) = player.into_inner();
     let (mut motion, mut data, mut views) = body.into_inner();
     let yaw = transform.rotation.yaw();
     let placement = Placement::new(
@@ -116,12 +119,13 @@ fn place_local_player_body(
     }
     data.reborrow()
         .map_unchanged(|data| &mut data.pose)
-        .set_if_neq(source.pose);
+        .set_if_neq(local.0.pose);
     data.reborrow()
         .map_unchanged(|data| &mut data.health)
         .set_if_neq(source.health);
     views.set_if_neq(views_of(
         *mode,
+        local.0.pose,
         source,
         game_mode.map(|mode| mode.0).unwrap_or_default(),
     ));
@@ -135,6 +139,7 @@ mod tests {
     use mcrs_minecraft_client_column_cache::ColumnStore;
     use mcrs_minecraft_client_player::player_at;
     use mcrs_minecraft_engine_entity_visual::EntityTickPlugin;
+    use mcrs_minecraft_player_motion_state::PlayerState;
     use mcrs_minecraft_protocol::uuid::Uuid;
 
     fn app_with_body() -> (App, Entity, Entity) {
@@ -148,6 +153,7 @@ mod tests {
             .world_mut()
             .spawn((
                 player_at(DVec3::new(10.0, 64.0, -3.0), 90.0, 15.0),
+                LocalMotion(PlayerState::default()),
                 SyncedData::default(),
             ))
             .id();
@@ -197,7 +203,11 @@ mod tests {
             app.world_mut().despawn(player);
             let next = app
                 .world_mut()
-                .spawn((player_at(from, 90.0, 15.0), SyncedData::default()))
+                .spawn((
+                    player_at(from, 90.0, 15.0),
+                    LocalMotion(PlayerState::default()),
+                    SyncedData::default(),
+                ))
                 .id();
             from += DVec3::X * 0.2;
             app.world_mut()
@@ -243,9 +253,15 @@ mod tests {
             app.world_mut()
                 .entity_mut(player)
                 .insert(PlayerGameMode(game_mode));
-            let mut data = app.world_mut().get_mut::<SyncedData>(player).unwrap();
-            data.shared_flags = flags;
-            data.pose = pose;
+            app.world_mut()
+                .get_mut::<SyncedData>(player)
+                .unwrap()
+                .shared_flags = flags;
+            app.world_mut()
+                .get_mut::<LocalMotion>(player)
+                .unwrap()
+                .0
+                .pose = pose;
             app.update();
             let expected = if drawn {
                 EntityViews::WORLD
@@ -278,6 +294,7 @@ mod tests {
             .world_mut()
             .spawn((
                 player_at(DVec3::new(0.0, 64.0, 0.0), 0.0, 0.0),
+                LocalMotion(PlayerState::default()),
                 SyncedData::default(),
             ))
             .id();
