@@ -38,7 +38,7 @@ Read [Writing docs](/docs/en/contributing/docs/) (source: `src/content/docs/en/c
 
 ## Docs in the same PR
 
-A change that alters behavior described on a page updates that page in the same PR. When a file listed in a page's `sources` changes, the `docs` workflow adds a warning on that page. Update the page and its `verified` block, or explain in the PR why no change is needed.
+A change that alters behavior described on a page updates that page in the same PR. When a file listed in a page's `sources` changes, the `docs` workflow adds a warning on that page. Update the page, or explain in the PR why no change is needed. Move `verified` only after you check the whole page. If you checked only the changed text, say so in the PR.
 
 ## Updating the docs
 
