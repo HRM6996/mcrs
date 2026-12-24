@@ -8,14 +8,8 @@ const TEXTURE_SUFFIX: &str = ".png";
 
 #[derive(Clone, Copy)]
 pub enum StitchRequest {
-    Sprite {
-        region: &'static str,
-    },
-    Background {
-        texture: ResourceLocation<'static>,
-        region: &'static str,
-        extent: UVec2,
-    },
+    Sprite { region: &'static str },
+    Background { region: &'static str, extent: UVec2 },
 }
 
 impl StitchRequest {
@@ -27,11 +21,7 @@ impl StitchRequest {
 
     pub fn background(texture: ResourceLocation<'static>, extent: UVec2) -> Option<Self> {
         let region = background_region(texture)?;
-        Some(Self::Background {
-            texture,
-            region,
-            extent,
-        })
+        Some(Self::Background { region, extent })
     }
 
     pub const fn region(self) -> &'static str {

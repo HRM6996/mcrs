@@ -104,10 +104,6 @@ fn glint_image(glint: Option<RgbaImage>) -> Image {
     image
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one load packs every texture in the order each placement depends on the last"
-)]
 pub fn build_gui_atlas(
     pack: &PackFiles,
     font: &Font,
@@ -131,14 +127,7 @@ pub fn build_gui_atlas(
             StitchRequest::Sprite { region } => {
                 loading.sprite(region);
             }
-            StitchRequest::Background {
-                texture,
-                region,
-                extent,
-            } => {
-                let path = format!("{}/{}", texture.namespace(), texture.path());
-                loading.background(region, &path, extent);
-            }
+            StitchRequest::Background { region, extent } => loading.background(region, extent),
         }
     }
     let Loading {
@@ -298,8 +287,9 @@ impl Loading<'_> {
         scaling
     }
 
-    fn background(&mut self, name: &'static str, path: &str, extent: UVec2) {
-        let image = self.read(name, path).map_or_else(
+    fn background(&mut self, name: &'static str, extent: UVec2) {
+        let path = format!("minecraft/textures/gui/{name}.png");
+        let image = self.read(name, &path).map_or_else(
             || RgbaImage::missing().resized(extent.x, extent.y),
             |image| image.canvas(extent.x, extent.y),
         );

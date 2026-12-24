@@ -13,7 +13,6 @@ use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChangeGameMode;
-use mcrs_minecraft_resource::{ResourceLocation, rl};
 
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_player::PermissionLevel;
@@ -58,8 +57,6 @@ const ICON_ITEMS: [Item; ICONS.len()] = [
     Item::EnderEye,
 ];
 const WINDOW: IVec2 = IVec2::new(125, 75);
-const WINDOW_TEXTURE: ResourceLocation<'static> =
-    rl!("minecraft:textures/gui/container/gamemode_switcher.png");
 const WINDOW_REGION: &str = "container/gamemode_switcher";
 const SLOT_SPRITE: &str = "gamemode_switcher/slot";
 const SELECTION_SPRITE: &str = "gamemode_switcher/selection";
@@ -130,7 +127,6 @@ impl Plugin for GameModeSwitcherPlugin {
             .get_resource_or_init::<StitchRequests>()
             .extend([
                 StitchRequest::Background {
-                    texture: WINDOW_TEXTURE,
                     region: WINDOW_REGION,
                     extent: WINDOW.as_uvec2(),
                 },

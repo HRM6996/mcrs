@@ -11,6 +11,7 @@ use mcrs_minecraft_gui_hud::{
     AirHudPlugin, BossBarHudPlugin, CrosshairPlugin, ExperienceHudPlugin, GameModeSwitcherPlugin,
     HealthHudPlugin, HotbarPlugin,
 };
+use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use std::sync::LazyLock;
 
 static ATLAS: LazyLock<GuiAtlasParts> = LazyLock::new(|| gui_atlas(&stitch_requests()));
@@ -37,12 +38,21 @@ fn the_gui_atlas_holds_every_region_and_the_digit_widths() {
         atlas: image,
         glint,
     } = &*ATLAS;
+    let pack = ResourceSet::corpus().unwrap().files();
+    let missing = atlas.region("missing");
     for request in stitch_requests().iter() {
         let region = request.region();
-        assert!(atlas.find_region(region).is_some(), "{region}");
-        if let StitchRequest::Background { extent, .. } = request {
-            assert_eq!(atlas.region(region).size().as_uvec2(), extent, "{region}");
-        }
+        let path = match request {
+            StitchRequest::Sprite { .. } => {
+                format!("minecraft/textures/gui/sprites/{region}.png")
+            }
+            StitchRequest::Background { extent, .. } => {
+                assert_eq!(atlas.region(region).size().as_uvec2(), extent, "{region}");
+                format!("minecraft/textures/gui/{region}.png")
+            }
+        };
+        assert!(pack.image_within(&path, 2048).is_ok(), "{path}");
+        assert_ne!(atlas.region(region), missing, "{region}");
     }
     assert_eq!(
         atlas.region("container/generic_54").size(),
