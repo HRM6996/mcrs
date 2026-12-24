@@ -1,14 +1,15 @@
 use bevy::prelude::*;
 use mcrs_minecraft_client_options::ClientOptions;
-use mcrs_minecraft_client_widget::{GuiInput, Widget, WidgetKind, WidgetValue};
+use mcrs_minecraft_client_widget::{GuiInput, Widget, WidgetKind};
 use mcrs_minecraft_gui_geometry::{BUTTON_HEIGHT, DONE_BUTTON_WIDTH, GuiExtent, GuiRect};
 use mcrs_minecraft_gui_screen::ScreenEntry;
 use mcrs_minecraft_gui_screen::WorldPause;
 use mcrs_minecraft_widget_kernel::WidgetId;
 
 use crate::mouse_settings_screen::MouseSettingsScreen;
-use crate::option_screen::{OptionInput, OptionLayout, OptionScreen};
-use crate::option_sub_screen::{self, OptionList, boolean_button, option_sub_screen};
+use crate::option_screen::{OptionLayout, OptionScreen};
+use crate::option_sub_screen::{self, OptionList, option_sub_screen};
+use crate::option_toggle::{OptionToggle, toggle_button};
 use mcrs_minecraft_font::{ClientLanguage, Font};
 use mcrs_minecraft_gui_menu::Menu;
 use mcrs_minecraft_gui_menu::widgets_of;
@@ -41,12 +42,12 @@ pub(crate) fn controls_screen(
         language.get("options.mouse_settings").to_owned(),
         WidgetKind::Button,
     )])?;
-    let [operator_items_tab] = list.option_row([boolean_button(
+    let [operator_items_tab] = list.option_row([toggle_button(
+        ControlsScreen::TOGGLES,
         language,
+        options,
         OPERATOR_ITEMS_TAB,
-        "options.operatorItemsTab",
-        options.operator_items_tab,
-    )])?;
+    )?])?;
     Some([
         title,
         list.into_widget(),
@@ -58,18 +59,15 @@ pub(crate) fn controls_screen(
 
 impl OptionScreen for ControlsScreen {
     const DONE: WidgetId = option_sub_screen::DONE;
+    const TOGGLES: &'static [OptionToggle] = &[OptionToggle::new(
+        OPERATOR_ITEMS_TAB,
+        "options.operatorItemsTab",
+        |options| &mut options.operator_items_tab,
+    )];
 
     fn menu(layout: OptionLayout, extent: GuiExtent, input: GuiInput) -> Option<Menu> {
         let widgets = controls_screen(extent, layout.language, layout.font, layout.options)?;
         Some(Menu::new(widgets_of(extent, input, widgets)?))
-    }
-
-    fn write_option(options: &mut ClientOptions, widget: &Widget, _input: OptionInput) {
-        if widget.id() == OPERATOR_ITEMS_TAB
-            && let Some(WidgetValue::Choice(_)) = widget.value()
-        {
-            options.operator_items_tab = !options.operator_items_tab;
-        }
     }
 
     fn open(widget: WidgetId, mut commands: Commands) -> bool {

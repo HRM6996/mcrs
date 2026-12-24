@@ -13,7 +13,8 @@ use mcrs_minecraft_widget_kernel::KeyModifiers;
 use mcrs_minecraft_widget_kernel::{CycleButton, Slider, WidgetId};
 
 use crate::option_screen::{OptionInput, OptionLayout, OptionScreen};
-use crate::option_sub_screen::{self, OptionList, boolean_button, option_sub_screen};
+use crate::option_sub_screen::{self, OptionList, option_sub_screen};
+use crate::option_toggle::{OptionToggle, toggle_button};
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
 use mcrs_minecraft_gui_menu::Menu;
 use mcrs_minecraft_gui_menu::WidgetTooltip;
@@ -120,7 +121,7 @@ fn display_widgets(
             max_framerate_caption(language, options.max_framerate),
             WidgetKind::Slider(framerate_slider),
         ),
-        boolean_button(language, VSYNC, "options.vsync", options.vsync),
+        toggle_button(VideoSettingsScreen::TOGGLES, language, options, VSYNC)?,
     ])?;
     let [gui_scale, fullscreen] = list.option_row([
         Widget::new(
@@ -129,12 +130,7 @@ fn display_widgets(
             gui_scale_caption(language, options.gui_scale),
             WidgetKind::CycleButton(CycleButton::new(gui_scale_values, gui_scale_index)?),
         ),
-        boolean_button(
-            language,
-            FULLSCREEN,
-            "options.fullscreen",
-            options.fullscreen,
-        ),
+        toggle_button(VideoSettingsScreen::TOGGLES, language, options, FULLSCREEN)?,
     ])?;
     let [brightness] = list.option_row([Widget::new(
         BRIGHTNESS,
@@ -195,18 +191,13 @@ fn quality_widgets(
         ),
     ])?;
     let [smooth_lighting, clouds] = list.option_row([
-        boolean_button(
+        toggle_button(
+            VideoSettingsScreen::TOGGLES,
             language,
+            options,
             SMOOTH_LIGHTING,
-            "options.ao",
-            options.smooth_light,
-        ),
-        Widget::new(
-            CLOUDS,
-            GuiRect::default(),
-            clouds_caption(language, options.clouds),
-            WidgetKind::CycleButton(CycleButton::new(2, usize::from(options.clouds))?),
-        ),
+        )?,
+        toggle_button(VideoSettingsScreen::TOGGLES, language, options, CLOUDS)?,
     ])?;
     let mut menu_background_blur = Widget::new(
         MENU_BACKGROUND_BLUR,
@@ -215,21 +206,21 @@ fn quality_widgets(
         WidgetKind::Slider(blur_slider),
     );
     menu_background_blur.tooltip = Some(TooltipDelay::default());
-    let mut improved_fog = boolean_button(
+    let mut improved_fog = toggle_button(
+        VideoSettingsScreen::TOGGLES,
         language,
+        options,
         IMPROVED_FOG,
-        "options.improvedFog",
-        options.improved_fog,
-    );
+    )?;
     improved_fog.tooltip = Some(TooltipDelay::default());
     let [menu_background_blur, improved_fog] =
         list.option_row([menu_background_blur, improved_fog])?;
-    let mut improved_transparency = boolean_button(
+    let mut improved_transparency = toggle_button(
+        VideoSettingsScreen::TOGGLES,
         language,
+        options,
         IMPROVED_TRANSPARENCY,
-        "options.improvedTransparency",
-        options.improved_transparency,
-    );
+    )?;
     improved_transparency.tooltip = Some(TooltipDelay::default());
     let [improved_transparency] = list.option_row([improved_transparency])?;
     Some([
@@ -363,22 +354,31 @@ fn distance_caption(language: &ClientLanguage, name_key: &str, columns: i32) -> 
     option_caption(language, "options.generic_value", name_key, &value)
 }
 
-fn clouds_caption(language: &ClientLanguage, clouds: bool) -> String {
-    let value = if clouds {
-        "options.clouds.fancy"
-    } else {
-        "options.off"
-    };
-    option_caption(
-        language,
-        "options.generic_value",
-        "options.renderClouds",
-        language.get(value),
-    )
-}
-
 impl OptionScreen for VideoSettingsScreen {
     const DONE: WidgetId = option_sub_screen::DONE;
+    const TOGGLES: &'static [OptionToggle] = &[
+        OptionToggle::new(VSYNC, "options.vsync", |options| &mut options.vsync),
+        OptionToggle::new(FULLSCREEN, "options.fullscreen", |options| {
+            &mut options.fullscreen
+        }),
+        OptionToggle::new(SMOOTH_LIGHTING, "options.ao", |options| {
+            &mut options.smooth_light
+        }),
+        OptionToggle {
+            id: CLOUDS,
+            name_key: "options.renderClouds",
+            on_key: "options.clouds.fancy",
+            option: |options| &mut options.clouds,
+        },
+        OptionToggle::new(IMPROVED_FOG, "options.improvedFog", |options| {
+            &mut options.improved_fog
+        }),
+        OptionToggle::new(
+            IMPROVED_TRANSPARENCY,
+            "options.improvedTransparency",
+            |options| &mut options.improved_transparency,
+        ),
+    ];
 
     fn menu(layout: OptionLayout, extent: GuiExtent, input: GuiInput) -> Option<Menu> {
         let widgets = video_settings_screen(
@@ -422,18 +422,6 @@ impl OptionScreen for VideoSettingsScreen {
                 if let Ok(radius) = u8::try_from(radius) {
                     options.menu_background_blur = radius;
                 }
-            }
-            (IMPROVED_FOG, Some(WidgetValue::Choice(_))) => {
-                options.improved_fog = !options.improved_fog;
-            }
-            (VSYNC, Some(WidgetValue::Choice(_))) => options.vsync = !options.vsync,
-            (FULLSCREEN, Some(WidgetValue::Choice(_))) => options.fullscreen = !options.fullscreen,
-            (SMOOTH_LIGHTING, Some(WidgetValue::Choice(_))) => {
-                options.smooth_light = !options.smooth_light;
-            }
-            (CLOUDS, Some(WidgetValue::Choice(_))) => options.clouds = !options.clouds,
-            (IMPROVED_TRANSPARENCY, Some(WidgetValue::Choice(_))) => {
-                options.improved_transparency = !options.improved_transparency;
             }
             (GUI_SCALE, Some(WidgetValue::Choice(_))) => {
                 options.gui_scale =
