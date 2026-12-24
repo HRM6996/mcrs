@@ -20,6 +20,7 @@ use mcrs_minecraft_gui_container::item_key_codes;
 use mcrs_minecraft_gui_in_world::PausePlugin;
 use mcrs_minecraft_gui_scene::{DEBUG_MODIFIER, DebugChordKeys};
 use mcrs_minecraft_gui_screen::ScreenStack;
+use mcrs_minecraft_gui_slots::DynamicIconSystems;
 
 const FLY_SPEED_PER_NOTCH: f32 = 0.005;
 const FLY_SPEED_MIN: f32 = 0.0;
@@ -62,9 +63,11 @@ impl Plugin for ClientInputPlugin {
             .add_systems(
                 Update,
                 (
-                    apply_mouse_look.run_if(on_message::<WindowEvent>.or_else(
-                        any_match_filter::<(With<PrimaryWindow>, Changed<CursorOptions>)>,
-                    )),
+                    apply_mouse_look
+                        .before(DynamicIconSystems)
+                        .run_if(on_message::<WindowEvent>.or_else(
+                            any_match_filter::<(With<PrimaryWindow>, Changed<CursorOptions>)>,
+                        )),
                     grab_cursor_on_click,
                 )
                     .chain(),

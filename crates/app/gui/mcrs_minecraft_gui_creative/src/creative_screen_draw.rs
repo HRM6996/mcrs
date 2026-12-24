@@ -44,6 +44,7 @@ use mcrs_minecraft_gui_slots::ShownDragPreview;
 pub struct CreativeLayer;
 
 pub(crate) const ENTRY_SIZE: i32 = 16;
+const CREATIVE_WIDTH: i32 = 195;
 const DESTROY_SLOT_KEY: &str = "inventory.binSlot";
 
 pub(crate) fn draw_creative_screen(
@@ -273,7 +274,8 @@ fn draw_slots(
         let at = top_left + corner.ivec2();
         if let CreativeHit::GridSlot(index) = slot {
             if let Some(stack) = frame.state.grid_stack(index, frame.content) {
-                icons.draw_stack(layer, at, stack, Overlays::Stack);
+                let seed = corner.x.wrapping_add(corner.y.wrapping_mul(CREATIVE_WIDTH));
+                icons.draw_stack_seeded(layer, at, stack, Overlays::Stack, seed);
             }
         } else if let Some(index) = slot.menu_index() {
             draw_entry(frame, at, index, layer);
