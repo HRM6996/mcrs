@@ -1809,8 +1809,7 @@ Provenance: `source_suggested`. Kind: layout. Confidence: medium.
   - The time of the options file differs. A crash or a kill of the process can occur while the
     options screen or an option sub-screen is open. Then mcrs starts with the options of the last
     write that replaced the file. A change that still waited for the release of the left button or
-    for a write that ran is lost. The values of a write that did not replace the file are also
-    lost. The reference starts with the values of its last write.
+    for a write that ran is lost. The reference starts with the values of its last write.
   - A server gets a larger view distance in the frame of the change, and a smaller one 600 ms
     after its last change (MENU-DEV-014). The reference sends it at the next moment of
     MENU-SAVE-001, for example at "Done". Thus in mcrs, the view of the player changes while

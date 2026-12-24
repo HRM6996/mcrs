@@ -105,9 +105,8 @@ A confirmed label cites one of these artefacts by its path:
 A document can cite an artefact one time, in its section on provenance, for all its rules. A
 screenshot in a pull request is not an artefact.
 
-A rule with the label `source_suggested` names an experiment that can confirm it
-(`registry.md`, section 0.3). That experiment can wait for its run. After the run, change the
-label of the rule.
+The experiment of a rule with the label `source_suggested` (`registry.md`, section 0.3) can wait
+for its run. `docs/clean-room.md` states when the label changes.
 
 ## One owner for each test
 
