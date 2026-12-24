@@ -161,11 +161,9 @@ Confidence: medium. Experiment: CTRL-EXP-01.
   The row of "Mouse Settings..." has the top 35 and the height 25. The row of "Operator Items Tab"
   has the top 60 and the height 25. The content height is 54, so the list does not scroll.
 
-Provenance: `design` for the set of widgets. The owner decided on 2026-11-13 that a screen shows
-only the widgets whose function mcrs has (`client-menu.md`, MENU-DEV-002), and that the mcrs
-subset of "Controls" holds only "Mouse Settings...". Issue #1033 extends the subset with
-"Operator Items Tab". `source_suggested` for the positions; `black_box_confirmed` for the title
-width. Kind: layout. Confidence: medium. Experiment: CTRL-EXP-01.
+Provenance: `design` for the set of widgets: a screen shows only the widgets whose function mcrs
+has (`client-menu.md`, MENU-DEV-002). `source_suggested` for the positions; `black_box_confirmed`
+for the title width. Kind: layout. Confidence: medium. Experiment: CTRL-EXP-01.
 
 ---
 
@@ -233,10 +231,9 @@ Confidence: medium. Experiment: CTRL-EXP-02.
 
   The content height is 29, so the list does not scroll.
 
-Provenance: `design` for the set of widgets. The owner decided on 2026-11-13 that the mcrs subset
-of "Mouse Settings" holds only Sensitivity. `source_suggested` for the positions;
-`black_box_confirmed` for the title width. Kind: layout. Confidence: medium. Experiment:
-CTRL-EXP-02.
+Provenance: `design` for the set of widgets: a screen shows only the widgets whose function mcrs
+has (`client-menu.md`, MENU-DEV-002). `source_suggested` for the positions; `black_box_confirmed`
+for the title width. Kind: layout. Confidence: medium. Experiment: CTRL-EXP-02.
 
 ---
 
@@ -528,9 +525,10 @@ Decides: CTRL-VAL-002, and step 2 of CTRL-SAVE-001.
      `client_information`.
 - **Reason:** as MENU-DEV-011 states.
 - **Visible to the client:** yes, in the time of the options file. A crash or a kill of the
-  process can occur while "Controls" or "Mouse Settings" is open. Then mcrs starts with the values
-  of the last write of items 1 to 3 that came to its end. The reference starts with the values of
-  its last write at a moment of CTRL-SAVE-001.
+  process can occur while "Controls" or "Mouse Settings" is open. Then mcrs starts with the options
+  of the last write that came to its end, as MENU-DEV-011 states. A change on another screen can
+  cause that write. The reference starts with the values of its last write at a moment of
+  MENU-SAVE-001.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare the time of the options file (CTRL-EXP-01 to
   CTRL-EXP-03 and CTRL-EXP-06). It compares the option values in the file after the left button is
