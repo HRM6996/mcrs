@@ -28,7 +28,7 @@ pub(crate) struct OptionInput {
 
 pub(crate) trait OptionScreen: Component {
     const DONE: WidgetId;
-    const TOGGLES: &'static [OptionToggle] = &[];
+    const TOGGLES: &'static [OptionToggle];
 
     fn menu(layout: OptionLayout, extent: GuiExtent, input: GuiInput) -> Option<Menu>;
 

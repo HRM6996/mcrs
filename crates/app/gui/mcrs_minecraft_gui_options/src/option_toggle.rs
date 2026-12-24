@@ -26,8 +26,8 @@ impl OptionToggle {
         }
     }
 
-    fn button(&self, language: &ClientLanguage, mut options: ClientOptions) -> Widget {
-        let value = *(self.option)(&mut options);
+    pub(crate) fn button(&self, language: &ClientLanguage, options: &ClientOptions) -> Widget {
+        let value = *(self.option)(&mut { *options });
         let value_key = if value { self.on_key } else { "options.off" };
         Widget::new(
             self.id,
@@ -41,16 +41,6 @@ impl OptionToggle {
             WidgetKind::CycleButton(CycleButton::boolean(value)),
         )
     }
-}
-
-pub(crate) fn toggle_button(
-    toggles: &[OptionToggle],
-    language: &ClientLanguage,
-    options: &ClientOptions,
-    id: WidgetId,
-) -> Option<Widget> {
-    let toggle = toggles.iter().find(|toggle| toggle.id == id)?;
-    Some(toggle.button(language, *options))
 }
 
 pub(crate) fn flip_toggle(
