@@ -306,43 +306,50 @@ fn degrees_per_motion_unit(sensitivity: f32) -> f32 {
     DEGREES_PER_MOTION_UNIT * 8.0 * factor.powi(3)
 }
 
-fn motion_with_focus<'a>(
-    events: impl Iterator<Item = &'a WindowEvent>,
-    window: Entity,
-    focused_at_end: bool,
-) -> Vec2 {
-    let mut motion = Vec2::ZERO;
-    let mut since_focus_change = Vec2::ZERO;
-    for event in events {
-        match event {
-            WindowEvent::MouseMotion(event) => since_focus_change += event.delta,
-            WindowEvent::WindowFocused(event) if event.window == window => {
-                let before = std::mem::take(&mut since_focus_change);
-                if !event.focused {
-                    motion += before;
-                }
-            }
-            _ => {}
-        }
+struct WindowFocus(bool);
+
+impl Default for WindowFocus {
+    fn default() -> Self {
+        Self(Window::default().focused)
     }
-    if focused_at_end {
-        motion += since_focus_change;
-    }
-    motion
 }
 
-pub(crate) fn apply_mouse_look(
+impl WindowFocus {
+    fn motion<'a>(
+        &mut self,
+        events: impl Iterator<Item = &'a WindowEvent>,
+        window: Entity,
+    ) -> Vec2 {
+        let mut motion = Vec2::ZERO;
+        for event in events {
+            match event {
+                WindowEvent::MouseMotion(event) if self.0 => motion += event.delta,
+                WindowEvent::WindowFocused(event) if event.window == window => {
+                    self.0 = event.focused;
+                }
+                _ => {}
+            }
+        }
+        motion
+    }
+}
+
+fn apply_mouse_look(
     mut events: MessageReader<WindowEvent>,
+    mut focus: Local<WindowFocus>,
     options: Res<ClientOptions>,
-    window: Option<Single<(Entity, &Window, &CursorOptions), With<PrimaryWindow>>>,
+    window: Option<Single<(Entity, &CursorOptions), With<PrimaryWindow>>>,
     transform: Option<Single<&mut PhysicsTransform, With<LocalPlayer>>>,
 ) {
-    let (Some(window), Some(transform)) = (window, transform) else {
+    let Some(window) = window else {
         events.clear();
         return;
     };
-    let (entity, window, cursor) = *window;
-    let motion = motion_with_focus(events.read(), entity, window.focused);
+    let (entity, cursor) = *window;
+    let motion = focus.motion(events.read(), entity);
+    let Some(transform) = transform else {
+        return;
+    };
     if cursor.grab_mode == CursorGrabMode::None || motion == Vec2::ZERO {
         return;
     }
