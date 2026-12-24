@@ -406,6 +406,18 @@ fn wire_stack(
     .expect("a plain stack has a wire form")
 }
 
+fn item_client() -> Client {
+    use mcrs_minecraft_registries::CurrentRegistries;
+    use mcrs_minecraft_registry_fixtures::{blocks, test_item_table, test_registries};
+    let mut client = Client::new();
+    client
+        .app
+        .insert_resource(CurrentRegistries::new(test_registries().clone()))
+        .insert_resource(blocks().clone())
+        .insert_resource(test_item_table());
+    client
+}
+
 #[test]
 fn take_item_entity_spawns_pickup_flight_that_survives_remove_and_despawns_after_three_ticks() {
     use mcrs_minecraft_item_key::item_keys::Item;
@@ -414,7 +426,7 @@ fn take_item_entity_spawns_pickup_flight_that_survives_remove_and_despawns_after
 
     let item_id = 42;
     let player_id = 7;
-    let mut client = Client::new();
+    let mut client = item_client();
     client.app.world_mut().spawn((
         LocalPlayer,
         mcrs_minecraft_engine_entity::Transform::default(),
@@ -490,7 +502,7 @@ fn take_item_entity_rejects_non_positive_clamps_high_and_keeps_item_for_partial_
 
     let item_id = 44;
     let player_id = 10;
-    let mut client = Client::new();
+    let mut client = item_client();
     client.join(JoinedGame {
         player_id,
         dimensions: Vec::new(),
@@ -556,7 +568,7 @@ fn respawn_clears_active_pickup_flights() {
 
     let item_id = 43;
     let player_id = 9;
-    let mut client = Client::new();
+    let mut client = item_client();
     client.join(JoinedGame {
         player_id,
         dimensions: Vec::new(),

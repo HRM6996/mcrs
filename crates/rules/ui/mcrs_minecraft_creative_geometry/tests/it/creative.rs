@@ -5,6 +5,7 @@ use mcrs_minecraft_creative_geometry::CreativeTab;
 use mcrs_minecraft_creative_geometry::CreativeTabKind;
 use mcrs_minecraft_creative_geometry::VisibleTabs;
 use mcrs_minecraft_gui_geometry::GuiPoint;
+use mcrs_minecraft_keys::creative_mode_tab;
 use mcrs_minecraft_resource::rl;
 
 const BUILDING_BLOCKS: CreativeTab = tab(0);

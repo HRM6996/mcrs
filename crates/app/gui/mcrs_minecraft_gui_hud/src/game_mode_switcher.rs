@@ -613,9 +613,12 @@ mod tests {
             };
             assert_eq!(texels(&mut app), vec![]);
 
-            app.insert_resource(ATLAS.layout.clone());
+            let atlas = mcrs_minecraft_gui_fixtures::gui_test_assets::atlas_for(
+                GameModeSwitcherPlugin,
+            );
+            app.insert_resource(atlas.layout.clone());
             app.update();
-            let switcher = ATLAS.layout.region(SWITCHER_REGION);
+            let switcher = atlas.layout.region(SWITCHER_REGION);
             assert_eq!(switcher.size(), IVec2::splat(128));
             let switcher_origin = switcher.min.as_vec2();
             assert_eq!(

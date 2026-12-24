@@ -358,7 +358,6 @@ mod attack_intercept {
                 BlockBreakingPlugin,
                 ClientInputPlugin,
             ))
-            .init_resource::<AccumulatedMouseMotion>()
             .init_resource::<ClientOptions>()
             .init_resource::<CursorFocus>()
             .init_resource::<BlockPredictions>()

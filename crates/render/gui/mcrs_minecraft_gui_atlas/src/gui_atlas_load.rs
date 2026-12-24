@@ -595,6 +595,10 @@ mod tests {
         requests.extend(StitchRequest::background(rl!(
             "minecraft:textures/gui/container/inventory.png"
         )));
+        requests.extend(StitchRequest::background(rl!(
+            "minecraft:textures/gui/container/gamemode_switcher.png"
+        )));
+        requests.extend(["hud/hotbar", "hud/hotbar_selection", "hud/crosshair"]);
 
         let StackedFiles {
             files: broken_files,

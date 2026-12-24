@@ -513,9 +513,7 @@ fn listed_source(
         Origin::Texture(texture) => Source::read(pack, &texture, atlas),
         Origin::Permuted { texture, mapping } => {
             let mut source = Source::image(pack, texture, atlas)?;
-            for pixel in source.data.as_chunks_mut::<4>().0 {
-                *pixel = rgba(mapping.apply(argb(pixel)));
-            }
+            mapping.recolor(&mut source.data);
             Ok(source)
         }
         Origin::Region {
