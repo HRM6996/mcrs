@@ -98,7 +98,8 @@ These tools run an experiment against the game:
 A confirmed label cites one of these artefacts by its path:
 
 - a recording or a fixture in this repository;
-- a report under `assets/mcrs/reports/`;
+- a report that the game produced, under `assets/mcrs/reports/` (`registry.md`, section 0.4). The
+  game did not produce `names.json`;
 - a file of the pinned client jar, by its path in the jar.
 
 A document can cite an artefact one time, in its section on provenance, for all its rules. A

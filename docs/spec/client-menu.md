@@ -1795,14 +1795,16 @@ Provenance: `source_suggested`. Kind: layout. Confidence: medium.
   file and the server follow that state, with work in proportion to the change. A write does not
   wait for the removal of a screen. The reference writes a change of a slider only at the removal
   of a screen. After a crash or a kill of the process, the options file holds the options of the
-  last write that came to its end. A change that still waited (steps 2 and 3) is lost. The wait of
-  a smaller view distance (MENU-DEV-014) and the comparison with the last `client_information`
-  put a limit on the traffic to the server.
+  last write that replaced the file. A write replaces the file in one step, before the write
+  ends. A change that still waited (steps 2 and 3) is lost. The wait of a smaller view distance
+  (MENU-DEV-014) and the comparison with the last `client_information` put a limit on the traffic
+  to the server.
 - **Visible to the client:** yes.
   - The time of the options file differs. A crash or a kill of the process can occur while the
     options screen or an option sub-screen is open. Then mcrs starts with the options of the last
-    write that came to its end. A change that still waited for the release of the left button or
-    for a write that ran is lost. The reference starts with the values of its last write.
+    write that replaced the file. A change that still waited for the release of the left button or
+    for a write that ran is lost. The values of a write that did not replace the file are also
+    lost. The reference starts with the values of its last write.
   - A server gets a larger view distance in the frame of the change, and a smaller one 600 ms
     after its last change (MENU-DEV-014). The reference sends it at the next moment of
     MENU-SAVE-001, for example at "Done". Thus in mcrs, the view of the player changes while

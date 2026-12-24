@@ -526,9 +526,9 @@ Decides: CTRL-VAL-002, and step 2 of CTRL-SAVE-001.
 - **Reason:** as MENU-DEV-011 states.
 - **Visible to the client:** yes, in the time of the options file. A crash or a kill of the
   process can occur while "Controls" or "Mouse Settings" is open. Then mcrs starts with the options
-  of the last write that came to its end, as MENU-DEV-011 states. A change on another screen can
-  cause that write. The reference starts with the values of its last write at a moment of
-  MENU-SAVE-001.
+  of the last write that replaced the options file, as MENU-DEV-011 states. Any change of the
+  stored options can cause that write, for example the key "Toggle Fullscreen". The reference
+  starts with the values of its last write at a moment of MENU-SAVE-001.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare the time of the options file (CTRL-EXP-01 to
   CTRL-EXP-03 and CTRL-EXP-06). It compares the option values in the file after the left button is
