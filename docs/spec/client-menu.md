@@ -1443,7 +1443,10 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
     write of step 2 includes it.
   - The close of the pause screen writes nothing.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment:
+`client-controls.md`, CTRL-EXP-06, for step 1; CTRL-EXP-01, CTRL-EXP-02 and CTRL-EXP-03 for step 2.
+For steps 3 to 5, join a world with no screen open. Press F11, then F3 + H, then F3 + P. Record the
+time of the last change of `options.txt` before the first key and after each key or chord.
 
 ### MENU-SAVE-002: Stop of the client
 
@@ -1569,10 +1572,13 @@ Provenance: `source_suggested`. Kind: layout. Confidence: medium.
 - **Rule:** MENU-PAUSE-006, MENU-OPT-003, MENU-VID-002, MENU-ACC-002.
 - **Reference:** each screen shows all the widgets of MENU-PAUSE-003, MENU-OPT-002,
   MENU-VID-001 and MENU-ACC-001.
+- **Reason:** a screen shows only the widgets whose function mcrs has. A widget with no function
+  has no effect for the player.
 - **Visible to the client:** yes. The screens have fewer widgets, and the layout rules place the
   other widgets at other positions.
-- **Test:** a differential test compares the bounds of each widget of mcrs with the rules of
-  the rules of MENU-PAUSE-006, MENU-OPT-003, MENU-VID-002 and MENU-ACC-002. It does not compare them with a vanilla capture.
+- **Test:** a differential test compares the bounds of each widget of mcrs with
+  MENU-PAUSE-006, MENU-OPT-003, MENU-VID-002 and MENU-ACC-002. It does not compare them with a
+  vanilla capture.
 
 ### MENU-DEV-003: The Clouds button has two values
 
