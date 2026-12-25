@@ -6,7 +6,6 @@ use mcrs_minecraft_protocol::PacketError;
 use mcrs_minecraft_text::Text;
 use thiserror::Error;
 
-use crate::configuration_error::ConfigurationError;
 use crate::packet_io_error::PacketIoError;
 use crate::session_end::SendError;
 
@@ -15,6 +14,8 @@ use crate::session_end::SendError;
 pub enum JoinError {
     #[error("the login was refused: {0}")]
     Refused(Text),
+    #[error("the server ended the configuration: {0}")]
+    Kicked(Text),
     #[error("no login switch mode is known for protocol version {0}")]
     UnknownProtocol(i32),
     #[error("unexpected login packet {0:#04x}")]
@@ -30,15 +31,19 @@ pub enum JoinError {
     #[error(transparent)]
     Agreement(#[from] AgreementError),
     #[error("the configuration failed: {0}")]
-    Configuration(#[from] ConfigurationError),
+    Configuration(#[source] PacketIoError),
     #[error(transparent)]
     PacketIo(#[from] PacketIoError),
-    #[error(transparent)]
-    Send(#[from] SendError),
 }
 
 impl From<io::Error> for JoinError {
     fn from(error: io::Error) -> Self {
+        Self::PacketIo(error.into())
+    }
+}
+
+impl From<SendError> for JoinError {
+    fn from(error: SendError) -> Self {
         Self::PacketIo(error.into())
     }
 }

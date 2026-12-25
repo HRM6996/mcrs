@@ -1,5 +1,5 @@
-use crate::ConfigurationError;
 use crate::JoinError;
+use crate::PacketIoError;
 use crate::RawConnection;
 use crate::identity;
 use crate::packet_io::{ByteStream, Inbound, PacketIo, Peer, decode_body, decode_named};
@@ -157,7 +157,10 @@ pub async fn configure<S: ByteStream>(
     } else {
         VanillaPack::Absent
     };
-    let configuration = collect(&mut io, join.view_distance, vanilla_pack).await?;
+    let configuration = collect(&mut io, join.view_distance, vanilla_pack)
+        .await
+        .map_err(JoinError::Configuration)?
+        .map_err(JoinError::Kicked)?;
     info!(
         "configured by {}:{} as {}",
         join.server_address, join.server_port, profile.username
@@ -180,16 +183,18 @@ async fn collect<S: ByteStream>(
     io: &mut PacketIo<S>,
     view_distance: u8,
     vanilla_pack: VanillaPack,
-) -> Result<Configuration, ConfigurationError> {
+) -> Result<Result<Configuration, Text>, PacketIoError> {
     write_first_configuration_packets(io, view_distance);
     io.flush().await?;
     let mut collected = Configuration::default();
     loop {
         let (id, body) = io.recv_frame().await?;
-        let finished = collected.read(id, &body, vanilla_pack, io)?;
+        let step = collected.read(id, &body, vanilla_pack, io)?;
         io.flush().await?;
-        if let Some(configuration) = finished {
-            return Ok(configuration);
+        match step {
+            ConfigurationStep::Pending => {}
+            ConfigurationStep::Finished(configuration) => return Ok(Ok(configuration)),
+            ConfigurationStep::Refused(reason) => return Ok(Err(reason)),
         }
     }
 }
@@ -442,6 +447,14 @@ pub struct Configuration {
     pub vanilla_known: bool,
 }
 
+#[must_use]
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConfigurationStep {
+    Pending,
+    Finished(Configuration),
+    Refused(Text),
+}
+
 impl Configuration {
     pub fn read<W: WritePacket>(
         &mut self,
@@ -449,9 +462,9 @@ impl Configuration {
         body: &Bytes,
         vanilla_pack: VanillaPack,
         out: &mut W,
-    ) -> Result<Option<Configuration>, ConfigurationError>
+    ) -> Result<ConfigurationStep, PacketIoError>
     where
-        ConfigurationError: From<W::Error>,
+        PacketIoError: From<W::Error>,
     {
         if id == ClientboundSelectKnownPacks::ID {
             let offer = decode_body::<ClientboundSelectKnownPacks>(body)?;
@@ -483,12 +496,12 @@ impl Configuration {
             }))?;
         } else if id == ClientboundFinishConfiguration::ID {
             decode_body::<ClientboundFinishConfiguration>(body)?;
-            return Ok(Some(std::mem::take(self)));
+            return Ok(ConfigurationStep::Finished(std::mem::take(self)));
         } else if id == ClientboundDisconnect::ID {
             let disconnect = decode_body::<ClientboundDisconnect>(body)?;
-            return Err(ConfigurationError::Refused(disconnect.reason));
+            return Ok(ConfigurationStep::Refused(disconnect.reason));
         }
-        Ok(None)
+        Ok(ConfigurationStep::Pending)
     }
 }
 

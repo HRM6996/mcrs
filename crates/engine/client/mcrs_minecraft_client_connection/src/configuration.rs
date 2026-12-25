@@ -1,5 +1,5 @@
 use crate::connection::ClientConnection;
-use crate::connection_end::{close_connection_later, configuration_end};
+use crate::connection_end::{ConnectionEnd, close_connection_later, configuration_end};
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::event::EntityEvent;
@@ -7,7 +7,7 @@ use bevy_ecs::prelude::{Commands, On, Query, Res};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_network::join::{Configuration, VanillaPack};
+use mcrs_minecraft_network::join::{Configuration, ConfigurationStep, VanillaPack};
 use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::configuration::ServerboundFinishConfiguration;
 use mcrs_minecraft_protocol::game::ClientboundStartConfiguration;
@@ -57,11 +57,16 @@ pub(crate) fn on_configuration_packet<R: Row>(
         },
         &mut *connection.raw,
     ) {
-        Ok(None) => {}
-        Ok(Some(configuration)) => commands.trigger(RegistriesReceived {
+        Ok(ConfigurationStep::Pending) => {}
+        Ok(ConfigurationStep::Finished(configuration)) => commands.trigger(RegistriesReceived {
             entity: event.entity,
             configuration,
         }),
+        Ok(ConfigurationStep::Refused(reason)) => close_connection_later(
+            commands.reborrow(),
+            event.entity,
+            ConnectionEnd::Kicked(reason),
+        ),
         Err(error) => {
             close_connection_later(commands.reborrow(), event.entity, configuration_end(error));
         }

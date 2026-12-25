@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{Commands, On};
 use bevy_ecs::world::World;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_lang::Language;
-use mcrs_minecraft_network::{ConfigurationError, PacketIoError};
+use mcrs_minecraft_network::PacketIoError;
 use mcrs_minecraft_protocol::game::ClientboundDisconnect;
 use mcrs_minecraft_text::Text;
 use std::fmt;
@@ -63,12 +63,9 @@ pub fn close_connection_later(mut commands: Commands, connection: Entity, reason
     });
 }
 
-pub(crate) fn configuration_end(error: ConfigurationError) -> ConnectionEnd {
+pub(crate) fn configuration_end(error: PacketIoError) -> ConnectionEnd {
     match error {
-        ConfigurationError::Refused(reason) => ConnectionEnd::Kicked(reason),
-        ConfigurationError::PacketIo(PacketIoError::Io(error)) => {
-            ConnectionEnd::Lost(error.to_string())
-        }
+        PacketIoError::Io(error) => ConnectionEnd::Lost(error.to_string()),
         error => ConnectionEnd::PacketError {
             packet: "configuration packet",
             cause: error.to_string(),
