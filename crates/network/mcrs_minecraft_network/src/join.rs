@@ -1,3 +1,4 @@
+use crate::ConfigurationError;
 use crate::JoinError;
 use crate::RawConnection;
 use crate::identity;
@@ -14,8 +15,9 @@ use mcrs_minecraft_protocol::common::Brand;
 use mcrs_minecraft_protocol::common::{KeepAlive, ModList, PropertyMap, ServerboundPayload};
 use mcrs_minecraft_protocol::configuration::KnownPack;
 use mcrs_minecraft_protocol::configuration::{
-    ClientboundFinishConfiguration, ClientboundKeepAlive, ClientboundRegistryData,
-    ClientboundSelectKnownPacks, ClientboundUpdateEnabledFeatures, ClientboundUpdateTags,
+    ClientboundDisconnect, ClientboundFinishConfiguration, ClientboundKeepAlive,
+    ClientboundRegistryData, ClientboundSelectKnownPacks, ClientboundUpdateEnabledFeatures,
+    ClientboundUpdateTags,
 };
 use mcrs_minecraft_protocol::configuration::{
     ServerboundClientInformation, ServerboundCustomPayload, ServerboundFinishConfiguration,
@@ -150,27 +152,12 @@ pub async fn configure<S: ByteStream>(
     join: Join,
 ) -> Result<Joined, JoinError> {
     let LoggedIn { profile, endpoint } = log_in(&mut io, &join).await?;
-    write_first_configuration_packets(&mut io, join.view_distance);
-    io.flush().await?;
-
-    let mut collected = Configuration::default();
-    let configuration = loop {
-        let (id, body) = io.recv_frame().await?;
-        let finished = collected.read(
-            id,
-            &body,
-            if join.holds_vanilla_pack {
-                VanillaPack::Held
-            } else {
-                VanillaPack::Absent
-            },
-            &mut io,
-        )?;
-        io.flush().await?;
-        if let Some(configuration) = finished {
-            break configuration;
-        }
+    let vanilla_pack = if join.holds_vanilla_pack {
+        VanillaPack::Held
+    } else {
+        VanillaPack::Absent
     };
+    let configuration = collect(&mut io, join.view_distance, vanilla_pack).await?;
     info!(
         "configured by {}:{} as {}",
         join.server_address, join.server_port, profile.username
@@ -187,6 +174,24 @@ pub async fn configure<S: ByteStream>(
         profile,
         configuration,
     })
+}
+
+async fn collect<S: ByteStream>(
+    io: &mut PacketIo<S>,
+    view_distance: u8,
+    vanilla_pack: VanillaPack,
+) -> Result<Configuration, ConfigurationError> {
+    write_first_configuration_packets(io, view_distance);
+    io.flush().await?;
+    let mut collected = Configuration::default();
+    loop {
+        let (id, body) = io.recv_frame().await?;
+        let finished = collected.read(id, &body, vanilla_pack, io)?;
+        io.flush().await?;
+        if let Some(configuration) = finished {
+            return Ok(configuration);
+        }
+    }
 }
 
 pub async fn log_in<S: ByteStream>(
@@ -444,9 +449,9 @@ impl Configuration {
         body: &Bytes,
         vanilla_pack: VanillaPack,
         out: &mut W,
-    ) -> Result<Option<Configuration>, JoinError>
+    ) -> Result<Option<Configuration>, ConfigurationError>
     where
-        JoinError: From<W::Error>,
+        ConfigurationError: From<W::Error>,
     {
         if id == ClientboundSelectKnownPacks::ID {
             let offer = decode_body::<ClientboundSelectKnownPacks>(body)?;
@@ -479,6 +484,9 @@ impl Configuration {
         } else if id == ClientboundFinishConfiguration::ID {
             decode_body::<ClientboundFinishConfiguration>(body)?;
             return Ok(Some(std::mem::take(self)));
+        } else if id == ClientboundDisconnect::ID {
+            let disconnect = decode_body::<ClientboundDisconnect>(body)?;
+            return Err(ConfigurationError::Refused(disconnect.reason));
         }
         Ok(None)
     }

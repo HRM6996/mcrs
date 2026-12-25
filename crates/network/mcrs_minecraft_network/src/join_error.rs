@@ -6,6 +6,7 @@ use mcrs_minecraft_protocol::PacketError;
 use mcrs_minecraft_text::Text;
 use thiserror::Error;
 
+use crate::configuration_error::ConfigurationError;
 use crate::packet_io_error::PacketIoError;
 use crate::session_end::SendError;
 
@@ -28,6 +29,8 @@ pub enum JoinError {
     ServerKey(#[from] KeyDecodeError),
     #[error(transparent)]
     Agreement(#[from] AgreementError),
+    #[error("the configuration failed: {0}")]
+    Configuration(#[from] ConfigurationError),
     #[error(transparent)]
     PacketIo(#[from] PacketIoError),
     #[error(transparent)]

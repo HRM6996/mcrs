@@ -1,6 +1,7 @@
 #[cfg(target_family = "wasm")]
 pub mod browser;
 mod certificate_hash_error;
+mod configuration_error;
 mod frame_jobs;
 mod frame_output;
 pub mod identity;
@@ -23,6 +24,7 @@ pub use std::time::Instant;
 pub use web_time::Instant;
 
 pub use crate::certificate_hash_error::CertificateHashError;
+pub use crate::configuration_error::ConfigurationError;
 pub use crate::frame_jobs::{FrameJobs, FrameLane};
 pub use crate::frame_output::{CompressedFrame, FrameBody, FrameHook};
 pub use crate::join_error::JoinError;

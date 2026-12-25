@@ -1,5 +1,5 @@
 use crate::connection::ClientConnection;
-use crate::connection_end::{ConnectionEnd, close_connection_later};
+use crate::connection_end::{close_connection_later, configuration_end};
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::event::EntityEvent;
@@ -65,10 +65,7 @@ pub(crate) fn on_configuration_packet<R: Row>(
         Err(error) => close_connection_later(
             commands.reborrow(),
             event.entity,
-            ConnectionEnd::PacketError {
-                packet: <R::Packet<'static> as Packet>::NAME,
-                cause: format!("{error}"),
-            },
+            configuration_end(<R::Packet<'static> as Packet>::NAME, error),
         ),
     }
 }
