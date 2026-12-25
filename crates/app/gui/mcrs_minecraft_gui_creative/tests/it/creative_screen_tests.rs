@@ -669,19 +669,31 @@ fn empty_enabled_features_selects_building_blocks_with_empty_content() {
         &EnabledFeatures::from_iter([]),
         OperatorCondition::NotMet,
     );
-    assert!(!empty_content.visible_tabs().contains(BUILDING_BLOCKS));
-    assert!(empty_content.visible_tabs().contains(SEARCH));
+    assert!(
+        !empty_content.visible_tabs().contains(BUILDING_BLOCKS),
+        "an empty set hides the building blocks tab"
+    );
+    assert!(
+        empty_content.visible_tabs().contains(SEARCH),
+        "an empty set keeps the search tab"
+    );
 
     let mut fresh = CreativeScreenState::default();
     fresh.open(&empty_content);
     assert_eq!(fresh.selected(), BUILDING_BLOCKS);
-    assert!(fresh.content(&empty_content).is_empty());
+    assert!(
+        fresh.content(&empty_content).is_empty(),
+        "a screen that opens with an empty set shows no items"
+    );
 
     let mut active = opened(&VANILLA);
     assert_eq!(active.selected(), BUILDING_BLOCKS);
     active.content_changed(&empty_content);
     assert_eq!(active.selected(), BUILDING_BLOCKS);
-    assert!(active.content(&empty_content).is_empty());
+    assert!(
+        active.content(&empty_content).is_empty(),
+        "an open screen shows no items after the set becomes empty"
+    );
 }
 
 #[test]

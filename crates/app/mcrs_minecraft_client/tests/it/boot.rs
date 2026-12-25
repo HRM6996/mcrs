@@ -220,7 +220,10 @@ fn a_client_ends_configuration_with_the_registries_the_server_holds() {
         .entity_mut(connection)
         .insert(ConnectionState::Configuration);
     app.update();
-    assert!(app.world().get_resource::<CurrentRegistries>().is_none());
+    assert!(
+        app.world().get_resource::<CurrentRegistries>().is_none(),
+        "a new configuration phase removes the tables of the registries"
+    );
     app.world_mut().trigger(RegistriesReceived {
         entity: connection,
         configuration: Configuration {
