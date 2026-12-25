@@ -293,12 +293,7 @@ fn a_container_menu_takes_its_holder_and_the_cursor_with_it() {
                 world.flush();
             }
             Leave::StartConfiguration => {
-                let connection = world.spawn_empty().id();
-                world.trigger(Received::<ClientboundStartConfiguration>::new(
-                    connection,
-                    Vec::new().into(),
-                ));
-                world.flush();
+                deliver::<ClientboundStartConfiguration>(world, &ClientboundStartConfiguration);
             }
         }
         app.update();

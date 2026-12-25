@@ -45,6 +45,7 @@ const BUILDING_BLOCKS: CreativeTab = tab(0);
 const COLORED_BLOCKS: CreativeTab = tab(1);
 const SAVED_HOTBARS: CreativeTab = tab(5);
 const SEARCH: CreativeTab = tab(6);
+const INGREDIENTS: CreativeTab = tab(10);
 const OP_BLOCKS: CreativeTab = tab(12);
 const SURVIVAL_INVENTORY: CreativeTab = tab(13);
 
@@ -67,18 +68,25 @@ pub(crate) static VANILLA: LazyLock<CreativeTabContent> =
     LazyLock::new(|| vanilla(OperatorCondition::NotMet));
 
 fn vanilla(operator: OperatorCondition) -> CreativeTabContent {
+    built(shipped_report(), &EnabledFeatures::default(), operator)
+}
+
+fn shipped_report() -> &'static CreativeReport {
+    (REPORT.0.as_ref()).expect("the stored creative report parses")
+}
+
+fn built(
+    report: &CreativeReport,
+    enabled_features: &EnabledFeatures,
+    operator: OperatorCondition,
+) -> CreativeTabContent {
     CreativeTabContent::build(CreativeInputs {
-        report: Some(
-            REPORT
-                .0
-                .as_ref()
-                .expect("the stored creative report parses"),
-        ),
+        report: Some(report),
         registries: test_registries(),
         items: &TABLE,
         enchantments: &ENCHANTMENTS,
         language: Some(corpus_language()),
-        enabled_features: &EnabledFeatures::default(),
+        enabled_features,
         operator,
     })
 }
@@ -121,15 +129,11 @@ fn sized(building_blocks: usize) -> CreativeTabContent {
         "minecraft:building_blocks" => &stacks,
         _ => "",
     });
-    CreativeTabContent::build(CreativeInputs {
-        report: Some(&report),
-        registries: test_registries(),
-        items: &TABLE,
-        enchantments: &ENCHANTMENTS,
-        language: Some(corpus_language()),
-        enabled_features: &EnabledFeatures::default(),
-        operator: OperatorCondition::NotMet,
-    })
+    built(
+        &report,
+        &EnabledFeatures::default(),
+        OperatorCondition::NotMet,
+    )
 }
 
 fn opened(content: &CreativeTabContent) -> CreativeScreenState {
@@ -600,9 +604,6 @@ fn enabled_features_gate_items_and_rebuild_on_change() {
             _ => "",
         },
     );
-    let ingredients = CreativeTab::all()
-        .find(|tab| tab.id() == "minecraft:ingredients")
-        .expect("ingredients tab exists");
     let mut app = creative_session();
     app.insert_resource(LoadedCreativeReport(Some(report)));
     open_creative_screen(&mut app);
@@ -611,13 +612,13 @@ fn enabled_features_gate_items_and_rebuild_on_change() {
         !app.world()
             .resource::<CreativeTabContent>()
             .visible_tabs()
-            .contains(ingredients),
+            .contains(INGREDIENTS),
         "default vanilla features hide gated tab"
     );
 
     enable(
         &mut app,
-        EnabledFeatures::from(vec![
+        EnabledFeatures::from_iter([
             EnabledFeatures::VANILLA.to_buf(),
             rl!("minecraft:trade_rebalance").to_buf(),
         ]),
@@ -627,20 +628,20 @@ fn enabled_features_gate_items_and_rebuild_on_change() {
         app.world()
             .resource::<CreativeTabContent>()
             .visible_tabs()
-            .contains(ingredients),
+            .contains(INGREDIENTS),
         "enabling feature flag reveals gated tab"
     );
-    select(&mut app, ingredients);
+    select(&mut app, INGREDIENTS);
     assert_eq!(
         app.world().resource::<CreativeScreenState>().selected(),
-        ingredients
+        INGREDIENTS
     );
 
     let registries = app.world_mut().remove_resource::<CurrentRegistries>();
     app.update();
     assert_eq!(
         app.world().resource::<CreativeScreenState>().selected(),
-        ingredients,
+        INGREDIENTS,
         "a new configuration phase keeps the selected tab"
     );
     app.insert_resource(registries.expect("the registries were set"));
@@ -651,7 +652,7 @@ fn enabled_features_gate_items_and_rebuild_on_change() {
         !app.world()
             .resource::<CreativeTabContent>()
             .visible_tabs()
-            .contains(ingredients),
+            .contains(INGREDIENTS),
         "a set without the flag hides the gated tab"
     );
     assert_eq!(
@@ -663,20 +664,11 @@ fn enabled_features_gate_items_and_rebuild_on_change() {
 
 #[test]
 fn empty_enabled_features_selects_building_blocks_with_empty_content() {
-    let empty_content = CreativeTabContent::build(CreativeInputs {
-        report: Some(
-            REPORT
-                .0
-                .as_ref()
-                .expect("the stored creative report parses"),
-        ),
-        registries: test_registries(),
-        items: &TABLE,
-        enchantments: &ENCHANTMENTS,
-        language: Some(corpus_language()),
-        enabled_features: &EnabledFeatures::from(Vec::new()),
-        operator: OperatorCondition::NotMet,
-    });
+    let empty_content = built(
+        shipped_report(),
+        &EnabledFeatures::from_iter([]),
+        OperatorCondition::NotMet,
+    );
     assert!(!empty_content.visible_tabs().contains(BUILDING_BLOCKS));
     assert!(empty_content.visible_tabs().contains(SEARCH));
 

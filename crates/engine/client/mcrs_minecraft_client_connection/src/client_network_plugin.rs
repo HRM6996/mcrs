@@ -130,7 +130,7 @@ mod tests {
         ClientboundBundleDelimiter, ClientboundDisconnect, ClientboundKeepAlive as GameKeepAlive,
     };
     use mcrs_minecraft_protocol::{Encode, Packet};
-    use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocation};
+    use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocation, rl};
     use mcrs_minecraft_text::Text;
     use tokio::sync::mpsc;
     use tokio::sync::oneshot;
@@ -433,17 +433,17 @@ mod tests {
     }
 
     #[test]
-    fn a_registry_packet_that_does_not_decode_drops_the_connection() {
+    fn a_configuration_packet_that_does_not_decode_drops_the_connection() {
         let runtime = runtime();
-        let mut client = Harness::configuring(&runtime);
-        deliver_frame(
-            &runtime,
-            &client.inbound,
+        for id in [
             ClientboundRegistryData::ID,
-            Bytes::from_static(&[0xff]),
-        );
-        client.app.update();
-        assert!(client.dropped());
+            ClientboundUpdateEnabledFeatures::ID,
+        ] {
+            let mut client = Harness::configuring(&runtime);
+            deliver_frame(&runtime, &client.inbound, id, Bytes::from_static(&[0xff]));
+            client.app.update();
+            assert!(client.dropped(), "packet {id}");
+        }
     }
 
     #[test]
@@ -549,13 +549,10 @@ mod tests {
         let runtime = runtime();
         let mut client = Harness::configuring(&runtime);
         let first = ClientboundUpdateEnabledFeatures {
-            features: vec![
-                mcrs_minecraft_resource::rl!("minecraft:vanilla"),
-                mcrs_minecraft_resource::rl!("minecraft:bundle"),
-            ],
+            features: vec![EnabledFeatures::VANILLA, rl!("minecraft:bundle")],
         };
         let second = ClientboundUpdateEnabledFeatures {
-            features: vec![mcrs_minecraft_resource::rl!("minecraft:trade_rebalance")],
+            features: vec![rl!("minecraft:trade_rebalance")],
         };
         client.deliver(&runtime, &first);
         client.deliver(&runtime, &second);
@@ -563,9 +560,11 @@ mod tests {
         client.app.update();
         assert_eq!(
             client.handed().configurations[0].enabled_features,
-            Some(EnabledFeatures::from(vec![
-                mcrs_minecraft_resource::rl!("minecraft:trade_rebalance").to_buf()
-            ]))
+            Some(
+                [rl!("minecraft:trade_rebalance").to_buf()]
+                    .into_iter()
+                    .collect()
+            )
         );
 
         client.deliver(&runtime, &ClientboundStartConfiguration);
@@ -573,15 +572,5 @@ mod tests {
         client.deliver(&runtime, &ClientboundFinishConfiguration);
         client.app.update();
         assert_eq!(client.handed().configurations[1].enabled_features, None);
-
-        let mut bad = Harness::configuring(&runtime);
-        deliver_frame(
-            &runtime,
-            &bad.inbound,
-            ClientboundUpdateEnabledFeatures::ID,
-            Bytes::from_static(&[0xff]),
-        );
-        bad.app.update();
-        assert!(bad.dropped());
     }
 }

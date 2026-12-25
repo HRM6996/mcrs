@@ -244,7 +244,7 @@ pub fn pack_stack(
         }
     }
 
-    let enabled_features: Vec<ResourceLocationBuf> = chosen
+    let enabled_features = chosen
         .iter()
         .flat_map(|candidate| candidate.metadata.features.iter().cloned())
         .chain(features.world.iter().flatten().cloned())
@@ -255,7 +255,7 @@ pub fn pack_stack(
         stack: PackStack {
             pack_type,
             packs,
-            enabled_features: enabled_features.into(),
+            enabled_features,
         },
         diagnostics,
     }

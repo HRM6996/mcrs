@@ -248,12 +248,8 @@ fn load_server_registries(
             enabled_features: event
                 .configuration
                 .enabled_features
-                .as_ref()
-                .or_else(|| {
-                    let last = connections.get(event.entity).ok()?;
-                    Some(&last.enabled_features)
-                })
-                .cloned()
+                .clone()
+                .or_else(|| Some(connections.get(event.entity).ok()?.enabled_features.clone()))
                 .unwrap_or_default(),
             vanilla_known: event.configuration.vanilla_known,
         },

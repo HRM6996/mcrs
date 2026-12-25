@@ -467,9 +467,8 @@ impl Configuration {
             self.registry_data.push(body.clone());
         } else if id == ClientboundUpdateEnabledFeatures::ID {
             let update = decode_body::<ClientboundUpdateEnabledFeatures>(body)?;
-            let flags: Vec<ResourceLocationBuf> =
-                update.features.into_iter().map(Into::into).collect();
-            self.enabled_features = Some(flags.into());
+            let flags = update.features.into_iter().map(ResourceLocationBuf::from);
+            self.enabled_features = Some(flags.collect());
         } else if id == ClientboundUpdateTags::ID {
             self.tags.push(body.clone());
         } else if id == ClientboundKeepAlive::ID {

@@ -220,9 +220,8 @@ fn a_client_ends_configuration_with_the_registries_the_server_holds() {
 #[test]
 fn the_enabled_features_of_a_connection_are_those_of_its_last_packet() {
     let mut app = boot(|_| {});
-    let flags = |flags: &[ResourceLocation]| {
-        let flags: Vec<_> = flags.iter().map(|flag| flag.to_buf()).collect();
-        EnabledFeatures::from(flags)
+    let flags = |flags: &[ResourceLocation]| -> EnabledFeatures {
+        flags.iter().map(|flag| flag.to_buf()).collect()
     };
     let trade_rebalance = rl!("minecraft:trade_rebalance");
     let both = flags(&[trade_rebalance, EnabledFeatures::VANILLA]);
