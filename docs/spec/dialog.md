@@ -1291,7 +1291,8 @@ Provenance: source_suggested. Kind: semantic. Confidence: low.
   `custom` action. A dialog of the configuration phase has the default background with no world
   (`client-widget.md`, WID-SCR-004): the panorama, the blur and the menu background texture.
 
-Provenance: source_suggested. Kind: deviation: see DLG-DEV-002. Confidence: medium.
+Provenance: source_suggested. Kind: deviation: see DLG-DEV-002, and CINV-DEV-004 of
+`client-inventory.md` for the screen of step 2. Confidence: medium.
 
 ---
 

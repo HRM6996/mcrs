@@ -1334,12 +1334,10 @@ high.
 - **Postconditions:**
   - A later configuration phase with no `update_enabled_features` keeps the set.
   - The end of the connection drops the set.
-- **Unknown flags:** the vanilla client drops an identifier that it does not know. The mcrs client
-  keeps it, so that a content of a plugin can need a flag of the plugin (`design`). No content of
-  the game needs such a flag, so the player sees no difference.
+- **Unknown flags:** the set keeps an identifier that the game does not define (REG-DEV-002).
 
 Provenance: `source_suggested`; `design` for the unknown flags. Kind: semantic; deviation for the
-unknown flags. Confidence: medium. Experiment: send `start_configuration` to a vanilla client
+unknown flags (REG-DEV-002). Confidence: medium. Experiment: send `start_configuration` to a vanilla client
 that has the empty set, and complete the phase with no `update_enabled_features`. The creative
 screen shows no items tab before and after the phase.
 
@@ -1480,3 +1478,12 @@ vanilla biome id, and restart. Existing chunks keep their biomes (check with
 - **Visible to the client:** yes, for a pack with such an overlay. With mcrs, the pack is not available.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare a pack with this overlay name.
+
+### REG-DEV-002: An unknown enabled feature
+
+- **Rule:** REG-NET-012, the unknown flags.
+- **Reference:** the vanilla client drops an identifier that it does not know.
+- **Reason:** content of a plugin can need a flag of that plugin.
+- **Visible to the client:** no. No content of the game needs such a flag.
+- **Bug reference:** none.
+- **Test:** a differential test does not send an unknown identifier.

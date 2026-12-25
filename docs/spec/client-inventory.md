@@ -715,12 +715,9 @@ with it.
      the first join.
 - **Postconditions:** no key opens a screen before the level loading screen closes. No screen of
   the old play phase is open after it.
-- **Deviation:** the vanilla client shows a screen of its own during the configuration phase
-  (`dialog.md`, DLG-FLOW-005), and the level loading screen after it. The mcrs client shows the
-  level loading screen in the two phases.
 
-Provenance: `source_suggested`; `design` for the screen of the configuration phase. Kind: client
-agreement; deviation for that screen. Confidence: medium. Experiment: open the inventory
+Provenance: `source_suggested`; `design` for the screen of step 1. Kind: client agreement;
+deviation for that screen (CINV-DEV-004). Confidence: medium. Experiment: open the inventory
 screen of a vanilla client, connected through `inject-reconfigure.py`, and send the marker
 `reconfigure`. No inventory screen shows after the phase, and the log has no `container_close`.
 
@@ -924,6 +921,19 @@ None.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare the changed slots and the cursor field of a click
   of a spectator. It does not compare the stacks of the screen before the answer of the server.
+
+### CINV-DEV-004: The screen of a new configuration phase
+
+- **Rule:** CINV-CLS-005, step 1.
+- **Reference:** the vanilla client shows a screen of the reconfiguration during the configuration
+  phase (`dialog.md`, DLG-FLOW-005). It shows the level loading screen after that phase.
+- **Reason:** the level loading screen already waits for the world of the next `login` packet. One
+  screen for the two phases needs no second rule for its start and its end.
+- **Visible to the client:** yes. The player sees the text of the level loading screen for the
+  duration of the configuration phase.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare the screen between `start_configuration` and the
+  next `login` packet.
 
 ---
 
