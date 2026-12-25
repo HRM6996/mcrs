@@ -701,6 +701,25 @@ decides where each stack goes (INV-CLS-004, INV-INS-003). After the close, the c
 cursor on the server is the empty stack (INV-SYN-009). The cursor stack of the client must agree
 with it.
 
+### CINV-CLS-005: The server starts the configuration phase again
+
+- **Observer:** a player who has a screen open, and the server that reads the serverbound packets.
+- **Inputs:** a clientbound `start_configuration` packet in the play phase.
+- **Behavior:**
+  1. The client closes each open screen, for example a menu screen, the chat screen or the pause
+     screen. The level loading screen stays open.
+  2. The client sends no `container_close`.
+  3. When the open menu was another menu than the inventory menu, steps 3 to 5 of CINV-CLS-004
+     apply.
+- **Postconditions:** no screen of the old play phase is open after the next `login` packet.
+- **Deviation:** the vanilla client shows a screen of its own during the configuration phase
+  (`dialog.md`, DLG-FLOW-005). The mcrs client shows no screen.
+
+Provenance: `source_suggested`; `design` for the screen that the mcrs client does not show. Kind:
+client agreement; deviation for that screen. Confidence: medium. Experiment: open the inventory
+screen of a vanilla client, connected through `inject-reconfigure.py`, and send the marker
+`reconfigure`. No inventory screen shows after the phase, and the log has no `container_close`.
+
 ---
 
 ## 7. The hand actions outside a screen

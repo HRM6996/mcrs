@@ -10,6 +10,8 @@ use mcrs_minecraft_client_local_world::{
     LocalServer, LocalServerPhase, LocalServerStopped, LocalWorldOrigin,
 };
 use mcrs_minecraft_client_session::{JoinedGame, LevelChunksLoadStarted};
+use mcrs_minecraft_engine_packet_events::Received;
+use mcrs_minecraft_protocol::game::ClientboundStartConfiguration;
 
 use crate::disconnected_screen::{DisconnectReason, DisconnectedScreen, Reason};
 use crate::level_loading_screen::LevelLoadingScreen;
@@ -107,11 +109,7 @@ pub(crate) fn follow_session(
         *loading = LoadingTimes::default();
     }
     if next == NO_SCREEN {
-        for stacked in session.stack.iter() {
-            commands
-                .entity(stacked)
-                .try_remove::<(ScreenEntry, TopScreen)>();
-        }
+        close_all(&session.stack, commands.reborrow());
     }
     if let Some(mut cursor) = cursor {
         if left.is_none() && next == NO_SCREEN {
@@ -136,6 +134,30 @@ pub(crate) fn follow_session(
         SessionScreen::NoWorldScreen
         | SessionScreen::WorldList
         | SessionScreen::OtherWorldScreen => {}
+    }
+}
+
+fn close_all(stack: &ScreenStack, mut commands: Commands) {
+    for stacked in stack.iter() {
+        commands
+            .entity(stacked)
+            .try_remove::<(ScreenEntry, TopScreen)>();
+    }
+}
+
+pub(crate) fn close_screens_of_left_world(
+    _: On<Received<ClientboundStartConfiguration>>,
+    stack: Res<ScreenStack>,
+    level_loading: Query<(), With<LevelLoadingScreen>>,
+    cursor: Option<Single<&mut CursorOptions, With<PrimaryWindow>>>,
+    mut commands: Commands,
+) {
+    if stack.is_empty() || !level_loading.is_empty() {
+        return;
+    }
+    close_all(&stack, commands.reborrow());
+    if let Some(mut cursor) = cursor {
+        grab(&mut cursor, CursorGrab::Grabbed);
     }
 }
 
@@ -465,12 +487,31 @@ mod tests {
             assert_eq!(stacked(&app), [Stacked::Title]);
         }
 
+        fn a_reconfiguration_closes_the_screens_of_the_world() {
+            let mut app = session_app();
+            let session = join(&mut app);
+            app.update();
+            app.world_mut().spawn(ScreenEntry::default());
+            app.world_mut().spawn(ScreenEntry::default());
+            app.update();
+            assert_eq!(stacked(&app), [Stacked::Other, Stacked::Other]);
+            app.world_mut()
+                .trigger(Received::<ClientboundStartConfiguration>::new(
+                    session,
+                    Vec::new().into(),
+                ));
+            app.update();
+            assert!(stacked(&app).is_empty());
+            assert_eq!(grab_mode(&mut app), CursorGrabMode::Locked);
+        }
+
         #[test]
         fn the_session_screens_follow_the_session_and_the_title_screen_fades_and_takes_clicks() {
             the_screens_follow_the_session_into_a_world_and_out_of_it();
             a_local_server_that_stops_during_play_leaves_the_end_of_the_connection_to_decide();
             a_packet_error_shows_the_protocol_error_reason();
             leaving_a_remote_world_closes_its_screens_and_shows_the_title();
+            a_reconfiguration_closes_the_screens_of_the_world();
             crate::title_draw::tests::jar::only_the_first_title_screen_of_a_run_fades_in_once_its_assets_load();
             crate::title_plugin::tests::a_click_in_a_resize_frame_hits_the_new_layout();
         }

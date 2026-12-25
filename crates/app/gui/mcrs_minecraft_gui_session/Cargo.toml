@@ -17,6 +17,7 @@ mcrs_minecraft_client_local_world.workspace = true
 mcrs_minecraft_client_session.workspace = true
 mcrs_minecraft_client_widget.workspace = true
 mcrs_minecraft_core = { workspace = true, features = ["bevy"] }
+mcrs_minecraft_engine_packet_events.workspace = true
 mcrs_minecraft_font = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_gui_atlas.workspace = true
 mcrs_minecraft_gui_geometry.workspace = true
@@ -27,6 +28,7 @@ mcrs_minecraft_gui_options.workspace = true
 mcrs_minecraft_gui_primitives.workspace = true
 mcrs_minecraft_gui_scene.workspace = true
 mcrs_minecraft_gui_screen.workspace = true
+mcrs_minecraft_protocol.workspace = true
 mcrs_minecraft_widget_kernel.workspace = true
 bevy = { version = "0.20.1", default-features = false, features = [
     "std",

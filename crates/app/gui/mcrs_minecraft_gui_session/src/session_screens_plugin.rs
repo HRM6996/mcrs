@@ -15,7 +15,7 @@ use mcrs_minecraft_widget_kernel::WidgetEvent;
 use crate::disconnected_screen::{self, DisconnectReason, DisconnectedScreen};
 use crate::level_loading_screen::LevelLoadingScreen;
 use crate::message_screen::{self, MessageLayer, MessageScreen};
-use crate::session_screens::{SessionSystems, follow_session};
+use crate::session_screens::{SessionSystems, close_screens_of_left_world, follow_session};
 use crate::title_draw::{self, TitleLayer};
 use crate::title_plugin::show_title_screen;
 use crate::title_screen::TitleScreen;
@@ -28,6 +28,7 @@ impl Plugin for SessionScreensPlugin {
             .init_resource::<DisconnectReason>()
             .add_message::<LocalServerStopped>()
             .add_message::<ConnectionEnded>()
+            .add_observer(close_screens_of_left_world)
             .add_observer(despawn_without_entry::<DisconnectedScreen>)
             .add_observer(despawn_without_entry::<LevelLoadingScreen>)
             .add_observer(despawn_without_entry::<MessageScreen>)

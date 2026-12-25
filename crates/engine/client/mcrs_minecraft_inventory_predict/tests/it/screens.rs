@@ -15,6 +15,7 @@ use mcrs_minecraft_item::Text;
 use mcrs_minecraft_item_stack::Count;
 use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_menu_key::menu_keys::MenuType;
+use mcrs_minecraft_protocol::game::ClientboundStartConfiguration;
 use mcrs_minecraft_protocol::table::Row;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundContainerClose;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundContainerSetContent;
@@ -217,6 +218,7 @@ enum Leave {
     ServerClose,
     ClientClose,
     Respawn,
+    StartConfiguration,
 }
 
 struct LeaveRow {
@@ -243,6 +245,11 @@ const LEAVE_ROWS: &[LeaveRow] = &[
     },
     LeaveRow {
         leave: Leave::Respawn,
+        open_after: None,
+        sent: &[],
+    },
+    LeaveRow {
+        leave: Leave::StartConfiguration,
         open_after: None,
         sent: &[],
     },
@@ -280,6 +287,14 @@ fn a_container_menu_takes_its_holder_and_the_cursor_with_it() {
             Leave::Respawn => {
                 let connection = world.spawn_empty().id();
                 world.trigger(Received::<ClientboundRespawn>::new(
+                    connection,
+                    Vec::new().into(),
+                ));
+                world.flush();
+            }
+            Leave::StartConfiguration => {
+                let connection = world.spawn_empty().id();
+                world.trigger(Received::<ClientboundStartConfiguration>::new(
                     connection,
                     Vec::new().into(),
                 ));
