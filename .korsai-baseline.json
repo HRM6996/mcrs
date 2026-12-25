@@ -5123,11 +5123,6 @@
     },
     {
       "rule": "time-in-test",
-      "key": "mcrs_minecraft_inventory_predict::server::Server::join",
-      "fingerprint": "6c0fc0c36a40bb33"
-    },
-    {
-      "rule": "time-in-test",
       "key": "mcrs_minecraft_network::packet_io::tests::peer_sending_after_drop_reads_last_packet_then_clean_close",
       "fingerprint": "ee442b1d5fea385a"
     },
