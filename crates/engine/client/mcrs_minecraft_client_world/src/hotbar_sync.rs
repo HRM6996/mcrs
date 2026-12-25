@@ -1,5 +1,6 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_connection::{ClientConnection, PlayConnection};
+use mcrs_minecraft_client_connection::ClientConnection;
+use mcrs_minecraft_client_session::JoinedConnection;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_slots::Selected;
 use mcrs_minecraft_inventory_input::InventoryClientSet;
@@ -121,7 +122,7 @@ fn slot_after(slot: u8, notches: i32) -> u8 {
 
 fn send_selected_slot(
     player: Single<(&Selected, &mut LastSentHotbarSlot), With<LocalPlayer>>,
-    connection: Single<PlayConnection>,
+    connection: Single<JoinedConnection>,
 ) {
     let Some(mut connection) = connection.into_inner().writer() else {
         return;

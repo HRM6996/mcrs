@@ -1,6 +1,9 @@
 use crate::session::LevelChunksLoad;
+use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
-use mcrs_minecraft_client_connection::{ConnectionEnd, close_connection_later};
+use mcrs_minecraft_client_connection::{
+    ConnectionEnd, PlayConnection, PlayWriter, close_connection_later,
+};
 use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_dimension_key::registry_keys::{Dimension, DimensionType};
 use mcrs_minecraft_engine_packet_events::Received;
@@ -38,6 +41,20 @@ pub(crate) struct PlayPhase {
     dimension: CurrentDimension,
     weather: WeatherLevel,
     chunks: LevelChunksLoad,
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub struct JoinedConnection {
+    connection: PlayConnection,
+    pub joined: &'static JoinedGame,
+}
+
+impl<'w> JoinedConnectionItem<'w, '_> {
+    #[must_use]
+    pub fn writer(self) -> Option<PlayWriter<'w>> {
+        self.connection.writer()
+    }
 }
 
 impl CurrentDimension {

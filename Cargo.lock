@@ -8903,6 +8903,7 @@ dependencies = [
  "mcrs_minecraft_gui_primitives",
  "mcrs_minecraft_gui_scene",
  "mcrs_minecraft_gui_screen",
+ "mcrs_minecraft_protocol",
  "mcrs_minecraft_text",
  "mcrs_minecraft_widget_kernel",
 ]
@@ -9217,6 +9218,7 @@ dependencies = [
  "bevy_time",
  "bytes",
  "mcrs_minecraft_client_connection",
+ "mcrs_minecraft_client_session",
  "mcrs_minecraft_container_click",
  "mcrs_minecraft_core",
  "mcrs_minecraft_engine_inventory_click",

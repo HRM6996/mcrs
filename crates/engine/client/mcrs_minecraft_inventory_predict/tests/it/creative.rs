@@ -4,7 +4,7 @@ use bevy_ecs::system::Res;
 use bevy_ecs::world::World;
 use bevy_time::Fixed;
 use bevy_time::Time;
-use mcrs_minecraft_client_connection::PlayConnection;
+use mcrs_minecraft_client_session::JoinedConnection;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -86,7 +86,7 @@ fn the_drop_counter_passes_a_burst_of_creative_drops_and_refuses_the_next() {
     }
     app.update();
     app.world_mut()
-        .query::<PlayConnection>()
+        .query::<JoinedConnection>()
         .single_mut(app.world_mut())
         .expect("one connection")
         .writer()
@@ -136,7 +136,7 @@ fn the_drop_counter_decays_by_one_each_fixed_tick() {
         app.update();
     }
     app.world_mut()
-        .query::<PlayConnection>()
+        .query::<JoinedConnection>()
         .single_mut(app.world_mut())
         .expect("one connection")
         .writer()
@@ -180,7 +180,7 @@ fn a_denied_creative_drop_sends_no_packet_and_keeps_the_cursor() {
     }
     app.update();
     app.world_mut()
-        .query::<PlayConnection>()
+        .query::<JoinedConnection>()
         .single_mut(app.world_mut())
         .expect("one connection")
         .writer()

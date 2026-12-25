@@ -4,9 +4,10 @@ use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow, WindowFocused};
 use core::time::Duration;
-use mcrs_minecraft_client_connection::{LeaveRequest, PlayConnection};
+use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_local_world::LocalServer;
 use mcrs_minecraft_client_options::ClientOptions;
+use mcrs_minecraft_client_session::JoinedConnection;
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_entity_visual::SyncedData;
@@ -155,7 +156,7 @@ fn open_pause_screen(
     mut chord: DebugChord,
     local_server: Option<Res<LocalServer>>,
     player: Query<&SyncedData, With<LocalPlayer>>,
-    connection: Option<Single<PlayConnection>>,
+    connection: Option<Single<JoinedConnection>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     focus_loss: Res<FocusLossSince>,
     time: Res<Time<Real>>,

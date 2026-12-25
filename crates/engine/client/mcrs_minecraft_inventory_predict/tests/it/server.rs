@@ -14,6 +14,7 @@ use mcrs_minecraft_client_connection::ClientConnection;
 use mcrs_minecraft_client_connection::ClientNetworkPlugin;
 use mcrs_minecraft_client_connection::JoinRequest;
 use mcrs_minecraft_client_connection::finish_configuration;
+use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_protocol::Bounded;
 use mcrs_minecraft_protocol::CompressionThreshold;
 use mcrs_minecraft_protocol::Decode;
@@ -82,6 +83,10 @@ impl Server {
             .expect("the client joins");
         finish_configuration(app.world_mut().commands(), connection);
         app.world_mut().flush();
+        app.world_mut().entity_mut(connection).insert(JoinedGame {
+            player_id: 0,
+            dimensions: Vec::new(),
+        });
         app.update();
         server
     }

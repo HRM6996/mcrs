@@ -2,7 +2,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Res;
 use bevy_ecs::system::ResMut;
 use bevy_ecs::system::Single;
-use mcrs_minecraft_client_connection::PlayConnection;
+use mcrs_minecraft_client_session::JoinedConnection;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundContainerClick;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundContainerClose;
@@ -24,7 +24,10 @@ pub(crate) enum Outgoing {
     CreativeSlot(ServerboundSetCreativeModeSlot),
 }
 
-pub(crate) fn send_outbox(mut outbox: ResMut<Outbox>, connection: Option<Single<PlayConnection>>) {
+pub(crate) fn send_outbox(
+    mut outbox: ResMut<Outbox>,
+    connection: Option<Single<JoinedConnection>>,
+) {
     let Some(mut connection) = connection.and_then(|connection| connection.into_inner().writer())
     else {
         outbox.0.clear();

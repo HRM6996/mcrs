@@ -1,5 +1,6 @@
 use bevy::math::DVec3;
 use bevy::prelude::*;
+use mcrs_minecraft_client_session::JoinedConnection;
 use mcrs_minecraft_collision_query::{NoBodies, Scratch, View};
 use mcrs_minecraft_engine_damage::Health;
 use mcrs_minecraft_engine_entity::{Transform as PhysicsTransform, Velocity};
@@ -17,7 +18,6 @@ use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundPlayerAbilities;
 
 use mcrs_minecraft_client_column_cache::{ClientBlocks, ColumnStore};
-use mcrs_minecraft_client_connection::PlayConnection;
 use mcrs_minecraft_client_player::{LocalMotion, MovementInput, Sprint};
 use mcrs_minecraft_client_session::{ClientPhysicsTables, LocalPlayer};
 use mcrs_minecraft_client_world::scripted_input::ScriptedInput;
@@ -47,7 +47,7 @@ pub(crate) fn walk(
         ),
         With<LocalPlayer>,
     >,
-    connection: Option<Single<PlayConnection>>,
+    connection: Option<Single<JoinedConnection>>,
 ) {
     let (mut motion, mut transform, mut velocity, mut sprint, game_mode, synced, health, rules) =
         player.into_inner();
