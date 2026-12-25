@@ -5117,7 +5117,6 @@ dependencies = [
  "mcrs_minecraft_entity_visual",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_gui_screen",
- "mcrs_minecraft_protocol",
  "mcrs_minecraft_volume",
  "mcrs_voxel",
  "serde",
@@ -8893,7 +8892,6 @@ dependencies = [
  "mcrs_minecraft_client_session",
  "mcrs_minecraft_client_widget",
  "mcrs_minecraft_core",
- "mcrs_minecraft_engine_packet_events",
  "mcrs_minecraft_font",
  "mcrs_minecraft_gui_atlas",
  "mcrs_minecraft_gui_fixtures",
@@ -8905,7 +8903,6 @@ dependencies = [
  "mcrs_minecraft_gui_primitives",
  "mcrs_minecraft_gui_scene",
  "mcrs_minecraft_gui_screen",
- "mcrs_minecraft_protocol",
  "mcrs_minecraft_text",
  "mcrs_minecraft_widget_kernel",
 ]

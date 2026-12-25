@@ -6,7 +6,9 @@ use mcrs_minecraft_client_camera::PlayerCamera;
 use mcrs_minecraft_client_column::{Column, Columns, Dimension};
 use mcrs_minecraft_client_column_cache::{Arrivals, ColumnCachePlugin, ColumnStore};
 use mcrs_minecraft_client_player::ClientPlayerPlugin;
-use mcrs_minecraft_client_session::{CurrentDimension, LocalPlayer};
+use mcrs_minecraft_client_session::{
+    CurrentDimension, JoinedGame, LevelChunksLoadStarted, LocalPlayer,
+};
 use mcrs_minecraft_client_session_fixtures::{air_section, clock_time, receive, set_time};
 use mcrs_minecraft_client_sky::{SkyEnvironment, SkyPlugin};
 use mcrs_minecraft_client_world_time::WorldTimePlugin;
@@ -200,6 +202,13 @@ fn entering_configuration_clears_the_play_world() {
     );
     assert!(before.2.values().any(|count| *count > 0) && before.3 > 0);
     assert_eq!(app.world().resource::<ColumnStore>().len(), 2);
+    app.world_mut().entity_mut(connection).insert((
+        JoinedGame {
+            player_id: 0,
+            dimensions: Vec::new(),
+        },
+        LevelChunksLoadStarted,
+    ));
 
     set_connection_state(&mut app, connection, ConnectionState::Configuration);
 
@@ -212,6 +221,8 @@ fn entering_configuration_clears_the_play_world() {
     assert!(world.get_resource::<ClockTimeMarkers>().is_none());
     assert!(world.resource::<WorldClocks>().is_empty());
     assert!(world.get::<CurrentDimension>(connection).is_none());
+    assert!(world.get::<JoinedGame>(connection).is_none());
+    assert!(world.get::<LevelChunksLoadStarted>(connection).is_none());
 
     let changed = world.resource_ref::<ColumnStore>().last_changed();
     set_connection_state(&mut app, connection, ConnectionState::Configuration);

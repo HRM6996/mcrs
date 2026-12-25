@@ -31,20 +31,20 @@ use mcrs_minecraft_item_registries::item_table_inputs::ItemTableInputs;
 use mcrs_minecraft_item_registries::loaded_items::LoadedItems;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_player_holders::PlayerHoldersPlugin;
-use mcrs_minecraft_protocol::Packet;
 use mcrs_minecraft_protocol::configuration::{
     ClientboundFinishConfiguration, ClientboundRegistryData,
 };
+use mcrs_minecraft_protocol::{ConnectionState, Packet};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateTags;
 use mcrs_minecraft_registries::{CurrentRegistries, Diagnostics, Registries, RegistriesBuilder};
 use mcrs_minecraft_registry_receive::{Received, receive};
 use mcrs_minecraft_resource::EnabledFeatures;
 
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
-use crate::joined_game::CurrentDimension;
+use crate::joined_game::{CurrentDimension, JoinSettings, JoinedGame};
 use crate::receive_error::ReceiveError;
 use crate::received::{received, received_tags};
-use crate::session::session_boundary;
+use crate::session::{LevelChunksLoadStarted, session_boundary};
 
 const REPORTS: Reports<'static> = Reports {
     datapack: include_bytes!("../../../../../assets/mcrs/reports/datapack.json"),
@@ -345,7 +345,7 @@ fn check_corpus_version(assets: &AssetServer) -> Result<(), String> {
 
 fn clear_derived_tables(
     mut clocks: ResMut<WorldClocks>,
-    dimensions: Query<Entity, With<CurrentDimension>>,
+    connections: Query<Entity, With<ConnectionState>>,
     mut commands: Commands,
 ) {
     commands.remove_resource::<CurrentRegistries>();
@@ -356,10 +356,14 @@ fn clear_derived_tables(
     if !clocks.is_empty() {
         *clocks = WorldClocks::default();
     }
-    for connection in &dimensions {
-        commands
-            .entity(connection)
-            .remove::<(CurrentDimension, WeatherLevel)>();
+    for connection in &connections {
+        commands.entity(connection).remove::<(
+            JoinedGame,
+            JoinSettings,
+            CurrentDimension,
+            WeatherLevel,
+            LevelChunksLoadStarted,
+        )>();
     }
 }
 

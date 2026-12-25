@@ -2,6 +2,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 use mcrs_minecraft_client_connection::ConnectionEnded;
 use mcrs_minecraft_client_local_world::{LocalServerStopped, WorldTypes};
+use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_menu::{
     Menu, MenuEvent, MenuEventKind, MenuInputSystems, lay_out_widget_screen, lays_out,
@@ -15,7 +16,7 @@ use mcrs_minecraft_widget_kernel::WidgetEvent;
 use crate::disconnected_screen::{self, DisconnectReason, DisconnectedScreen};
 use crate::level_loading_screen::LevelLoadingScreen;
 use crate::message_screen::{self, MessageLayer, MessageScreen};
-use crate::session_screens::{SessionSystems, close_screens_of_left_world, follow_session};
+use crate::session_screens::{SessionSystems, follow_session};
 use crate::title_draw::{self, TitleLayer};
 use crate::title_plugin::show_title_screen;
 use crate::title_screen::TitleScreen;
@@ -28,7 +29,6 @@ impl Plugin for SessionScreensPlugin {
             .init_resource::<DisconnectReason>()
             .add_message::<LocalServerStopped>()
             .add_message::<ConnectionEnded>()
-            .add_observer(close_screens_of_left_world)
             .add_observer(despawn_without_entry::<DisconnectedScreen>)
             .add_observer(despawn_without_entry::<LevelLoadingScreen>)
             .add_observer(despawn_without_entry::<MessageScreen>)
@@ -38,6 +38,7 @@ impl Plugin for SessionScreensPlugin {
                     follow_session
                         .run_if(
                             (|stack: Res<ScreenStack>| !stack.is_empty())
+                                .or_else(any_component_removed::<JoinedGame>)
                                 .or_else(on_message::<ConnectionEnded>)
                                 .or_else(on_message::<LocalServerStopped>),
                         )

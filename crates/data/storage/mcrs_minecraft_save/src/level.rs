@@ -1,4 +1,6 @@
-use mcrs_minecraft_resource::{EnabledFeatures, ResourceKeyBuf, ResourceLocationBuf};
+use mcrs_minecraft_resource::{
+    EnabledFeatures, ResourceKeyBuf, ResourceLocation, ResourceLocationBuf,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -159,7 +161,10 @@ impl Default for LevelDat {
 }
 
 fn default_features() -> Vec<ResourceLocationBuf> {
-    vec![EnabledFeatures::VANILLA.to_buf()]
+    EnabledFeatures::default()
+        .flags()
+        .map(ResourceLocation::to_buf)
+        .collect()
 }
 
 #[registry_value]
