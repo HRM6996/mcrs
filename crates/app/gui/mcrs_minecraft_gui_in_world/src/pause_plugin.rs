@@ -43,8 +43,7 @@ impl Plugin for PausePlugin {
         if !app.is_plugin_added::<DebugChordPlugin>() {
             app.add_plugins(DebugChordPlugin);
         }
-        app.add_message::<LeaveRequest>()
-            .add_message::<WindowFocused>()
+        app.add_message::<WindowFocused>()
             .init_resource::<FocusLossSince>()
             .add_observer(despawn_without_entry::<PauseScreen>)
             .add_observer(despawn_without_entry::<PauseOverlay>)

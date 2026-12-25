@@ -8944,6 +8944,7 @@ name = "mcrs_minecraft_gui_worlds"
 version = "0.6.0"
 dependencies = [
  "bevy",
+ "mcrs_minecraft_client_connection",
  "mcrs_minecraft_client_local_world",
  "mcrs_minecraft_client_options",
  "mcrs_minecraft_client_session",

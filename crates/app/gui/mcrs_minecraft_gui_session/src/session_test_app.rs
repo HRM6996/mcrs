@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use mcrs_minecraft_client_connection::LeaveRequest;
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_gui_fixtures::gui_test_app::menu_app;
 use mcrs_minecraft_gui_menu_draw::MenuDrawPlugin;
@@ -24,7 +25,8 @@ pub(crate) enum Stacked {
 
 pub(crate) fn session_app() -> App {
     let mut app = menu_app();
-    app.add_plugins((MenuDrawPlugin, TitlePlugin, SessionScreensPlugin));
+    app.add_plugins((MenuDrawPlugin, TitlePlugin, SessionScreensPlugin))
+        .add_message::<LeaveRequest>();
     app.world_mut().spawn(LocalPlayer);
     app.update();
     app

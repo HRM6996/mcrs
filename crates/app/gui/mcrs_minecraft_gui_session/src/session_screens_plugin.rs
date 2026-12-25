@@ -30,7 +30,6 @@ impl Plugin for SessionScreensPlugin {
             .init_resource::<DisconnectReason>()
             .add_message::<LocalServerStopped>()
             .add_message::<ConnectionEnded>()
-            .add_message::<LeaveRequest>()
             .add_observer(despawn_without_entry::<DisconnectedScreen>)
             .add_observer(despawn_without_entry::<LevelLoadingScreen>)
             .add_observer(despawn_without_entry::<MessageScreen>)
