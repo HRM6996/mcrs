@@ -1285,8 +1285,11 @@ Provenance: source_suggested. Kind: semantic. Confidence: low.
      phase has the reconfiguration screen as its previous screen.
   3. A `custom` click event sends `custom_click_action` in the configuration phase.
   4. A `run_command` click event sends no command. The client shows the target screen.
-  5. `finish_configuration` does not change the current screen. At the `login` packet, the level
-     loading screen replaces the current screen, also an open dialog (DLG-FLOW-004).
+  5. When the client accepts the configuration at `finish_configuration`, the current screen does
+     not change. At the `login` packet, the level loading screen replaces the current screen, also
+     an open dialog (DLG-FLOW-004).
+  6. When the configuration fails at `finish_configuration`, the disconnected screen opens
+     (`registry.md`, REG-NET-007).
 - **Postconditions:** a server can ask for input before the play phase with a dialog and a
   `custom` action. A dialog of the configuration phase has the default background with no world
   (`client-widget.md`, WID-SCR-004): the panorama, the blur and the menu background texture.

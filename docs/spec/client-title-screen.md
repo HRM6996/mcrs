@@ -714,8 +714,10 @@ Confidence: medium.
   9. An activation of the button closes the connection. The client sends no packet for this. The
      button stays active. At the next client tick, the disconnected screen opens. Its title is
      `disconnect.lost`, "Connection Lost", and its reason is `connect.aborted`, "Aborted".
-  10. `finish_configuration` does not change the screen. At the next `login` packet, the level
-      loading screen replaces it (TITLE-LOAD-002).
+  10. When the client accepts the configuration at `finish_configuration`, the screen does not
+      change. At the next `login` packet, the level loading screen replaces it (TITLE-LOAD-002).
+      When the configuration fails, the disconnected screen replaces it (`registry.md`,
+      REG-NET-007).
 - **Postconditions:** at W = 427 and H = 240, the text is 75 wide at (175, 95), and the button is
   at (138, 124). The space between the text and the button is 20.
 - **Edge cases:**

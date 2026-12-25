@@ -276,6 +276,7 @@ fn level_loading_closes(session: &SessionState, loading: &mut LoadingTimes) -> b
 #[cfg(test)]
 mod tests {
     mod jar {
+        use bevy::input::keyboard::Key;
         use bevy::window::CursorGrabMode;
         use mcrs_minecraft_client_connection::LeaveRequest;
         use mcrs_minecraft_client_local_world::LocalServerError;
@@ -284,7 +285,10 @@ mod tests {
         use super::super::*;
         use crate::disconnected_screen;
         use crate::session_test_app::{Stacked, session_app, stacked, top};
-        use mcrs_minecraft_gui_fixtures::gui_test_app::{advance, caption, click, grab_mode};
+        use mcrs_minecraft_gui_fixtures::gui_test_app::{
+            advance, caption, click, grab_mode, press,
+        };
+        use mcrs_minecraft_gui_menu::Menu;
         use mcrs_minecraft_gui_scene::GuiSize;
         use mcrs_minecraft_gui_screen::WorldShown;
         use mcrs_minecraft_text::Text;
@@ -548,20 +552,36 @@ mod tests {
             app.update();
             assert_eq!(stacked(&app), [Stacked::Reconfiguring]);
 
-            let size = *app.world().resource::<GuiSize>();
-            let (x, y) = (size.width / 2, size.height / 2 + 14);
-            for (ticks, leaves) in [(599, 0), (1, 1)] {
-                for _ in 0..ticks {
-                    app.world_mut().run_schedule(FixedUpdate);
-                }
-                click(&mut app, x, y);
-                let requests = app
-                    .world_mut()
+            let requests_of_a_click = |app: &mut App| {
+                let size = *app.world().resource::<GuiSize>();
+                click(app, size.width / 2, size.height / 2 + 14);
+                app.world_mut()
                     .resource_mut::<Messages<LeaveRequest>>()
                     .drain()
-                    .count();
-                assert_eq!(requests, leaves, "after {ticks} more ticks");
+                    .count()
+            };
+            for _ in 0..599 {
+                app.world_mut().run_schedule(FixedUpdate);
             }
+            assert_eq!(requests_of_a_click(&mut app), 0);
+
+            press(&mut app, KeyCode::Tab, Key::Tab, None);
+            app.world_mut().run_schedule(FixedUpdate);
+            let mut size = app.world_mut().resource_mut::<GuiSize>();
+            let taller = GuiSize {
+                height: size.height + 100,
+                ..*size
+            };
+            size.set_if_neq(taller);
+            app.update();
+            let focused: Vec<Option<WidgetId>> = app
+                .world_mut()
+                .query_filtered::<&Menu, With<ReconfiguringScreen>>()
+                .iter(app.world())
+                .map(|menu| menu.widgets.focused())
+                .collect();
+            assert_eq!(focused, [None], "a resize gives no widget the focus");
+            assert_eq!(requests_of_a_click(&mut app), 1);
 
             end(&mut app, session, ConnectionEnd::Left);
             assert_eq!(stacked(&app), [Stacked::Disconnected]);

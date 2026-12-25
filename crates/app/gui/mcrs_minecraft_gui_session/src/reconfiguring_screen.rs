@@ -4,7 +4,7 @@ use mcrs_minecraft_client_widget::{Overflow, Widget, WidgetKind};
 use mcrs_minecraft_font::{ClientLanguage, Font};
 use mcrs_minecraft_gui_geometry::{Alignment, BUTTON_HEIGHT, GuiExtent, GuiRect};
 use mcrs_minecraft_gui_layout::{Child, LayoutCell, Padding, Stack, text_line_extent};
-use mcrs_minecraft_gui_menu::WidgetScreen;
+use mcrs_minecraft_gui_menu::{Rearrange, WidgetScreen};
 use mcrs_minecraft_gui_menu_draw::MenuLayer;
 use mcrs_minecraft_gui_screen::{Backdrop, EscapeRule, HidesHud, ScreenEntry, ScreenReplace};
 use mcrs_minecraft_widget_kernel::WidgetId;
@@ -40,6 +40,8 @@ impl ReconfiguringScreen {
 
 impl WidgetScreen for ReconfiguringScreen {
     type Source = ();
+
+    const REARRANGE: Rearrange = Rearrange::KeepWidgets;
 
     fn build_widgets(
         &self,
