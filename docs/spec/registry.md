@@ -1070,7 +1070,9 @@ Provenance: `source_suggested`. Confidence: medium. Experiment: on a
 - **Ordering constraints:**
   - No registry data is sent before the client answers. The server cannot know which entries to leave out until then.
   - All registry data packets come before the update tags packet. This is the order the game's server sends; the vanilla client itself only collects both until `finish_configuration` (REG-NET-007), so it does not depend on this order.
-- **Postconditions:** registry data is sent only in the configuration state. Reconfiguration repeats the sequence.
+- **Postconditions:**
+  - Registry data is sent only in the configuration state.
+  - When the server starts a later configuration phase, it sends the full sequence again. A client must also accept a later phase that has no registry data packet (REG-NET-007).
 
 Provenance: `source_suggested_black_box_confirmed` (packet ids:
 `assets/mcrs/reports/packets.json`). Confidence: medium. Experiment: capture a
@@ -1198,7 +1200,7 @@ join and list the registry ids of the registry data packets in order.
 Provenance: `source_suggested`. Confidence: medium. Experiment: as in the
 conformance tests, by packet capture. Experiment for the reduced forms: join a
 vanilla server with a scripted client that replies to `select_known_packs` with an
-empty list, so that every entry carries data. For each of the 32 synced registries,
+empty list, so that every entry carries data. For each of the 34 synced registries,
 decode the data of every entry and compare its set of fields, at every depth, with
 the entry's file in the `vanilla` pack. Record, per registry, which fields the
 network data leaves out. The registries with no missing field use the data pack
@@ -1219,19 +1221,24 @@ conformance test, by packet capture.
 
 - **Inputs:** the configuration packets of REG-NET-001, up to `minecraft:finish_configuration`.
 - **Behavior (vanilla client):**
-  - **Order of work.** While configuring, the client only collects: every registry data packet and every update tags packet is stored as received, and nothing is decoded or resolved. When `minecraft:finish_configuration` arrives, the client builds the synced registries from everything collected, binds their tags, decodes every entry, resolves every reference inside it (including references to tags), and then applies the tags of static registries. Received entries therefore never need tags that arrive earlier than they do; they need tags that arrive before `finish_configuration`.
+  - **Order of work.** While configuring, the client only collects: every registry data packet and every update tags packet is stored as received, and nothing is decoded or resolved. When `minecraft:finish_configuration` arrives and the phase had at least one registry data packet, the client builds the synced registries from everything collected in this phase, binds their tags, decodes every entry, resolves every reference inside it (including references to tags), and then applies the tags of static registries. Received entries therefore never need tags that arrive earlier than they do; they need tags that arrive before `finish_configuration`.
+  - **A phase with registry data.** At least one registry data packet arrived in the phase. No entry and no id of an earlier phase stays. A synced registry with no packet in this phase is empty, which fails REG-SET-004 for the registries listed there.
+  - **A later phase with no registry data.** The client keeps each registry, its entries, their ids and its tags as they are at `start_configuration`. A play-state update tags packet (REG-NET-009) is part of that state. The client then applies the update tags of the phase per registry, as REG-NET-009 states: a registry that no record names keeps its tags.
+  - **A first phase with no registry data.** The connection has no registries to keep. The client fails at `finish_configuration`.
+  - **Registry data with no update tags.** The synced registries have no tags. The load then fails with the vanilla data, because vanilla entries reference tags.
+  - **A record with zero tags.** In a phase with registry data, it has the result of an absent record. In a later phase with no registry data, it removes all tags of the registry.
   - Several registry data packets for the same registry are concatenated in arrival order, and the entry ids follow that concatenation. This is `source_suggested` and unconfirmed; OQ-06 holds the experiment.
   - Several update tags packets in one configuration: for each registry, the last packet that names it replaces the earlier ones.
   - For an entry with absent data, the client reads `data/<ns>/<R path>/<p>.json` from its own copies of the negotiated packs, stacked in negotiated order (REG-PACK-003 applied to that stack). If no such file exists, loading fails. If the server sent no `select_known_packs`, there are no negotiated packs and every absent-data entry fails.
   - The client applies REG-SET-004 to the synced registries. Those tags that received entries reference must be present in the collected update tags.
   - Tags of static registries come only from the update tags packet, never from files. Member ids that name no entry the client knows are dropped silently (REG-NET-008).
-  - A registry that never arrives is empty on the client, which fails REG-SET-004 for the registries listed there.
-  - Any failure stops the connection from completing configuration, with a registry-loading error naming the registry and entry. Whether the vanilla client then shows a disconnect screen or crashes is unconfirmed: the reference suggests the error escapes the packet handler and crashes the client.
+  - Any failure ends the connection at `finish_configuration`. The client does not crash. The disconnected screen opens with the title `disconnect.lost` and the reason `disconnect.packetError` (`client-title-screen.md`, TITLE-DISC-005). The player does not see the name of the registry or of the entry.
 - **Postconditions:** a server must send every tag that a synced entry references. Sending all tags (REG-NET-008) satisfies this.
-- **Behavior (conforming client):** it accepts the registry data packets in any order of registries and accepts a registry split over several packets, concatenating them in arrival order. This accepts at least everything the vanilla server sends, whatever OQ-06 finds.
-- **Experiment:** a scripted server leaves the tag `minecraft:exclusive_set/armor` out of `update_tags`. The vanilla client fails at `finish_configuration` and does not reach the play state. A second run sends `update_tags` before any registry data packet; the client joins normally.
+- **Behavior (conforming client):** it accepts the registry data packets in any order of registries and accepts a registry split over several packets, concatenating them in arrival order. This accepts at least everything the vanilla server sends, whatever OQ-06 finds. In a phase with registry data, a static registry with no record, or with a record of zero tags, has no tags (REG-DEV-003).
+- **Experiment:** a scripted server leaves the tag `minecraft:exclusive_set/armor` out of `update_tags`. The vanilla client fails at `finish_configuration` and does not reach the play state. A second run sends `update_tags` before any registry data packet; the client joins normally. A third run completes a join and then sends `start_configuration`. The second phase has an `update_tags` with one changed item tag, and no registry data packet. The client joins again, shows the same biomes, and has the changed tag.
 
-Provenance: `source_suggested`. Confidence: medium.
+Provenance: `source_suggested`; `design` for the static registries of a conforming client. Kind:
+semantic; deviation for these static registries (REG-DEV-003). Confidence: medium.
 
 ### REG-NET-008: Update tags packet content
 
@@ -1458,7 +1465,7 @@ vanilla biome id, and restart. Existing chunks keep their biomes (check with
   - **Experiment:** start with the tag, then hide it with a filter pack and `/reload`. Join with a new client, and capture the update tags packet and the client outcome. Also, before joining, combine two armor enchantments on an anvil on the server to see whether the old exclusivity still applies.
 - **OQ-06: Order of registry data packets** (REG-NET-004, REG-NET-007).
   - **Question:** does a vanilla client accept the synced registries in a different packet order, or split across several packets?
-  - **Experiment:** a scripted server sends the 32 packets in reverse order, and also splits `minecraft:worldgen/biome` into two packets. Observe whether the client joins and whether biome ids match. Whatever the result, a conforming client accepts both (REG-NET-007), and a conforming server sends the order of REG-NET-004 with one packet per registry.
+  - **Experiment:** a scripted server sends the 34 packets in reverse order, and also splits `minecraft:worldgen/biome` into two packets. Observe whether the client joins and whether biome ids match. Whatever the result, a conforming client accepts both (REG-NET-007), and a conforming server sends the order of REG-NET-004 with one packet per registry.
 - **OQ-07: Filter matching details** (REG-PACK-004).
   - **Question:** confirm unanchored matching, and confirm that a namespace pattern and a path pattern from different block entries combine.
   - **Experiment:** use only non-vanilla namespaces, so that no vanilla registry can become empty. The stack is `[vanilla, file/a, file/b]`. `file/a` provides `t:damage_type/x`, `u:damage_type/x` and `u:damage_type/y`. `file/b` has the filter `[{"namespace":"^t$","path":"^zzz$"},{"namespace":"^u$","path":"^damage_type/x\\.json$"}]`. Under either reading `u:x` is hidden and `u:y` is kept. If the patterns combine, `t:x` is hidden too (its namespace matches the first pattern and its path the second); if they do not, `t:x` is kept. Separately, filter `{"path":"black"}` and check whether `cat_variant/all_black.json` is hidden (expected: yes, since `black` occurs in it), which confirms unanchored matching.
@@ -1487,3 +1494,12 @@ vanilla biome id, and restart. Existing chunks keep their biomes (check with
 - **Visible to the client:** no. No content of the game needs such a flag.
 - **Bug reference:** none.
 - **Test:** a differential test does not send an unknown identifier.
+
+### REG-DEV-003: Tags of a static registry that a phase with registry data does not name
+
+- **Rule:** REG-NET-007, the conforming client.
+- **Reference:** a static registry that has no record, or a record with zero tags, keeps the tags that it had. These tags can come from an earlier phase or from an earlier connection.
+- **Reason:** the tags of one server must not change the result on another server.
+- **Visible to the client:** only with a server that sends registry data and leaves out the tags of a static registry. A vanilla server sends all tags in each phase.
+- **Bug reference:** none.
+- **Test:** a differential test does not leave out the record of a static registry in a phase with registry data.

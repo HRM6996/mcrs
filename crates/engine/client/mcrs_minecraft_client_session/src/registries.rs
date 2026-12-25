@@ -30,6 +30,7 @@ use mcrs_minecraft_item::Items;
 use mcrs_minecraft_item_registries::item_table_inputs::ItemTableInputs;
 use mcrs_minecraft_item_registries::loaded_items::LoadedItems;
 use mcrs_minecraft_item_table::ItemTable;
+use mcrs_minecraft_network::join::Configuration;
 use mcrs_minecraft_player_holders::PlayerHoldersPlugin;
 use mcrs_minecraft_protocol::configuration::{
     ClientboundFinishConfiguration, ClientboundRegistryData,
@@ -59,6 +60,27 @@ pub struct LastConfiguration {
     pub received: Received,
     pub enabled_features: EnabledFeatures,
     pub vanilla_known: bool,
+}
+
+impl LastConfiguration {
+    fn next(
+        previous: Option<&Self>,
+        configuration: &Configuration,
+    ) -> mcrs_minecraft_protocol::Result<Self> {
+        let kept = previous.filter(|_| configuration.registry_data.is_empty());
+        Ok(Self {
+            received: received(
+                configuration,
+                kept.map(|last| last.received.clone()).unwrap_or_default(),
+            )?,
+            enabled_features: configuration
+                .enabled_features
+                .clone()
+                .or_else(|| Some(previous?.enabled_features.clone()))
+                .unwrap_or_default(),
+            vanilla_known: kept.map_or(configuration.vanilla_known, |last| last.vanilla_known),
+        })
+    }
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -242,17 +264,9 @@ fn load_server_registries(
     (cache, current): (Res<ItemTableCache>, Option<Res<ItemTable>>),
     mut commands: Commands,
 ) {
-    let configuration = match received(&event.configuration) {
-        Ok(received) => LastConfiguration {
-            received,
-            enabled_features: event
-                .configuration
-                .enabled_features
-                .clone()
-                .or_else(|| Some(connections.get(event.entity).ok()?.enabled_features.clone()))
-                .unwrap_or_default(),
-            vanilla_known: event.configuration.vanilla_known,
-        },
+    let previous = connections.get(event.entity).ok();
+    let configuration = match LastConfiguration::next(previous, &event.configuration) {
+        Ok(configuration) => configuration,
         Err(error) => {
             close_connection_later(
                 commands.reborrow(),

@@ -215,6 +215,27 @@ fn a_client_ends_configuration_with_the_registries_the_server_holds() {
             "every dimension type has the environment its sky is built from: {name}"
         );
     }
+
+    app.world_mut()
+        .entity_mut(connection)
+        .insert(ConnectionState::Configuration);
+    app.update();
+    assert!(app.world().get_resource::<CurrentRegistries>().is_none());
+    app.world_mut().trigger(RegistriesReceived {
+        entity: connection,
+        configuration: Configuration {
+            registry_data: Vec::new(),
+            tags: Vec::new(),
+            enabled_features: None,
+            vanilla_known: false,
+        },
+    });
+    app.world_mut().flush();
+    assert_eq!(
+        contents(app.world().resource::<CurrentRegistries>(), &sent),
+        contents(test_registries(), &sent),
+        "a later configuration without registry data keeps the registries and their tags"
+    );
 }
 
 #[test]
