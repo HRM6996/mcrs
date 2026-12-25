@@ -315,7 +315,8 @@ fn replace_server_tags(
         );
         return;
     };
-    last.received.replace_tags(received_tags(update.registries));
+    last.received
+        .replace_members(received_tags(update.registries));
     let installed = load_registries(&last, corpus.as_deref()).and_then(|loaded| {
         install(
             loaded,

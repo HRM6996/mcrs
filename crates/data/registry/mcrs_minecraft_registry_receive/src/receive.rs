@@ -28,6 +28,21 @@ impl Received {
             }
         }
     }
+
+    pub fn replace_members(&mut self, mut update: ReceivedTags) {
+        for (registry, tags) in &mut update {
+            let Some((_, held)) = self.tags.iter().find(|(held, _)| held == registry) else {
+                continue;
+            };
+            let left_out: Vec<_> = held
+                .iter()
+                .filter(|(name, _)| !tags.iter().any(|(tag, _)| tag == name))
+                .map(|(name, _)| (name.clone(), Vec::new()))
+                .collect();
+            tags.extend(left_out);
+        }
+        self.replace_tags(update);
+    }
 }
 
 type Sent<'a> = &'a [(ResourceLocationBuf, Option<NbtTag>)];

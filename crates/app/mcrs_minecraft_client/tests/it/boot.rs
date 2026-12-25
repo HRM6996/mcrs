@@ -5,6 +5,7 @@ use bytes::Bytes;
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_connection::RegistriesReceived;
 use mcrs_minecraft_client_session::{ClientRegistriesPlugin, LastConfiguration, asset_source};
+use mcrs_minecraft_client_session_fixtures::receive;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_dimension_environment::environment::DimensionAttributes;
 use mcrs_minecraft_dimension_key::registry_keys::Dimension;
@@ -16,6 +17,7 @@ use mcrs_minecraft_protocol::configuration::{
     ClientboundRegistryData, ClientboundUpdateTags, RegistryTags, TagGroup,
 };
 use mcrs_minecraft_protocol::{Encode, VarInt};
+use mcrs_minecraft_protocol_clientbound::clientbound;
 use mcrs_minecraft_registries::{ClientPacks, CurrentRegistries, Registries};
 use mcrs_minecraft_registry_fixtures::{sent_by, test_packs, test_registries};
 use mcrs_minecraft_registry_receive::Received;
@@ -74,6 +76,25 @@ pub fn receive_registries(app: &mut App, connection: Entity, edit: impl FnOnce(&
     app.world_mut().flush();
 }
 
+fn update_tags(received: &Received) -> ClientboundUpdateTags<'_> {
+    ClientboundUpdateTags {
+        registries: received
+            .tags
+            .iter()
+            .map(|(registry, tags)| RegistryTags {
+                registry: registry.as_location(),
+                tags: tags
+                    .iter()
+                    .map(|(name, members)| TagGroup {
+                        name: name.as_location(),
+                        entries: members.iter().copied().map(VarInt).collect(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 fn configuration_of(received: &Received) -> Configuration {
     let registry_data = received
         .registries
@@ -91,25 +112,9 @@ fn configuration_of(received: &Received) -> Configuration {
             })
         })
         .collect();
-    let tags = ClientboundUpdateTags {
-        registries: received
-            .tags
-            .iter()
-            .map(|(registry, tags)| RegistryTags {
-                registry: registry.as_location(),
-                tags: tags
-                    .iter()
-                    .map(|(name, members)| TagGroup {
-                        name: name.as_location(),
-                        entries: members.iter().copied().map(VarInt).collect(),
-                    })
-                    .collect(),
-            })
-            .collect(),
-    };
     Configuration {
         registry_data,
-        tags: vec![body(&tags)],
+        tags: vec![body(&update_tags(received))],
         enabled_features: None,
         vanilla_known: true,
     }
@@ -174,18 +179,20 @@ fn registry_data_that_does_not_decode_drops_the_connection() {
     assert!(app.world().get_resource::<CurrentRegistries>().is_none());
 }
 
+fn remove_pickaxe_tag(received: &mut Received) {
+    let (_, tags) = received
+        .tags
+        .iter_mut()
+        .find(|(registry, _)| *registry == "minecraft:block")
+        .unwrap();
+    tags.retain(|(name, _)| *name != "minecraft:mineable/pickaxe");
+}
+
 #[test]
-fn tags_without_one_that_an_item_names_drop_the_connection() {
+fn a_configuration_without_a_tag_that_an_item_names_drops_the_connection() {
     let mut app = boot(|_| {});
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
-    receive_registries(&mut app, connection, |received| {
-        let (_, tags) = received
-            .tags
-            .iter_mut()
-            .find(|(registry, _)| *registry == "minecraft:block")
-            .unwrap();
-        tags.retain(|(name, _)| *name != "minecraft:mineable/pickaxe");
-    });
+    receive_registries(&mut app, connection, remove_pickaxe_tag);
 
     assert!(
         app.world().get_entity(connection).is_err(),
@@ -195,6 +202,34 @@ fn tags_without_one_that_an_item_names_drop_the_connection() {
         app.world().get_resource::<CurrentRegistries>().is_none(),
         "a refused configuration installs no registries"
     );
+}
+
+#[test]
+fn a_play_update_without_a_tag_that_an_item_names_empties_the_tag() {
+    let mut app = boot(|_| {});
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    receive_registries(&mut app, connection, |_| {});
+    let block = ["minecraft:block".to_owned()];
+    let mut expected = contents(app.world().resource::<CurrentRegistries>(), &block);
+    let (_, tags) = expected.get_mut("minecraft:block").unwrap();
+    let (_, members) = tags
+        .iter_mut()
+        .find(|(name, _)| name == "minecraft:mineable/pickaxe")
+        .unwrap();
+    members.clear();
+
+    let mut update = sent_by(test_registries(), ClientPacks::Known);
+    remove_pickaxe_tag(&mut update);
+    let packet = clientbound::ClientboundUpdateTags {
+        registries: update_tags(&update).registries,
+    };
+    receive(&mut app, connection, &packet).unwrap();
+
+    let mut actual = contents(app.world().resource::<CurrentRegistries>(), &block);
+    for tags in [&mut expected, &mut actual] {
+        tags.get_mut("minecraft:block").unwrap().1.sort();
+    }
+    assert_eq!(actual, expected);
 }
 
 #[test]
