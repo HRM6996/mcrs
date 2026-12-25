@@ -175,6 +175,29 @@ fn registry_data_that_does_not_decode_drops_the_connection() {
 }
 
 #[test]
+fn tags_without_one_that_an_item_names_drop_the_connection() {
+    let mut app = boot(|_| {});
+    let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
+    receive_registries(&mut app, connection, |received| {
+        let (_, tags) = received
+            .tags
+            .iter_mut()
+            .find(|(registry, _)| *registry == "minecraft:block")
+            .unwrap();
+        tags.retain(|(name, _)| *name != "minecraft:mineable/pickaxe");
+    });
+
+    assert!(
+        app.world().get_entity(connection).is_err(),
+        "the connection ends when an item names a block tag that the server left out"
+    );
+    assert!(
+        app.world().get_resource::<CurrentRegistries>().is_none(),
+        "a refused configuration installs no registries"
+    );
+}
+
+#[test]
 fn a_client_ends_configuration_with_the_registries_the_server_holds() {
     let mut app = boot(|_| {});
     assert!(

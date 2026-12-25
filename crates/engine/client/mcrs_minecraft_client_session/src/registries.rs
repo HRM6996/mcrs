@@ -215,42 +215,33 @@ fn install(
     (assets, blocks): (&AssetServer, &Blocks),
     (cache, current): (&ItemTableCache, Option<&ItemTable>),
     mut commands: Commands<'_, '_>,
-) {
+) -> Result<(), ReceiveError> {
     let inputs = ItemTableInputs::of(&registries);
     let reused = cache
         .0
         .as_ref()
         .filter(|baked| baked.inputs == inputs)
         .map(|baked| baked.table);
-    let loaded = match reused {
+    let LoadedItems { definitions, table } = match reused {
         Some(table) => load_item_definitions(assets, &registries, &table, blocks)
             .map(|definitions| LoadedItems { definitions, table }),
         None => load_items(assets, &registries, blocks),
-    };
-    match loaded {
-        Ok(LoadedItems { definitions, table }) => {
-            info!(
-                items = definitions.len(),
-                rebaked = reused.is_none(),
-                "derived the item table from the session registries"
-            );
-            commands.insert_resource(Items(Arc::new(definitions)));
-            if reused.is_none() || current.is_none() {
-                commands.insert_resource(table);
-            }
-            if reused.is_none() {
-                commands.insert_resource(ItemTableCache(Some(BakedItemTable { inputs, table })));
-            }
-        }
-        Err(error) => {
-            error!(%error, "the item definitions do not fit the session registries");
-            commands.remove_resource::<CurrentRegistries>();
-            commands.remove_resource::<Items>();
-            commands.remove_resource::<ItemTable>();
-            return;
-        }
+    }
+    .map_err(ReceiveError::Items)?;
+    info!(
+        items = definitions.len(),
+        rebaked = reused.is_none(),
+        "derived the item table from the session registries"
+    );
+    commands.insert_resource(Items(Arc::new(definitions)));
+    if reused.is_none() || current.is_none() {
+        commands.insert_resource(table);
+    }
+    if reused.is_none() {
+        commands.insert_resource(ItemTableCache(Some(BakedItemTable { inputs, table })));
     }
     commands.insert_resource(CurrentRegistries::new(registries));
+    Ok(())
 }
 
 fn load_server_registries(
@@ -277,14 +268,16 @@ fn load_server_registries(
             return;
         }
     };
-    match load_registries(&configuration, corpus.as_deref()) {
-        Ok(loaded) => {
-            install(
-                loaded,
-                (&assets, &blocks),
-                (&cache, current.as_deref()),
-                commands.reborrow(),
-            );
+    let installed = load_registries(&configuration, corpus.as_deref()).and_then(|loaded| {
+        install(
+            loaded,
+            (&assets, &blocks),
+            (&cache, current.as_deref()),
+            commands.reborrow(),
+        )
+    });
+    match installed {
+        Ok(()) => {
             commands.entity(event.entity).insert(configuration);
             finish_configuration(commands.reborrow(), event.entity);
         }
@@ -323,21 +316,23 @@ fn replace_server_tags(
         return;
     };
     last.received.replace_tags(received_tags(update.registries));
-    match load_registries(&last, corpus.as_deref()) {
-        Ok(loaded) => install(
+    let installed = load_registries(&last, corpus.as_deref()).and_then(|loaded| {
+        install(
             loaded,
             (&assets, &blocks),
             (&cache, current.as_deref()),
             commands.reborrow(),
-        ),
-        Err(error) => close_connection_later(
+        )
+    });
+    if let Err(error) = installed {
+        close_connection_later(
             commands.reborrow(),
             event.entity,
             ConnectionEnd::PacketError {
                 packet: ClientboundUpdateTags::NAME,
                 cause: error.to_string(),
             },
-        ),
+        );
     }
 }
 
@@ -459,7 +454,8 @@ mod tests {
                         (&assets, &blocks),
                         (&cache, current.as_deref()),
                         commands.reborrow(),
-                    );
+                    )
+                    .unwrap();
                 },
             )
             .unwrap();
