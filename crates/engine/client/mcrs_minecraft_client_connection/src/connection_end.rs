@@ -63,14 +63,14 @@ pub fn close_connection_later(mut commands: Commands, connection: Entity, reason
     });
 }
 
-pub(crate) fn configuration_end(packet: &'static str, error: ConfigurationError) -> ConnectionEnd {
+pub(crate) fn configuration_end(error: ConfigurationError) -> ConnectionEnd {
     match error {
         ConfigurationError::Refused(reason) => ConnectionEnd::Kicked(reason),
         ConfigurationError::PacketIo(PacketIoError::Io(error)) => {
             ConnectionEnd::Lost(error.to_string())
         }
         error => ConnectionEnd::PacketError {
-            packet,
+            packet: "configuration packet",
             cause: error.to_string(),
         },
     }

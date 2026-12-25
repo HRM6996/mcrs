@@ -1,10 +1,10 @@
 use bevy::ecs::change_detection::{DetectChangesMut, Mut};
 use bevy::ecs::message::MessageWriter;
-use bevy::ecs::prelude::{Commands, Entity, Local, Res, ResMut, Single};
+use bevy::ecs::prelude::{Commands, Entity, Local, Res, ResMut, Single, With};
 use bevy::tasks::futures::check_ready;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_client_connection::{ConnectionEnd, close_connection_later};
-use mcrs_minecraft_client_session::JoinedConnection;
+use mcrs_minecraft_client_connection::{ConnectionEnd, PlayConnection, close_connection_later};
+use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_light_engine::block_light::block_light_registry;
 use mcrs_minecraft_protocol::{Packet, WritePacket};
 use mcrs_minecraft_protocol_clientbound::clientbound::{
@@ -117,7 +117,7 @@ pub(crate) fn settle_columns(
     mut drained: Local<Vec<ColumnChange>>,
     mut due: Local<Vec<ColumnPos>>,
     mut checks: Local<Vec<LightCheck>>,
-    connection: Option<Single<(Entity, JoinedConnection)>>,
+    connection: Option<Single<(Entity, PlayConnection), With<JoinedGame>>>,
     mut commands: Commands,
 ) {
     let (entity, connection) = connection

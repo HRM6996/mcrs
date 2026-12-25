@@ -98,6 +98,18 @@ impl WidgetScreen for DisconnectedScreen {
     }
 }
 
+pub(crate) fn centred_cell(padding: i32) -> LayoutCell {
+    LayoutCell {
+        padding: Padding {
+            left: padding,
+            top: padding,
+            right: padding,
+            bottom: padding,
+        },
+        alignment: Alignment { x: 0.5, y: 0.0 },
+    }
+}
+
 pub(crate) fn disconnected_screen(
     screen: GuiExtent,
     language: &ClientLanguage,
@@ -118,27 +130,18 @@ pub(crate) fn disconnected_screen(
         .iter()
         .map(|row| row.iter().map(|span| span.text.as_str()).collect())
         .collect();
-    let cell = |padding| LayoutCell {
-        padding: Padding {
-            left: padding,
-            top: padding,
-            right: padding,
-            bottom: padding,
-        },
-        alignment: Alignment { x: 0.5, y: 0.0 },
-    };
     let children = [
         Child::new(
             text_line_extent(font.str_width(title), None),
-            cell(TEXT_PADDING),
+            centred_cell(TEXT_PADDING),
         ),
         Child::new(
             text_lines_extent(lines.iter().map(|line| font.str_width(line))),
-            cell(TEXT_PADDING),
+            centred_cell(TEXT_PADDING),
         ),
         Child::new(
             GuiExtent::new(BUTTON_WIDTH, BUTTON_HEIGHT),
-            cell(BUTTON_PADDING),
+            centred_cell(BUTTON_PADDING),
         ),
     ];
     let column = Stack::column(0, &children);

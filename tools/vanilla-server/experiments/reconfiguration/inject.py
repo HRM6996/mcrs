@@ -13,21 +13,16 @@ bot = reconfigure.inject.bot
 START_DESTROY, ABORT_DESTROY, STOP_DESTROY = 0, 2, 3
 
 
-def read_string(body, at):
-    length, at = bot.read_varint(body, at)
-    return body[at:at + length].decode(), at + length
-
-
 def edited(body, options):
     count, at = bot.read_varint(body, 0)
     records = []
     for _ in range(count):
-        registry, at = read_string(body, at)
+        registry, at = bot.read_string(body, at)
         tags, at = bot.read_varint(body, at)
         kept = []
         for _ in range(tags):
             start = at
-            tag, at = read_string(body, at)
+            tag, at = bot.read_string(body, at)
             members, at = bot.read_varint(body, at)
             for _ in range(members):
                 _, at = bot.read_varint(body, at)
@@ -109,7 +104,7 @@ class Sink(reconfigure.Sink):
             name, body = proxy.name("serverbound", data[at:])
             body += at
             if name == "chat":
-                proxy.reset(read_string(data, body)[0])
+                proxy.reset(bot.read_string(data, body)[0])
             elif name == "use_item_on":
                 proxy.uses += 1
             elif name == "client_tick_end" and proxy.digging is not None:

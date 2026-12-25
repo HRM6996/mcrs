@@ -79,6 +79,30 @@ impl Server {
         }
     }
 
+    pub fn next_packet<P: Packet + for<'a> Decode<'a>>(&mut self) -> anyhow::Result<P> {
+        loop {
+            let frame = self.next_frame()?;
+            if frame.id == P::ID {
+                return Ok(P::decode(&mut &frame.body[..])?);
+            }
+        }
+    }
+
+    pub fn each_before<P: Packet + for<'a> Decode<'a>, Marker: Packet>(
+        &mut self,
+    ) -> anyhow::Result<Vec<P>> {
+        let mut packets = Vec::new();
+        loop {
+            let frame = self.next_frame()?;
+            if frame.id == Marker::ID {
+                return Ok(packets);
+            }
+            if frame.id == P::ID {
+                packets.push(P::decode(&mut &frame.body[..])?);
+            }
+        }
+    }
+
     pub fn assert_next_information(
         &mut self,
         configured: ClientInformation,

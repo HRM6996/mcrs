@@ -28,6 +28,8 @@ use mcrs_minecraft_resource_id::Id;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use crate::session::set_connection_state;
+
 pub fn boot(extra: impl FnOnce(&mut App)) -> App {
     let assets = std::fs::canonicalize("../../..")
         .unwrap()
@@ -69,9 +71,13 @@ pub fn boot(extra: impl FnOnce(&mut App)) -> App {
 pub fn receive_registries(app: &mut App, connection: Entity, edit: impl FnOnce(&mut Received)) {
     let mut registries = sent_by(test_registries(), ClientPacks::Known);
     edit(&mut registries);
+    receive_configuration(app, connection, configuration_of(&registries));
+}
+
+fn receive_configuration(app: &mut App, connection: Entity, configuration: Configuration) {
     app.world_mut().trigger(RegistriesReceived {
         entity: connection,
-        configuration: configuration_of(&registries),
+        configuration,
     });
     app.world_mut().flush();
 }
@@ -164,16 +170,14 @@ fn contents(set: &Registries, registries: &[String]) -> Contents {
 fn registry_data_that_does_not_decode_drops_the_connection() {
     let mut app = boot(|_| {});
     let connection = app.world_mut().spawn(ConnectionState::Configuration).id();
-    app.world_mut().trigger(RegistriesReceived {
-        entity: connection,
-        configuration: Configuration {
+    receive_configuration(
+        &mut app,
+        connection,
+        Configuration {
             registry_data: vec![Bytes::from_static(&[0xff])],
-            tags: Vec::new(),
-            enabled_features: None,
-            vanilla_known: true,
+            ..Configuration::default()
         },
-    });
-    app.world_mut().flush();
+    );
 
     assert!(app.world().get_entity(connection).is_err());
     assert!(app.world().get_resource::<CurrentRegistries>().is_none());
@@ -274,24 +278,12 @@ fn a_client_ends_configuration_with_the_registries_the_server_holds() {
         );
     }
 
-    app.world_mut()
-        .entity_mut(connection)
-        .insert(ConnectionState::Configuration);
-    app.update();
+    set_connection_state(&mut app, connection, ConnectionState::Configuration);
     assert!(
         app.world().get_resource::<CurrentRegistries>().is_none(),
         "a new configuration phase removes the tables of the registries"
     );
-    app.world_mut().trigger(RegistriesReceived {
-        entity: connection,
-        configuration: Configuration {
-            registry_data: Vec::new(),
-            tags: Vec::new(),
-            enabled_features: None,
-            vanilla_known: false,
-        },
-    });
-    app.world_mut().flush();
+    receive_configuration(&mut app, connection, Configuration::default());
     assert_eq!(
         contents(app.world().resource::<CurrentRegistries>(), &sent),
         contents(test_registries(), &sent),
@@ -316,18 +308,15 @@ fn the_enabled_features_of_a_connection_are_those_of_its_last_packet() {
         (None, both),
         (Some(flags(&[])), flags(&[])),
     ] {
-        app.world_mut()
-            .entity_mut(connection)
-            .insert(ConnectionState::Configuration);
-        app.update();
-        app.world_mut().trigger(RegistriesReceived {
-            entity: connection,
-            configuration: Configuration {
+        set_connection_state(&mut app, connection, ConnectionState::Configuration);
+        receive_configuration(
+            &mut app,
+            connection,
+            Configuration {
                 enabled_features: sent.clone(),
                 ..configuration_of(&received)
             },
-        });
-        app.world_mut().flush();
+        );
         let last = app.world().get::<LastConfiguration>(connection).unwrap();
         assert_eq!(last.enabled_features, expected, "after the packet {sent:?}");
     }

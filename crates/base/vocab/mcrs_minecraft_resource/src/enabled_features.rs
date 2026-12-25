@@ -8,7 +8,7 @@ pub struct EnabledFeatures(Box<[ResourceLocationBuf]>);
 impl EnabledFeatures {
     pub const VANILLA: ResourceLocation<'static> = rl!("minecraft:vanilla");
 
-    pub fn flags(&self) -> impl ExactSizeIterator<Item = ResourceLocation<'_>> {
+    pub fn flags(&self) -> impl Iterator<Item = ResourceLocation<'_>> {
         self.0.iter().map(ResourceLocationBuf::as_location)
     }
 

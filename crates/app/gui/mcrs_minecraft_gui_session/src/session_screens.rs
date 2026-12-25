@@ -9,7 +9,9 @@ use mcrs_minecraft_client_connection::{ConnectionEnd, ConnectionEnded};
 use mcrs_minecraft_client_local_world::{
     LocalServer, LocalServerPhase, LocalServerStopped, LocalWorldOrigin,
 };
-use mcrs_minecraft_client_session::{InSession, JoinedGame, LevelChunksLoad, LocalPlayer};
+use mcrs_minecraft_client_session::{
+    InSession, JoinedGame, LevelChunksLoad, LocalPlayer, entered_configuration,
+};
 
 use crate::disconnected_screen::{DisconnectReason, DisconnectedScreen, Reason};
 use crate::level_loading_screen::LevelLoadingScreen;
@@ -18,6 +20,7 @@ use crate::reconfiguring_screen::ReconfiguringScreen;
 use crate::title_screen::TitleScreen;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_screen::{ScreenEntry, ScreenStack, TopScreen};
+use mcrs_minecraft_protocol::ConnectionState;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorldScreen {
@@ -54,6 +57,7 @@ pub(crate) struct LoadingTimes {
 pub(crate) struct SessionState<'w, 's> {
     local: Option<Res<'w, LocalServer>>,
     joined: Query<'w, 's, &'static LevelChunksLoad, With<JoinedGame>>,
+    connections: Query<'w, 's, &'static ConnectionState, Changed<ConnectionState>>,
     players: Query<'w, 's, &'static InSession, With<LocalPlayer>>,
     camera_ready: Option<Res<'w, CameraSectionReady>>,
     ended: MessageReader<'w, 's, ConnectionEnded>,
@@ -128,7 +132,7 @@ pub(crate) fn follow_session(
             grab(&mut cursor, CursorGrab::Free);
         }
     }
-    if next == shown {
+    if next == shown && next != SessionScreen::Reconfiguring {
         return;
     }
     match next {
@@ -213,6 +217,9 @@ fn entry_screen(
         SessionScreen::NoWorldScreen | SessionScreen::LevelLoading if reconfigures(session) => {
             Some(SessionScreen::Reconfiguring)
         }
+        SessionScreen::Reconfiguring if entered_configuration(session.connections) => {
+            Some(SessionScreen::Reconfiguring)
+        }
         SessionScreen::Reconfiguring => {
             (!session.joined.is_empty()).then_some(SessionScreen::LevelLoading)
         }
@@ -286,12 +293,10 @@ mod tests {
         use crate::disconnected_screen;
         use crate::session_test_app::{Stacked, session_app, stacked, top};
         use mcrs_minecraft_gui_fixtures::gui_test_app::{
-            advance, caption, click, grab_mode, press,
+            advance, caption, click, drained, grab_mode, press, shown_menu,
         };
-        use mcrs_minecraft_gui_menu::Menu;
         use mcrs_minecraft_gui_scene::GuiSize;
         use mcrs_minecraft_gui_screen::WorldShown;
-        use mcrs_minecraft_protocol::ConnectionState;
         use mcrs_minecraft_text::Text;
 
         fn join(app: &mut App) -> Entity {
@@ -556,10 +561,7 @@ mod tests {
             let requests_of_a_click = |app: &mut App| {
                 let size = *app.world().resource::<GuiSize>();
                 click(app, size.width / 2, size.height / 2 + 14);
-                app.world_mut()
-                    .resource_mut::<Messages<LeaveRequest>>()
-                    .drain()
-                    .count()
+                drained::<LeaveRequest>(app).len()
             };
             for _ in 0..599 {
                 app.world_mut().run_schedule(FixedUpdate);
@@ -588,13 +590,12 @@ mod tests {
             };
             size.set_if_neq(taller);
             app.update();
-            let focused: Vec<Option<WidgetId>> = app
-                .world_mut()
-                .query_filtered::<&Menu, With<ReconfiguringScreen>>()
-                .iter(app.world())
-                .map(|menu| menu.widgets.focused())
-                .collect();
-            assert_eq!(focused, [None], "a resize gives no widget the focus");
+            let menu = shown_menu(app.world()).unwrap();
+            assert_eq!(
+                menu.widgets.focused(),
+                None,
+                "a resize gives no widget the focus"
+            );
             assert_eq!(requests_of_a_click(&mut app), 1);
 
             end(&mut app, session, ConnectionEnd::Left);

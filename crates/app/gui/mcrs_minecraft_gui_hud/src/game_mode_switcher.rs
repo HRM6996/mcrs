@@ -2,7 +2,8 @@ use bevy::math::IVec2;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_connection::ClientNetworkSystems;
-use mcrs_minecraft_client_session::JoinedConnection;
+use mcrs_minecraft_client_connection::PlayConnection;
+use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_item_icon::Overlays;
 use mcrs_minecraft_item_key::item_keys::Item;
@@ -178,7 +179,7 @@ fn switch_game_mode(
     >,
     mut switchers: Query<(Entity, &mut GameModeSwitcher)>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
-    connection: Option<Single<JoinedConnection>>,
+    connection: Option<Single<PlayConnection, With<JoinedGame>>>,
     mut feedback: MessageWriter<DebugFeedback>,
     mut commands: Commands,
 ) {
@@ -229,7 +230,7 @@ fn cycle_spectator(
         ),
         With<LocalPlayer>,
     >,
-    connection: Option<Single<JoinedConnection>>,
+    connection: Option<Single<PlayConnection, With<JoinedGame>>>,
     mut feedback: MessageWriter<DebugFeedback>,
 ) {
     let presses = chord.presses(SPECTATE);

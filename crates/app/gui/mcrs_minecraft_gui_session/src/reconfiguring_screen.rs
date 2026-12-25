@@ -3,11 +3,13 @@ use bevy::prelude::Component;
 use mcrs_minecraft_client_widget::{Overflow, Widget, WidgetKind};
 use mcrs_minecraft_font::{ClientLanguage, Font};
 use mcrs_minecraft_gui_geometry::{Alignment, BUTTON_HEIGHT, GuiExtent, GuiRect};
-use mcrs_minecraft_gui_layout::{Child, LayoutCell, Padding, Stack, text_line_extent};
+use mcrs_minecraft_gui_layout::{Child, Stack, text_line_extent};
 use mcrs_minecraft_gui_menu::{Rearrange, WidgetScreen};
 use mcrs_minecraft_gui_menu_draw::MenuLayer;
 use mcrs_minecraft_gui_screen::{Backdrop, EscapeRule, HidesHud, ScreenEntry, ScreenReplace};
 use mcrs_minecraft_widget_kernel::WidgetId;
+
+use crate::disconnected_screen::centred_cell;
 
 const TEXT: WidgetId = WidgetId(0);
 pub(crate) const DISCONNECT: WidgetId = WidgetId(1);
@@ -29,12 +31,9 @@ pub(crate) struct ReconfiguringScreen {
 }
 
 impl ReconfiguringScreen {
-    pub(crate) fn tick(&mut self) {
+    pub(crate) fn tick(&mut self) -> bool {
         self.ticks = self.ticks.saturating_add(1);
-    }
-
-    pub(crate) fn button_active(self) -> bool {
-        self.ticks >= INACTIVE_TICKS
+        self.ticks == INACTIVE_TICKS
     }
 }
 
@@ -51,15 +50,7 @@ impl WidgetScreen for ReconfiguringScreen {
         _source: &SystemParamItem<'_, '_, Self::Source>,
     ) -> Option<impl IntoIterator<Item = Widget>> {
         let text = language.get("connect.reconfiguring");
-        let cell = LayoutCell {
-            padding: Padding {
-                left: PADDING,
-                top: PADDING,
-                right: PADDING,
-                bottom: PADDING,
-            },
-            alignment: Alignment { x: 0.5, y: 0.0 },
-        };
+        let cell = centred_cell(PADDING);
         let children = [
             Child::new(text_line_extent(font.str_width(text), None), cell),
             Child::new(GuiExtent::new(BUTTON_WIDTH, BUTTON_HEIGHT), cell),
@@ -79,7 +70,7 @@ impl WidgetScreen for ReconfiguringScreen {
             language.get("menu.disconnect").to_owned(),
             WidgetKind::Button,
         );
-        button.active = self.button_active();
+        button.active = self.ticks >= INACTIVE_TICKS;
         Some([text, button])
     }
 }

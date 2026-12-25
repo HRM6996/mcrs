@@ -1,5 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use mcrs_minecraft_client_session_fixtures::Joined;
+use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -22,7 +24,6 @@ use crate::fixture::content;
 use crate::fixture::cursor;
 use crate::fixture::stack;
 use crate::fixture::wire;
-use crate::server::Server;
 
 #[derive(Clone, Copy, Debug)]
 enum Close {
@@ -86,8 +87,12 @@ fn set_up(world: &mut World, connection: Entity) {
 #[test]
 fn a_close_empties_the_craft_result_and_keeps_the_cursor_and_the_grid() {
     for row in ROWS {
-        let (mut app, player) = client_with_player();
-        let mut server = Server::join(&mut app);
+        let (app, player) = client_with_player();
+        let Joined {
+            mut app,
+            mut server,
+            ..
+        } = joined(app).expect("the client joins");
         let world = app.world_mut();
         let connection = world.spawn_empty().id();
         set_up(world, connection);
@@ -130,6 +135,7 @@ fn a_close_empties_the_craft_result_and_keeps_the_cursor_and_the_grid() {
         app.update();
         let sent: Vec<i32> = server
             .each_before::<ServerboundContainerClose, ServerboundContainerClick>()
+            .expect("the client sends the packets")
             .iter()
             .map(|packet| packet.container_id.0)
             .collect();
@@ -156,8 +162,12 @@ const ORDER_ROWS: &[OrderRow] = &[
 #[test]
 fn a_click_and_a_close_of_one_frame_are_sent_in_the_order_they_are_written() {
     for row in ORDER_ROWS {
-        let (mut app, player) = client_with_player();
-        let mut server = Server::join(&mut app);
+        let (app, player) = client_with_player();
+        let Joined {
+            mut app,
+            mut server,
+            ..
+        } = joined(app).expect("the client joins");
         let world = app.world_mut();
         let connection = world.spawn_empty().id();
         set_up(world, connection);
@@ -177,7 +187,9 @@ fn a_click_and_a_close_of_one_frame_are_sent_in_the_order_they_are_written() {
             None,
             "{actions:?}: result"
         );
-        let clicks = server.each_before::<ServerboundContainerClick, ServerboundContainerClose>();
+        let clicks = server
+            .each_before::<ServerboundContainerClick, ServerboundContainerClose>()
+            .expect("the client sends the packets");
         assert_eq!(
             clicks.len(),
             row.clicks_before_close,

@@ -62,11 +62,9 @@ pub(crate) fn on_configuration_packet<R: Row>(
             entity: event.entity,
             configuration,
         }),
-        Err(error) => close_connection_later(
-            commands.reborrow(),
-            event.entity,
-            configuration_end(<R::Packet<'static> as Packet>::NAME, error),
-        ),
+        Err(error) => {
+            close_connection_later(commands.reborrow(), event.entity, configuration_end(error));
+        }
     }
 }
 

@@ -111,7 +111,7 @@ fn markers_by_clock(app: &App) -> BTreeMap<String, usize> {
         .collect()
 }
 
-fn set_connection_state(app: &mut App, connection: Entity, state: ConnectionState) {
+pub(crate) fn set_connection_state(app: &mut App, connection: Entity, state: ConnectionState) {
     *app.world_mut()
         .get_mut::<ConnectionState>(connection)
         .unwrap() = state;

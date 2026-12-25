@@ -7,9 +7,9 @@ use std::time::Duration;
 use bevy::platform::cell::SyncCell;
 use bevy::prelude::*;
 use mcrs_minecraft_client_connection::ClientSession;
+use mcrs_minecraft_client_connection::PlayConnection;
 use mcrs_minecraft_client_connection::PlayWriter;
 use mcrs_minecraft_client_local_world::{LocalServerError, LocalWorldOrigin, OpenLocalWorld};
-use mcrs_minecraft_client_session::JoinedConnection;
 use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_engine_connection::LoginMode;
 use mcrs_minecraft_engine_item::ItemCommandsExt;
@@ -199,7 +199,7 @@ pub fn round_trip(app: &mut App) -> Option<()> {
 
 pub fn connection(world: &mut World) -> Option<PlayWriter<'_>> {
     world
-        .query::<JoinedConnection>()
+        .query_filtered::<PlayConnection, With<JoinedGame>>()
         .single_mut(world)
         .ok()?
         .writer()

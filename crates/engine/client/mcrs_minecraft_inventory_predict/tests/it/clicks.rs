@@ -1,4 +1,6 @@
 use bevy_ecs::world::World;
+use mcrs_minecraft_client_session_fixtures::Joined;
+use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -21,7 +23,6 @@ use crate::fixture::content;
 use crate::fixture::cursor;
 use crate::fixture::stack;
 use crate::fixture::wire;
-use crate::server::Server;
 
 type Held = Option<(Kind, u8)>;
 
@@ -163,8 +164,12 @@ fn held(hashed: Option<&HashedStack>) -> Held {
 #[test]
 fn a_click_is_predicted_and_sent_with_its_claims() {
     for row in ROWS {
-        let (mut app, player) = client_with_player();
-        let mut server = Server::join(&mut app);
+        let (app, player) = client_with_player();
+        let Joined {
+            mut app,
+            mut server,
+            ..
+        } = joined(app).expect("the client joins");
         set_up(app.world_mut(), row);
         let click = Click {
             kind: row.kind,
@@ -186,7 +191,9 @@ fn a_click_is_predicted_and_sent_with_its_claims() {
             );
         }
         assert_eq!(cursor(world), row.carried, "{}: cursor", row.name);
-        let packet = server.next::<ServerboundContainerClick>();
+        let packet = server
+            .next_packet::<ServerboundContainerClick>()
+            .expect("the client sends the packets");
         assert_eq!(packet.container_id.0, 0, "{}", row.name);
         assert_eq!(
             packet.state_seqno.0,

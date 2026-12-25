@@ -204,7 +204,7 @@ pub(crate) fn collect_joins(
 pub(crate) fn join_end(error: JoinError) -> ConnectionEnd {
     match error {
         JoinError::Refused(reason) => ConnectionEnd::JoinFailed(reason),
-        JoinError::Configuration(error) => configuration_end("configuration packet", error),
+        JoinError::Configuration(error) => configuration_end(error),
         error => ConnectionEnd::JoinFailed(Text::text(error.to_string())),
     }
 }

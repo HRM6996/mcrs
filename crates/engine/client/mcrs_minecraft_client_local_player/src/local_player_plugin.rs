@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-use mcrs_minecraft_client_session::{JoinedConnection, JoinedConnectionItem, JoinedGame};
+use mcrs_minecraft_client_connection::{PlayConnection, PlayConnectionItem};
+use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_engine_entity::{Riding, Rotation, Transform as PhysicsTransform, Velocity};
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, AttributeEditPlugin, Attributes};
 use mcrs_minecraft_engine_packet_events::Received;
@@ -87,7 +88,7 @@ fn on_player_position(
         ),
         With<LocalPlayer>,
     >,
-    mut connections: Query<JoinedConnection>,
+    mut connections: Query<PlayConnection, With<JoinedGame>>,
     look: Option<Res<LookOverride>>,
     position: Option<Res<PositionOverride>>,
     mut commands: Commands,
@@ -119,7 +120,7 @@ fn on_player_position(
     if let Some(mut connection) = connections
         .get_mut(event.entity)
         .ok()
-        .and_then(JoinedConnectionItem::writer)
+        .and_then(PlayConnectionItem::writer)
     {
         connection.write_packet(&ServerboundAcceptTeleportation {
             teleport_id: packet.teleport_id,
@@ -153,7 +154,7 @@ fn send_movement(
         ),
         With<LocalPlayer>,
     >,
-    connection: Option<Single<JoinedConnection>>,
+    connection: Option<Single<PlayConnection, With<JoinedGame>>>,
 ) {
     let Some(mut connection) = connection.and_then(|connection| connection.into_inner().writer())
     else {

@@ -1,5 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use mcrs_minecraft_client_session_fixtures::Joined;
+use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -37,7 +39,6 @@ use crate::fixture::content;
 use crate::fixture::cursor;
 use crate::fixture::stack;
 use crate::fixture::wire;
-use crate::server::Server;
 
 const OPEN_ID: i32 = 3;
 const STALE_ID: i32 = 4;
@@ -258,8 +259,12 @@ const LEAVE_ROWS: &[LeaveRow] = &[
 #[test]
 fn a_container_menu_takes_its_holder_and_the_cursor_with_it() {
     for row in LEAVE_ROWS {
-        let (mut app, player) = client_with_player();
-        let mut server = Server::join(&mut app);
+        let (app, player) = client_with_player();
+        let Joined {
+            mut app,
+            mut server,
+            ..
+        } = joined(app).expect("the client joins");
         let world = app.world_mut();
         open_screen(world, OPEN_ID);
         set_slot(world, OPEN_ID, 1, STONES);
@@ -332,6 +337,7 @@ fn a_container_menu_takes_its_holder_and_the_cursor_with_it() {
         app.update();
         let sent: Vec<i32> = server
             .each_before::<ServerboundContainerClose, ServerboundContainerClick>()
+            .expect("the client sends the packets")
             .iter()
             .map(|packet| packet.container_id.0)
             .collect();

@@ -1,5 +1,7 @@
 use bevy_app::App;
 use bevy_app::FixedUpdate;
+use mcrs_minecraft_client_session_fixtures::Joined;
+use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_game_mode::GameMode;
@@ -20,7 +22,6 @@ use crate::fixture::client_with_player;
 use crate::fixture::content;
 use crate::fixture::stack;
 use crate::fixture::wire;
-use crate::server::Server;
 
 type Held = Option<(Kind, u8)>;
 
@@ -103,8 +104,12 @@ fn assert_sent(packet: &ServerboundPlayerAction, action: PlayerAction, name: &st
 #[test]
 fn a_hand_key_is_predicted_and_sent() {
     for row in ROWS {
-        let (mut app, player) = client_with_player();
-        let mut server = Server::join(&mut app);
+        let (app, player) = client_with_player();
+        let Joined {
+            mut app,
+            mut server,
+            ..
+        } = joined(app).expect("the client joins");
         let world = app.world_mut();
         let connection = world.spawn_empty().id();
         for &(slot, (kind, count)) in row.inventory {
@@ -153,9 +158,17 @@ fn a_hand_key_is_predicted_and_sent() {
             },
         );
         if let Some(action) = row.sent {
-            assert_sent(&server.next::<ServerboundPlayerAction>(), action, row.name);
+            assert_sent(
+                &server
+                    .next_packet::<ServerboundPlayerAction>()
+                    .expect("the client sends the packets"),
+                action,
+                row.name,
+            );
         }
-        let marker = server.next::<ServerboundPlayerAction>();
+        let marker = server
+            .next_packet::<ServerboundPlayerAction>()
+            .expect("the client sends the packets");
         assert_sent(&marker, PlayerAction::SwapItemWithOffhand, row.name);
     }
 }
