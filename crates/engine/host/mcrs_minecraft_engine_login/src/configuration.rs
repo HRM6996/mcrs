@@ -25,7 +25,7 @@ use mcrs_minecraft_engine_connection::{
 };
 use mcrs_minecraft_engine_dimension::DimensionList;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_engine_registries::{EnabledFeatures, KnownPacks};
+use mcrs_minecraft_engine_registries::KnownPacks;
 use mcrs_minecraft_engine_session::{SessionAnchors, SessionPlacement};
 use mcrs_minecraft_engine_shared::GameProfile;
 use mcrs_minecraft_network::identity;
@@ -44,6 +44,7 @@ use mcrs_minecraft_protocol::configuration::{
 use mcrs_minecraft_protocol::game::ServerboundConfigurationAcknowledged;
 use mcrs_minecraft_protocol::{ConnectionState, WritePacket};
 use mcrs_minecraft_registries::{ClientPacks, CurrentRegistries};
+use mcrs_minecraft_resource::EnabledFeatures;
 use mcrs_minecraft_text::Text;
 use tracing::{debug, error};
 
@@ -170,11 +171,7 @@ fn on_configuration_enter(
             Brand { brand: brand.0 },
         )));
         writer.write_packet(&ClientboundUpdateEnabledFeatures {
-            features: features
-                .0
-                .iter()
-                .map(|feature| feature.as_location())
-                .collect(),
+            features: features.flags().collect(),
         });
         let offer = offer.as_deref().is_none_or(|offer| offer.0);
         let offered = known_pack_offer(offer, &known);

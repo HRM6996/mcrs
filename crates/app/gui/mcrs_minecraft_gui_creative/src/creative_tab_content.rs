@@ -18,7 +18,7 @@ use mcrs_minecraft_item_stack::ItemStack;
 use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_registries::Registries;
-use mcrs_minecraft_resource::ResourceLocationBuf;
+use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocationBuf};
 
 use crate::creative_search_index::CreativeSearchIndex;
 use mcrs_minecraft_font::ClientLanguage;
@@ -31,7 +31,7 @@ pub struct CreativeInputs<'a> {
     pub items: &'a ItemTable,
     pub enchantments: &'a EnchantmentTooltips,
     pub language: Option<&'a ClientLanguage>,
-    pub enabled_features: &'a [ResourceLocationBuf],
+    pub enabled_features: &'a EnabledFeatures,
     pub operator: OperatorCondition,
 }
 

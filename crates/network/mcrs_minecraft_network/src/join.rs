@@ -38,6 +38,7 @@ use mcrs_minecraft_protocol::{
     Bounded, CompressionThreshold, PROTOCOL_26_2, Packet, VarInt, WritePacket,
 };
 use mcrs_minecraft_protocol::{EndpointProfile, KeyForm, SwitchMode};
+use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocationBuf};
 use mcrs_minecraft_session::JoinFailure;
 #[cfg(not(target_family = "wasm"))]
 use mcrs_minecraft_session::{DEFAULT_JOIN_URL, JoinRequest, SessionCall};
@@ -432,7 +433,7 @@ pub enum VanillaPack {
 pub struct Configuration {
     pub registry_data: Vec<Bytes>,
     pub tags: Vec<Bytes>,
-    pub enabled_features: Option<Vec<mcrs_minecraft_resource::ResourceLocationBuf>>,
+    pub enabled_features: Option<EnabledFeatures>,
     pub vanilla_known: bool,
 }
 
@@ -466,7 +467,9 @@ impl Configuration {
             self.registry_data.push(body.clone());
         } else if id == ClientboundUpdateEnabledFeatures::ID {
             let update = decode_body::<ClientboundUpdateEnabledFeatures>(body)?;
-            self.enabled_features = Some(update.features.into_iter().map(Into::into).collect());
+            let flags: Vec<ResourceLocationBuf> =
+                update.features.into_iter().map(Into::into).collect();
+            self.enabled_features = Some(flags.into());
         } else if id == ClientboundUpdateTags::ID {
             self.tags.push(body.clone());
         } else if id == ClientboundKeepAlive::ID {
@@ -647,56 +650,5 @@ mod tests {
                 (StatusResponse::ID, 1002)
             );
         });
-    }
-
-    #[test]
-    fn configuration_read_collects_enabled_features_last_wins_and_empty() {
-        struct Sink;
-        impl WritePacket for Sink {
-            type Error = PacketError;
-            fn write_packet_fallible<P: Packet + Encode>(
-                &mut self,
-                _: &P,
-            ) -> Result<(), Self::Error> {
-                Ok(())
-            }
-        }
-        let body = |flags: &[mcrs_minecraft_resource::ResourceLocation<'_>]| {
-            let mut out = Vec::new();
-            ClientboundUpdateEnabledFeatures {
-                features: flags.to_vec(),
-            }
-            .encode(&mut out)
-            .unwrap();
-            Bytes::from(out)
-        };
-        let mut config = Configuration::default();
-        assert_eq!(config.enabled_features, None);
-        config
-            .read(
-                ClientboundUpdateEnabledFeatures::ID,
-                &body(&[mcrs_minecraft_resource::rl!("minecraft:vanilla")]),
-                VanillaPack::Held,
-                &mut Sink,
-            )
-            .unwrap();
-        config
-            .read(
-                ClientboundUpdateEnabledFeatures::ID,
-                &body(&[]),
-                VanillaPack::Held,
-                &mut Sink,
-            )
-            .unwrap();
-        let finished = config
-            .read(
-                ClientboundFinishConfiguration::ID,
-                &Bytes::new(),
-                VanillaPack::Held,
-                &mut Sink,
-            )
-            .unwrap()
-            .unwrap();
-        assert_eq!(finished.enabled_features, Some(Vec::new()));
     }
 }

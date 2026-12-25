@@ -18,6 +18,7 @@ use mcrs_minecraft_registries::Registries;
 use mcrs_minecraft_registry_fixtures::{
     load_registries, test_additions, test_item_table, test_packs, test_registries,
 };
+use mcrs_minecraft_resource::EnabledFeatures;
 use mcrs_minecraft_resource::ResourceLocation;
 use mcrs_minecraft_resource::ResourceLocationBuf;
 
@@ -435,6 +436,7 @@ fn the_tab_lists_and_the_search_list_come_from_the_report_and_the_session() {
             .iter()
             .map(|flag| location(flag).to_buf())
             .collect();
+        let features = EnabledFeatures::from(features);
         let built = BuiltCreativeContent::build(
             &HAND_MADE,
             SessionInputs {

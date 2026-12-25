@@ -38,7 +38,7 @@ use mcrs_minecraft_protocol::configuration::{
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateTags;
 use mcrs_minecraft_registries::{CurrentRegistries, Diagnostics, Registries, RegistriesBuilder};
 use mcrs_minecraft_registry_receive::{Received, receive};
-use mcrs_minecraft_resource::{ResourceLocationBuf, rl};
+use mcrs_minecraft_resource::EnabledFeatures;
 
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
 use crate::joined_game::CurrentDimension;
@@ -54,9 +54,10 @@ const REPORTS: Reports<'static> = Reports {
 #[derive(Resource)]
 pub struct LocalCorpus(DirectoryPacks);
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct LastConfiguration {
     pub received: Received,
+    pub enabled_features: EnabledFeatures,
     pub vanilla_known: bool,
 }
 
@@ -232,32 +233,9 @@ fn install(
     commands.insert_resource(CurrentRegistries::new(registries));
 }
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
-pub struct EnabledFeatures(Box<[ResourceLocationBuf]>);
-
-impl Default for EnabledFeatures {
-    fn default() -> Self {
-        Self(Box::from([rl!("minecraft:vanilla").to_buf()]))
-    }
-}
-
-impl From<Vec<ResourceLocationBuf>> for EnabledFeatures {
-    fn from(mut features: Vec<ResourceLocationBuf>) -> Self {
-        features.sort_unstable();
-        features.dedup();
-        Self(features.into_boxed_slice())
-    }
-}
-
-impl EnabledFeatures {
-    #[must_use]
-    pub fn as_slice(&self) -> &[ResourceLocationBuf] {
-        &self.0
-    }
-}
-
 fn load_server_registries(
     event: On<RegistriesReceived>,
+    connections: Query<&LastConfiguration>,
     corpus: Option<Res<LocalCorpus>>,
     assets: Res<AssetServer>,
     blocks: Res<Blocks>,
@@ -267,6 +245,16 @@ fn load_server_registries(
     let configuration = match received(&event.configuration) {
         Ok(received) => LastConfiguration {
             received,
+            enabled_features: event
+                .configuration
+                .enabled_features
+                .as_ref()
+                .or_else(|| {
+                    let last = connections.get(event.entity).ok()?;
+                    Some(&last.enabled_features)
+                })
+                .cloned()
+                .unwrap_or_default(),
             vanilla_known: event.configuration.vanilla_known,
         },
         Err(error) => {
@@ -289,11 +277,6 @@ fn load_server_registries(
                 (&cache, current.as_deref()),
                 commands.reborrow(),
             );
-            let features = match &event.configuration.enabled_features {
-                Some(flags) => EnabledFeatures::from(flags.clone()),
-                None => EnabledFeatures::default(),
-            };
-            commands.insert_resource(features);
             commands.entity(event.entity).insert(configuration);
             finish_configuration(commands.reborrow(), event.entity);
         }
@@ -372,7 +355,6 @@ fn clear_derived_tables(
     commands.remove_resource::<CurrentRegistries>();
     commands.remove_resource::<Items>();
     commands.remove_resource::<ItemTable>();
-    commands.remove_resource::<EnabledFeatures>();
     commands.remove_resource::<ClockTimeMarkers>();
     commands.remove_resource::<ClientPhysicsTables>();
     if !clocks.is_empty() {
@@ -434,7 +416,7 @@ mod tests {
     fn the_client_gets_every_table_and_tag_of_the_reports_from_the_server() {
         let configuration = LastConfiguration {
             received: sent_by(test_registries(), ClientPacks::Unknown),
-            vanilla_known: false,
+            ..LastConfiguration::default()
         };
         let (registries, _) = load_registries(&configuration, None).unwrap();
         let items = test_item_table();

@@ -1321,6 +1321,28 @@ Provenance: `source_suggested_black_box_confirmed`
 recorded sessions of 772 and 778, each with the body of the example). Kind: wire. Confidence:
 high.
 
+### REG-NET-012: The enabled features of a connection
+
+- **Observer:** a player who sees the creative screen.
+- **Inputs:** an `update_enabled_features` packet, or a `finish_configuration` packet.
+- **Behavior:**
+  1. A new connection has the set `minecraft:vanilla`.
+  2. Each `update_enabled_features` packet replaces the whole set. A packet with no identifier
+     gives the empty set.
+  3. The order of the identifiers and a repeated identifier have no effect.
+  4. The set takes effect at `finish_configuration`.
+- **Postconditions:**
+  - A later configuration phase with no `update_enabled_features` keeps the set.
+  - The end of the connection drops the set.
+- **Unknown flags:** the vanilla client drops an identifier that it does not know. The mcrs client
+  keeps it, so that a content of a plugin can need a flag of the plugin (`design`). No content of
+  the game needs such a flag, so the player sees no difference.
+
+Provenance: `source_suggested`; `design` for the unknown flags. Kind: semantic; deviation for the
+unknown flags. Confidence: medium. Experiment: send `start_configuration` to a vanilla client
+that has the empty set, and complete the phase with no `update_enabled_features`. The creative
+screen shows no items tab before and after the phase.
+
 ---
 
 ## 9. Reload

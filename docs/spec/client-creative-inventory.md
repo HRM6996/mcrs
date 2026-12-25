@@ -44,8 +44,7 @@ not prescribe an architecture.
 - **Figure**: as `client-player-render.md`, section 0.1, defines it. The figure rectangle, the
   feet point and the eye point are those of `client-player-render.md`, CPR-FIG-001 and
   CPR-FIG-002.
-- **Enabled features**: the set of feature flag ids that the last `update_enabled_features`
-  packet gave (`registry.md`, REG-NET-001).
+- **Enabled features**: the enabled features of the connection (`registry.md`, REG-NET-012).
 - **Operator condition**: true when each of these is true:
   - the creative flag is on;
   - the last permission level that the client got is `gamemasters` or higher

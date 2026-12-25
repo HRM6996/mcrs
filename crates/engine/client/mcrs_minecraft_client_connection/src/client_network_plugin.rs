@@ -130,7 +130,7 @@ mod tests {
         ClientboundBundleDelimiter, ClientboundDisconnect, ClientboundKeepAlive as GameKeepAlive,
     };
     use mcrs_minecraft_protocol::{Encode, Packet};
-    use mcrs_minecraft_resource::ResourceLocation;
+    use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocation};
     use mcrs_minecraft_text::Text;
     use tokio::sync::mpsc;
     use tokio::sync::oneshot;
@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn update_enabled_features_last_wins_resets_on_reconfigure_and_drops_malformed() {
+    fn a_configuration_carries_the_last_enabled_features_that_it_received() {
         let runtime = runtime();
         let mut client = Harness::configuring(&runtime);
         let first = ClientboundUpdateEnabledFeatures {
@@ -563,9 +563,9 @@ mod tests {
         client.app.update();
         assert_eq!(
             client.handed().configurations[0].enabled_features,
-            Some(vec![
+            Some(EnabledFeatures::from(vec![
                 mcrs_minecraft_resource::rl!("minecraft:trade_rebalance").to_buf()
-            ])
+            ]))
         );
 
         client.deliver(&runtime, &ClientboundStartConfiguration);

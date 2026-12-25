@@ -244,20 +244,18 @@ pub fn pack_stack(
         }
     }
 
-    let mut enabled_features: Vec<ResourceLocationBuf> = chosen
+    let enabled_features: Vec<ResourceLocationBuf> = chosen
         .iter()
         .flat_map(|candidate| candidate.metadata.features.iter().cloned())
         .chain(features.world.iter().flatten().cloned())
         .collect();
-    enabled_features.sort();
-    enabled_features.dedup();
 
     let packs = stacked(chosen, &mut diagnostics);
     SelectedStack {
         stack: PackStack {
             pack_type,
             packs,
-            enabled_features,
+            enabled_features: enabled_features.into(),
         },
         diagnostics,
     }
