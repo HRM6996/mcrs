@@ -657,9 +657,13 @@ file. Kind: semantic. Confidence: medium.
   6. At the PLAY `login` packet, the level loading screen opens with no map. It closes as
      TITLE-LOAD-003 states.
   7. "Cancel" ends the connection and opens the parent screen.
-  8. A failure before the PLAY `login` packet opens the disconnected screen. Its title is
-     `connect.failed`, "Failed to connect to the server", or "Failed to Quick Play" for a quick
-     play. Its parent screen is the parent of the connect screen.
+  8. A failure up to the end of the LOGIN state opens the disconnected screen. The LOGIN state
+     ends when the client handles `login_finished`. The title is `connect.failed`, "Failed to
+     connect to the server". When a quick play cannot open the connection, the title is
+     `quickplay.error.title`, "Failed to Quick Play".
+  9. A failure in the first configuration phase opens the disconnected screen with the title
+     `disconnect.lost`, "Connection Lost".
+  10. In steps 8 and 9, the parent screen is the parent of the connect screen.
 - **Postconditions:** at W = 427 and H = 240, "Cancel" is at (113, 192). "Connecting to the
   server..." is 134 wide at (146, 70).
 
@@ -836,10 +840,11 @@ Provenance: `design` for step 2 to step 4, because mcrs has no server list
 
 - **Inputs:** the end that opens the disconnected screen.
 - **Behavior:** the title of the disconnected screen is:
-  1. `disconnect.lost`, "Connection Lost", when the connection ends after the PLAY `login`
-     packet;
-  2. `connect.failed`, "Failed to connect to the server", when a join of a server fails before
-     the PLAY `login` packet, as TITLE-LOAD-005, step 8, states;
+  1. `disconnect.lost`, "Connection Lost", when the connection ends in the CONFIGURATION state
+     or in the PLAY state. This includes the first configuration phase (TITLE-LOAD-005,
+     step 9);
+  2. `connect.failed`, "Failed to connect to the server", when a join of a server fails up to
+     the end of the LOGIN state (TITLE-LOAD-005, step 8);
   3. `selectWorld.access_failure`, "Failed to access world", when a local world does not
      start. This includes a world that is locked, a world folder that the client cannot make,
      read or write, the world types that the client cannot read, and a local server that
