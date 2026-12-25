@@ -2,7 +2,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 use mcrs_minecraft_client_connection::{ConnectionEnded, LeaveRequest};
 use mcrs_minecraft_client_local_world::{LocalServerStopped, WorldTypes};
-use mcrs_minecraft_client_session::JoinedGame;
+use mcrs_minecraft_client_session::{JoinedGame, entered_configuration};
 use mcrs_minecraft_font::ClientLanguage;
 use mcrs_minecraft_gui_menu::{
     Menu, MenuEvent, MenuEventKind, MenuInputSystems, lay_out_widget_screen, lays_out,
@@ -59,6 +59,9 @@ impl Plugin for SessionScreensPlugin {
                         .after(GuiPointerSystems)
                         .after(follow_session)
                         .before(MenuInputSystems),
+                    restart_reconfiguring_screen
+                        .run_if(entered_configuration)
+                        .before(follow_session),
                     follow_disconnected_screen
                         .run_if(on_message::<MenuEvent>)
                         .after(MenuInputSystems)
@@ -123,6 +126,15 @@ pub(crate) fn follow_disconnected_screen(
         {
             commands.entity(event.screen).try_despawn();
         }
+    }
+}
+
+fn restart_reconfiguring_screen(
+    screens: Query<(), With<ReconfiguringScreen>>,
+    mut commands: Commands,
+) {
+    if !screens.is_empty() {
+        commands.spawn(ReconfiguringScreen::default());
     }
 }
 

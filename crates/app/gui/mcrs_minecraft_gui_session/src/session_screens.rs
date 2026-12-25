@@ -291,6 +291,7 @@ mod tests {
         use mcrs_minecraft_gui_menu::Menu;
         use mcrs_minecraft_gui_scene::GuiSize;
         use mcrs_minecraft_gui_screen::WorldShown;
+        use mcrs_minecraft_protocol::ConnectionState;
         use mcrs_minecraft_text::Text;
 
         fn join(app: &mut App) -> Entity {
@@ -563,7 +564,20 @@ mod tests {
             for _ in 0..599 {
                 app.world_mut().run_schedule(FixedUpdate);
             }
-            assert_eq!(requests_of_a_click(&mut app), 0);
+            app.world_mut()
+                .entity_mut(session)
+                .insert(ConnectionState::Configuration);
+            app.update();
+            app.update();
+            assert_eq!(stacked(&app), [Stacked::Reconfiguring]);
+            for _ in 0..599 {
+                app.world_mut().run_schedule(FixedUpdate);
+            }
+            assert_eq!(
+                requests_of_a_click(&mut app),
+                0,
+                "a second configuration starts the count of the button again"
+            );
 
             press(&mut app, KeyCode::Tab, Key::Tab, None);
             app.world_mut().run_schedule(FixedUpdate);
