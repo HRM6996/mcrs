@@ -1,6 +1,6 @@
 use bevy::input::InputSystems;
 use bevy::prelude::*;
-use mcrs_minecraft_client_connection::ConnectionEnded;
+use mcrs_minecraft_client_connection::{ConnectionEnded, LeaveRequest};
 use mcrs_minecraft_client_local_world::{LocalServerStopped, WorldTypes};
 use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_font::ClientLanguage;
@@ -13,9 +13,10 @@ use mcrs_minecraft_gui_scene::{GuiPhase, GuiPointerSystems, layer_stale};
 use mcrs_minecraft_gui_screen::{GuiFade, ScreenStack, TopScreen, despawn_without_entry};
 use mcrs_minecraft_widget_kernel::WidgetEvent;
 
-use crate::disconnected_screen::{self, DisconnectReason, DisconnectedScreen};
+use crate::disconnected_screen::{self, DisconnectReason, DisconnectedScreen, Reason};
 use crate::level_loading_screen::LevelLoadingScreen;
 use crate::message_screen::{self, MessageLayer, MessageScreen};
+use crate::reconfiguring_screen::{self, ReconfiguringScreen};
 use crate::session_screens::{SessionSystems, follow_session};
 use crate::title_draw::{self, TitleLayer};
 use crate::title_plugin::show_title_screen;
@@ -29,9 +30,11 @@ impl Plugin for SessionScreensPlugin {
             .init_resource::<DisconnectReason>()
             .add_message::<LocalServerStopped>()
             .add_message::<ConnectionEnded>()
+            .add_message::<LeaveRequest>()
             .add_observer(despawn_without_entry::<DisconnectedScreen>)
             .add_observer(despawn_without_entry::<LevelLoadingScreen>)
             .add_observer(despawn_without_entry::<MessageScreen>)
+            .add_observer(despawn_without_entry::<ReconfiguringScreen>)
             .add_systems(
                 PreUpdate,
                 (
@@ -51,6 +54,8 @@ impl Plugin for SessionScreensPlugin {
                         lay_out_widget_screen::<LevelLoadingScreen>
                             .run_if(lays_out::<LevelLoadingScreen>()),
                         lay_out_widget_screen::<MessageScreen>.run_if(lays_out::<MessageScreen>()),
+                        lay_out_widget_screen::<ReconfiguringScreen>
+                            .run_if(lays_out::<ReconfiguringScreen>()),
                     )
                         .after(GuiPointerSystems)
                         .after(follow_session)
@@ -59,7 +64,14 @@ impl Plugin for SessionScreensPlugin {
                         .run_if(on_message::<MenuEvent>)
                         .after(MenuInputSystems)
                         .before(show_title_screen),
+                    follow_reconfiguring_screen
+                        .run_if(on_message::<MenuEvent>)
+                        .after(MenuInputSystems),
                 ),
+            )
+            .add_systems(
+                FixedUpdate,
+                count_reconfiguring_ticks.run_if(any_with_component::<ReconfiguringScreen>),
             )
             .add_systems(
                 PostUpdate,
@@ -71,6 +83,8 @@ impl Plugin for SessionScreensPlugin {
                             .run_if(spawned_without_menu::<LevelLoadingScreen>()),
                         lay_out_widget_screen::<MessageScreen>
                             .run_if(spawned_without_menu::<MessageScreen>()),
+                        lay_out_widget_screen::<ReconfiguringScreen>
+                            .run_if(spawned_without_menu::<ReconfiguringScreen>()),
                     )
                         .before(GuiPhase::Draw),
                     (
@@ -109,6 +123,41 @@ pub(crate) fn follow_disconnected_screen(
             }) = event.kind
         {
             commands.entity(event.screen).try_despawn();
+        }
+    }
+}
+
+fn count_reconfiguring_ticks(
+    mut screens: Query<(&mut ReconfiguringScreen, Option<&mut Menu>), With<TopScreen>>,
+) {
+    for (mut screen, menu) in &mut screens {
+        let was_active = screen.button_active();
+        screen.tick();
+        if !was_active
+            && screen.button_active()
+            && let Some(mut menu) = menu
+            && let Some(button) = menu.widgets.get_mut(reconfiguring_screen::DISCONNECT)
+        {
+            button.active = true;
+        }
+    }
+}
+
+fn follow_reconfiguring_screen(
+    mut events: MessageReader<MenuEvent>,
+    screens: Query<(), With<ReconfiguringScreen>>,
+    mut reason: ResMut<DisconnectReason>,
+    mut leave: MessageWriter<LeaveRequest>,
+) {
+    for event in events.read() {
+        if screens.contains(event.screen)
+            && let MenuEventKind::Widget(WidgetEvent::Activated {
+                widget: reconfiguring_screen::DISCONNECT,
+                ..
+            }) = event.kind
+        {
+            reason.0 = Some(Reason::Aborted);
+            leave.write(LeaveRequest);
         }
     }
 }

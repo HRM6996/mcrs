@@ -41,6 +41,7 @@ pub struct DisconnectReason(pub Option<Reason>);
 
 #[derive(Clone, Debug)]
 pub enum Reason {
+    Aborted,
     Connection(ConnectionEnd),
     LocalServer(LocalServerError),
     WorldStore(WorldStoreError),
@@ -50,13 +51,14 @@ impl Reason {
     pub(crate) fn title_key(&self) -> &'static str {
         match self {
             Self::Connection(ConnectionEnd::JoinFailed(_)) => "connect.failed",
-            Self::Connection(_) => "disconnect.lost",
+            Self::Aborted | Self::Connection(_) => "disconnect.lost",
             Self::LocalServer(_) | Self::WorldStore(_) => "selectWorld.access_failure",
         }
     }
 
     pub(crate) fn text(&self, language: &ClientLanguage) -> String {
         match self {
+            Self::Aborted => language.get("connect.aborted").to_owned(),
             Self::Connection(ConnectionEnd::Kicked(text)) => language.plain_text(text),
             Self::Connection(ConnectionEnd::JoinFailed(cause)) => language.plain_text(cause),
             Self::Connection(ConnectionEnd::Lost(cause)) => cause.clone(),

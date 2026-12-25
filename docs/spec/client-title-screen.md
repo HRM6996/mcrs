@@ -38,6 +38,8 @@ an architecture.
   for the world around the player (TITLE-LOAD-002).
 - **Connect screen**: the screen that shows the progress of a connection to a server
   (TITLE-LOAD-005).
+- **Reconfiguration screen**: the screen that shows "Reconfiguring..." after the server starts the
+  configuration again (TITLE-LOAD-007).
 - **Disconnected screen**: the screen that shows why a connection ended (section 7).
 - **Unrequested disconnect**: the end of the connection of the client to a world, when the
   player did not ask for it. For example, the server kicks the player, the server stops, or the
@@ -101,6 +103,7 @@ In scope:
 - the message screens "Reading world data...", "Preparing Resources...", "Preparing for world
   creation..." and "Saving world";
 - the level loading screen;
+- the reconfiguration screen;
 - the connect screen and the disconnected screen, for their texts and their order. The mcrs
   subset has only the disconnected screen of TITLE-DISC-003;
 - the first screen after the start of the client;
@@ -143,6 +146,7 @@ Out of scope:
 | Level loading screen: text top with no map | `H / 2 − 50` | TITLE-LOAD-002 |
 | Level loading screen: progress bar, smoothing | 200 × 2, 0.2 for each tick | TITLE-LOAD-002 |
 | Level loading screen: timeout, close delay of a new world | 30 s, 500 ms | TITLE-LOAD-003 |
+| Reconfiguration screen: cell padding, button size, delay of the button | 10, 150 × 20, 600 client ticks | TITLE-LOAD-007 |
 | Disconnected screen: text padding, button padding, reason width | 10, 2, W − 50 | TITLE-DISC-002 |
 | Missing texture of a panorama face | 16 × 16, black and magenta | TITLE-PAN-001 |
 
@@ -486,7 +490,8 @@ file. Kind: layout. Confidence: medium.
         player.
      The way of the change of the dimension has no effect. A teleport by a command gives the
      same background as a portal. The two portal images are out of scope.
-  5. The connect screen and the disconnected screen have no world, so step 1 applies.
+  5. The connect screen, the reconfiguration screen and the disconnected screen have no world, so
+     step 1 applies.
 - **Postconditions:** `menu_background.png` and `inworld_menu_background.png` are the same
   image (WID-SCR-004). Thus a screen with no world darkens the blurred panorama as a screen in a
   world darkens the blurred world.
@@ -689,6 +694,42 @@ Provenance: `source_suggested`; `design` for step 1 (TITLE-DEV-011), step 3 (TIT
 the test of a dead player in step 4 (TITLE-DEV-010). Kind: semantic.
 Confidence: medium.
 
+### TITLE-LOAD-007: Reconfiguration screen
+
+- **Observer:** a player on a server that starts the configuration again.
+- **Inputs:** a `start_configuration` packet, W and H.
+- **Behavior:**
+  1. At `start_configuration`, the client removes its world. The reconfiguration screen replaces
+     the current screen.
+  2. The screen is a column (WID-LAY-006) of a text and a button. The column has no gap. Each cell
+     has the padding 10 on each side and `ax` = 0.5.
+  3. The text is `connect.reconfiguring`, "Reconfiguring...". It is a one-line text widget with no
+     maximum width (WID-TXT-001). It is white with the drop shadow. It does not wrap.
+  4. The button is `menu.disconnect`, "Disconnect". Its size is 150 × 20.
+  5. The column has its centre at the centre of the screen (WID-LAY-003).
+  6. The background is that of TITLE-PAN-004, step 1. The world and the HUD do not show.
+  7. The button starts not active. The screen counts the client ticks in which it is the current
+     screen. The first such tick gives the count 1. The button becomes active at the count 600.
+  8. Escape does nothing, also when the button is active.
+  9. An activation of the button closes the connection. The client sends no packet for this. The
+     button stays active. At the next client tick, the disconnected screen opens. Its title is
+     `disconnect.lost`, "Connection Lost", and its reason is `connect.aborted`, "Aborted".
+  10. `finish_configuration` does not change the screen. At the next `login` packet, the level
+      loading screen replaces it (TITLE-LOAD-002).
+- **Postconditions:** at W = 427 and H = 240, the text is 75 wide at (175, 95), and the button is
+  at (138, 124). The space between the text and the button is 20.
+- **Edge cases:**
+  - Another screen can cover the reconfiguration screen, for example a dialog (`dialog.md`,
+    DLG-FLOW-005). The count stops until the reconfiguration screen is the current screen again.
+    It then continues from its value.
+  - A resize keeps the count and the state of the button.
+  - Each `start_configuration` opens a new screen with the count 0.
+
+Provenance: `source_suggested`; `black_box_confirmed` for the English texts by the language
+file. Kind: layout for steps 2 to 6, semantic for the other steps. Confidence: medium.
+Experiment: hold the configuration phase for 40 s after `start_configuration`. Read the bounds of
+the text and of the button. Press Escape, then press the button before and after 30 s.
+
 ---
 
 ## 6. From the pause screen to the title screen
@@ -872,6 +913,7 @@ mcrs keeps this rule.
 | Message screen | no | TITLE-PAN-004, step 3 | no | builds its widgets again | none |
 | Level loading screen | no | TITLE-PAN-004, step 4 | no | builds its widgets again | none |
 | Connect screen | no | TITLE-PAN-004, step 1 | no | builds its widgets again | 0 |
+| Reconfiguration screen | no | TITLE-PAN-004, step 1 | no | centres its column again and keeps its widgets | 0 |
 | Disconnected screen | no | TITLE-PAN-004, step 1 | no | builds its widgets again | 0 |
 
 - **Postconditions:** no screen of this document names an initial widget (WID-FOC-002, step 1).

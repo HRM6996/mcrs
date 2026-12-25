@@ -7,6 +7,7 @@ use mcrs_minecraft_gui_screen::ScreenStack;
 use crate::disconnected_screen::DisconnectedScreen;
 use crate::level_loading_screen::LevelLoadingScreen;
 use crate::message_screen::{MessageScreen, ScreenMessage};
+use crate::reconfiguring_screen::ReconfiguringScreen;
 use crate::session_screens_plugin::SessionScreensPlugin;
 use crate::title_plugin::TitlePlugin;
 use crate::title_screen::TitleScreen;
@@ -15,6 +16,7 @@ use crate::title_screen::TitleScreen;
 pub(crate) enum Stacked {
     Title,
     LevelLoading,
+    Reconfiguring,
     Disconnected,
     Message(ScreenMessage),
     Other,
@@ -38,6 +40,8 @@ pub(crate) fn stacked(app: &App) -> Vec<Stacked> {
             Stacked::Title
         } else if entity.contains::<LevelLoadingScreen>() {
             Stacked::LevelLoading
+        } else if entity.contains::<ReconfiguringScreen>() {
+            Stacked::Reconfiguring
         } else if entity.contains::<DisconnectedScreen>() {
             Stacked::Disconnected
         } else {

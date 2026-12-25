@@ -707,19 +707,22 @@ with it.
 - **Inputs:** a clientbound `start_configuration` packet in the play phase.
 - **Behavior:**
   1. The client closes each open screen, for example a menu screen, the chat screen or the pause
-     screen, and shows the level loading screen.
+     screen. It shows the reconfiguration screen (`client-title-screen.md`, TITLE-LOAD-007).
   2. The client sends no `container_close`.
-  3. When the open menu was another menu than the inventory menu, steps 3 to 5 of CINV-CLS-004
-     apply.
-  4. The level loading screen closes when the world of the next `login` packet is ready, as after
-     the first join.
+  3. When the open screen was a sign edit screen, the client sends `sign_update` with the four
+     lines of the screen. It sends this packet before `configuration_acknowledged`.
+  4. The client discards the local player with all its stacks, for each open menu. After the next
+     `login`, each slot of the inventory menu and the cursor hold the empty stack. The packets of
+     the server then fill them (section 4).
+  5. At the next `login`, the level loading screen replaces the reconfiguration screen. It closes
+     when the world is ready, as after the first join.
 - **Postconditions:** no key opens a screen before the level loading screen closes. No screen of
   the old play phase is open after it.
 
-Provenance: `source_suggested`; `design` for the screen of step 1. Kind: client agreement;
-deviation for that screen (CINV-DEV-004). Confidence: medium. Experiment: open the inventory
-screen of a vanilla client, connected through `inject-reconfigure.py`, and send the marker
-`reconfigure`. No inventory screen shows after the phase, and the log has no `container_close`.
+Provenance: `source_suggested`. Kind: client agreement. Confidence: medium. Experiment: open the
+inventory screen of a vanilla client, connected through `inject-reconfigure.py`, and send the
+marker `reconfigure`. No inventory screen shows after the phase, and the log has no
+`container_close`.
 
 ---
 
@@ -921,19 +924,6 @@ None.
 - **Bug reference:** none.
 - **Test:** a differential test does not compare the changed slots and the cursor field of a click
   of a spectator. It does not compare the stacks of the screen before the answer of the server.
-
-### CINV-DEV-004: The screen of a new configuration phase
-
-- **Rule:** CINV-CLS-005, step 1.
-- **Reference:** the vanilla client shows a screen of the reconfiguration during the configuration
-  phase (`dialog.md`, DLG-FLOW-005). It shows the level loading screen after that phase.
-- **Reason:** the level loading screen already waits for the world of the next `login` packet. One
-  screen for the two phases needs no second rule for its start and its end.
-- **Visible to the client:** yes. The player sees the text of the level loading screen for the
-  duration of the configuration phase.
-- **Bug reference:** none.
-- **Test:** a differential test does not compare the screen between `start_configuration` and the
-  next `login` packet.
 
 ---
 

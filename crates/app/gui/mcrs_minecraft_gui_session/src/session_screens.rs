@@ -14,6 +14,7 @@ use mcrs_minecraft_client_session::{InSession, JoinedGame, LevelChunksLoadStarte
 use crate::disconnected_screen::{DisconnectReason, DisconnectedScreen, Reason};
 use crate::level_loading_screen::LevelLoadingScreen;
 use crate::message_screen::{MessageScreen, ScreenMessage, spawn_message_screen};
+use crate::reconfiguring_screen::ReconfiguringScreen;
 use crate::title_screen::TitleScreen;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_screen::{ScreenEntry, ScreenStack, TopScreen};
@@ -37,6 +38,7 @@ enum SessionScreen {
     OtherWorldScreen,
     Message(ScreenMessage),
     LevelLoading,
+    Reconfiguring,
     Disconnected,
 }
 
@@ -59,6 +61,7 @@ pub(crate) struct SessionState<'w, 's> {
     stack: Res<'w, ScreenStack>,
     titles: Query<'w, 's, (), With<TitleScreen>>,
     level_loading: Query<'w, 's, (), With<LevelLoadingScreen>>,
+    reconfiguring: Query<'w, 's, (), With<ReconfiguringScreen>>,
     disconnected: Query<'w, 's, (), With<DisconnectedScreen>>,
     messages: Query<'w, 's, &'static MessageScreen>,
     world_screens: Query<'w, 's, &'static WorldScreen>,
@@ -68,6 +71,8 @@ pub(crate) struct SessionState<'w, 's> {
 fn shown_screen(session: &SessionState) -> SessionScreen {
     if !session.level_loading.is_empty() {
         SessionScreen::LevelLoading
+    } else if !session.reconfiguring.is_empty() {
+        SessionScreen::Reconfiguring
     } else if !session.disconnected.is_empty() {
         SessionScreen::Disconnected
     } else if let Ok(MessageScreen(message)) = session.messages.single() {
@@ -95,7 +100,9 @@ pub(crate) fn follow_session(
     let shown = shown_screen(&session);
     if !matches!(
         shown,
-        SessionScreen::Disconnected | SessionScreen::Message(ScreenMessage::SavingWorld)
+        SessionScreen::Reconfiguring
+            | SessionScreen::Disconnected
+            | SessionScreen::Message(ScreenMessage::SavingWorld)
     ) {
         reason.0 = None;
     }
@@ -130,6 +137,9 @@ pub(crate) fn follow_session(
         }
         SessionScreen::LevelLoading => {
             commands.spawn(LevelLoadingScreen);
+        }
+        SessionScreen::Reconfiguring => {
+            commands.spawn(ReconfiguringScreen::default());
         }
         SessionScreen::Disconnected => {
             commands.spawn(DisconnectedScreen);
@@ -200,11 +210,16 @@ fn entry_screen(
 ) -> Option<SessionScreen> {
     let local = session.local.as_deref();
     match shown {
+        SessionScreen::NoWorldScreen | SessionScreen::LevelLoading if reconfigures(session) => {
+            Some(SessionScreen::Reconfiguring)
+        }
+        SessionScreen::Reconfiguring => {
+            (!session.joined.is_empty()).then_some(SessionScreen::LevelLoading)
+        }
         SessionScreen::WorldList => entered_screen(session, loading),
         SessionScreen::NoWorldScreen if !session.titles.is_empty() => {
             entered_screen(session, loading)
         }
-        SessionScreen::NoWorldScreen if reconfigures(session) => Some(SessionScreen::LevelLoading),
         SessionScreen::Message(
             ScreenMessage::ReadingWorldData | ScreenMessage::PreparingWorldCreation,
         ) => local
@@ -262,6 +277,7 @@ fn level_loading_closes(session: &SessionState, loading: &mut LoadingTimes) -> b
 mod tests {
     mod jar {
         use bevy::window::CursorGrabMode;
+        use mcrs_minecraft_client_connection::LeaveRequest;
         use mcrs_minecraft_client_local_world::LocalServerError;
         use mcrs_minecraft_widget_kernel::WidgetId;
 
@@ -269,6 +285,7 @@ mod tests {
         use crate::disconnected_screen;
         use crate::session_test_app::{Stacked, session_app, stacked, top};
         use mcrs_minecraft_gui_fixtures::gui_test_app::{advance, caption, click, grab_mode};
+        use mcrs_minecraft_gui_scene::GuiSize;
         use mcrs_minecraft_gui_screen::WorldShown;
         use mcrs_minecraft_text::Text;
 
@@ -473,7 +490,7 @@ mod tests {
             assert_eq!(stacked(&app), [Stacked::Title]);
         }
 
-        fn a_reconfiguration_shows_the_loading_screen_until_the_next_join() {
+        fn a_reconfiguration_shows_its_own_screen_until_the_next_join() {
             for open_screens in [0, 2] {
                 let mut app = session_app();
                 let session = join(&mut app);
@@ -504,7 +521,8 @@ mod tests {
                     .entity_mut(session)
                     .remove::<LevelChunksLoadStarted>();
                 app.update();
-                assert_eq!(stacked(&app), [Stacked::LevelLoading]);
+                assert_eq!(stacked(&app), [Stacked::Reconfiguring]);
+                assert_eq!(caption(&app, WidgetId(0)), "Reconfiguring...");
                 assert_eq!(grab_mode(&mut app), CursorGrabMode::None);
 
                 app.world_mut().entity_mut(session).insert(joined);
@@ -519,13 +537,44 @@ mod tests {
             }
         }
 
+        fn the_reconfiguration_ends_with_its_button_after_600_ticks() {
+            let mut app = session_app();
+            let session = app.world_mut().spawn_empty().id();
+            app.world_mut().spawn((LocalPlayer, InSession(session)));
+            app.world_mut().spawn(ScreenEntry::default());
+            app.update();
+            app.update();
+            assert_eq!(stacked(&app), [Stacked::Reconfiguring]);
+
+            let size = *app.world().resource::<GuiSize>();
+            let (x, y) = (size.width / 2, size.height / 2 + 14);
+            for (ticks, leaves) in [(599, 0), (1, 1)] {
+                for _ in 0..ticks {
+                    app.world_mut().run_schedule(FixedUpdate);
+                }
+                click(&mut app, x, y);
+                let requests = app
+                    .world_mut()
+                    .resource_mut::<Messages<LeaveRequest>>()
+                    .drain()
+                    .count();
+                assert_eq!(requests, leaves, "after {ticks} more ticks");
+            }
+
+            end(&mut app, session, ConnectionEnd::Left);
+            assert_eq!(stacked(&app), [Stacked::Disconnected]);
+            assert_eq!(caption(&app, disconnected_screen::TITLE), "Connection Lost");
+            assert_eq!(caption(&app, disconnected_screen::REASON), "Aborted");
+        }
+
         #[test]
         fn the_session_screens_follow_the_session_and_the_title_screen_fades_and_takes_clicks() {
             the_screens_follow_the_session_into_a_world_and_out_of_it();
             a_local_server_that_stops_during_play_leaves_the_end_of_the_connection_to_decide();
             a_packet_error_shows_the_protocol_error_reason();
             leaving_a_remote_world_closes_its_screens_and_shows_the_title();
-            a_reconfiguration_shows_the_loading_screen_until_the_next_join();
+            a_reconfiguration_shows_its_own_screen_until_the_next_join();
+            the_reconfiguration_ends_with_its_button_after_600_ticks();
             crate::title_draw::tests::jar::only_the_first_title_screen_of_a_run_fades_in_once_its_assets_load();
             crate::title_plugin::tests::a_click_in_a_resize_frame_hits_the_new_layout();
         }
