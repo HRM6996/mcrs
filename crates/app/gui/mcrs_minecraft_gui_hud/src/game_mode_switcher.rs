@@ -1,7 +1,7 @@
 use bevy::math::IVec2;
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
-use mcrs_minecraft_client_connection::{ClientConnection, ClientNetworkSystems};
+use mcrs_minecraft_client_connection::{ClientNetworkSystems, PlayConnection};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode, PreviousGameMode};
 use mcrs_minecraft_item_icon::Overlays;
 use mcrs_minecraft_item_key::item_keys::Item;
@@ -177,7 +177,7 @@ fn switch_game_mode(
     >,
     mut switchers: Query<(Entity, &mut GameModeSwitcher)>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
-    connection: Option<Single<&mut ClientConnection>>,
+    connection: Option<Single<PlayConnection>>,
     mut feedback: MessageWriter<DebugFeedback>,
     mut commands: Commands,
 ) {
@@ -189,7 +189,8 @@ fn switch_game_mode(
         let selected = switcher.0;
         if keys.just_released(DEBUG_MODIFIER) {
             if let Some(send) = mode_to_send(selected, mode.map(|(current, _)| current), permission)
-                && let Some(mut connection) = connection
+                && let Some(mut connection) =
+                    connection.and_then(|connection| connection.into_inner().writer())
             {
                 connection.write_packet(&ServerboundChangeGameMode { mode: send });
             }
@@ -227,10 +228,11 @@ fn cycle_spectator(
         ),
         With<LocalPlayer>,
     >,
-    mut connection: Option<Single<&mut ClientConnection>>,
+    connection: Option<Single<PlayConnection>>,
     mut feedback: MessageWriter<DebugFeedback>,
 ) {
     let presses = chord.presses(SPECTATE);
+    let mut connection = connection.and_then(|connection| connection.into_inner().writer());
     let target = player
         .single()
         .ok()
@@ -244,7 +246,7 @@ fn cycle_spectator(
             )
         });
     for _ in 0..presses {
-        match (target, connection.as_deref_mut()) {
+        match (target, connection.as_mut()) {
             (Some(mode), Some(connection)) => {
                 connection.write_packet(&ServerboundChangeGameMode { mode });
             }

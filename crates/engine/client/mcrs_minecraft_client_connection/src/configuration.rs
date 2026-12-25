@@ -30,7 +30,7 @@ pub fn finish_configuration(mut commands: Commands, connection: Entity) {
             return;
         };
         if let Some(mut client) = entity.get_mut::<ClientConnection>() {
-            client.write_packet(&ServerboundFinishConfiguration);
+            client.raw.write_packet(&ServerboundFinishConfiguration);
         }
         if let Some(mut state) = entity.get_mut::<ConnectionState>() {
             state.set_if_neq(ConnectionState::Game);
@@ -55,7 +55,7 @@ pub(crate) fn on_configuration_packet<R: Row>(
         } else {
             VanillaPack::Absent
         },
-        &mut *connection,
+        &mut *connection.raw,
     ) {
         Ok(None) => {}
         Ok(Some(configuration)) => commands.trigger(RegistriesReceived {
@@ -84,7 +84,9 @@ pub(crate) fn on_start_configuration(
     let Ok((mut connection, mut state, mut collected)) = connections.get_mut(event.entity) else {
         return;
     };
-    connection.write_packet(&ServerboundConfigurationAcknowledged);
+    connection
+        .raw
+        .write_packet(&ServerboundConfigurationAcknowledged);
     state.set_if_neq(ConnectionState::Configuration);
     collected.set_if_neq(Configuration::default());
 }

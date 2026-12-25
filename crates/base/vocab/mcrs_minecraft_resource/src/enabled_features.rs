@@ -3,7 +3,6 @@ use alloc::{boxed::Box, vec::Vec};
 use crate::{ResourceLocation, ResourceLocationBuf, rl};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct EnabledFeatures(Box<[ResourceLocationBuf]>);
 
 impl EnabledFeatures {

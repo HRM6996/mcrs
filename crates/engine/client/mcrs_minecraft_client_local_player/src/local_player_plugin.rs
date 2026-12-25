@@ -1,13 +1,12 @@
 use bevy::prelude::*;
 use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
-use mcrs_minecraft_client_connection::ClientConnection;
+use mcrs_minecraft_client_connection::{PlayConnection, PlayConnectionItem};
 use mcrs_minecraft_engine_entity::{Riding, Rotation, Transform as PhysicsTransform, Velocity};
 use mcrs_minecraft_engine_mob_attributes::{AttributeEdit, AttributeEditPlugin, Attributes};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_entity::SPRINT_MODIFIER;
 use mcrs_minecraft_entity_attribute::{InstanceEdit, InstanceModifier};
 use mcrs_minecraft_player_motion_state::Teleport;
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundPlayerPosition;
 use mcrs_minecraft_protocol_serverbound::MoveFlags;
@@ -87,7 +86,7 @@ fn on_player_position(
         ),
         With<LocalPlayer>,
     >,
-    mut connections: Query<&mut ClientConnection>,
+    mut connections: Query<PlayConnection>,
     look: Option<Res<LookOverride>>,
     position: Option<Res<PositionOverride>>,
     mut commands: Commands,
@@ -116,7 +115,11 @@ fn on_player_position(
         }
         previous.set_if_neq(PreviousPosition::new(transform.translation));
     }
-    if let Ok(mut connection) = connections.get_mut(event.entity) {
+    if let Some(mut connection) = connections
+        .get_mut(event.entity)
+        .ok()
+        .and_then(PlayConnectionItem::writer)
+    {
         connection.write_packet(&ServerboundAcceptTeleportation {
             teleport_id: packet.teleport_id,
             position: transform.translation.into(),
@@ -149,13 +152,12 @@ fn send_movement(
         ),
         With<LocalPlayer>,
     >,
-    connection: Option<Single<(&mut ClientConnection, &ConnectionState)>>,
+    connection: Option<Single<PlayConnection>>,
 ) {
-    let Some(connection) = connection else { return };
-    let (mut connection, state) = connection.into_inner();
-    if *state != ConnectionState::Game {
+    let Some(mut connection) = connection.and_then(|connection| connection.into_inner().writer())
+    else {
         return;
-    }
+    };
 
     let (transform, motion, mut last_sent, mut last_input, mut load) = player.into_inner();
     let input = input.or(scripted.movement);

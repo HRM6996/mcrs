@@ -25,7 +25,7 @@ use mcrs_minecraft_engine_connection::{
 };
 use mcrs_minecraft_engine_dimension::DimensionList;
 use mcrs_minecraft_engine_packet_events::Received;
-use mcrs_minecraft_engine_registries::KnownPacks;
+use mcrs_minecraft_engine_registries::SelectedPacks;
 use mcrs_minecraft_engine_session::{SessionAnchors, SessionPlacement};
 use mcrs_minecraft_engine_shared::GameProfile;
 use mcrs_minecraft_network::identity;
@@ -44,7 +44,6 @@ use mcrs_minecraft_protocol::configuration::{
 use mcrs_minecraft_protocol::game::ServerboundConfigurationAcknowledged;
 use mcrs_minecraft_protocol::{ConnectionState, WritePacket};
 use mcrs_minecraft_registries::{ClientPacks, CurrentRegistries};
-use mcrs_minecraft_resource::EnabledFeatures;
 use mcrs_minecraft_text::Text;
 use tracing::{debug, error};
 
@@ -116,9 +115,13 @@ pub struct KnownPackOffer(pub bool);
 
 pub fn known_pack_offer(
     offer: bool,
-    known: &KnownPacks,
+    packs: &SelectedPacks,
 ) -> Vec<mcrs_minecraft_datapack::KnownPack> {
-    if offer { known.0.clone() } else { Vec::new() }
+    if offer {
+        packs.known.clone()
+    } else {
+        Vec::new()
+    }
 }
 
 pub fn offered_pack(pack: &mcrs_minecraft_datapack::KnownPack) -> KnownPack<'_> {
@@ -156,8 +159,7 @@ fn on_configuration_enter(
     >,
     brand: Res<ServerBrand>,
     offer: Option<Res<KnownPackOffer>>,
-    known: Res<KnownPacks>,
-    features: Res<EnabledFeatures>,
+    packs: Res<SelectedPacks>,
     mut buffers: Local<ConnectionBuffers>,
     mut commands: Commands,
 ) {
@@ -171,10 +173,10 @@ fn on_configuration_enter(
             Brand { brand: brand.0 },
         )));
         writer.write_packet(&ClientboundUpdateEnabledFeatures {
-            features: features.flags().collect(),
+            features: packs.enabled_features.flags().collect(),
         });
         let offer = offer.as_deref().is_none_or(|offer| offer.0);
-        let offered = known_pack_offer(offer, &known);
+        let offered = known_pack_offer(offer, &packs);
         writer.write_packet(&ClientboundSelectKnownPacks {
             known_packs: offered.iter().map(offered_pack).collect(),
         });

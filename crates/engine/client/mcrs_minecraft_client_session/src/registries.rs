@@ -1,4 +1,3 @@
-use crate::joined_game::JoinedGamePlugin;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,7 +15,6 @@ use mcrs_minecraft_client_connection::{
     close_connection_later, finish_configuration,
 };
 use mcrs_minecraft_datapack::{DirectoryPacks, PackSource, read_vanilla};
-use mcrs_minecraft_dimension_environment::environment::WeatherLevel;
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_registries::{
     BlockLoadError, WorldClockPlugin, load_block_definitions, load_item_definitions, load_items,
@@ -42,10 +40,10 @@ use mcrs_minecraft_registry_receive::{Received, receive};
 use mcrs_minecraft_resource::EnabledFeatures;
 
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
-use crate::joined_game::{CurrentDimension, JoinSettings, JoinedGame};
+use crate::joined_game::{JoinedGamePlugin, PlayPhase};
 use crate::receive_error::ReceiveError;
 use crate::received::{received, received_tags};
-use crate::session::{LevelChunksLoadStarted, session_boundary};
+use crate::session::session_boundary;
 
 const REPORTS: Reports<'static> = Reports {
     datapack: include_bytes!("../../../../../assets/mcrs/reports/datapack.json"),
@@ -371,13 +369,7 @@ fn clear_derived_tables(
         *clocks = WorldClocks::default();
     }
     for connection in &connections {
-        commands.entity(connection).remove::<(
-            JoinedGame,
-            JoinSettings,
-            CurrentDimension,
-            WeatherLevel,
-            LevelChunksLoadStarted,
-        )>();
+        commands.entity(connection).remove::<PlayPhase>();
     }
 }
 

@@ -9,7 +9,7 @@ use mcrs_minecraft_client_connection::{ConnectionEnd, ConnectionEnded};
 use mcrs_minecraft_client_local_world::{
     LocalServer, LocalServerPhase, LocalServerStopped, LocalWorldOrigin,
 };
-use mcrs_minecraft_client_session::{InSession, JoinedGame, LevelChunksLoadStarted, LocalPlayer};
+use mcrs_minecraft_client_session::{InSession, JoinedGame, LevelChunksLoad, LocalPlayer};
 
 use crate::disconnected_screen::{DisconnectReason, DisconnectedScreen, Reason};
 use crate::level_loading_screen::LevelLoadingScreen;
@@ -53,7 +53,7 @@ pub(crate) struct LoadingTimes {
 #[derive(SystemParam)]
 pub(crate) struct SessionState<'w, 's> {
     local: Option<Res<'w, LocalServer>>,
-    joined: Query<'w, 's, Has<LevelChunksLoadStarted>, With<JoinedGame>>,
+    joined: Query<'w, 's, &'static LevelChunksLoad, With<JoinedGame>>,
     players: Query<'w, 's, &'static InSession, With<LocalPlayer>>,
     camera_ready: Option<Res<'w, CameraSectionReady>>,
     ended: MessageReader<'w, 's, ConnectionEnded>,
@@ -255,14 +255,14 @@ fn entered_screen(session: &SessionState, loading: &mut LoadingTimes) -> Option<
 
 fn level_loading_closes(session: &SessionState, loading: &mut LoadingTimes) -> bool {
     let now = session.time.elapsed();
-    let Some(chunks_started) = session.joined.iter().next() else {
+    let Some(chunks) = session.joined.iter().next() else {
         *loading = LoadingTimes::default();
         return false;
     };
     let joined_at = *loading.joined_at.get_or_insert(now);
     let camera_ready = session.camera_ready.as_deref().is_some_and(|ready| ready.0)
         || now.saturating_sub(joined_at) >= LOADING_TIMEOUT;
-    if !(chunks_started && camera_ready) {
+    if !(*chunks == LevelChunksLoad::Started && camera_ready) {
         return false;
     }
     let ready_at = *loading.ready_at.get_or_insert(now);
@@ -297,7 +297,7 @@ mod tests {
                         player_id: 0,
                         dimensions: Vec::new(),
                     },
-                    LevelChunksLoadStarted,
+                    LevelChunksLoad::Started,
                 ))
                 .id()
         }
@@ -519,18 +519,20 @@ mod tests {
                     .unwrap();
                 app.world_mut()
                     .entity_mut(session)
-                    .remove::<LevelChunksLoadStarted>();
+                    .remove::<LevelChunksLoad>();
                 app.update();
                 assert_eq!(stacked(&app), [Stacked::Reconfiguring]);
                 assert_eq!(caption(&app, WidgetId(0)), "Reconfiguring...");
                 assert_eq!(grab_mode(&mut app), CursorGrabMode::None);
 
-                app.world_mut().entity_mut(session).insert(joined);
+                app.world_mut()
+                    .entity_mut(session)
+                    .insert((joined, LevelChunksLoad::Awaited));
                 app.update();
                 assert_eq!(stacked(&app), [Stacked::LevelLoading]);
                 app.world_mut()
                     .entity_mut(session)
-                    .insert(LevelChunksLoadStarted);
+                    .insert(LevelChunksLoad::Started);
                 advance(&mut app, 0);
                 assert!(stacked(&app).is_empty());
                 assert_eq!(grab_mode(&mut app), CursorGrabMode::Locked);

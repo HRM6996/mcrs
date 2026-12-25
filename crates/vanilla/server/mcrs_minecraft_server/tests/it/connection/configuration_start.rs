@@ -1,5 +1,5 @@
 use crate::mock_connection;
-use crate::support::known_packs;
+use crate::support::selected_packs;
 
 use bevy_app::{App, Update};
 use bevy_state::app::{AppExtStates, StatesPlugin};
@@ -23,8 +23,7 @@ fn a_connection_that_reaches_configuration_while_loading_waits_for_the_registrie
     let mut app = App::new();
     app.add_plugins(StatesPlugin)
         .init_state::<AppState>()
-        .insert_resource(known_packs())
-        .init_resource::<EnabledFeatures>()
+        .insert_resource(selected_packs())
         .init_resource::<ServerBrand>()
         .add_systems(Update, start_configuration());
     let (raw, _outgoing) = mock_connection::make_mock_raw_connection();
@@ -63,8 +62,7 @@ fn the_first_configuration_frame_is_the_brand() {
     let mut app = App::new();
     app.add_plugins(StatesPlugin)
         .init_state::<AppState>()
-        .insert_resource(known_packs())
-        .init_resource::<EnabledFeatures>()
+        .insert_resource(selected_packs())
         .init_resource::<ServerBrand>()
         .add_systems(Update, start_configuration());
     let (raw, mut outgoing) = mock_connection::make_mock_raw_connection();

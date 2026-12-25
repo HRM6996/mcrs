@@ -1,10 +1,9 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_connection::ClientConnection;
+use mcrs_minecraft_client_connection::{ClientConnection, PlayConnection};
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_engine_slots::Selected;
 use mcrs_minecraft_inventory_input::InventoryClientSet;
 use mcrs_minecraft_item::LAST_HOTBAR_SLOT;
-use mcrs_minecraft_protocol::ConnectionState;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_clientbound::clientbound::{ClientboundLogin, ClientboundSetHeldSlot};
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundSetCarriedItem;
@@ -122,12 +121,11 @@ fn slot_after(slot: u8, notches: i32) -> u8 {
 
 fn send_selected_slot(
     player: Single<(&Selected, &mut LastSentHotbarSlot), With<LocalPlayer>>,
-    connection: Single<(&mut ClientConnection, &ConnectionState)>,
+    connection: Single<PlayConnection>,
 ) {
-    let (mut connection, state) = connection.into_inner();
-    if *state != ConnectionState::Game {
+    let Some(mut connection) = connection.into_inner().writer() else {
         return;
-    }
+    };
     let (selected, mut last_sent) = player.into_inner();
     if selected.0 == last_sent.0 {
         return;
