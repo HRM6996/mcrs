@@ -1225,7 +1225,14 @@ conformance test, by packet capture.
 
 - **Inputs:** the configuration packets of REG-NET-001, up to `minecraft:finish_configuration`.
 - **Behavior (vanilla client):**
-  - **Order of work.** While configuring, the client only collects: every registry data packet and every update tags packet is stored as received, and nothing is decoded or resolved. When `minecraft:finish_configuration` arrives and the phase had at least one registry data packet, the client builds the synced registries from everything collected in this phase, binds their tags, decodes every entry, resolves every reference inside it (including references to tags), and then applies the tags of static registries. Received entries therefore never need tags that arrive earlier than they do; they need tags that arrive before `finish_configuration`.
+  - **Order of work.** In the configuration state, the client only collects. It stores each registry data packet and each update tags packet as received, and it decodes and resolves nothing. At `minecraft:finish_configuration`, if the phase had at least one registry data packet, the client does these steps in this order:
+    1. It builds the synced registries from all packets of this phase.
+    2. It binds their tags.
+    3. It decodes each entry.
+    4. It resolves each reference inside an entry. This includes the references to tags.
+    5. It applies the tags of the static registries.
+
+    A received entry thus never needs a tag that arrives before it. It needs a tag that arrives before `finish_configuration`.
   - **A phase with registry data.** At least one registry data packet arrived in the phase. No entry and no id of an earlier phase stays. A synced registry with no packet in this phase is empty, which fails REG-SET-004 for the registries listed there.
   - **A later phase with no registry data.** The client keeps each registry, its entries, their ids and its tags as they are at `start_configuration`. A play-state update tags packet (REG-NET-009) is part of that state. The client then applies the update tags of the phase per registry, as REG-NET-009 states: a registry that no record names keeps its tags.
   - **A first phase with no registry data.** The connection has no registries to keep. The client fails at `finish_configuration`.
