@@ -480,6 +480,17 @@ Experiments below were executed against vanilla Java 26.4 on 2026-12-20 (`wave2-
 - **Test:** a differential test skips block entity crack comparisons beyond 32 blocks from the
   block centre.
 
+### CBV-DEV-002: The normal outline of an opaque block has a fixed place in the frame
+
+- **Rule:** `CBV-OUT-006`, step 2, normal mode with Improved Transparency on.
+- **Reference:** the outline takes part in the order-independent composition. The order of the
+  draws has no effect.
+- **Reason:** mcrs composites the translucent layers in a fixed order (`CFOG-DEV-002`). The outline
+  follows the order of Improved Transparency off, with no depth write (`CBV-OUT-004`).
+- **Visible to the client:** yes, where a translucent layer and the outline cover one pixel.
+- **Bug reference:** none.
+- **Test:** a differential test compares only the outline pixels with no other translucent layer.
+
 ---
 
 ## 6. Unresolved
@@ -494,12 +505,12 @@ Experiments below were executed against vanilla Java 26.4 on 2026-12-20 (`wave2-
    `CBV-CRK-005`, step 2): when Improved Transparency is on, the reference switches translucent
    cracks to `destroy_oit_stage_0..9` inside its OIT pass. Align this with the decision of
    `CFOG-DEV-002` (fixed composite order vs depth-ordered OIT).
-3. **Wide line primitive fallback** (`CBV-OUT-004`, `CBV-OUT-005`): some graphics backends cap or
-   ignore line widths above `1.0` screen-space pixel. Define whether mcrs expands outline edges as
-   screen-aligned quads (matching the vanilla line shader) to guarantee `2.5` to `7.0` pixel widths.
-4. **Block entity crack coverage list** (`CBV-CRK-006`, step 2): this document states the rule for
+3. **Block entity crack coverage list** (`CBV-CRK-006`, step 2): this document states the rule for
    block entities that opt into crumbling. Enumerating every block entity layer in a table waits on
    the completion of `block-entity-models.md`.
-5. **High-contrast outline in `client-menu.md`:** `MENU-ACC-001` lists "High Contrast Block
-   Outlines" in the full vanilla Accessibility Settings screen, while `MENU-ACC-002` (the mcrs
-   subset) omits it. Decide when to add the toggle to `MENU-ACC-002`.
+4. **Outline shapes that depend on more than the block state** (`CBV-OUT-002`): the outline shape
+   of some blocks also depends on the position (a visual offset, such as that of a flower or of
+   bamboo), on the held item (scaffolding and light blocks) or on a block entity (an open shulker
+   box). mcrs takes the shape from the block state alone. The ray of `CBK-TGT-001` has the same
+   gap, so the ray and the outline agree. One change must correct both.
+5. **World border** (`CBV-OUT-001`, step 6): the outline of mcrs does not test the world border.

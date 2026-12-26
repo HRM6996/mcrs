@@ -30,7 +30,8 @@ them. This shape had four defects:
    The renderer draws each such entity and knows nothing about a player.
 2. **Three parts are independent: the rule, the geometry and the draw.** `VanillaOutlineRule` decides,
    `Outline::from_boxes` makes the edges, and `OutlineRenderPlugin` draws. A program replaces one part
-   and keeps the others.
+   and keeps the others. `VanillaOutlineRulePlugin` holds the state of the rule, so a program can use
+   the rule without `BlockOutlinePlugin`. `examples/block_outline` shows a style and a second outline.
 3. **Each component has one writer.** `BlockOutlinePlugin` writes the geometry of the target outline.
    The user owns `OutlineStyle` and `Visibility`. The plugin never resets them.
 4. **An outline that the rule refuses has no edges.** Thus a change of the style or of `Visibility`
