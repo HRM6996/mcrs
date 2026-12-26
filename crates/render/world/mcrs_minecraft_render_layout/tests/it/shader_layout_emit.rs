@@ -421,8 +421,9 @@ fn emit_use(out: &mut String, path: &str, symbols: &[&str]) {
     }
     let _ = writeln!(out, "use {path}::{{");
     let mut line = String::from("   ");
-    for sym in symbols {
-        if line.len() + 1 + sym.len() + 1 >= 100 {
+    for (index, sym) in symbols.iter().enumerate() {
+        let max_width = if index + 1 == symbols.len() { 100 } else { 99 };
+        if line.len() + 1 + sym.len() + 1 > max_width {
             out.push_str(&line);
             out.push('\n');
             line.clear();
