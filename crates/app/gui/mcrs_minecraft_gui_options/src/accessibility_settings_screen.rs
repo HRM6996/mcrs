@@ -75,24 +75,20 @@ pub(crate) fn accessibility_settings_screen(
     ])
 }
 
-pub(crate) fn fov_effects_tooltip(language: &ClientLanguage) -> WidgetTooltip {
-    WidgetTooltip {
-        widget: FOV_EFFECTS,
-        text: vec![Span::new(
-            language.get("options.fovEffectScale.tooltip"),
-            WHITE,
-        )],
-    }
-}
-
-pub(crate) fn high_contrast_block_outline_tooltip(language: &ClientLanguage) -> WidgetTooltip {
-    WidgetTooltip {
-        widget: HIGH_CONTRAST_BLOCK_OUTLINE,
-        text: vec![Span::new(
-            language.get("options.accessibility.high_contrast_block_outline.tooltip"),
-            WHITE,
-        )],
-    }
+fn tooltips(language: &ClientLanguage) -> Vec<WidgetTooltip> {
+    [
+        (FOV_EFFECTS, "options.fovEffectScale.tooltip"),
+        (
+            HIGH_CONTRAST_BLOCK_OUTLINE,
+            "options.accessibility.high_contrast_block_outline.tooltip",
+        ),
+    ]
+    .into_iter()
+    .map(|(widget, key)| WidgetTooltip {
+        widget,
+        text: vec![Span::new(language.get(key), WHITE)],
+    })
+    .collect()
 }
 
 fn fov_effects_caption(language: &ClientLanguage, scale: f32) -> String {
@@ -121,10 +117,7 @@ impl OptionScreen for AccessibilitySettingsScreen {
         let widgets =
             accessibility_settings_screen(extent, layout.language, layout.font, layout.options)?;
         let mut menu = Menu::new(widgets_of(extent, input, widgets)?);
-        menu.tooltips = vec![
-            fov_effects_tooltip(layout.language),
-            high_contrast_block_outline_tooltip(layout.language),
-        ];
+        menu.tooltips = tooltips(layout.language);
         Some(menu)
     }
 
