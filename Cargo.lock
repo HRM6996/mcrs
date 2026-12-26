@@ -8682,7 +8682,6 @@ dependencies = [
  "bevy",
  "mcrs_minecraft_attack_cooldown",
  "mcrs_minecraft_attribute_key",
- "mcrs_minecraft_block_key",
  "mcrs_minecraft_boss_bar",
  "mcrs_minecraft_client_chat",
  "mcrs_minecraft_client_connection",

@@ -245,7 +245,7 @@ fn state_role(entry: &BlockEntry, state: BlockStateId, role: BlockRole) -> Spect
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use mcrs_minecraft_entity_visual::Placement;
-    use mcrs_minecraft_registry_fixtures::test_corpus;
+    use mcrs_minecraft_registry_fixtures::{block_state, test_corpus};
 
     use super::*;
 
@@ -253,14 +253,10 @@ mod tests {
     fn chr_show_002_the_other_half_of_a_double_chest() {
         let definitions = &test_corpus().0;
         let table = SpectatorBlocks::of(definitions);
-        let chest = definitions.block("minecraft:chest").unwrap();
         let stone = definitions.default_state("minecraft:stone").unwrap();
         let air = definitions.default_state("minecraft:air").unwrap();
         let half = |facing: &str, kind: &str| {
-            let state = chest
-                .with_text(chest.default_state_id, "facing", facing)
-                .unwrap();
-            chest.with_text(state, "type", kind).unwrap()
+            block_state("minecraft:chest", &[("facing", facing), ("type", kind)])
         };
         let at = BlockPos::new(0, 0, 0);
         #[rustfmt::skip]
@@ -313,13 +309,11 @@ mod tests {
     fn chr_show_002_a_sitting_cat_blocks_either_half() {
         let definitions = &test_corpus().0;
         let table = SpectatorBlocks::of(definitions);
-        let chest = definitions.block("minecraft:chest").unwrap();
         let air = definitions.default_state("minecraft:air").unwrap();
-        let state = chest
-            .with_text(chest.default_state_id, "facing", "north")
-            .unwrap();
-        let own = chest.with_text(state, "type", "left").unwrap();
-        let partner = chest.with_text(state, "type", "right").unwrap();
+        let half =
+            |kind: &str| block_state("minecraft:chest", &[("facing", "north"), ("type", kind)]);
+        let own = half("left");
+        let partner = half("right");
         let at = BlockPos::new(0, 0, 0);
         let partner_at = BlockPos::new(1, 0, 0);
         let block_at = |pos: BlockPos| {
@@ -355,13 +349,8 @@ mod tests {
                 .default_state(&format!("minecraft:{name}"))
                 .unwrap()
         };
-        let lectern = definitions.block("minecraft:lectern").unwrap();
-        let with_book = lectern
-            .with_text(lectern.default_state_id, HAS_BOOK, "true")
-            .unwrap();
-        let without_book = lectern
-            .with_text(lectern.default_state_id, HAS_BOOK, "false")
-            .unwrap();
+        let with_book = block_state(LECTERN, &[(HAS_BOOK, "true")]);
+        let without_book = block_state(LECTERN, &[(HAS_BOOK, "false")]);
         let at = BlockPos::new(0, 0, 0);
         let cases = [
             ("crafting table", default("crafting_table"), "air", true),
