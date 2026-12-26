@@ -1,4 +1,7 @@
+use std::ops::Range;
+
 use bevy::asset::embedded_asset;
+use bevy::color::{ColorToComponents, Srgba};
 use bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT;
 use bevy::core_pipeline::schedule::Core3d;
 use bevy::ecs::system::SystemParam;
@@ -8,235 +11,481 @@ use bevy::render::render_phase::TrackedRenderPass;
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::view::ViewDepthStencilTexture;
-use bevy::render::{
-    Extract, ExtractSchedule, MainWorld, Render, RenderApp, RenderStartup, RenderSystems,
-};
+use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
 
 use crate::block_outline_bindings::BlockOutlineViewEntries;
+use crate::world_text::draw_world_text;
 use mcrs_minecraft_render_deferred::{DeferredFrame, loaded};
 use mcrs_minecraft_render_format::{DEPTH_COMPARE, WORLD_IMAGE_FORMAT};
 use mcrs_minecraft_render_frame::{
-    HighContrastBlockOutline, ImprovedTransparency, PassSlot, PassTimestamps, WorldFrameView,
-    WorldFrameViewSystems, WorldPass, descriptor,
+    HighContrastBlockOutline, ImprovedTransparency, PassSlot, PassTimestamps, RenderFramePlugin,
+    WorldFrameView, WorldFrameViewSystems, WorldPass, descriptor,
 };
-use mcrs_minecraft_render_layout::{OUTLINE_FRAME_SIZE, OutlineFrame};
+use mcrs_minecraft_render_layout::{OUTLINE_FRAME_SIZE, OutlineFrame, RenderLayoutPlugin};
 use mcrs_minecraft_render_terrain::WorldFog;
+use mcrs_minecraft_voxel_shape::{Aabb, OutlineEdge, OutlineScratch, outline_edges_with};
+use mcrs_voxel::BlockPos;
 
-const NORMAL_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 102.0 / 255.0];
-const HIGH_CONTRAST_OUTER_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-const HIGH_CONTRAST_INNER_COLOR: [f32; 4] = [87.0 / 255.0, 1.0, 225.0 / 255.0, 1.0];
-const HIGH_CONTRAST_OUTER_WIDTH: f32 = 7.0;
-const BASE_WIDTH: f32 = 2.5;
 const REFERENCE_WIDTH: f32 = 1920.0;
 const SEGMENT_BYTES: u64 = size_of::<OutlineSegment>() as u64;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct OutlineSegment {
-    pub start: [f32; 3],
-    pub end: [f32; 3],
+#[derive(Component, Clone, Debug, PartialEq)]
+#[require(OutlineStyle, Visibility)]
+pub struct Outline {
+    pub origin: BlockPos,
+    pub edges: Vec<OutlineEdge>,
+    pub surface: OutlineSurface,
 }
 
-#[derive(Resource, Clone, Default, PartialEq)]
-pub struct BlockOutline {
-    pub block: IVec3,
-    pub translucent: bool,
-    pub edges: Vec<OutlineSegment>,
-    pub revision: u64,
+impl Outline {
+    pub const EMPTY: Self = Self {
+        origin: BlockPos::new(0, 0, 0),
+        edges: Vec::new(),
+        surface: OutlineSurface::Solid,
+    };
+
+    #[must_use]
+    pub fn from_boxes(origin: BlockPos, boxes: &[Aabb], surface: OutlineSurface) -> Self {
+        let mut outline = Self {
+            origin,
+            surface,
+            ..Self::EMPTY
+        };
+        outline_edges_with(boxes, &mut OutlineScratch::default(), &mut outline.edges);
+        outline
+    }
 }
 
-pub(crate) struct BlockOutlinePlugin;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutlineSurface {
+    Solid,
+    Translucent,
+}
 
-impl Plugin for BlockOutlinePlugin {
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct OutlineStyle {
+    pub normal: Stroke,
+    pub high_contrast_outer: Stroke,
+    pub high_contrast_inner: Stroke,
+}
+
+impl Default for OutlineStyle {
+    fn default() -> Self {
+        Self {
+            normal: Stroke {
+                color: Srgba::new(0.0, 0.0, 0.0, 102.0 / 255.0),
+                width: StrokeWidth::Scaled(2.5),
+            },
+            high_contrast_outer: Stroke {
+                color: Srgba::BLACK,
+                width: StrokeWidth::Pixels(7.0),
+            },
+            high_contrast_inner: Stroke {
+                color: Srgba::new(87.0 / 255.0, 1.0, 225.0 / 255.0, 1.0),
+                width: StrokeWidth::Scaled(2.5),
+            },
+        }
+    }
+}
+
+impl OutlineStyle {
+    const fn stroke(&self, kind: StrokeKind) -> Stroke {
+        match kind {
+            StrokeKind::Normal => self.normal,
+            StrokeKind::HighContrastOuter => self.high_contrast_outer,
+            StrokeKind::HighContrastInner => self.high_contrast_inner,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stroke {
+    pub color: Srgba,
+    pub width: StrokeWidth,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StrokeWidth {
+    Pixels(f32),
+    Scaled(f32),
+}
+
+impl StrokeWidth {
+    fn pixels(self, viewport_width: f32) -> f32 {
+        match self {
+            Self::Pixels(width) => width,
+            Self::Scaled(width) => (viewport_width / REFERENCE_WIDTH * width).max(width),
+        }
+    }
+}
+
+pub struct OutlineRenderPlugin;
+
+impl Plugin for OutlineRenderPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<RenderFramePlugin>() {
+            app.add_plugins(RenderFramePlugin);
+        }
+        if !app.is_plugin_added::<RenderLayoutPlugin>() {
+            app.add_plugins(RenderLayoutPlugin);
+        }
         embedded_asset!(app, "shaders/block_outline.wesl");
-        app.init_resource::<BlockOutline>();
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
         render_app
-            .init_resource::<BlockOutline>()
-            .add_systems(RenderStartup, init_outline)
-            .add_systems(
-                ExtractSchedule,
-                extract_block_outline.run_if(outline_extract_due),
-            )
+            .init_resource::<OutlineList>()
+            .add_systems(RenderStartup, init_outlines)
+            .add_systems(ExtractSchedule, extract_outlines.run_if(outlines_changed))
             .add_systems(
                 Render,
-                prepare_outline
+                prepare_outlines
                     .in_set(RenderSystems::Prepare)
                     .after(WorldFrameViewSystems)
                     .run_if(resource_exists::<OutlinePass>)
-                    .run_if(resource_exists::<BlockOutline>),
+                    .run_if(outlines_listed),
             )
-            .add_systems(Core3d, draw_overlay.in_set(WorldPass::Overlay));
+            .add_systems(
+                Core3d,
+                draw_overlay
+                    .in_set(WorldPass::Overlay)
+                    .before(draw_world_text),
+            );
     }
 }
 
-fn outline_extract_due(main: Res<MainWorld>, extracted: Res<BlockOutline>) -> bool {
-    let Some(source) = main.get_resource::<BlockOutline>() else {
-        return extracted.revision != 0 || !extracted.edges.is_empty();
-    };
-    extracted.revision != source.revision
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct OutlineSegment {
+    start: [f32; 3],
+    end: [f32; 3],
 }
 
-fn extract_block_outline(
-    source: Extract<Option<Res<BlockOutline>>>,
-    mut extracted: ResMut<BlockOutline>,
-) {
-    match source.as_deref() {
-        Some(source) => {
-            extracted.set_if_neq(source.clone());
+struct OutlineRecord {
+    entity: Entity,
+    origin: BlockPos,
+    surface: OutlineSurface,
+    style: OutlineStyle,
+    segments: Range<u32>,
+}
+
+#[derive(Resource, Default)]
+struct OutlineList {
+    records: Vec<OutlineRecord>,
+    segments: Vec<OutlineSegment>,
+    revision: u64,
+}
+
+impl OutlineList {
+    fn repack<'a>(&mut self, outlines: impl Iterator<Item = OutlineItem<'a>>) {
+        self.records.clear();
+        self.segments.clear();
+        for (entity, outline, style, visibility) in outlines {
+            let start = self.segments.len() as u32;
+            if visibility.get() {
+                self.segments
+                    .extend(outline.edges.iter().map(|edge| OutlineSegment {
+                        start: edge.start,
+                        end: edge.end,
+                    }));
+            }
+            self.records.push(OutlineRecord {
+                entity,
+                origin: outline.origin,
+                surface: outline.surface,
+                style: *style,
+                segments: start..self.segments.len() as u32,
+            });
         }
-        None => {
-            extracted.set_if_neq(BlockOutline::default());
+        self.records.sort_unstable_by_key(|record| record.entity);
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn restyle(&mut self, entity: Entity, style: OutlineStyle) {
+        if let Ok(index) = self
+            .records
+            .binary_search_by_key(&entity, |record| record.entity)
+            && let Some(record) = self.records.get_mut(index)
+        {
+            record.style = style;
         }
     }
+
+    fn draws_in(&self, stage: OutlineStage, look: Look) -> bool {
+        self.records
+            .iter()
+            .any(|record| !record.segments.is_empty() && look.stage(record.surface) == stage)
+    }
+}
+
+type OutlineData = (
+    Entity,
+    Ref<'static, Outline>,
+    Ref<'static, OutlineStyle>,
+    Ref<'static, InheritedVisibility>,
+);
+
+type OutlineItem<'a> = (
+    Entity,
+    Ref<'a, Outline>,
+    Ref<'a, OutlineStyle>,
+    Ref<'a, InheritedVisibility>,
+);
+
+type ChangedOutline = (
+    With<Outline>,
+    Or<(
+        Changed<Outline>,
+        Changed<OutlineStyle>,
+        Changed<InheritedVisibility>,
+    )>,
+);
+
+fn outlines_changed(
+    changed: Extract<Query<(), ChangedOutline>>,
+    outlines: Extract<Query<OutlineData>>,
+    list: Res<OutlineList>,
+) -> bool {
+    outlines.iter().len() != list.records.len() || !changed.is_empty()
+}
+
+fn extract_outlines(outlines: Extract<Query<OutlineData>>, mut list: ResMut<OutlineList>) {
+    let moved = outlines
+        .iter()
+        .any(|(_, outline, _, visibility)| outline.is_changed() || visibility.is_changed());
+    if moved || outlines.iter().len() != list.records.len() {
+        list.repack(outlines.iter());
+        return;
+    }
+    for (entity, _, style, _) in &outlines {
+        if style.is_changed() {
+            list.restyle(entity, *style);
+        }
+    }
+}
+
+fn outlines_listed(list: Res<OutlineList>) -> bool {
+    !list.segments.is_empty()
+}
+
+#[derive(Clone, Copy)]
+enum StrokeKind {
+    Normal,
+    HighContrastOuter,
+    HighContrastInner,
+}
+
+impl StrokeKind {
+    const ALL: [Self; 3] = [
+        Self::Normal,
+        Self::HighContrastOuter,
+        Self::HighContrastInner,
+    ];
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum OutlineStage {
+    Overlay,
+    Translucent,
+}
+
+#[derive(Clone, Copy)]
+enum Look {
+    Normal,
+    HighContrast,
+}
+
+impl Look {
+    const fn strokes(self) -> &'static [StrokeKind] {
+        match self {
+            Self::Normal => &[StrokeKind::Normal],
+            Self::HighContrast => &[StrokeKind::HighContrastOuter, StrokeKind::HighContrastInner],
+        }
+    }
+
+    const fn stage(self, surface: OutlineSurface) -> OutlineStage {
+        match (self, surface) {
+            (Self::Normal, OutlineSurface::Translucent) => OutlineStage::Translucent,
+            (Self::Normal, OutlineSurface::Solid) | (Self::HighContrast, _) => {
+                OutlineStage::Overlay
+            }
+        }
+    }
+}
+
+struct StrokeSlot {
+    buffer: Buffer,
+    group: BindGroup,
 }
 
 #[derive(Resource)]
-pub(crate) struct OutlinePass {
-    normal_depth_write: CachedRenderPipelineId,
-    normal_no_depth_write: CachedRenderPipelineId,
-    high_contrast_outer: CachedRenderPipelineId,
-    high_contrast_inner: CachedRenderPipelineId,
-    primary_buffer: Buffer,
-    inner_buffer: Buffer,
-    primary_group: BindGroup,
-    inner_group: BindGroup,
-    buffer: Option<Buffer>,
+struct OutlinePass {
+    view_layout: BindGroupLayoutDescriptor,
+    depth_write: CachedRenderPipelineId,
+    no_depth_write: CachedRenderPipelineId,
+    inner: CachedRenderPipelineId,
+    edges: Option<Buffer>,
     capacity: u64,
     revision: Option<u64>,
-    count: u32,
+    slots: Vec<[StrokeSlot; StrokeKind::ALL.len()]>,
+}
+
+impl OutlinePass {
+    const fn pipeline(
+        &self,
+        kind: StrokeKind,
+        transparency: ImprovedTransparency,
+    ) -> CachedRenderPipelineId {
+        match kind {
+            StrokeKind::Normal if transparency.0 => self.no_depth_write,
+            StrokeKind::Normal | StrokeKind::HighContrastOuter => self.depth_write,
+            StrokeKind::HighContrastInner => self.inner,
+        }
+    }
+
+    fn upload_edges(&mut self, list: &OutlineList, device: &RenderDevice, queue: &RenderQueue) {
+        if self.revision == Some(list.revision) {
+            return;
+        }
+        self.revision = Some(list.revision);
+        let bytes: &[u8] = bytemuck::cast_slice(list.segments.as_slice());
+        if self.edges.is_none() || self.capacity < bytes.len() as u64 {
+            self.capacity = (bytes.len() as u64 * 2).next_power_of_two();
+            self.edges = Some(device.create_buffer(&BufferDescriptor {
+                label: Some("block outline edges"),
+                size: self.capacity,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        if let Some(edges) = &self.edges {
+            queue.write_buffer(edges, 0, bytes);
+        }
+    }
+
+    fn fit_slots(&mut self, outlines: usize, device: &RenderDevice, cache: &PipelineCache) {
+        while self.slots.len() < outlines {
+            self.slots.push(StrokeKind::ALL.map(|_| {
+                let buffer = device.create_buffer(&BufferDescriptor {
+                    label: Some("block outline stroke"),
+                    size: OUTLINE_FRAME_SIZE,
+                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let group = device.create_bind_group(
+                    "block outline stroke",
+                    &cache.get_bind_group_layout(&self.view_layout),
+                    &BlockOutlineViewEntries { frame: &buffer }.entries(),
+                );
+                StrokeSlot { buffer, group }
+            }));
+        }
+    }
 }
 
 #[derive(SystemParam)]
 pub(crate) struct OutlineDraws<'w> {
     pass: Option<Res<'w, OutlinePass>>,
-    outline: Option<Res<'w, BlockOutline>>,
+    list: Option<Res<'w, OutlineList>>,
     high_contrast: Option<Res<'w, HighContrastBlockOutline>>,
     improved_transparency: Option<Res<'w, ImprovedTransparency>>,
     cache: Res<'w, PipelineCache>,
 }
 
 impl OutlineDraws<'_> {
-    pub(crate) fn draw_translucent<'pass>(&'pass self, render: &mut TrackedRenderPass<'pass>) {
-        let (Some(pass), Some(outline)) = (self.pass.as_deref(), self.outline.as_deref()) else {
-            return;
-        };
-        let high_contrast = self.high_contrast.as_deref().is_some_and(|flag| flag.0);
-        if high_contrast || !outline.translucent || pass.count == 0 {
-            return;
+    fn look(&self) -> Look {
+        if self.high_contrast.as_deref().is_some_and(|flag| flag.0) {
+            Look::HighContrast
+        } else {
+            Look::Normal
         }
-        let Some(buffer) = pass.buffer.as_ref() else {
+    }
+
+    fn draws_overlay(&self) -> bool {
+        self.list
+            .as_deref()
+            .is_some_and(|list| list.draws_in(OutlineStage::Overlay, self.look()))
+    }
+
+    pub(crate) fn draw_translucent<'pass>(&'pass self, render: &mut TrackedRenderPass<'pass>) {
+        self.draw(OutlineStage::Translucent, render);
+    }
+
+    fn draw<'pass>(&'pass self, stage: OutlineStage, render: &mut TrackedRenderPass<'pass>) {
+        let (Some(pass), Some(list)) = (self.pass.as_deref(), self.list.as_deref()) else {
             return;
         };
-        let improved = self
+        let look = self.look();
+        let Some(edges) = pass.edges.as_ref().filter(|_| list.draws_in(stage, look)) else {
+            return;
+        };
+        let transparency = self
             .improved_transparency
             .as_deref()
-            .is_some_and(|flag| flag.0);
-        let id = if improved {
-            pass.normal_no_depth_write
-        } else {
-            pass.normal_depth_write
-        };
-        let Some(pipeline) = self.cache.get_render_pipeline(id) else {
-            return;
-        };
-        render.set_render_pipeline(pipeline);
-        render.set_bind_group(0, &pass.primary_group, &[]);
-        render.set_vertex_buffer(0, buffer.slice(..));
-        render.draw(0..6, 0..pass.count);
+            .copied()
+            .unwrap_or_default();
+        render.set_vertex_buffer(0, edges.slice(..));
+        for &kind in look.strokes() {
+            let Some(pipeline) = self
+                .cache
+                .get_render_pipeline(pass.pipeline(kind, transparency))
+            else {
+                continue;
+            };
+            render.set_render_pipeline(pipeline);
+            for (record, slots) in list.records.iter().zip(&pass.slots) {
+                if record.segments.is_empty() || look.stage(record.surface) != stage {
+                    continue;
+                }
+                let Some(slot) = slots.get(kind as usize) else {
+                    continue;
+                };
+                render.set_bind_group(0, &slot.group, &[]);
+                render.draw(0..6, record.segments.clone());
+            }
+        }
     }
 }
 
-fn uniform_buffer(device: &RenderDevice, label: &str) -> Buffer {
-    device.create_buffer(&BufferDescriptor {
-        label: Some(label),
-        size: OUTLINE_FRAME_SIZE,
-        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
-}
-
-fn init_outline(
+fn init_outlines(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    device: Res<RenderDevice>,
     cache: Res<PipelineCache>,
 ) {
     let view_layout = BlockOutlineViewEntries::layout();
-    let bind_layout = cache.get_bind_group_layout(&view_layout);
-    let primary_buffer = uniform_buffer(&device, "block outline frame");
-    let inner_buffer = uniform_buffer(&device, "block outline inner frame");
-    let primary_group = device.create_bind_group(
-        "block outline frame",
-        &bind_layout,
-        &BlockOutlineViewEntries {
-            frame: &primary_buffer,
-        }
-        .entries(),
-    );
-    let inner_group = device.create_bind_group(
-        "block outline inner frame",
-        &bind_layout,
-        &BlockOutlineViewEntries {
-            frame: &inner_buffer,
-        }
-        .entries(),
-    );
     let shader = asset_server.load("embedded://mcrs_minecraft_render/shaders/block_outline.wesl");
-    let inner_bias = DepthBiasState {
-        constant: 1,
-        slope_scale: 1.0,
-        clamp: 0.0,
+    let queue = |label, depth_write, bias| {
+        queue_pipeline(label, &view_layout, &shader, &cache, depth_write, bias)
     };
+    let depth_write = queue(
+        "block outline",
+        DepthWrite::Enabled,
+        DepthBiasState::default(),
+    );
+    let no_depth_write = queue(
+        "block outline without depth write",
+        DepthWrite::Disabled,
+        DepthBiasState::default(),
+    );
+    let inner = queue(
+        "block outline inner",
+        DepthWrite::Enabled,
+        DepthBiasState {
+            constant: 1,
+            slope_scale: 1.0,
+            clamp: 0.0,
+        },
+    );
     commands.insert_resource(OutlinePass {
-        normal_depth_write: queue_pipeline(
-            "block outline normal",
-            &view_layout,
-            &shader,
-            &cache,
-            Some(BlendState::ALPHA_BLENDING),
-            DepthWrite::Enabled,
-            DepthBiasState::default(),
-        ),
-        normal_no_depth_write: queue_pipeline(
-            "block outline normal translucent",
-            &view_layout,
-            &shader,
-            &cache,
-            Some(BlendState::ALPHA_BLENDING),
-            DepthWrite::Disabled,
-            DepthBiasState::default(),
-        ),
-        high_contrast_outer: queue_pipeline(
-            "block outline high contrast outer",
-            &view_layout,
-            &shader,
-            &cache,
-            None,
-            DepthWrite::Enabled,
-            DepthBiasState::default(),
-        ),
-        high_contrast_inner: queue_pipeline(
-            "block outline high contrast inner",
-            &view_layout,
-            &shader,
-            &cache,
-            None,
-            DepthWrite::Enabled,
-            inner_bias,
-        ),
-        primary_buffer,
-        inner_buffer,
-        primary_group,
-        inner_group,
-        buffer: None,
+        view_layout,
+        depth_write,
+        no_depth_write,
+        inner,
+        edges: None,
         capacity: 0,
         revision: None,
-        count: 0,
+        slots: Vec::new(),
     });
 }
 
@@ -251,7 +500,6 @@ fn queue_pipeline(
     view_layout: &BindGroupLayoutDescriptor,
     shader: &Handle<Shader>,
     cache: &PipelineCache,
-    blend: Option<BlendState>,
     depth_write: DepthWrite,
     bias: DepthBiasState,
 ) -> CachedRenderPipelineId {
@@ -262,7 +510,7 @@ fn queue_pipeline(
         "vertex".into(),
         "fragment".into(),
         WORLD_IMAGE_FORMAT,
-        blend,
+        Some(BlendState::ALPHA_BLENDING),
     );
     cache.queue_render_pipeline(RenderPipelineDescriptor {
         vertex: VertexState {
@@ -300,135 +548,62 @@ fn queue_pipeline(
     })
 }
 
-fn outline_width(viewport_width: f32) -> f32 {
-    (viewport_width / REFERENCE_WIDTH * BASE_WIDTH).max(BASE_WIDTH)
-}
-
-fn prepare_outline(
-    pass: Option<ResMut<OutlinePass>>,
-    outline: Option<Res<BlockOutline>>,
+fn prepare_outlines(
+    mut pass: ResMut<OutlinePass>,
+    list: Res<OutlineList>,
     frame_view: Option<Res<WorldFrameView>>,
     fog: Option<Res<WorldFog>>,
-    high_contrast: Option<Res<HighContrastBlockOutline>>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
+    cache: Res<PipelineCache>,
 ) {
-    let (Some(mut pass), Some(outline)) = (pass, outline) else {
-        return;
-    };
-    if pass.revision != Some(outline.revision) {
-        pass.revision = Some(outline.revision);
-        pass.count = outline.edges.len() as u32;
-        let bytes: &[u8] = bytemuck::cast_slice(outline.edges.as_slice());
-        if !bytes.is_empty() {
-            if pass.buffer.is_none() || pass.capacity < bytes.len() as u64 {
-                let capacity = (bytes.len() as u64 * 2).next_power_of_two();
-                pass.buffer = Some(device.create_buffer(&BufferDescriptor {
-                    label: Some("block outline edges"),
-                    size: capacity,
-                    usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-                pass.capacity = capacity;
-            }
-            if let Some(buffer) = &pass.buffer {
-                queue.write_buffer(buffer, 0, bytes);
-            }
-        }
-    }
-    if pass.count == 0 {
-        return;
-    }
+    pass.upload_edges(&list, &device, &queue);
+    pass.fit_slots(list.records.len(), &device, &cache);
     let Some(WorldFrameView(view)) = frame_view.as_deref() else {
         return;
     };
     let fog = fog.as_deref().copied().unwrap_or_default();
-    let line_width = outline_width(view.viewport.x);
-    let is_ortho = u32::from(view.clip_from_view.w_axis.w == 1.0);
-    let base = OutlineFrame {
+    let frame = OutlineFrame {
         view_from_relative: view.view_from_relative.to_cols_array(),
         clip_from_view: view.clip_from_view.to_cols_array(),
-        color: NORMAL_COLOR,
         fog_color: [fog.color[0], fog.color[1], fog.color[2], 1.0],
         viewport: view.viewport.to_array(),
-        _pad_168: [0; 2],
         fog_environmental: fog.environmental.to_array(),
-        _pad_188: 0,
         fog_render_distance: fog.render_distance.to_array(),
-        _pad_204: 0,
         camera_offset: view.camera_offset.to_array(),
-        line_width,
         section: view.camera_section.to_array(),
-        is_ortho,
-        block: outline.block.to_array(),
-        _pad_252: 0,
+        is_ortho: u32::from(view.clip_from_view.w_axis.w == 1.0),
+        ..default()
     };
-    if high_contrast.as_deref().is_some_and(|flag| flag.0) {
-        let outer = OutlineFrame {
-            color: HIGH_CONTRAST_OUTER_COLOR,
-            line_width: HIGH_CONTRAST_OUTER_WIDTH,
-            ..base
-        };
-        let inner = OutlineFrame {
-            color: HIGH_CONTRAST_INNER_COLOR,
-            line_width,
-            ..base
-        };
-        queue.write_buffer(&pass.primary_buffer, 0, bytemuck::bytes_of(&outer));
-        queue.write_buffer(&pass.inner_buffer, 0, bytemuck::bytes_of(&inner));
-    } else {
-        queue.write_buffer(&pass.primary_buffer, 0, bytemuck::bytes_of(&base));
+    for (record, slots) in list.records.iter().zip(&pass.slots) {
+        if record.segments.is_empty() {
+            continue;
+        }
+        for (kind, slot) in StrokeKind::ALL.into_iter().zip(slots) {
+            let stroke = record.style.stroke(kind);
+            let stroke_frame = OutlineFrame {
+                color: stroke.color.to_f32_array(),
+                line_width: stroke.width.pixels(view.viewport.x),
+                block: record.origin.to_array(),
+                ..frame
+            };
+            queue.write_buffer(&slot.buffer, 0, bytemuck::bytes_of(&stroke_frame));
+        }
     }
 }
 
 fn draw_overlay(
     view: ViewQuery<&ViewDepthStencilTexture>,
     frame: Option<Res<DeferredFrame>>,
-    pass: Res<OutlinePass>,
-    outline: Option<Res<BlockOutline>>,
-    high_contrast: Option<Res<HighContrastBlockOutline>>,
-    improved_transparency: Option<Res<ImprovedTransparency>>,
-    cache: Res<PipelineCache>,
+    draws: OutlineDraws,
     timestamps: Res<PassTimestamps>,
     mut ctx: RenderContext,
 ) {
-    let (Some(frame), Some(outline), Some(buffer)) =
-        (frame, outline.as_deref(), pass.buffer.as_ref())
-    else {
+    let Some(frame) = frame.filter(|_| draws.draws_overlay()) else {
         return;
     };
-    if pass.count == 0 {
-        return;
-    }
-    let high_contrast = high_contrast.as_deref().is_some_and(|flag| flag.0);
-    if !high_contrast && outline.translucent {
-        return;
-    }
     let depth = view.into_inner();
     let color_attachments = [Some(loaded(&frame.world))];
-    let (primary, secondary) = if high_contrast {
-        let (Some(outer), Some(inner)) = (
-            cache.get_render_pipeline(pass.high_contrast_outer),
-            cache.get_render_pipeline(pass.high_contrast_inner),
-        ) else {
-            return;
-        };
-        (
-            (outer, &pass.primary_group),
-            Some((inner, &pass.inner_group)),
-        )
-    } else {
-        let improved = improved_transparency.as_deref().is_some_and(|flag| flag.0);
-        let id = if improved {
-            pass.normal_no_depth_write
-        } else {
-            pass.normal_depth_write
-        };
-        let Some(pipeline) = cache.get_render_pipeline(id) else {
-            return;
-        };
-        ((pipeline, &pass.primary_group), None)
-    };
     let mut render = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("block outline"),
         color_attachments: &color_attachments,
@@ -437,13 +612,5 @@ fn draw_overlay(
         occlusion_query_set: None,
         multiview_mask: None,
     });
-    render.set_vertex_buffer(0, buffer.slice(..));
-    render.set_render_pipeline(primary.0);
-    render.set_bind_group(0, primary.1, &[]);
-    render.draw(0..6, 0..pass.count);
-    if let Some((pipeline, group)) = secondary {
-        render.set_render_pipeline(pipeline);
-        render.set_bind_group(0, group, &[]);
-        render.draw(0..6, 0..pass.count);
-    }
+    draws.draw(OutlineStage::Overlay, &mut render);
 }

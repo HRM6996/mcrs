@@ -1,9 +1,9 @@
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use mcrs_minecraft_block::definition::{BlockDefinitions, BlockStateFlags, Blocks};
+use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_session::LocalPlayer;
-use mcrs_minecraft_client_terrain::block_catalog::BlockCatalog;
-use mcrs_minecraft_client_world::block_target::Target;
+use mcrs_minecraft_client_world::block_target::{BlockHit, Target};
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
 use mcrs_minecraft_client_world::{
     SpectatorBlocks, SpectatorBlocksPlugin, sitting_cat_in_box_above,
@@ -14,197 +14,166 @@ use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_location_predicate::{CanBreak, CanPlaceOn, block_predicates_allow};
-use mcrs_minecraft_registries::{CurrentRegistries, Registries};
-use mcrs_minecraft_render::block_outline::{BlockOutline, OutlineSegment};
-use mcrs_minecraft_voxel_shape::{OutlineEdge, OutlineScratch, outline_edges_with};
+use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_render::block_outline::{Outline, OutlineSurface};
 use mcrs_voxel::{BlockPos, BlockStateId};
 
+use crate::block_catalog::BlockCatalog;
+
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum BlockOutlineVisibility {
+pub enum BlockOutlineVisibility {
     #[default]
     Shown,
     Hidden,
 }
 
-#[derive(Resource, Default)]
-struct OutlineCache {
-    last: Option<(BlockPos, BlockStateId, bool)>,
-    edges: Vec<OutlineEdge>,
-    scratch: OutlineScratch,
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TargetOutline {
+    block: Option<(BlockPos, BlockStateId)>,
 }
 
-pub(crate) struct BlockOutlineSyncPlugin;
+impl TargetOutline {
+    #[must_use]
+    pub const fn block(&self) -> Option<(BlockPos, BlockStateId)> {
+        self.block
+    }
+}
 
-impl Plugin for BlockOutlineSyncPlugin {
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TargetOutlineSystems;
+
+pub struct BlockOutlinePlugin;
+
+impl Plugin for BlockOutlinePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<SpectatorBlocksPlugin>() {
             app.add_plugins(SpectatorBlocksPlugin);
         }
-        app.init_resource::<BlockOutlineVisibility>()
-            .init_resource::<OutlineCache>()
-            .add_systems(
-                PostUpdate,
-                sync_block_outline
-                    .after(FrameTargetSystems)
-                    .run_if(any_with_component::<FrameTarget>.or_else(outline_shown)),
-            );
+        app.init_resource::<BlockOutlineVisibility>().add_systems(
+            PostUpdate,
+            write_target_outline
+                .in_set(TargetOutlineSystems)
+                .after(FrameTargetSystems)
+                .run_if(any_with_component::<FrameTarget>.or_else(target_outlined)),
+        );
+        app.world_mut()
+            .spawn((Outline::EMPTY, TargetOutline::default()));
     }
 }
 
-fn outline_shown(outline: Res<BlockOutline>) -> bool {
-    !outline.edges.is_empty()
+fn target_outlined(targets: Query<&TargetOutline>) -> bool {
+    targets.iter().any(|target| target.block.is_some())
 }
 
-struct OutlineRuleContext<'a> {
-    definitions: &'a BlockDefinitions,
-    registries: Option<&'a Registries>,
-    spectator_blocks: Option<&'a SpectatorBlocks>,
-    block_at: &'a dyn Fn(BlockPos) -> BlockStateId,
-    sitting_cat_above: &'a dyn Fn(BlockPos) -> bool,
-}
-
-fn can_outline_block(
-    visibility: BlockOutlineVisibility,
-    mode: GameMode,
-    abilities: Option<Abilities>,
-    pos: BlockPos,
-    state: BlockStateId,
-    held_predicates: (Option<CanBreak<'_>>, Option<CanPlaceOn<'_>>),
-    ctx: &OutlineRuleContext<'_>,
-) -> bool {
-    if visibility == BlockOutlineVisibility::Hidden {
-        return false;
-    }
-    if ctx
-        .definitions
-        .state(state)
-        .flags
-        .contains(BlockStateFlags::IS_AIR)
-    {
-        return false;
-    }
-    match mode {
-        GameMode::Spectator => ctx.spectator_blocks.is_some_and(|table| {
-            table.is_target(ctx.definitions, pos, ctx.block_at, ctx.sitting_cat_above)
-        }),
-        GameMode::Adventure => {
-            if abilities.is_some_and(|flags| flags.may_build) {
-                return true;
-            }
-            let Some(registries) = ctx.registries else {
-                return false;
-            };
-            let (can_break, can_place_on) = held_predicates;
-            can_break.is_some_and(|pred| {
-                block_predicates_allow(pred.0, registries, ctx.definitions, state, |_| false)
-            }) || can_place_on.is_some_and(|pred| {
-                block_predicates_allow(pred.0, registries, ctx.definitions, state, |_| false)
-            })
-        }
-        GameMode::Survival | GameMode::Creative => true,
-    }
-}
-
-fn clear_outline(cache: &mut OutlineCache, outline: &mut BlockOutline) {
-    if cache.last.take().is_some() || !outline.edges.is_empty() {
-        outline.edges.clear();
-        outline.revision = outline.revision.wrapping_add(1);
-    }
-}
-
-fn sync_block_outline(
+#[derive(SystemParam)]
+pub struct VanillaOutlineRule<'w, 's> {
     player: Query<
+        'w,
+        's,
         (
-            &FrameTarget,
-            &PlayerGameMode,
-            Option<&Abilities>,
-            Option<&Slots>,
-            Option<&Selected>,
+            &'static PlayerGameMode,
+            Option<&'static Abilities>,
+            Option<&'static Slots>,
+            Option<&'static Selected>,
         ),
         With<LocalPlayer>,
     >,
-    cats: Query<(&ClientEntity, &SyncedData, &Motion)>,
-    visibility: Res<BlockOutlineVisibility>,
+    cats: Query<'w, 's, (&'static ClientEntity, &'static SyncedData, &'static Motion)>,
+    stacks: Option<Stacks<'w, 's>>,
+    visibility: Option<Res<'w, BlockOutlineVisibility>>,
+    blocks: Option<Res<'w, Blocks>>,
+    store: Option<Res<'w, ColumnStore>>,
+    registries: Option<Res<'w, CurrentRegistries>>,
+    spectator_blocks: Option<Res<'w, SpectatorBlocks>>,
+}
+
+impl VanillaOutlineRule<'_, '_> {
+    pub fn allows(&mut self, hit: &BlockHit) -> bool {
+        if self.visibility.as_deref() == Some(&BlockOutlineVisibility::Hidden) {
+            return false;
+        }
+        let (Some(blocks), Some(store)) = (self.blocks.as_deref(), self.store.as_deref()) else {
+            return false;
+        };
+        let Ok((PlayerGameMode(mode), abilities, slots, selected)) = self.player.single() else {
+            return false;
+        };
+        let state = store.block_or_air(hit.pos);
+        if blocks
+            .0
+            .state(state)
+            .flags
+            .contains(BlockStateFlags::IS_AIR)
+        {
+            return false;
+        }
+        match mode {
+            GameMode::Survival | GameMode::Creative => true,
+            GameMode::Spectator => self.spectator_blocks.as_deref().is_some_and(|table| {
+                table.is_target(
+                    &blocks.0,
+                    hit.pos,
+                    |at| store.block_or_air(at),
+                    |at| sitting_cat_in_box_above(&self.cats, at),
+                )
+            }),
+            GameMode::Adventure => {
+                abilities.is_some_and(|flags| flags.may_build)
+                    || slots
+                        .zip(selected)
+                        .and_then(|(slots, selected)| slots.get(usize::from(selected.0)))
+                        .is_some_and(|stack| self.stack_allows(stack, blocks, state))
+            }
+        }
+    }
+
+    fn stack_allows(&self, stack: Entity, blocks: &Blocks, state: BlockStateId) -> bool {
+        let (Some(registries), Some(held)) = (
+            self.registries.as_deref(),
+            self.stacks.as_ref().and_then(|stacks| stacks.view(stack)),
+        ) else {
+            return false;
+        };
+        let allows = |value| block_predicates_allow(value, registries, &blocks.0, state, |_| false);
+        Holds::<CanBreak>::get(&held).is_some_and(|predicate| allows(predicate.0))
+            || Holds::<CanPlaceOn>::get(&held).is_some_and(|predicate| allows(predicate.0))
+    }
+}
+
+fn write_target_outline(
+    aimed: Query<&FrameTarget, With<LocalPlayer>>,
+    mut rule: VanillaOutlineRule,
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
     catalog: Option<Res<BlockCatalog>>,
-    registries: Option<Res<CurrentRegistries>>,
-    spectator_blocks: Option<Res<SpectatorBlocks>>,
-    stacks: Option<Stacks>,
-    mut cache: ResMut<OutlineCache>,
-    mut outline: ResMut<BlockOutline>,
+    target: Single<(&mut Outline, &mut TargetOutline)>,
 ) {
-    let (Some(blocks), Some(store)) = (blocks.as_deref(), store.as_deref()) else {
-        clear_outline(&mut cache, &mut outline);
+    let (mut outline, mut target) = target.into_inner();
+    let hit = match aimed.single() {
+        Ok(FrameTarget(Some(Target::Block(hit)))) if rule.allows(hit) => Some(hit),
+        _ => None,
+    };
+    let (Some(hit), Some(blocks), Some(store)) = (hit, blocks, store) else {
+        outline.set_if_neq(Outline::EMPTY);
+        target.set_if_neq(TargetOutline::default());
         return;
     };
-    let Ok((
-        FrameTarget(Some(Target::Block(hit))),
-        PlayerGameMode(mode),
-        abilities,
-        slots,
-        selected,
-    )) = player.single()
-    else {
-        clear_outline(&mut cache, &mut outline);
-        return;
+    let state = store.block_or_air(hit.pos);
+    let surface = if catalog.is_some_and(|catalog| catalog.is_translucent(state)) {
+        OutlineSurface::Translucent
+    } else {
+        OutlineSurface::Solid
     };
-    let block_at = |pos| store.block_or_air(pos);
-    let state = block_at(hit.pos);
-    let held_view = (*mode == GameMode::Adventure)
-        .then(|| slots.zip(selected))
-        .flatten()
-        .and_then(|(slots, selected)| slots.get(usize::from(selected.0)))
-        .and_then(|stack| stacks.as_ref()?.view(stack));
-    let held_predicates = (
-        held_view.as_ref().and_then(Holds::get),
-        held_view.as_ref().and_then(Holds::get),
-    );
-    let sitting_cat_above = |at: BlockPos| sitting_cat_in_box_above(&cats, at);
-    let ctx = OutlineRuleContext {
-        definitions: &blocks.0,
-        registries: registries.as_deref().map(std::ops::Deref::deref),
-        spectator_blocks: spectator_blocks.as_deref(),
-        block_at: &block_at,
-        sitting_cat_above: &sitting_cat_above,
-    };
-    if !can_outline_block(
-        *visibility,
-        *mode,
-        abilities.copied(),
-        hit.pos,
-        state,
-        held_predicates,
-        &ctx,
-    ) {
-        clear_outline(&mut cache, &mut outline);
-        return;
-    }
-    let translucent = catalog
-        .as_deref()
-        .is_some_and(|catalog| catalog.is_translucent(state));
-    let key = Some((hit.pos, state, translucent));
-    if cache.last == key {
+    let block = Some((hit.pos, state));
+    if target.block == block && outline.surface == surface && !blocks.is_changed() {
         return;
     }
     let shape = blocks.0.shape(blocks.0.state(state).selection_shape);
-    let cache = &mut *cache;
-    outline_edges_with(shape, &mut cache.scratch, &mut cache.edges);
-    if cache.edges.is_empty() {
-        clear_outline(cache, &mut outline);
-        return;
-    }
-    cache.last = key;
-    outline.block = IVec3::new(hit.pos.x, hit.pos.y, hit.pos.z);
-    outline.translucent = translucent;
-    outline.edges.clear();
-    outline
-        .edges
-        .extend(cache.edges.iter().map(|edge| OutlineSegment {
-            start: edge.start,
-            end: edge.end,
-        }));
-    outline.revision = outline.revision.wrapping_add(1);
+    let next = Outline::from_boxes(hit.pos, shape, surface);
+    target.set_if_neq(TargetOutline {
+        block: block.filter(|_| !next.edges.is_empty()),
+    });
+    outline.set_if_neq(next);
 }
 
 #[cfg(test)]
@@ -224,6 +193,9 @@ mod tests {
     use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
     use mcrs_minecraft_volume::ColumnLayout;
     use mcrs_voxel::ColumnPos;
+
+    #[derive(Resource, Default)]
+    struct OutlineWrites(usize);
 
     fn predicate_patch(ty: ComponentType, snbt: &str) -> Patch {
         let items = ItemTable::leak([]);
@@ -256,9 +228,9 @@ mod tests {
             .insert_resource(spectator_blocks)
             .insert_resource(store)
             .init_resource::<BlockOutlineVisibility>()
-            .init_resource::<OutlineCache>()
-            .init_resource::<BlockOutline>()
-            .add_systems(Update, sync_block_outline);
+            .add_systems(Update, write_target_outline);
+        app.world_mut()
+            .spawn((Outline::EMPTY, TargetOutline::default()));
 
         let player = app
             .world_mut()
@@ -273,6 +245,15 @@ mod tests {
             ))
             .id();
         (app, player)
+    }
+
+    fn drawn(app: &mut App) -> (Outline, Option<(BlockPos, BlockStateId)>) {
+        let world = app.world_mut();
+        let (outline, target) = world
+            .query::<(&Outline, &TargetOutline)>()
+            .single(world)
+            .unwrap();
+        (outline.clone(), target.block())
     }
 
     fn equip_patch(app: &mut App, player: Entity, ty: ComponentType, snbt: &str) {
@@ -308,11 +289,11 @@ mod tests {
             equip_patch(&mut app, player, ty, snbt);
         }
         app.update();
-        !app.world().resource::<BlockOutline>().edges.is_empty()
+        !drawn(&mut app).0.edges.is_empty()
     }
 
     #[test]
-    fn sync_block_outline_follows_mode_predicates_and_visibility() {
+    fn target_outline_follows_mode_predicates_and_visibility() {
         use BlockOutlineVisibility::{Hidden, Shown};
         use GameMode::{Adventure, Creative, Spectator, Survival};
 
@@ -415,38 +396,45 @@ mod tests {
     }
 
     #[test]
-    fn sync_block_outline_caches_and_clears_revision() {
+    fn target_outline_keeps_follows_and_clears_the_aimed_block() {
         let definitions = test_corpus().0.clone();
         let stone = definitions.default_state("minecraft:stone").unwrap();
         let slab = definitions.default_state("minecraft:stone_slab").unwrap();
         let hit_pos = BlockPos::new(1, 0, 1);
 
         let (mut app, player) = test_app(GameMode::Survival, hit_pos, stone);
+        app.add_systems(
+            PostUpdate,
+            |changed: Query<(), Changed<Outline>>, mut writes: ResMut<OutlineWrites>| {
+                writes.0 += changed.iter().count();
+            },
+        )
+        .init_resource::<OutlineWrites>();
+        let writes = |app: &App| app.world().resource::<OutlineWrites>().0;
 
         app.update();
-        let rev1 = app.world().resource::<BlockOutline>().revision;
-        assert_eq!(app.world().resource::<BlockOutline>().edges.len(), 12);
-        assert_eq!(
-            app.world().resource::<BlockOutline>().block,
-            IVec3::new(1, 0, 1)
-        );
-        assert!(!app.world().resource::<BlockOutline>().translucent);
+        let (outline, block) = drawn(&mut app);
+        assert_eq!(outline.edges.len(), 12);
+        assert_eq!(outline.origin, hit_pos);
+        assert_eq!(outline.surface, OutlineSurface::Solid);
+        assert_eq!(block, Some((hit_pos, stone)));
+        assert_eq!(writes(&app), 1);
 
         app.update();
-        assert_eq!(app.world().resource::<BlockOutline>().revision, rev1);
+        assert_eq!(writes(&app), 1);
 
         app.world_mut()
             .resource_mut::<ColumnStore>()
             .set_block(hit_pos, slab);
         app.update();
-        let rev2 = app.world().resource::<BlockOutline>().revision;
-        assert!(rev2 > rev1);
-        assert_eq!(app.world().resource::<BlockOutline>().edges.len(), 12);
+        let (outline, block) = drawn(&mut app);
+        assert_eq!(outline.edges.len(), 12);
+        assert_eq!(block, Some((hit_pos, slab)));
+        assert_eq!(writes(&app), 2);
 
         app.world_mut().entity_mut(player).insert(FrameTarget(None));
         app.update();
-        let outline = app.world().resource::<BlockOutline>();
-        assert!(outline.revision > rev2);
-        assert!(outline.edges.is_empty());
+        assert_eq!(drawn(&mut app), (Outline::EMPTY, None));
+        assert_eq!(writes(&app), 3);
     }
 }
