@@ -154,10 +154,9 @@ fn send_movement(
         ),
         With<LocalPlayer>,
     >,
-    connection: Option<Single<PlayConnection, With<JoinedGame>>>,
+    connection: Single<PlayConnection, With<JoinedGame>>,
 ) {
-    let Some(mut connection) = connection.and_then(|connection| connection.into_inner().writer())
-    else {
+    let Some(mut connection) = connection.into_inner().writer() else {
         return;
     };
 

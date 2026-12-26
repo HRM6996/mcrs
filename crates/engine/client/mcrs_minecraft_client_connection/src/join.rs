@@ -201,7 +201,7 @@ pub(crate) fn collect_joins(
     }
 }
 
-pub(crate) fn join_end(error: JoinError) -> ConnectionEnd {
+fn join_end(error: JoinError) -> ConnectionEnd {
     match error {
         JoinError::Refused(reason) => ConnectionEnd::JoinFailed(reason),
         JoinError::Kicked(reason) => ConnectionEnd::Kicked(reason),
@@ -210,10 +210,7 @@ pub(crate) fn join_end(error: JoinError) -> ConnectionEnd {
     }
 }
 
-pub(crate) async fn connect_and_join(
-    server: ServerAddress,
-    join: Join,
-) -> Result<Joined, JoinError> {
+async fn connect_and_join(server: ServerAddress, join: Join) -> Result<Joined, JoinError> {
     #[cfg(not(target_family = "wasm"))]
     let io = PacketIo::connect(server).await?;
     #[cfg(target_family = "wasm")]

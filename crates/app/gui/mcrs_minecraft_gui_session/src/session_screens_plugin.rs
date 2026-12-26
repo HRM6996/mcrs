@@ -13,7 +13,7 @@ use mcrs_minecraft_gui_scene::{GuiPhase, GuiPointerSystems, layer_stale};
 use mcrs_minecraft_gui_screen::{GuiFade, ScreenStack, TopScreen, despawn_without_entry};
 use mcrs_minecraft_widget_kernel::WidgetEvent;
 
-use crate::disconnected_screen::{self, DisconnectReason, DisconnectedScreen, Reason};
+use crate::disconnected_screen::{self, DisconnectReason, DisconnectedScreen};
 use crate::level_loading_screen::LevelLoadingScreen;
 use crate::message_screen::{self, MessageLayer, MessageScreen};
 use crate::reconfiguring_screen::{self, ReconfiguringScreen};
@@ -142,7 +142,6 @@ fn count_reconfiguring_ticks(
 fn follow_reconfiguring_screen(
     mut events: MessageReader<MenuEvent>,
     screens: Query<(), With<ReconfiguringScreen>>,
-    mut reason: ResMut<DisconnectReason>,
     mut leave: MessageWriter<LeaveRequest>,
 ) {
     for event in events.read() {
@@ -152,7 +151,6 @@ fn follow_reconfiguring_screen(
                 ..
             }) = event.kind
         {
-            reason.0 = Some(Reason::Aborted);
             leave.write(LeaveRequest);
         }
     }

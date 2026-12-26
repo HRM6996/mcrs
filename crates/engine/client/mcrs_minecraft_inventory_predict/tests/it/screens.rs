@@ -1,7 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use mcrs_minecraft_client_session_fixtures::Joined;
-use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -37,6 +36,7 @@ use crate::fixture::body;
 use crate::fixture::client_with_player;
 use crate::fixture::content;
 use crate::fixture::cursor;
+use crate::fixture::joined_client_with_player;
 use crate::fixture::stack;
 use crate::fixture::wire;
 
@@ -259,12 +259,14 @@ const LEAVE_ROWS: &[LeaveRow] = &[
 #[test]
 fn a_container_menu_takes_its_holder_and_the_cursor_with_it() {
     for row in LEAVE_ROWS {
-        let (app, player) = client_with_player();
-        let Joined {
-            mut app,
-            mut server,
-            ..
-        } = joined(app).expect("the client joins");
+        let (
+            Joined {
+                mut app,
+                mut server,
+                ..
+            },
+            player,
+        ) = joined_client_with_player();
         let world = app.world_mut();
         open_screen(world, OPEN_ID);
         set_slot(world, OPEN_ID, 1, STONES);

@@ -9,7 +9,6 @@ use bevy_time::Time;
 use mcrs_minecraft_client_connection::PlayConnection;
 use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_client_session_fixtures::Joined;
-use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -33,8 +32,8 @@ use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundSetCreativeMode
 use mcrs_minecraft_registries::CurrentRegistries;
 
 use crate::fixture::STONE;
-use crate::fixture::client_with_player;
 use crate::fixture::cursor;
+use crate::fixture::joined_client_with_player;
 use crate::fixture::stack;
 
 const BURST: usize = 64;
@@ -81,12 +80,14 @@ fn send_marker(app: &mut App) {
 
 #[test]
 fn the_drop_counter_passes_a_burst_of_creative_drops_and_refuses_the_next() {
-    let (app, player) = client_with_player();
-    let Joined {
-        mut app,
-        mut server,
-        ..
-    } = joined(app).expect("the client joins");
+    let (
+        Joined {
+            mut app,
+            mut server,
+            ..
+        },
+        player,
+    ) = joined_client_with_player();
     app.world_mut()
         .entity_mut(player)
         .insert(Abilities::new(GameMode::Creative));
@@ -120,13 +121,15 @@ fn the_drop_counter_passes_a_burst_of_creative_drops_and_refuses_the_next() {
 
 #[test]
 fn the_drop_counter_decays_by_one_each_fixed_tick() {
-    let (mut app, player) = client_with_player();
+    let (
+        Joined {
+            mut app,
+            mut server,
+            ..
+        },
+        player,
+    ) = joined_client_with_player();
     app.insert_resource(Time::<Fixed>::from_hz(20.0));
-    let Joined {
-        mut app,
-        mut server,
-        ..
-    } = joined(app).expect("the client joins");
     app.world_mut()
         .entity_mut(player)
         .insert(Abilities::new(GameMode::Creative));
@@ -166,12 +169,14 @@ fn the_drop_counter_decays_by_one_each_fixed_tick() {
 
 #[test]
 fn a_denied_creative_drop_sends_no_packet_and_keeps_the_cursor() {
-    let (app, player) = client_with_player();
-    let Joined {
-        mut app,
-        mut server,
-        ..
-    } = joined(app).expect("the client joins");
+    let (
+        Joined {
+            mut app,
+            mut server,
+            ..
+        },
+        player,
+    ) = joined_client_with_player();
     let denial = Denial {
         source: app.allocate_request_source().unwrap(),
         code: 1,

@@ -1,7 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use mcrs_minecraft_client_session_fixtures::Joined;
-use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -19,9 +18,9 @@ use mcrs_minecraft_wire::VarInt;
 use crate::fixture::DIRT;
 use crate::fixture::STONE;
 use crate::fixture::body;
-use crate::fixture::client_with_player;
 use crate::fixture::content;
 use crate::fixture::cursor;
+use crate::fixture::joined_client_with_player;
 use crate::fixture::stack;
 use crate::fixture::wire;
 
@@ -87,12 +86,14 @@ fn set_up(world: &mut World, connection: Entity) {
 #[test]
 fn a_close_empties_the_craft_result_and_keeps_the_cursor_and_the_grid() {
     for row in ROWS {
-        let (app, player) = client_with_player();
-        let Joined {
-            mut app,
-            mut server,
-            ..
-        } = joined(app).expect("the client joins");
+        let (
+            Joined {
+                mut app,
+                mut server,
+                ..
+            },
+            player,
+        ) = joined_client_with_player();
         let world = app.world_mut();
         let connection = world.spawn_empty().id();
         set_up(world, connection);
@@ -162,12 +163,14 @@ const ORDER_ROWS: &[OrderRow] = &[
 #[test]
 fn a_click_and_a_close_of_one_frame_are_sent_in_the_order_they_are_written() {
     for row in ORDER_ROWS {
-        let (app, player) = client_with_player();
-        let Joined {
-            mut app,
-            mut server,
-            ..
-        } = joined(app).expect("the client joins");
+        let (
+            Joined {
+                mut app,
+                mut server,
+                ..
+            },
+            player,
+        ) = joined_client_with_player();
         let world = app.world_mut();
         let connection = world.spawn_empty().id();
         set_up(world, connection);

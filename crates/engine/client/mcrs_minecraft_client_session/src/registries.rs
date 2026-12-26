@@ -74,7 +74,7 @@ impl LastConfiguration {
             enabled_features: configuration
                 .enabled_features
                 .clone()
-                .or_else(|| Some(previous?.enabled_features.clone()))
+                .or_else(|| previous.map(|last| last.enabled_features.clone()))
                 .unwrap_or_default(),
             vanilla_known: kept.map_or(configuration.vanilla_known, |last| last.vanilla_known),
         })

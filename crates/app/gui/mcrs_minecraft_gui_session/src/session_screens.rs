@@ -104,13 +104,11 @@ pub(crate) fn follow_session(
     let shown = shown_screen(&session);
     if !matches!(
         shown,
-        SessionScreen::Reconfiguring
-            | SessionScreen::Disconnected
-            | SessionScreen::Message(ScreenMessage::SavingWorld)
+        SessionScreen::Disconnected | SessionScreen::Message(ScreenMessage::SavingWorld)
     ) {
         reason.0 = None;
     }
-    let left = ended_screen(&mut session, &mut reason)
+    let left = ended_screen(shown, &mut session, &mut reason)
         .or_else(|| stopped_screen(&mut session, &mut reason));
     let Some(next) = left.or_else(|| entry_screen(shown, &session, &mut loading)) else {
         return;
@@ -155,6 +153,7 @@ pub(crate) fn follow_session(
 }
 
 fn ended_screen(
+    shown: SessionScreen,
     session: &mut SessionState,
     reason: &mut DisconnectReason,
 ) -> Option<SessionScreen> {
@@ -167,8 +166,12 @@ fn ended_screen(
         if starting {
             continue;
         }
-        if !matches!(ended.reason, ConnectionEnd::Left) && reason.0.is_none() {
-            reason.0 = Some(Reason::Connection(ended.reason.clone()));
+        if reason.0.is_none() {
+            reason.0 = match (&ended.reason, shown) {
+                (ConnectionEnd::Left, SessionScreen::Reconfiguring) => Some(Reason::Aborted),
+                (ConnectionEnd::Left, _) => None,
+                (end, _) => Some(Reason::Connection(end.clone())),
+            };
         }
         next = Some(if session.local.is_some() {
             SessionScreen::Message(ScreenMessage::SavingWorld)

@@ -101,18 +101,17 @@ mod tests {
     use crate::configuration::{RegistriesReceived, finish_configuration};
     use crate::connection::ClientConnection;
     use crate::connection_end::ConnectionEnd;
-    use crate::join::{ClientSession, PendingJoin, connect_and_join, join_end};
+    use crate::join::{ClientSession, PendingJoin};
     use bevy_ecs::entity::Entity;
-    use bevy_ecs::prelude::{Commands, On, Query, ResMut};
+    use bevy_ecs::prelude::{Commands, On, Query, ResMut, With};
     use bevy_ecs::resource::Resource;
     use bytes::{Bytes, BytesMut};
+    use mcrs_minecraft_client_fixtures::Server;
     use mcrs_minecraft_core::VERSION;
     use mcrs_minecraft_engine_packet_events::PacketDispatcher;
     use mcrs_minecraft_engine_packet_events::Received;
-    use mcrs_minecraft_network::join::{Configuration, Join, OnlineLogin};
-    use mcrs_minecraft_network::packet_io::PacketIo;
+    use mcrs_minecraft_network::join::Configuration;
     use mcrs_minecraft_network::{Instant, OutboundReceiver, RawConnection, ReceivedPacket};
-    use mcrs_minecraft_protocol::Bounded;
     use mcrs_minecraft_protocol::CompressionThreshold;
     use mcrs_minecraft_protocol::ConnectionState;
     use mcrs_minecraft_protocol::Decode;
@@ -131,12 +130,10 @@ mod tests {
     use mcrs_minecraft_protocol::game::{
         ClientboundBundleDelimiter, ClientboundDisconnect, ClientboundKeepAlive as GameKeepAlive,
     };
-    use mcrs_minecraft_protocol::login::{ClientboundLoginFinished, GameProfile, OptionFlags};
-    use mcrs_minecraft_protocol::uuid::Uuid;
     use mcrs_minecraft_protocol::{Encode, Packet};
     use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocation, rl};
     use mcrs_minecraft_text::Text;
-    use std::borrow::Cow;
+    use std::net::TcpListener;
     use tokio::sync::mpsc;
     use tokio::sync::oneshot;
 
@@ -248,47 +245,41 @@ mod tests {
 
     #[test]
     fn a_disconnect_packet_in_the_first_configuration_kicks_the_client() {
-        let runtime = runtime();
-        let error = runtime.block_on(async {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let server = listener.local_addr().unwrap();
-            let refuse = async {
-                let mut io = PacketIo::new(listener.accept().await.unwrap().0);
-                io.recv_frame().await.unwrap();
-                io.recv_frame().await.unwrap();
-                io.send_packet(&ClientboundLoginFinished {
-                    profile: GameProfile {
-                        id: Uuid::nil(),
-                        username: Bounded("Steve"),
-                        properties: Cow::default(),
-                    },
-                    session_id: Uuid::nil(),
-                    options: OptionFlags::new(),
-                })
-                .await
-                .unwrap();
-                io.send_packet(&ConfigurationDisconnect {
-                    reason: Text::text("You are banned"),
-                })
-                .await
-                .unwrap();
-                io
-            };
-            let join = Join {
-                server_address: server.ip().to_string(),
-                server_port: server.port(),
-                remote_addr: server,
-                username: "Steve".to_owned(),
-                profile_id: Uuid::nil(),
-                protocol_version: VERSION.protocol_version,
-                view_distance: 8,
-                holds_vanilla_pack: false,
-                online: OnlineLogin::default(),
-            };
-            let (_server, joined) = tokio::join!(refuse, connect_and_join(server, join));
-            joined.err().unwrap()
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut app = App::new();
+        app.add_plugins(ClientNetworkPlugin {
+            holds_vanilla_pack: false,
+            play: None,
+            account: None,
         });
-        let end = join_end(error);
+        app.world_mut().write_message(JoinRequest {
+            server: listener.local_addr().unwrap(),
+            username: "Steve".to_owned(),
+            profile_id: None,
+            view_distance: 8,
+        });
+        app.update();
+        let session = app
+            .world_mut()
+            .query_filtered::<Entity, With<PendingJoin>>()
+            .single(app.world())
+            .unwrap();
+        let mut server = Server::log_in(&listener).unwrap();
+        server
+            .send(&ConfigurationDisconnect {
+                reason: Text::text("You are banned"),
+            })
+            .unwrap();
+        let end = app
+            .world_mut()
+            .entity_mut(session)
+            .take::<PendingJoin>()
+            .unwrap()
+            .joined
+            .blocking_recv()
+            .unwrap()
+            .err()
+            .unwrap();
         assert!(
             matches!(&end, ConnectionEnd::Kicked(reason) if *reason == Text::text("You are banned")),
             "the client shows the reason of the server: {end:?}"

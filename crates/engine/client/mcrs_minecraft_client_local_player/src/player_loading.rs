@@ -50,10 +50,9 @@ pub(crate) fn player_loading(player: Query<&PlayerLoad, With<LocalPlayer>>) -> b
 pub(crate) fn end_player_load(
     player: Single<(&PhysicsTransform, &mut PlayerLoad), With<LocalPlayer>>,
     columns: Option<Res<ColumnStore>>,
-    connection: Option<Single<PlayConnection, With<JoinedGame>>>,
+    connection: Single<PlayConnection, With<JoinedGame>>,
 ) {
-    let Some(mut connection) = connection.and_then(|connection| connection.into_inner().writer())
-    else {
+    let Some(mut connection) = connection.into_inner().writer() else {
         return;
     };
     let (transform, mut load) = player.into_inner();

@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use mcrs_minecraft_client_connection::ClientConnection;
 use mcrs_minecraft_client_connection::PlayConnection;
 use mcrs_minecraft_client_session::JoinedGame;
 use mcrs_minecraft_engine_packet_events::Received;
@@ -56,7 +55,7 @@ impl Plugin for HotbarSyncPlugin {
                     .in_set(SendSelectedSlot)
                     .before(LocalPlayerTick)
                     .before(InventoryClientSet::Predict)
-                    .run_if(any_with_component::<ClientConnection>),
+                    .run_if(any_with_component::<JoinedGame>),
             );
     }
 }

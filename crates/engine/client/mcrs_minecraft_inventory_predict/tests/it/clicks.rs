@@ -1,6 +1,5 @@
 use bevy_ecs::world::World;
 use mcrs_minecraft_client_session_fixtures::Joined;
-use mcrs_minecraft_client_session_fixtures::joined;
 use mcrs_minecraft_container_click::Click;
 use mcrs_minecraft_container_click::ClickKind;
 use mcrs_minecraft_container_click::Clicked;
@@ -18,9 +17,9 @@ use mcrs_minecraft_wire::VarInt;
 use crate::fixture::DIRT;
 use crate::fixture::STONE;
 use crate::fixture::body;
-use crate::fixture::client_with_player;
 use crate::fixture::content;
 use crate::fixture::cursor;
+use crate::fixture::joined_client_with_player;
 use crate::fixture::stack;
 use crate::fixture::wire;
 
@@ -164,12 +163,14 @@ fn held(hashed: Option<&HashedStack>) -> Held {
 #[test]
 fn a_click_is_predicted_and_sent_with_its_claims() {
     for row in ROWS {
-        let (app, player) = client_with_player();
-        let Joined {
-            mut app,
-            mut server,
-            ..
-        } = joined(app).expect("the client joins");
+        let (
+            Joined {
+                mut app,
+                mut server,
+                ..
+            },
+            player,
+        ) = joined_client_with_player();
         set_up(app.world_mut(), row);
         let click = Click {
             kind: row.kind,
