@@ -5,7 +5,7 @@ use mcrs_minecraft_item_stack_saved::read_saved_bytes;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_location_predicate::{CanPlaceOn, any_predicate_matches, bake_held_predicates};
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
-use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
+use mcrs_minecraft_registry_fixtures::{block_state, test_corpus, test_registries};
 use mcrs_voxel::BlockStateId;
 
 fn bytes(snbt: &str) -> Vec<u8> {
@@ -18,20 +18,6 @@ fn bytes(snbt: &str) -> Vec<u8> {
         .unwrap_or_else(|error| panic!("{snbt}: {error:?}"))
         .unwrap_or_else(|| panic!("{snbt}: no shape"));
     out
-}
-
-fn state(name: &str, values: &[(&str, &str)]) -> BlockStateId {
-    let entry = test_corpus()
-        .0
-        .block(&format!("minecraft:{name}"))
-        .unwrap_or_else(|| panic!("{name}"));
-    values
-        .iter()
-        .fold(entry.default_state_id, |state, (property, value)| {
-            entry
-                .with_text(state, property, value)
-                .unwrap_or_else(|| panic!("{name} {property} {value}"))
-        })
 }
 
 fn compound(snbt: &str) -> NbtCompound {
@@ -199,7 +185,7 @@ fn the_component_passes_for_the_clicked_block_plc_inv_003_011_012_013_014() {
         assert_eq!(
             allows(
                 case.component,
-                state(case.block, case.properties),
+                block_state(&format!("minecraft:{}", case.block), case.properties),
                 case.entity
             ),
             case.passes,

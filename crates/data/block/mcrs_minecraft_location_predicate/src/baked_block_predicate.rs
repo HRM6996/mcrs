@@ -40,12 +40,6 @@ pub struct BakedBlockPredicate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BlockForm {
-    World,
-    Held,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ComponentTest {
     Absent,
     Unmatched,
@@ -65,12 +59,11 @@ impl BakedBlockPredicate {
             .map_err(|error| LocationIssue::UnreadableBlockPredicate(Some(error.to_string())))?;
         let value = ValueRef::at_root(&SHAPES, BLOCK_PREDICATE_ROOT, &bytes)
             .ok_or(LocationIssue::UnreadableBlockPredicate(None))?;
-        Self::bake(value, BlockForm::World, registries, definitions)
+        Self::bake(value, registries, definitions)
     }
 
-    pub(crate) fn bake(
+    fn bake(
         value: ValueRef<'_>,
-        form: BlockForm,
         registries: &Registries,
         definitions: &BlockDefinitions,
     ) -> Result<Self, LocationIssue> {
@@ -92,17 +85,12 @@ impl BakedBlockPredicate {
             .map(compound)
             .transpose()
             .map_err(unreadable)?;
-        let components = match form {
-            BlockForm::Held => ComponentTest::Absent,
-            BlockForm::World => {
-                if is_empty(field(BLOCK_PREDICATE_COMPONENTS)?).map_err(unreadable)?
-                    && is_empty(field(BLOCK_PREDICATE_PREDICATES)?).map_err(unreadable)?
-                {
-                    ComponentTest::Absent
-                } else {
-                    ComponentTest::Unmatched
-                }
-            }
+        let components = if is_empty(field(BLOCK_PREDICATE_COMPONENTS)?).map_err(unreadable)?
+            && is_empty(field(BLOCK_PREDICATE_PREDICATES)?).map_err(unreadable)?
+        {
+            ComponentTest::Absent
+        } else {
+            ComponentTest::Unmatched
         };
         let state = state.as_ref().filter(|state| !state.is_any());
         let states = match (&blocks, state) {
@@ -214,7 +202,11 @@ pub fn bake_held_predicates<'a>(
         _ => None,
     };
     elements.into_iter().flatten().filter_map(move |element| {
-        BakedBlockPredicate::bake(element.ok()?, BlockForm::Held, registries, definitions).ok()
+        let baked = BakedBlockPredicate::bake(element.ok()?, registries, definitions).ok()?;
+        Some(BakedBlockPredicate {
+            components: ComponentTest::Absent,
+            ..baked
+        })
     })
 }
 
