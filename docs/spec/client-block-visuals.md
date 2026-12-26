@@ -101,7 +101,7 @@ Out of scope, one line for each:
   `CBV-OUT-004`. With the option set to `true`, the client draws the two-pass outline of
   `CBV-OUT-005`.
 
-Provenance: `source_suggested_black_box_confirmed` (live 26.4 run at 1280×720, 2026-12-20: `highContrastBlockOutline:false` vs `true` in `options.txt`). Kind: layout. Confidence: high.
+Provenance: `source_suggested`. Kind: layout. Confidence: high.
 
 ---
 
@@ -136,7 +136,7 @@ Provenance: `source_suggested_black_box_confirmed` (live 26.4 run at 1280×720, 
 - **Edge cases:** a waterlogged block receives the outline of its solid block state, because the
   ray ignores the water (`CBK-TGT-006`).
 
-Provenance: `source_suggested_black_box_confirmed` for creative, survival, adventure (empty hand, `can_break`, `can_place_on`), spectator chest/portal, barrier, water, and F1 (live 26.4 runs, 2026-12-20; `wave2-block-visuals-rem-26-4.txt`: dry pedestal `survival stone cyan_px=1468`, `adventure empty cyan_px=0`, `adventure can_break cyan_px=1468 (diff_vs_empty=5216)`, `adventure can_place_on cyan_px=1468 (diff_vs_empty=5088)`). Kind: semantic. Confidence: high.
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 ### CBV-OUT-002: Outline edge geometry
 
@@ -161,7 +161,7 @@ Provenance: `source_suggested_black_box_confirmed` for creative, survival, adven
   - A double slab, stair, or connected fence shows its unified outer silhouette without internal
     seam edges.
 
-Provenance: `source_suggested_black_box_confirmed` (live 26.4 run, 2026-12-20: bottom slab, north stair, and oak fence outlines trace exact block shapes). Kind: semantic. Confidence: high.
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 ### CBV-OUT-003: Camera-space depth separation
 
@@ -199,7 +199,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
   - At `W = 3840`, the line width is `5.0` screen-space pixels.
   - Solid blocks in front of a targeted block occlude the hidden edges of the outline.
 
-Provenance: `source_suggested_black_box_confirmed` at 1280×720 (live 26.4 run, 2026-12-20). Kind: layout. Confidence: high.
+Provenance: `source_suggested`. Kind: layout. Confidence: high.
 
 ### CBV-OUT-005: High-contrast outline appearance
 
@@ -225,7 +225,7 @@ Provenance: `source_suggested_black_box_confirmed` at 1280×720 (live 26.4 run, 
 - **Postconditions:** the cyan inner line sits centred on top of the wider black outer line, with
   no z-fighting between the two passes.
 
-Provenance: `source_suggested_black_box_confirmed` at 1280×720 (live 26.4 run, 2026-12-20: opaque `#000000` outer border under opaque `#57FFE1` cyan stroke, `1778` cyan px on stone and `1500` on slab). Kind: layout. Confidence: high.
+Provenance: `source_suggested`. Kind: layout. Confidence: high.
 
 ### CBV-OUT-006: Outline render order and fog
 
@@ -237,20 +237,24 @@ Provenance: `source_suggested_black_box_confirmed` at 1280×720 (live 26.4 run, 
   1. **Fog:** every outline pixel takes the linear fog mix of `CFOG-DRAW-003` ("the block outline
      and the crack of a block that the player breaks"). Improved Fog and Improved Transparency do
      not change the fog formula for the outline.
-  2. **Render order:**
-     - In high-contrast mode, both opaque passes draw immediately after the opaque terrain pass and
-       before translucent geometry (regardless of whether the targeted block is translucent or
-       Improved Transparency is on).
-     - In normal mode with Improved Transparency off, an outline on an opaque or cutout block draws
-       after the opaque terrain pass and before the translucent terrain pass. An outline on a
-       translucent block draws after the translucent terrain pass, and before clouds, weather, and
-       the world border.
-     - In normal mode with Improved Transparency on, the outline participates in the translucent
-       order-independent composition pass (`CFOG-TIME-002`, step 4.3).
-- **Postconditions:** in normal mode, the outline of a glass block or ice block is not obscured by
-  that block's own translucent face.
+  2. **Render order with Improved Transparency off.** The client draws in this order:
+     1. the opaque terrain and the opaque features;
+     2. the high-contrast outline, on every block;
+     3. the name tags and the text in the world, such as the text of a sign;
+     4. the normal outline of an opaque or cutout block;
+     5. the translucent terrain;
+     6. the normal outline of a translucent block;
+     7. the clouds, the weather and the world border.
+  3. **Render order with Improved Transparency on.** The high-contrast outline keeps its place. The
+     normal outline takes part in the translucent order-independent composition pass
+     (`CFOG-TIME-002`, step 4.3), as the name tags and the text do.
+- **Postconditions:**
+  - In normal mode, the outline of a glass block or ice block is not obscured by that block's own
+    translucent face.
+  - A normal outline in front of a sign or a name tag darkens the text. It does not cut a gap into
+    the text.
 
-Provenance: `source_suggested_black_box_confirmed` for cracks on translucent `blue_stained_glass` and on opaque `white_concrete` behind it with Improved Transparency both `false` and `true` (live 26.4 run, `wave2-block-visuals-rem-26-4.txt`, 2026-12-20: `improvedTransparency=False` glass crack `diff_px=19252`, concrete behind glass `diff_px=16349`; `improvedTransparency=True` glass crack `diff_px=16244`, concrete behind glass `diff_px=8285`); `source_suggested` for exact internal pass order vs translucent block/item features and `destroy_oit_stage_0..9` texture selection. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 ---
 
@@ -271,7 +275,7 @@ Provenance: `source_suggested_black_box_confirmed` for cracks on translucent `bl
 - **Postconditions:** stage `0` is the lightest initial crack pattern and stage `9` is the densest
   pattern before the block breaks. All 20 textures are 16 × 16 pixel PNG images.
 
-Provenance: `source_suggested_black_box_confirmed` for `destroy_stage_0..9` (live 26.4 proxy run, 2026-12-20: stages `0, 5, 9` gave `4489, 7840, 18666` changed pixels on white concrete); `source_suggested` for `destroy_oit_stage_0..9`. Kind: semantic. Confidence: high.
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 ### CBV-CRK-002: Crack distance cutoff and stage selection
 
@@ -288,7 +292,7 @@ Provenance: `source_suggested_black_box_confirmed` for `destroy_stage_0..9` (liv
 - **Postconditions:** a crack at `32.0` blocks from the block centre is visible; a crack at `32.1`
   blocks is hidden.
 
-Provenance: `source_suggested_black_box_confirmed` (live 26.4 proxy run, 2026-12-20: stage `7` at `31.0` blocks changed `90` target-block px vs `3` px at `33.0` blocks). Kind: semantic. Confidence: high.
+Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 
 ### CBV-CRK-003: Baked model geometry and decal UV projection
 
@@ -321,7 +325,7 @@ Provenance: `source_suggested_black_box_confirmed` (live 26.4 proxy run, 2026-12
 - **Postconditions:** non-full blocks display cracks strictly on their own rendered model faces, at
   one full crack texture tile per block unit.
 
-Provenance: `source_suggested_black_box_confirmed` for cracks on translucent `blue_stained_glass` and on opaque `white_concrete` behind it with Improved Transparency both `false` and `true` (live 26.4 run, `wave2-block-visuals-rem-26-4.txt`, 2026-12-20: `improvedTransparency=False` glass crack `diff_px=19252`, concrete behind glass `diff_px=16349`; `improvedTransparency=True` glass crack `diff_px=16244`, concrete behind glass `diff_px=8285`); `source_suggested` for exact internal pass order vs translucent block/item features and `destroy_oit_stage_0..9` texture selection. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 ### CBV-CRK-004: Crack alpha discard, blend mode, depth state, culling, and fog
 
@@ -364,7 +368,7 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high.
 - **Postconditions:** cracks on an opaque block behind water or stained glass remain visible
   through the translucent surface.
 
-Provenance: `source_suggested_black_box_confirmed` for cracks on translucent `blue_stained_glass` and on opaque `white_concrete` behind it with Improved Transparency both `false` and `true` (live 26.4 run, `wave2-block-visuals-rem-26-4.txt`, 2026-12-20: `improvedTransparency=False` glass crack `diff_px=19252`, concrete behind glass `diff_px=16349`; `improvedTransparency=True` glass crack `diff_px=16244`, concrete behind glass `diff_px=8285`); `source_suggested` for exact internal pass order vs translucent block/item features and `destroy_oit_stage_0..9` texture selection. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 ### CBV-CRK-006: Blocks and block entities that skip or special-case cracks
 
@@ -392,13 +396,14 @@ Provenance: `source_suggested_black_box_confirmed` for cracks on translucent `bl
   pistons show no baked-model crack. A chest shows cracks on its chest box and lid model while a
   player breaks it.
 
-Provenance: `source_suggested_black_box_confirmed` for chest, barrier, water, lava, nether portal, oak sign, shulker box, and beacon baked block model (live 26.4 proxy runs, 2026-12-20; `wave2-block-visuals-rem-26-4.txt`: chest shows cracks on box and lid; barrier, water, `lava` `diff_px=0`, and `nether_portal` skip cracks — `nether_portal` `diff_px=21356` was visually verified as animated purple swirl only with no crack overlay; `oak_sign` `diff_px=6404`, `shulker_box` `diff_px=12974`, and `beacon` `diff_px=13760` visually showed cracks across the block model); `source_suggested` for `end_portal`, `end_gateway`, `bubble_column`, `light`, `structure_void`, `moving_piston`, active beacon beam block-entity layer (not tested), and unlisted block entities. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 
 ---
 
 ## 4. Experiments
 
-Experiments below were executed against vanilla Java 26.4 on 2026-12-20 (`wave2-block-visuals-rem-26-4.txt` and earlier runs cited in individual rule provenance). Remaining unchecked items (`CBV-OUT-003` and `CBV-CRK-004` internal GPU depth-bias/projection constants, `destroy_oit_stage_0..9` selection, active beacon beam, and unlisted invisible blocks/block entities) stay `source_suggested`.
+The rules keep the label `source_suggested` until an artefact of these experiments is in the
+repository (`README.md`, section "Experiments").
 
 ### CBV-EXP-01: Outline visibility across modes and HUD state
 
@@ -482,7 +487,7 @@ Experiments below were executed against vanilla Java 26.4 on 2026-12-20 (`wave2-
 
 ### CBV-DEV-002: The normal outline of an opaque block has a fixed place in the frame
 
-- **Rule:** `CBV-OUT-006`, step 2, normal mode with Improved Transparency on.
+- **Rule:** `CBV-OUT-006`, step 3, the normal outline.
 - **Reference:** the outline takes part in the order-independent composition. The order of the
   draws has no effect.
 - **Reason:** mcrs composites the translucent layers in a fixed order (`CFOG-DEV-002`). The outline
@@ -514,3 +519,7 @@ Experiments below were executed against vanilla Java 26.4 on 2026-12-20 (`wave2-
    box). mcrs takes the shape from the block state alone. The ray of `CBK-TGT-001` has the same
    gap, so the ray and the outline agree. One change must correct both.
 5. **World border** (`CBV-OUT-001`, step 6): the outline of mcrs does not test the world border.
+6. **Block entity data in the adventure rule** (`CBV-OUT-001`, step 7): a `minecraft:can_break` or
+   `minecraft:can_place_on` predicate can test the data of a block entity. The vanilla client tests
+   the data that it received for that block entity. mcrs keeps only the text of signs on the client,
+   so the outline does not show for such a predicate, and the server can still accept the action.
