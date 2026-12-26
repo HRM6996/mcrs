@@ -4670,6 +4670,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcrs_minecraft_block_outline_demo"
+version = "0.6.0"
+dependencies = [
+ "bevy",
+ "mcrs_minecraft_assets",
+ "mcrs_minecraft_block",
+ "mcrs_minecraft_block_key",
+ "mcrs_minecraft_client",
+ "mcrs_minecraft_client_column_cache",
+ "mcrs_minecraft_client_connection",
+ "mcrs_minecraft_client_headless",
+ "mcrs_minecraft_client_jar",
+ "mcrs_minecraft_client_session",
+ "mcrs_minecraft_client_terrain",
+ "mcrs_minecraft_datapack",
+ "mcrs_minecraft_registries",
+ "mcrs_minecraft_render",
+ "mcrs_minecraft_voxel_shape",
+ "mcrs_voxel",
+]
+
+[[package]]
 name = "mcrs_minecraft_block_predicate"
 version = "0.6.0"
 dependencies = [
