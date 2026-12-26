@@ -55,16 +55,10 @@ them. This shape had four defects:
     `hud_hidden` are in `mcrs_minecraft_client_session`. Only `HudVisibilityPlugin` initialises the
     resource. The rule of the target outline and the name tags read it, and no crate keeps a copy. An
     absent resource means that the HUD is shown. This supersedes the resource of the name tags in RFD 33.
-11. **The outlines draw inside the forward pass of the world.** The pass draws in this order:
-    1. With the high-contrast option on, all outlines.
-    2. The texts in the world, then the name tags.
-    3. With the option off, the outlines of solid blocks.
-    4. The translucent terrain.
-    5. With the option off, the outlines of translucent blocks.
-    6. The clouds, if the cloud image does not hold them.
-
-    A small overlay draws inside this pass, not in a separate pass. The separate pass drew before the
-    texts and left gaps in them. It also cost one more load and store of the attachments.
+11. **The outlines draw inside the forward pass of the world.** `CBV-OUT-006` states the order of the
+    draws. mcrs adds one fact: it draws the clouds after the outlines only if the cloud image does not
+    hold them. A small overlay draws inside this pass, not in a separate pass. The separate pass drew
+    before the texts and left gaps in them. It also cost one more load and store of the attachments.
 
 ## Consequences
 
@@ -78,6 +72,8 @@ them. This shape had four defects:
 - A change of any geometry packs and uploads all edges again. A program with a large selection measures
   this cost first.
 - The draw needs `TerrainPlugin`, which owns the image and the depth of the world.
+- A debug view of the renderer that does not run the forward pass shows no world text, no name tags
+  and no outlines.
 
 ## Options that were rejected
 

@@ -162,7 +162,7 @@ Name tags face the camera above players and named mobs. A host's `NameTag` takes
 <Media src="picture/client-name-tag-sneaking-hidden.png" alt="The same wall with no tag, because the player behind it is crouching" caption="A crouching player's tag stays hidden" />
 </div>
 
-`NameTagPlugin` in `mcrs_minecraft_client::name_tag` is included by `ClientTerrainPlugin`. A host can add it after the renderer and entity plugins, set `NameTag` on an entity and mark the camera's entity with `CameraEntity`. The client does not yet supply the crosshair target, hidden-HUD state or passenger state to the visibility check, so those rules do not affect tags yet. Team visibility and a score line below the name are also absent. The text pass works on the minimal WebGL2 path even though that path draws no entity models.[^1062]
+`NameTagPlugin` in `mcrs_minecraft_client::name_tag` is included by `ClientTerrainPlugin`. A host can add it after the renderer and entity plugins, set `NameTag` on an entity and mark the camera's entity with `CameraEntity`. Tags are hidden while the HUD is hidden. The client does not yet supply the crosshair target or passenger state to the visibility check, so those rules do not affect tags yet. Team visibility and a score line below the name are also absent. The text pass works on the minimal WebGL2 path even though that path draws no entity models.[^1062]
 
 Signs share the font and glyph atlas with name tags. Standing and wall signs draw each side's text only toward its viewer, so looking from inside a sign no longer shows the far side mirrored. The fix applies to both rendering paths.[^1056]
 
