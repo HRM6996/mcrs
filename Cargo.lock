@@ -8678,6 +8678,7 @@ dependencies = [
  "mcrs_minecraft_gui_atlas",
  "mcrs_minecraft_gui_debug",
  "mcrs_minecraft_gui_fixtures",
+ "mcrs_minecraft_gui_geometry",
  "mcrs_minecraft_gui_item_icon",
  "mcrs_minecraft_gui_menu",
  "mcrs_minecraft_gui_primitives",
@@ -8694,6 +8695,7 @@ dependencies = [
  "mcrs_minecraft_item_shape",
  "mcrs_minecraft_item_stack",
  "mcrs_minecraft_item_table",
+ "mcrs_minecraft_menu_geometry",
  "mcrs_minecraft_mob_effect",
  "mcrs_minecraft_mob_effect_key",
  "mcrs_minecraft_player_holders",
@@ -8828,6 +8830,7 @@ dependencies = [
  "mcrs_minecraft_gui_fixtures",
  "mcrs_minecraft_gui_geometry",
  "mcrs_minecraft_gui_scene",
+ "mcrs_minecraft_menu_geometry",
  "mcrs_minecraft_widget_kernel",
 ]
 

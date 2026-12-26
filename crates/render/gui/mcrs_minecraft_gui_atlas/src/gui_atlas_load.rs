@@ -12,9 +12,7 @@ use mcrs_minecraft_font::{CELL, COLUMNS, Font, MISSING_GLYPH_SIZE, ROWS, missing
 use mcrs_minecraft_resource::{DEFAULT_NAMESPACE, ResourceLocation, rl};
 use mcrs_minecraft_resource_pack::{ImageSheet, RgbaImage};
 use mcrs_minecraft_resource_set::atlas_notice::AtlasNotice;
-use mcrs_minecraft_resource_set::atlas_sources::{
-    AtlasSources, AtlasSprite, SpriteLookup, SpriteMetadata,
-};
+use mcrs_minecraft_resource_set::atlas_sources::{AtlasSources, AtlasSprite, SpriteMetadata};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
 use std::collections::HashMap;
 use wgpu_types::{Extent3d, TextureDimension, TextureFormat};
@@ -275,9 +273,8 @@ impl<'a> Loading<'a> {
             StitchRequest::Sprite { region } => {
                 self.sprite(region);
             }
-            StitchRequest::Background { texture, region } => {
-                let path = format!("{}/{}", texture.namespace(), texture.path());
-                self.texture(region, &path);
+            StitchRequest::Background { region } => {
+                self.texture(region, &format!("minecraft/{region}"));
             }
         }
     }
@@ -302,48 +299,31 @@ impl<'a> Loading<'a> {
     }
 
     fn sprite(&mut self, name: &'static str) -> Option<Scaling> {
-        let location = match ResourceLocation::new(DEFAULT_NAMESPACE, name) {
-            Ok(location) => location,
-            Err(error) => {
-                error!("GUI image minecraft:{name}: {error}");
-                self.keep(name, None);
-                return None;
-            }
-        };
-        let sprite = match self
+        let (image, scaling) = self.read_sprite(name).unzip();
+        self.keep(name, image);
+        scaling
+    }
+
+    fn read_sprite(&mut self, name: &str) -> Option<(RgbaImage, Scaling)> {
+        let location = ResourceLocation::new(DEFAULT_NAMESPACE, name)
+            .inspect_err(|error| error!("GUI image minecraft:{name}: {error}"))
+            .ok()?;
+        let AtlasSprite { image, metadata } = self
             .atlas
             .sprite(self.pack, location, self.limit, &mut self.notices)
-        {
-            SpriteLookup::Found(sprite) => sprite,
-            SpriteLookup::Broken(error) => {
-                error!("GUI image minecraft:{name}: {error}");
-                self.keep(name, None);
-                return None;
-            }
-            SpriteLookup::Unlisted => {
-                error!("GUI image minecraft:{name}: not in the GUI atlas");
-                self.keep(name, None);
-                return None;
-            }
+            .inspect_err(|error| error!("GUI image minecraft:{name}: {error}"))
+            .ok()?;
+        let Some(SpriteMetadata { path, pack, bytes }) = metadata else {
+            return Some((image, Scaling::Stretch));
         };
-        let AtlasSprite { image, metadata } = sprite;
-        let scaling = match metadata {
-            None => Ok(Scaling::Stretch),
-            Some(SpriteMetadata { path, pack, bytes }) => {
-                Scaling::read(bytes).inspect_err(|error| {
-                    error!(
-                        "GUI image minecraft:{name}: the metadata of {path} in the pack {pack}: {error}"
-                    );
-                })
-            }
-        };
-        if let Ok(scaling) = scaling {
-            self.keep(name, Some(image));
-            Some(scaling)
-        } else {
-            self.keep(name, None);
-            None
-        }
+        let scaling = Scaling::read(bytes)
+            .inspect_err(|error| {
+                error!(
+                    "GUI image minecraft:{name}: the metadata of {path} in the pack {pack}: {error}"
+                );
+            })
+            .ok()?;
+        Some((image, scaling))
     }
 }
 
@@ -453,7 +433,11 @@ mod tests {
             ResourceLocation::new("minecraft", "textures/gui/container/inventory.png").unwrap(),
         ));
         requests.extend(["hud/hotbar", "hud/crosshair"]);
-        let regions = ["hud/hotbar", "container/inventory", "hud/crosshair"];
+        let regions = [
+            "hud/hotbar",
+            "textures/gui/container/inventory.png",
+            "hud/crosshair",
+        ];
         let shown = |parts: &GuiAtlasParts| {
             (
                 regions.map(|region| region_pixels(parts, region)),
@@ -664,9 +648,12 @@ mod tests {
             height: 3,
         };
         assert_eq!(region_pixels(&parts, "unstitched/tile"), expected_tile);
-        assert_eq!(region_pixels(&parts, "container/inventory"), panorama_img);
         assert_eq!(
-            region_pixels(&parts, "container/gamemode_switcher"),
+            region_pixels(&parts, "textures/gui/container/inventory.png"),
+            panorama_img
+        );
+        assert_eq!(
+            region_pixels(&parts, "textures/gui/container/gamemode_switcher.png"),
             vanilla_inv_img
         );
     }

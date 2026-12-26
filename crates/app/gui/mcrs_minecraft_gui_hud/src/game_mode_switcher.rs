@@ -13,17 +13,18 @@ use mcrs_minecraft_item_stack::Kind;
 use mcrs_minecraft_item_table::ItemTable;
 use mcrs_minecraft_protocol::WritePacket;
 use mcrs_minecraft_protocol_serverbound::serverbound::ServerboundChangeGameMode;
-use mcrs_minecraft_resource::{ResourceLocation, rl};
+use mcrs_minecraft_resource::rl;
 
 use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_player::PermissionLevel;
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
-use mcrs_minecraft_gui_atlas::{GuiAtlasLayout, StitchRequest, StitchRequests, background_region};
+use mcrs_minecraft_gui_atlas::{GuiAtlasLayout, StitchRequest, StitchRequests};
+use mcrs_minecraft_gui_geometry::GuiPoint;
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
+use mcrs_minecraft_gui_primitives::draw_background;
 use mcrs_minecraft_gui_primitives::draw_centered_text;
-use mcrs_minecraft_gui_primitives::draw_sheet;
 use mcrs_minecraft_gui_scene::GuiBand;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiPhase;
@@ -40,6 +41,7 @@ use mcrs_minecraft_gui_screen::ScreenStack;
 use mcrs_minecraft_gui_screen::TopScreen;
 use mcrs_minecraft_gui_screen::close_top_screen;
 use mcrs_minecraft_gui_screen::despawn_without_entry;
+use mcrs_minecraft_menu_geometry::{BackgroundPart, SheetSize, TextureRect};
 
 const SWITCH: KeyCode = KeyCode::F4;
 const SPECTATE: KeyCode = KeyCode::KeyN;
@@ -57,9 +59,12 @@ const ICON_ITEMS: [Item; ICONS.len()] = [
     Item::BuriedTreasureMap,
     Item::EnderEye,
 ];
-const WINDOW: IVec2 = IVec2::new(125, 75);
-const WINDOW_TEXTURE: ResourceLocation<'static> =
-    rl!("minecraft:textures/gui/container/gamemode_switcher.png");
+const WINDOW: BackgroundPart = BackgroundPart::new(
+    rl!("minecraft:textures/gui/container/gamemode_switcher.png"),
+    TextureRect::new(0, 0, 125, 75),
+    GuiPoint::new(0, 0),
+    SheetSize::new(128, 128),
+);
 const SLOT_SPRITE: &str = "gamemode_switcher/slot";
 const SELECTION_SPRITE: &str = "gamemode_switcher/selection";
 const SLOT_SIZE: i32 = 26;
@@ -126,7 +131,7 @@ impl Plugin for GameModeSwitcherPlugin {
         keys.register(SWITCH);
         keys.register(SPECTATE);
         let mut requests = app.world_mut().get_resource_or_init::<StitchRequests>();
-        requests.extend(StitchRequest::background(WINDOW_TEXTURE));
+        requests.extend(StitchRequest::background(WINDOW.texture));
         requests.extend([SLOT_SPRITE, SELECTION_SPRITE]);
         app.add_message::<DebugFeedback>()
             .init_resource::<SwitcherText>()
@@ -286,8 +291,7 @@ pub fn draw(
             let frame = SwitcherFrame {
                 size: *size,
                 selected: switcher.0,
-                background: background_region(WINDOW_TEXTURE)
-                    .and_then(|name| atlas.find_region(name)),
+                background: atlas.find_background(WINDOW.texture),
             };
             draw_switcher(&mut layer, frame, font, &text, &icons, &stacks);
         }
@@ -329,8 +333,7 @@ fn draw_switcher(
     let mut out = layer.redraw();
     if let Some(region) = frame.background {
         let at = IVec2::new(cx - 62, cy - SLOT_AREA_PADDED - 27);
-        let source = IRect::from_corners(IVec2::ZERO, WINDOW);
-        draw_sheet(region, IVec2::splat(128), source, at, &mut out);
+        draw_background(region, at, WINDOW, &mut out);
     }
     let name = text
         .names
@@ -577,7 +580,7 @@ mod tests {
             }
 
             let at = IVec2::new(427 / 2 - 62, 240 / 2 - SLOT_AREA_PADDED - 27);
-            let rect = IRect::from_corners(at, at + WINDOW);
+            let rect = IRect::from_corners(at, at + IVec2::new(125, 75));
             let mut app = App::new();
             app.add_plugins((InputPlugin, GuiScreenPlugin, GameModeSwitcherPlugin))
                 .insert_resource(corpus_font().clone())
@@ -604,7 +607,7 @@ mod tests {
             let layout = atlas_for(GameModeSwitcherPlugin).layout;
             app.insert_resource(layout.clone());
             app.update();
-            let switcher = layout.region(background_region(WINDOW_TEXTURE).unwrap());
+            let switcher = layout.find_background(WINDOW.texture).unwrap();
             assert_eq!(switcher.size(), IVec2::splat(128));
             let switcher_origin = switcher.min.as_vec2();
             assert_eq!(

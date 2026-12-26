@@ -16,6 +16,10 @@ pub enum SpriteError {
     NotInPack {
         path: String,
     },
+    NotInAtlas {
+        id: String,
+        atlas: String,
+    },
     TooManySprites {
         id: String,
         limit: usize,
@@ -70,6 +74,9 @@ impl fmt::Display for SpriteError {
                 message,
             } => write!(f, "cannot parse {path} of the pack {pack}: {message}"),
             SpriteError::NotInPack { path } => write!(f, "{path} is not in the resource pack"),
+            SpriteError::NotInAtlas { id, atlas } => {
+                write!(f, "{id} is not in the atlas {atlas}")
+            }
             SpriteError::TooManySprites { id, limit } => {
                 write!(f, "{id} would be sprite {limit}, past what a face can name")
             }

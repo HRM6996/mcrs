@@ -42,22 +42,24 @@ fn the_gui_atlas_holds_every_region_and_the_digit_widths() {
         assert_ne!(atlas.region(region), missing, "{region}");
     }
     assert_eq!(
-        atlas.region("container/generic_54").size(),
+        atlas.region("textures/gui/container/generic_54.png").size(),
         IVec2::new(256, 256)
     );
     assert_eq!(
         atlas
-            .region("container/creative_inventory/tab_items")
+            .region("textures/gui/container/creative_inventory/tab_items.png")
             .size(),
         IVec2::new(256, 256)
     );
     assert_eq!(atlas.region("hud/hotbar").size(), IVec2::new(182, 22));
     assert_eq!(
-        atlas.region("container/inventory").size(),
+        atlas.region("textures/gui/container/inventory.png").size(),
         IVec2::new(256, 256)
     );
     assert_eq!(
-        atlas.region("container/gamemode_switcher").size(),
+        atlas
+            .region("textures/gui/container/gamemode_switcher.png")
+            .size(),
         IVec2::new(128, 128)
     );
     assert_eq!(

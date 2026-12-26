@@ -80,7 +80,7 @@ pub struct SpriteRegistry {
 
 impl Default for SpriteRegistry {
     fn default() -> Self {
-        let missing = Source::missing();
+        let missing = Source::new(RgbaImage::missing(), None, SpriteAtlas::Block);
         Self {
             arrays: vec![SpriteArray {
                 size: missing.width,
@@ -231,7 +231,7 @@ impl SpriteRegistry {
     ) -> Result<Source, SpriteError> {
         let path = pack_path(location, "textures", "png");
         match self.atlases.find(pack, location, &mut self.notices) {
-            Listing::Listed { atlas, origin } => {
+            Listing::Listed((atlas, origin)) => {
                 let animation = match &origin {
                     Origin::Texture(texture) => anim::read(pack, texture)?,
                     Origin::Permuted { .. } | Origin::Region { .. } | Origin::Missing => None,
@@ -1007,15 +1007,7 @@ mod tests {
         let image: Vec<u8> = (0..height)
             .flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, 0, 255]))
             .collect();
-        let mut encoded = Vec::new();
-        let mut encoder = png::Encoder::new(&mut encoded, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&image)
-            .unwrap();
-        encoded
+        crate::sprite_image::encoded_rgba(width, height, &image)
     }
 
     #[test]

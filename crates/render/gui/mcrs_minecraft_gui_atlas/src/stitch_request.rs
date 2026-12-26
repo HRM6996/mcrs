@@ -2,18 +2,11 @@ use bevy::prelude::*;
 use mcrs_minecraft_resource::ResourceLocation;
 
 const NAMESPACE: &str = "minecraft";
-const TEXTURE_FOLDER: &str = "textures/gui/";
-const TEXTURE_SUFFIX: &str = ".png";
 
 #[derive(Clone, Copy)]
 pub enum StitchRequest {
-    Sprite {
-        region: &'static str,
-    },
-    Background {
-        texture: ResourceLocation<'static>,
-        region: &'static str,
-    },
+    Sprite { region: &'static str },
+    Background { region: &'static str },
 }
 
 impl StitchRequest {
@@ -24,25 +17,18 @@ impl StitchRequest {
     }
 
     pub fn background(texture: ResourceLocation<'static>) -> Option<Self> {
-        let region = background_region(texture)?;
-        Some(Self::Background { texture, region })
+        background_region(texture).map(|region| Self::Background { region })
     }
 
     pub const fn region(self) -> &'static str {
         match self {
-            Self::Sprite { region } | Self::Background { region, .. } => region,
+            Self::Sprite { region } | Self::Background { region } => region,
         }
     }
 }
 
-pub fn background_region(texture: ResourceLocation<'static>) -> Option<&'static str> {
-    if texture.namespace() != NAMESPACE {
-        return None;
-    }
-    texture
-        .path()
-        .strip_prefix(TEXTURE_FOLDER)?
-        .strip_suffix(TEXTURE_SUFFIX)
+pub(crate) fn background_region(texture: ResourceLocation<'static>) -> Option<&'static str> {
+    (texture.namespace() == NAMESPACE).then(|| texture.path())
 }
 
 #[derive(Resource, Default)]

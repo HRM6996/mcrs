@@ -6,15 +6,14 @@ use mcrs_minecraft_gui_geometry::{GuiPoint, GuiRect};
 use mcrs_minecraft_inventory_drag::EntryPreview;
 use mcrs_minecraft_item::slots;
 use mcrs_minecraft_item_icon::{Overlays, StackOverlay};
-use mcrs_minecraft_menu_geometry::{BackgroundPart, MenuGeometry};
+use mcrs_minecraft_menu_geometry::MenuGeometry;
 
 use crate::menu_label_text::MenuLabelText;
 use mcrs_minecraft_font::Font;
 use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
-use mcrs_minecraft_gui_atlas::background_region;
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_item_icon::SlotIcon;
-use mcrs_minecraft_gui_primitives::draw_sheet;
+use mcrs_minecraft_gui_primitives::draw_background;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
@@ -97,7 +96,9 @@ pub fn menu_screen(
     let inventory = geometry.is_inventory();
     let mut out = layer.redraw();
     for part in geometry.background() {
-        background(atlas, top_left, part, &mut out);
+        if let Some(region) = atlas.find_background(part.texture) {
+            draw_background(region, top_left, part, &mut out);
+        }
     }
     if let Some(rect) = figure {
         out.push(GuiQuad::Figure { rect });
@@ -203,36 +204,6 @@ fn recipe_book(out: &mut impl QuadSink, corner: GuiPoint, pointer: GuiPoint) {
     ));
 }
 
-fn draw_background_part(
-    region: IRect,
-    top_left: IVec2,
-    part: BackgroundPart,
-    out: &mut impl QuadSink,
-) {
-    let source = IRect::new(
-        part.source.x,
-        part.source.y,
-        part.source.x.saturating_add(part.source.width),
-        part.source.y.saturating_add(part.source.height),
-    );
-    let sheet = IVec2::new(part.sheet.width, part.sheet.height);
-    let at = top_left + part.destination.ivec2();
-    draw_sheet(region, sheet, source, at, out);
-}
-
-pub fn background(
-    atlas: &GuiAtlasLayout,
-    top_left: IVec2,
-    part: BackgroundPart,
-    out: &mut impl QuadSink,
-) {
-    let Some(region) = background_region(part.texture).and_then(|name| atlas.find_region(name))
-    else {
-        return;
-    };
-    draw_background_part(region, top_left, part, out);
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::LazyLock;
@@ -266,7 +237,7 @@ mod tests {
     use mcrs_minecraft_player_holders::PlayerHolders;
     use mcrs_minecraft_player_holders::PlayerHoldersPlugin;
     use mcrs_minecraft_player_holders::restore_holders;
-    use mcrs_minecraft_resource::ResourceLocation;
+    use mcrs_minecraft_resource::{ResourceLocation, rl};
 
     use crate::container_screen::inventory_window_corner;
     use mcrs_minecraft_gui_scene::GuiSize;
@@ -515,7 +486,11 @@ mod tests {
         );
         let out = &layer.quads();
 
-        let image = ATLAS.layout.region("container/generic_54").min.as_vec2();
+        let image = ATLAS
+            .layout
+            .region("textures/gui/container/generic_54.png")
+            .min
+            .as_vec2();
         assert_eq!(
             texels(out),
             vec![
@@ -629,18 +604,11 @@ mod tests {
             let region = IRect::from_corners(origin, origin + IVec2::splat(side));
             let mut quads = Vec::new();
             for part in &parts {
-                draw_background_part(region, top_left, *part, &mut quads);
+                draw_background(region, top_left, *part, &mut quads);
             }
             assert_eq!(quads, expected, "side {side}");
         }
-        let unknown = BackgroundPart::new(
-            ResourceLocation::read("minecraft:textures/gui/container/unknown.png").unwrap(),
-            parts[0].source,
-            parts[0].destination,
-            parts[0].sheet,
-        );
-        let mut out = Vec::new();
-        background(&ATLAS.layout, top_left, unknown, &mut out);
-        assert!(out.is_empty());
+        let unknown = rl!("minecraft:textures/gui/container/unknown.png");
+        assert_eq!(ATLAS.layout.find_background(unknown), None);
     }
 }

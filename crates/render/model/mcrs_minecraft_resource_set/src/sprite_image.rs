@@ -1,4 +1,4 @@
-use mcrs_minecraft_resource_pack::{MISSING_SIZE, RgbaImage, missing_pixels};
+use mcrs_minecraft_resource_pack::RgbaImage;
 
 use crate::anim;
 use crate::resource_set::ResourceSet;
@@ -35,16 +35,6 @@ impl Source {
             height: image.height,
             animation,
             atlas,
-        }
-    }
-
-    pub(crate) fn missing() -> Self {
-        Self {
-            data: missing_pixels(),
-            width: MISSING_SIZE,
-            height: MISSING_SIZE,
-            animation: None,
-            atlas: SpriteAtlas::Block,
         }
     }
 
@@ -122,4 +112,17 @@ pub(crate) fn argb(rgba: &[u8; 4]) -> u32 {
 pub fn rgba(argb: u32) -> [u8; 4] {
     let [a, r, g, b] = argb.to_be_bytes();
     [r, g, b, a]
+}
+
+#[cfg(test)]
+pub(crate) fn encoded_rgba(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    let mut encoder = png::Encoder::new(&mut encoded, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(pixels)
+        .unwrap();
+    encoded
 }
