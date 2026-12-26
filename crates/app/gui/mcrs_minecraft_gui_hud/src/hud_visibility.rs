@@ -1,6 +1,6 @@
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
-use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer};
+use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer, hud_hidden};
 use mcrs_minecraft_game_mode::GameMode;
 use mcrs_minecraft_gui_screen::{HidesHud, ScreenStack};
 
@@ -15,11 +15,6 @@ impl Plugin for HudVisibilityPlugin {
             ),
         );
     }
-}
-
-#[must_use]
-pub fn hud_hidden(hud: Option<&HudVisibility>) -> bool {
-    hud == Some(&HudVisibility::Hidden)
 }
 
 pub(crate) fn hud_blocked(

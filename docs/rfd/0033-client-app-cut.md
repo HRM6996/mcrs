@@ -392,8 +392,8 @@ test. Neither new crate gets a file `menu_test_app` and neither gets a directory
   requires it. `crosshair` and `health_hud` query `HidesHud` and name `LevelLoadingScreen` no
   more. `HudVisibility`, its F1 key and `hud_hidden` stay in `client_gui` until step 18
   creates `gui_hud`, and they move there with `hud_visibility`. Superseded by RFD 84: a fact that
-  several client crates read lives in the session crate, so `HudVisibility` is in
-  `mcrs_minecraft_client_session`, and the name tag reads it there. The text that follows up to
+  several client crates read lives in the session crate, so `HudVisibility` and
+  `hud_hidden` are in `mcrs_minecraft_client_session`, and the name tag reads them there. The text that follows up to
   `client_gui` is the old decision. No third crate reads `HudVisibility`: the name tag has its own resource
   `NameTagVisibility` in `client_entity_view`, and the program sets it from `HudVisibility`.
   Thus `client_entity_view` no longer depends on `client_gui`. The pair `gui_chat` and `gui_hud` has no

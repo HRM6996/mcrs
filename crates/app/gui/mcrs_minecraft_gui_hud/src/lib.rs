@@ -17,5 +17,5 @@ pub use experience_hud::ExperienceHudPlugin;
 pub use game_mode_switcher::{GameModeSwitcher, GameModeSwitcherPlugin};
 pub use health_hud::HealthHudPlugin;
 pub use hotbar::HotbarPlugin;
-pub use hud_visibility::{HudVisibilityPlugin, hud_hidden};
+pub use hud_visibility::HudVisibilityPlugin;
 pub use title_hud::TitleHudPlugin;

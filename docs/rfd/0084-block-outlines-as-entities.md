@@ -45,9 +45,10 @@ them. This shape had four defects:
    own slot. A change of a style writes only slots.
 9. **`BlockOutlinePlugin` is in `mcrs_minecraft_client_terrain`.** That crate already knows which blocks
    are translucent, and a client takes it without the application.
-10. **A fact that several client crates read lives in the session crate.** `HudVisibility` is in
-    `mcrs_minecraft_client_session`. The rule of the target outline and the name tags read it, and no
-    crate keeps a copy. This supersedes the resource of the name tags in RFD 33.
+10. **A fact that several client crates read lives in the session crate.** `HudVisibility` and
+    `hud_hidden` are in `mcrs_minecraft_client_session`. Only `HudVisibilityPlugin` initialises the
+    resource. The rule of the target outline and the name tags read it, and no crate keeps a copy. An
+    absent resource means that the HUD is shown. This supersedes the resource of the name tags in RFD 33.
 11. **The outlines draw inside the forward pass of the world.** The pass draws in this order:
     1. With the high-contrast option on, all outlines.
     2. The texts in the world, then the name tags.

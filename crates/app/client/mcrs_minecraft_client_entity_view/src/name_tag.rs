@@ -2,7 +2,7 @@ use crate::sign_text_layout::{SignQuad, span_quads};
 use bevy::math::{DMat4, DQuat, DVec3, Rect, Vec2, Vec3};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
-use mcrs_minecraft_client_session::HudVisibility;
+use mcrs_minecraft_client_session::{HudVisibility, hud_hidden};
 use mcrs_minecraft_engine_entity_visual::CameraEntity;
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
 use mcrs_minecraft_entity_view::{EntityClock, EntitySlotSystems, EntityViews};
@@ -173,7 +173,7 @@ pub struct NameTagPlugin;
 impl Plugin for NameTagPlugin {
     fn build(&self, app: &mut App) {
         ensure_loaded(app);
-        app.init_resource::<HudVisibility>().add_systems(
+        app.add_systems(
             PostUpdate,
             sync_name_tags
                 .run_if(resource_exists::<TextAssets>)
@@ -225,7 +225,7 @@ fn sync_name_tags(
     camera: Query<&GlobalTransform, With<Camera3d>>,
     clock: Option<Res<EntityClock>>,
     skins: Option<Res<ProfileSkins>>,
-    hud: Res<HudVisibility>,
+    hud: Option<Res<HudVisibility>>,
     entities: Query<(
         &ClientEntity,
         &Motion,
@@ -245,7 +245,7 @@ fn sync_name_tags(
     };
     let eye = camera.translation().as_dvec3();
     let partial_tick = clock.map_or(0.0, |clock| clock.partial_tick);
-    let hud_hidden = *hud == HudVisibility::Hidden;
+    let hud_hidden = hud_hidden(hud.as_deref());
     let matrix = tag_matrix(camera.rotation().as_dquat());
     let assets = &mut *assets;
     let Scratch {

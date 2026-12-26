@@ -2,7 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer};
+use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer, hud_hidden};
 use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
 use mcrs_minecraft_client_world::{SpectatorBlocksPlugin, SpectatorTargets};
@@ -40,19 +40,17 @@ impl Plugin for VanillaOutlineRulePlugin {
             app.add_plugins(SpectatorBlocksPlugin);
         }
         order_target_outline(app);
-        app.init_resource::<HudVisibility>()
-            .init_resource::<HeldRules>()
-            .add_systems(
-                PostUpdate,
-                (
-                    bake_held_rules
-                        .run_if(held_rules_stale)
-                        .before(TargetOutlineSystems),
-                    decide_target_outline
-                        .run_if(any_with_component::<FrameTarget>.or_else(target_outlined))
-                        .in_set(TargetOutlineSystems),
-                ),
-            );
+        app.init_resource::<HeldRules>().add_systems(
+            PostUpdate,
+            (
+                bake_held_rules
+                    .run_if(held_rules_stale)
+                    .before(TargetOutlineSystems),
+                decide_target_outline
+                    .run_if(any_with_component::<FrameTarget>.or_else(target_outlined))
+                    .in_set(TargetOutlineSystems),
+            ),
+        );
     }
 }
 
@@ -140,7 +138,7 @@ fn bake_held_rules(
 #[derive(SystemParam)]
 struct VanillaOutlineRule<'w, 's> {
     player: Query<'w, 's, (&'static PlayerGameMode, Option<&'static Abilities>), With<LocalPlayer>>,
-    hud: Res<'w, HudVisibility>,
+    hud: Option<Res<'w, HudVisibility>>,
     blocks: Option<Res<'w, Blocks>>,
     store: Option<Res<'w, ColumnStore>>,
     spectator_targets: SpectatorTargets<'w, 's>,
@@ -149,7 +147,7 @@ struct VanillaOutlineRule<'w, 's> {
 
 impl VanillaOutlineRule<'_, '_> {
     fn allowed_state(&self, pos: BlockPos) -> Option<BlockStateId> {
-        if *self.hud == HudVisibility::Hidden {
+        if hud_hidden(self.hud.as_deref()) {
             return None;
         }
         let blocks = self.blocks.as_deref()?;
@@ -298,7 +296,7 @@ mod tests {
         held: Option<&str>,
     ) -> bool {
         let mut session = test_session(mode, BlockPos::new(1, 0, 1), state);
-        *session.app.world_mut().resource_mut::<HudVisibility>() = visibility;
+        session.app.insert_resource(visibility);
         if let Some(may_build) = may_build {
             session.insert(Abilities {
                 may_build,
