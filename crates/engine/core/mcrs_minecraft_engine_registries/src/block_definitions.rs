@@ -3,9 +3,10 @@ use bevy_asset::io::AssetSourceId;
 use bevy_platform::time::Instant;
 use mcrs_minecraft_assets::asset::{CorpusReadError, read_json_corpus};
 use mcrs_minecraft_block::definition::{
-    BlockDefinitions, CORPUS_DIRECTORY, LoadError, LoadReport, build_block_definitions,
+    BlockDefinitions, CORPUS_DIRECTORY, LoadError, LoadReport, build_block_definitions_with_extra,
 };
 use mcrs_minecraft_block_key::block_keys::Block;
+use mcrs_minecraft_resource::ResourceLocationBuf;
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -21,17 +22,25 @@ pub enum BlockLoadError {
 pub fn load_block_definitions(
     asset_server: &AssetServer,
 ) -> Result<(BlockDefinitions, LoadReport), BlockLoadError> {
+    load_block_definitions_with_extra(asset_server, &[])
+}
+
+pub fn load_block_definitions_with_extra(
+    asset_server: &AssetServer,
+    extra_blocks: &[ResourceLocationBuf],
+) -> Result<(BlockDefinitions, LoadReport), BlockLoadError> {
     let started = Instant::now();
     let source = asset_server
         .get_source(AssetSourceId::Default)
         .map_err(|_| BlockLoadError::NoAssetSource)?;
     let corpus = read_json_corpus(source.reader(), CORPUS_DIRECTORY)?;
-    let (definitions, mut report) = build_block_definitions(
+    let (definitions, mut report) = build_block_definitions_with_extra(
         &Block::ALL
             .iter()
             .map(|entry| entry.as_static_str())
             .collect::<Vec<_>>(),
         corpus,
+        extra_blocks,
     )?;
     report.elapsed = started.elapsed();
     Ok((definitions, report))

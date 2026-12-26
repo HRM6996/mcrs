@@ -9,6 +9,9 @@ pub struct RegistryAdditions {
     pub embedded_packs: Vec<String>,
     pub files: PackFiles,
     pub local_packs: Vec<String>,
+    pub extra_fixed_names: Vec<(ResourceLocationBuf, Vec<ResourceLocationBuf>)>,
+    pub extra_blocks: Vec<ResourceLocationBuf>,
+    pub extra_items: Vec<ResourceLocationBuf>,
 }
 
 pub fn insert_entry<V: DataRegistryValue>(

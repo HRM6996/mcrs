@@ -28,7 +28,12 @@ impl From<Settings> for Selector {
         Self {
             template: SessionState::new(settings),
             tables: Hop::compiled()
-                .filter_map(|hop| Some((hop, Baked::new(RouteTable::of(hop)?))))
+                .filter_map(|hop| {
+                    Some((
+                        hop,
+                        Baked::new(RouteTable::of(hop, settings.extra_block_states)?),
+                    ))
+                })
                 .collect(),
         }
     }
@@ -51,6 +56,12 @@ impl Selector {
     pub fn with_client_core_pack(mut self) -> Self {
         self.template.settings = self.template.settings.with_core_pack(CorePack::OfClient);
         self
+    }
+
+    #[must_use]
+    pub fn with_extra_block_states(mut self, count: u32) -> Self {
+        self.settings.extra_block_states = count;
+        Self::from(self.settings)
     }
 
     #[must_use]

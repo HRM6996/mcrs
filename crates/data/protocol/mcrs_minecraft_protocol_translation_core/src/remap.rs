@@ -39,6 +39,20 @@ impl fmt::Display for PlanError {
 
 impl core::error::Error for PlanError {}
 
+const fn preserves_tail(domain: Domain) -> bool {
+    match domain {
+        Domain::BlockState => true,
+        Domain::Registry(registry) => matches!(
+            registry.name().as_bytes(),
+            b"minecraft:block"
+                | b"minecraft:item"
+                | b"minecraft:entity_type"
+                | b"minecraft:sound_event"
+        ),
+        Domain::Packets(_, _) => false,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Remap {
     from: Schema,
@@ -111,6 +125,12 @@ impl Remap {
     #[inline]
     #[must_use]
     pub fn get(&self, id: u32) -> Option<u32> {
+        if preserves_tail(self.domain)
+            && let Some(from_len) = self.from.domain_len(self.domain)
+            && let Some(offset) = id.checked_sub(from_len)
+        {
+            return self.to.domain_len(self.domain)?.checked_add(offset);
+        }
         match self.route {
             Route::Identity { len } => (id < len).then_some(id),
             Route::Table(entries) => entry(entries, id),

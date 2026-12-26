@@ -62,6 +62,9 @@ impl TagJoin {
             let flowing = self.flows.and_then(|schema| schema.flowing_fluid(target));
             for target in core::iter::once(target).chain(flowing) {
                 let at = usize::try_from(target).map_err(|_| TranslateError::Internal)?;
+                if at >= seen.len() {
+                    seen.resize(at.checked_add(1).ok_or(TranslateError::Internal)?, false);
+                }
                 let Some(slot) = seen.get_mut(at) else {
                     return Err(TranslateError::Internal);
                 };

@@ -1,7 +1,9 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::system::Commands;
 use bevy_ecs::world::World;
-use mcrs_minecraft_engine_connection::server_side_connection_event::{Auth, Login};
+use mcrs_minecraft_engine_connection::server_side_connection_event::{
+    Auth, AwaitingCustomQuery, Login, LoginRefusal,
+};
 use mcrs_minecraft_engine_shared::GameProfile;
 
 use crate::admission::admit_login;
@@ -13,9 +15,29 @@ pub(crate) fn request_auth(mut commands: Commands, connection: Entity, profile: 
         let mut auth = Auth {
             entity: connection,
             refusal: None,
+            defer: false,
         };
         world.trigger_ref(&mut auth);
         world.flush();
+        if auth.refusal.is_none() && auth.defer {
+            return;
+        }
+        if let Err(error) = world.run_system_cached_with(admit_login, auth) {
+            tracing::error!(%error, "a login was not decided");
+        }
+    });
+}
+
+pub fn finish_auth(commands: &mut Commands, connection: Entity, refusal: Option<LoginRefusal>) {
+    commands
+        .entity(connection)
+        .try_remove::<AwaitingCustomQuery>();
+    commands.queue(move |world: &mut World| {
+        let auth = Auth {
+            entity: connection,
+            refusal,
+            defer: false,
+        };
         if let Err(error) = world.run_system_cached_with(admit_login, auth) {
             tracing::error!(%error, "a login was not decided");
         }

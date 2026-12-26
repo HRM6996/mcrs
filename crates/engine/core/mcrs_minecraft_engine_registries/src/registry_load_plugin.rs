@@ -1,6 +1,6 @@
 use crate::asset_reader_packs::AssetReaderPacks;
 use crate::install_registries::install_registries;
-use crate::item_definitions::load_items;
+use crate::item_definitions::load_items_with_extra;
 use crate::selected_packs::SelectedPacks;
 use crate::world_clock_plugin::WorldClockPlugin;
 use bevy_app::{App, AppExit, Plugin, PostStartup};
@@ -48,9 +48,11 @@ fn install(world: &mut World) -> Result<(), String> {
         })
         .map_err(|error| format!("{}: {error}", path.display()))?;
 
-    let additions = world
+    let mut additions = world
         .remove_resource::<mcrs_minecraft_registry_load::RegistryAdditions>()
         .unwrap_or_default();
+    let extra_blocks = std::mem::take(&mut additions.extra_blocks);
+    let extra_items = std::mem::take(&mut additions.extra_items);
     let started = bevy_platform::time::Instant::now();
     let loaded = load_stacked(&AssetReaderPacks(pack_files), additions)
         .map_err(|error| ErrorChain(&error).to_string())?;
@@ -67,7 +69,8 @@ fn install(world: &mut World) -> Result<(), String> {
     tracing::info!(elapsed = ?started.elapsed(), "loaded registries");
 
     let (definitions, report) =
-        crate::load_block_definitions(&asset_server).map_err(|error| error.to_string())?;
+        crate::load_block_definitions_with_extra(&asset_server, &extra_blocks)
+            .map_err(|error| error.to_string())?;
     tracing::info!(
         blocks = definitions.blocks().len(),
         states = report.states,
@@ -87,8 +90,8 @@ fn install(world: &mut World) -> Result<(), String> {
         })
         .map_err(|key| format!("the block sound set {key} is not loaded"))?;
     let definitions = std::sync::Arc::new(definitions);
-    let loaded =
-        load_items(&asset_server, &registries, &definitions).map_err(|error| error.to_string())?;
+    let loaded = load_items_with_extra(&asset_server, &registries, &definitions, &extra_items)
+        .map_err(|error| error.to_string())?;
     let (items, item_table) = (loaded.definitions, loaded.table);
     tracing::info!(items = items.len(), "loaded item definitions");
     world.insert_resource(sound_sets);

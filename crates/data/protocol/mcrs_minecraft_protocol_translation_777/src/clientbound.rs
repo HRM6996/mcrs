@@ -19,8 +19,8 @@ use mcrs_minecraft_protocol_translation_core::{
 use mcrs_minecraft_protocol_translation_core::{MALFORMED, TranslateError};
 use mcrs_minecraft_protocol_translation_rules::Stacks;
 use mcrs_minecraft_protocol_translation_rules::{
-    Ctx, DataEntry, DataPacket, Walks, WindowEnd, add_entity, entity_ref, hidden_window,
-    map_entity_data, map_entity_value, map_particle, map_sound,
+    Ctx, DataEntry, DataPacket, Walks, WindowEnd, add_entity, hidden_window, hop_type,
+    map_entity_data, map_entity_value, map_particle, map_sound, native_type,
 };
 
 use crate::configuration::HOVERS;
@@ -286,12 +286,27 @@ pub(crate) fn entity_data(
     body: &[u8],
     out: &mut Records<'_>,
 ) -> Result<Handled, TranslateError> {
-    let kind = entity_ref(hop, session, body)?.kind;
-    let zombie = kind.is_some_and(|kind| ZOMBIE_FAMILY.contains(&kind));
+    let mut input = body;
+    let entity = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
+    let native = native_type(session, entity);
+    let custom = native.is_some_and(|kind| {
+        hop.newer
+            .domain_len(hop.down.entity_type.domain())
+            .is_some_and(|len| kind >= len)
+    });
+    let (zombie, untyped_from) = if custom {
+        (false, None)
+    } else {
+        let kind = native.map(|kind| hop_type(hop, kind)).transpose()?;
+        (
+            kind.is_some_and(|kind| ZOMBIE_FAMILY.contains(&kind)),
+            kind.is_none().then_some(ZOMBIE_FROSTBITE_CONVERSION_777),
+        )
+    };
     let packet = DataPacket {
         target: target::SET_ENTITY_DATA,
         body,
-        untyped_from: kind.is_none().then_some(ZOMBIE_FROSTBITE_CONVERSION_777),
+        untyped_from,
     };
     map_entity_data(hop, session, out, packet, |stacks, e, field| {
         let index = *field.value();

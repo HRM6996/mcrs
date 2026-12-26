@@ -18,7 +18,7 @@ pub fn translate_hop_down<S>(
     if phase != Phase::Game || native != Ok(play_clientbound::LEVEL_CHUNK_WITH_LIGHT) {
         return rules::down(hop, ctx, phase, frame);
     }
-    let plan = ChunkPlan::new(core::iter::once((hop.chunk, ctx.hop)));
+    let plan = ChunkPlan::new(core::iter::once((hop.chunk, ctx.hop)), 0);
     let plan = plan.ok_or(TranslateError::Internal)?;
     let (session, state) = (&*ctx.session, &mut *ctx.state);
     let quarts = hop.quarts.map(|walk| {
