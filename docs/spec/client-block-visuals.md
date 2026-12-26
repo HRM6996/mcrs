@@ -249,6 +249,9 @@ Provenance: `source_suggested`. Kind: layout. Confidence: high.
   3. **Render order with Improved Transparency on.** The high-contrast outline keeps its place. The
      normal outline takes part in the translucent order-independent composition pass
      (`CFOG-TIME-002`, step 4.3), as the name tags and the text do.
+  4. **Translucent block:** a block state is translucent when its model has a translucent face. For a
+     model with more than one variant, a translucent face in any variant is sufficient. The variant
+     at the position of the block has no effect.
 - **Postconditions:**
   - In normal mode, the outline of a glass block or ice block draws over the faces of that block
     that point to the camera. These faces hide the edges behind them.
