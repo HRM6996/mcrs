@@ -1,3 +1,5 @@
+use core::borrow::Borrow;
+
 use fixedbitset::FixedBitSet;
 use mcrs_minecraft_block::StateMask;
 use mcrs_minecraft_block::block_schema::{BlockProperty, PropertyValue};
@@ -202,51 +204,37 @@ impl<'a> Typed<'a> for CanPlaceOn<'a> {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct HeldBlockPredicates(Vec<BakedBlockPredicate>);
+pub fn bake_held_predicates<'a>(
+    value: ValueRef<'a>,
+    registries: &'a Registries,
+    definitions: &'a BlockDefinitions,
+) -> impl Iterator<Item = BakedBlockPredicate> + 'a {
+    let elements = match ValueView::of(value) {
+        Ok(ValueView::Elements(elements)) => Some(elements),
+        _ => None,
+    };
+    elements.into_iter().flatten().filter_map(move |element| {
+        BakedBlockPredicate::bake(element.ok()?, BlockForm::Held, registries, definitions).ok()
+    })
+}
 
-impl HeldBlockPredicates {
-    #[must_use]
-    pub fn bake(
-        value: ValueRef<'_>,
-        registries: &Registries,
-        definitions: &BlockDefinitions,
-    ) -> Self {
-        let Ok(ValueView::Elements(elements)) = ValueView::of(value) else {
-            return Self::default();
-        };
-        Self(
-            elements
-                .filter_map(|element| {
-                    BakedBlockPredicate::bake(
-                        element.ok()?,
-                        BlockForm::Held,
-                        registries,
-                        definitions,
-                    )
-                    .ok()
-                })
-                .collect(),
-        )
-    }
-
-    #[must_use]
-    pub fn matches(
-        &self,
-        state: BlockStateId,
-        block_entity: impl FnOnce() -> Option<NbtCompound>,
-    ) -> bool {
-        let mut read = Some(block_entity);
-        let mut data = None;
-        self.0.iter().any(|predicate| {
-            if predicate.reads_block_entity()
-                && let Some(read) = read.take()
-            {
-                data = read();
-            }
-            predicate.matches_state(Some(state), data.as_ref())
-        })
-    }
+#[must_use]
+pub fn any_predicate_matches(
+    predicates: impl IntoIterator<Item = impl Borrow<BakedBlockPredicate>>,
+    state: BlockStateId,
+    block_entity: impl FnOnce() -> Option<NbtCompound>,
+) -> bool {
+    let mut read = Some(block_entity);
+    let mut data = None;
+    predicates.into_iter().any(|predicate| {
+        let predicate = predicate.borrow();
+        if predicate.reads_block_entity()
+            && let Some(read) = read.take()
+        {
+            data = read();
+        }
+        predicate.matches_state(Some(state), data.as_ref())
+    })
 }
 
 fn present(value: ValueRef<'_>) -> Result<Option<ValueRef<'_>>, ShapeError> {

@@ -12,7 +12,9 @@ use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_item_stack::{Kind, Patch};
 use mcrs_minecraft_item_table::ItemTable;
-use mcrs_minecraft_location_predicate::{CanBreak, CanPlaceOn, HeldBlockPredicates};
+use mcrs_minecraft_location_predicate::{
+    BakedBlockPredicate, CanBreak, CanPlaceOn, any_predicate_matches, bake_held_predicates,
+};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_render::block_outline::{Outline, OutlineSurface};
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -86,7 +88,7 @@ fn target_outlined(targets: Query<&TargetOutline>) -> bool {
 #[derive(Resource, Default)]
 struct HeldRules {
     stack: Option<Entity>,
-    lists: [HeldBlockPredicates; 2],
+    predicates: Vec<BakedBlockPredicate>,
 }
 
 type Holder = (Option<&'static Slots>, Option<&'static Selected>);
@@ -127,18 +129,18 @@ fn bake_held_rules(
     let view = stack
         .zip(stacks.as_ref())
         .and_then(|(stack, stacks)| stacks.view(stack));
-    let lists = match (view, blocks, registries) {
-        (Some(view), Some(blocks), Some(registries)) => {
-            let bake = |value| HeldBlockPredicates::bake(value, &registries, &blocks.0);
-            [
-                Holds::<CanBreak>::get(&view).map(|list| bake(list.0)),
-                Holds::<CanPlaceOn>::get(&view).map(|list| bake(list.0)),
-            ]
-            .map(Option::unwrap_or_default)
-        }
-        _ => Default::default(),
+    let predicates = match (view, blocks, registries) {
+        (Some(view), Some(blocks), Some(registries)) => [
+            Holds::<CanBreak>::get(&view).map(|list| list.0),
+            Holds::<CanPlaceOn>::get(&view).map(|list| list.0),
+        ]
+        .into_iter()
+        .flatten()
+        .flat_map(|value| bake_held_predicates(value, &registries, &blocks.0))
+        .collect(),
+        _ => Vec::new(),
     };
-    *rules = HeldRules { stack, lists };
+    *rules = HeldRules { stack, predicates };
 }
 
 #[derive(SystemParam)]
@@ -177,11 +179,7 @@ impl VanillaOutlineRule<'_, '_> {
             GameMode::Spectator => self.spectator_targets.is_target(hit.pos),
             GameMode::Adventure => {
                 abilities.is_some_and(|flags| flags.may_build)
-                    || self
-                        .held_rules
-                        .lists
-                        .iter()
-                        .any(|list| list.matches(state, || None))
+                    || any_predicate_matches(&self.held_rules.predicates, state, || None)
             }
         }
     }
