@@ -87,7 +87,7 @@ type Holder = (Option<&'static Slots>, Option<&'static Selected>);
 
 fn wanted_stack(player: &Query<Holder, With<LocalPlayer>>) -> Option<Entity> {
     let (slots, selected) = player.single().ok()?;
-    slots?.get(usize::from(selected?.0))
+    slots?.selected(*selected?)
 }
 
 #[cfg_attr(mcrs_lint, mcrs::event_condition)]

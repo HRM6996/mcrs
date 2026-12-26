@@ -157,7 +157,7 @@ fn aim_crosshair(
             let held = slots
                 .zip(selected)
                 .filter(|_| *mode != GameMode::Spectator)
-                .and_then(|(slots, selected)| slots.get(usize::from(selected.0)));
+                .and_then(|(slots, selected)| slots.selected(*selected));
             let view = held.and_then(|stack| stacks.as_ref()?.view(stack));
             let range: Option<AttackRange> = view.as_ref().and_then(Holds::get);
             let eye = local_dimensions(motion).eye(transform.translation);
