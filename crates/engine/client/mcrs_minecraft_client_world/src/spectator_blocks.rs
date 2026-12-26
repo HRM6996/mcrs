@@ -244,37 +244,15 @@ fn state_role(entry: &BlockEntry, state: BlockStateId, role: BlockRole) -> Spect
 #[cfg(test)]
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
-    use mcrs_minecraft_block::definition::build_block_definitions;
-    use mcrs_minecraft_block_key::block_keys::Block;
     use mcrs_minecraft_entity_visual::Placement;
+    use mcrs_minecraft_registry_fixtures::test_corpus;
 
     use super::*;
-    fn definitions() -> BlockDefinitions {
-        let names: Vec<&str> = Block::ALL
-            .iter()
-            .map(|block| block.as_static_str())
-            .collect();
-        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(
-            std::fs::canonicalize("../../../..")
-                .unwrap()
-                .join("assets/mcrs/block_definition"),
-        )
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
-        .map(|path| (path.display().to_string(), std::fs::read(&path).unwrap()))
-        .collect();
-        files.sort();
-        build_block_definitions(&names, files).unwrap().0
-    }
 
     #[test]
     fn chr_show_002_the_other_half_of_a_double_chest() {
-        let definitions = definitions();
-        let table = SpectatorBlocks::of(&definitions);
+        let definitions = &test_corpus().0;
+        let table = SpectatorBlocks::of(definitions);
         let chest = definitions.block("minecraft:chest").unwrap();
         let stone = definitions.default_state("minecraft:stone").unwrap();
         let air = definitions.default_state("minecraft:air").unwrap();
@@ -311,7 +289,7 @@ mod tests {
                     }
                 };
                 assert_eq!(
-                    table.is_target(&definitions, at, block_at, |_| false),
+                    table.is_target(definitions, at, block_at, |_| false),
                     expected,
                     "{name}"
                 );
@@ -326,15 +304,15 @@ mod tests {
             _ => air,
         };
         assert!(
-            table.is_target(&definitions, at, block_at, |_| false),
+            table.is_target(definitions, at, block_at, |_| false),
             "a mismatched neighbour is no half"
         );
     }
 
     #[test]
     fn chr_show_002_a_sitting_cat_blocks_either_half() {
-        let definitions = definitions();
-        let table = SpectatorBlocks::of(&definitions);
+        let definitions = &test_corpus().0;
+        let table = SpectatorBlocks::of(definitions);
         let chest = definitions.block("minecraft:chest").unwrap();
         let air = definitions.default_state("minecraft:air").unwrap();
         let state = chest
@@ -361,7 +339,7 @@ mod tests {
         ];
         for (name, cat, expected) in cases {
             assert_eq!(
-                table.is_target(&definitions, at, block_at, |pos| Some(pos) == cat),
+                table.is_target(definitions, at, block_at, |pos| Some(pos) == cat),
                 expected,
                 "{name}"
             );
@@ -370,8 +348,8 @@ mod tests {
 
     #[test]
     fn chr_show_002_the_spectator_target_blocks() {
-        let definitions = definitions();
-        let table = SpectatorBlocks::of(&definitions);
+        let definitions = &test_corpus().0;
+        let table = SpectatorBlocks::of(definitions);
         let default = |name: &str| {
             definitions
                 .default_state(&format!("minecraft:{name}"))
@@ -414,7 +392,7 @@ mod tests {
             let above = default(above);
             let block_at = |pos: BlockPos| if pos == at { state } else { above };
             assert_eq!(
-                table.is_target(&definitions, at, block_at, |_| false),
+                table.is_target(definitions, at, block_at, |_| false),
                 expected,
                 "{name}"
             );
