@@ -27,7 +27,6 @@ mcrs_minecraft_dimension_environment = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_engine_column_lifecycle.workspace = true
 mcrs_minecraft_engine_item.workspace = true
 mcrs_minecraft_engine_slots.workspace = true
-mcrs_minecraft_entity_visual = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_game_mode = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_gui_debug.workspace = true
 mcrs_minecraft_item_model.workspace = true

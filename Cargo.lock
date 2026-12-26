@@ -5785,7 +5785,6 @@ dependencies = [
  "mcrs_minecraft_engine_column_lifecycle",
  "mcrs_minecraft_engine_item",
  "mcrs_minecraft_engine_slots",
- "mcrs_minecraft_entity_visual",
  "mcrs_minecraft_fixtures",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_gui_debug",
@@ -8685,11 +8684,9 @@ dependencies = [
  "bevy",
  "mcrs_minecraft_attack_cooldown",
  "mcrs_minecraft_attribute_key",
- "mcrs_minecraft_block",
  "mcrs_minecraft_block_key",
  "mcrs_minecraft_boss_bar",
  "mcrs_minecraft_client_chat",
- "mcrs_minecraft_client_column_cache",
  "mcrs_minecraft_client_connection",
  "mcrs_minecraft_client_options",
  "mcrs_minecraft_client_player",
@@ -8740,7 +8737,6 @@ dependencies = [
  "mcrs_minecraft_registry_fixtures",
  "mcrs_minecraft_resource",
  "mcrs_test_alloc",
- "mcrs_voxel",
 ]
 
 [[package]]

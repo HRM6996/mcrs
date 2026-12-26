@@ -1,6 +1,8 @@
+use bevy::ecs::system::SystemParam;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::{BlockDefinitions, BlockEntry, BlockStateFlags, Blocks};
+use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_collision_shape::Aabb;
 use mcrs_minecraft_core::{Direction, Rotation};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
@@ -71,7 +73,7 @@ enum BlockRole {
 }
 
 #[derive(Resource, Debug, Default)]
-pub struct SpectatorBlocks(Vec<SpectatorBlock>);
+pub(crate) struct SpectatorBlocks(Vec<SpectatorBlock>);
 
 pub struct SpectatorBlocksPlugin;
 
@@ -90,8 +92,33 @@ fn index_spectator_blocks(blocks: Res<Blocks>, mut table: ResMut<SpectatorBlocks
     *table = SpectatorBlocks::of(&blocks.0);
 }
 
+#[derive(SystemParam)]
+pub struct SpectatorTargets<'w, 's> {
+    table: Res<'w, SpectatorBlocks>,
+    blocks: Option<Res<'w, Blocks>>,
+    store: Option<Res<'w, ColumnStore>>,
+    cats: Query<'w, 's, (&'static ClientEntity, &'static SyncedData, &'static Motion)>,
+}
+
+impl SpectatorTargets<'_, '_> {
+    #[must_use]
+    pub fn is_target(&self, pos: BlockPos) -> bool {
+        self.blocks
+            .as_deref()
+            .zip(self.store.as_deref())
+            .is_some_and(|(blocks, store)| {
+                self.table.is_target(
+                    &blocks.0,
+                    pos,
+                    |at| store.block_or_air(at),
+                    |at| sitting_cat_in_box_above(&self.cats, at),
+                )
+            })
+    }
+}
+
 impl SpectatorBlocks {
-    pub fn of(definitions: &BlockDefinitions) -> Self {
+    fn of(definitions: &BlockDefinitions) -> Self {
         let mut states = vec![SpectatorBlock::Other; definitions.state_count()];
         for entry in definitions.blocks() {
             let role = block_role(entry.identifier.as_str());
@@ -107,7 +134,7 @@ impl SpectatorBlocks {
         SpectatorBlocks(states)
     }
 
-    pub fn is_target(
+    fn is_target(
         &self,
         definitions: &BlockDefinitions,
         pos: BlockPos,
@@ -135,7 +162,7 @@ impl SpectatorBlocks {
     }
 }
 
-pub fn sitting_cat_in_box_above(
+fn sitting_cat_in_box_above(
     cats: &Query<(&ClientEntity, &SyncedData, &Motion)>,
     pos: BlockPos,
 ) -> bool {
@@ -216,8 +243,10 @@ fn state_role(entry: &BlockEntry, state: BlockStateId, role: BlockRole) -> Spect
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
     use mcrs_minecraft_block::definition::build_block_definitions;
     use mcrs_minecraft_block_key::block_keys::Block;
+    use mcrs_minecraft_entity_visual::Placement;
 
     use super::*;
     fn definitions() -> BlockDefinitions {
@@ -389,6 +418,59 @@ mod tests {
                 expected,
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn chr_show_002_a_sitting_cat_in_the_box_above_blocks_the_lid() {
+        let lid = BlockPos::new(0, 0, 0);
+        let cases = [
+            ("sitting cat above", true, DVec3::new(0.5, 1.0, 0.5), true),
+            (
+                "standing cat above",
+                false,
+                DVec3::new(0.5, 1.0, 0.5),
+                false,
+            ),
+            (
+                "sitting cat touching the top",
+                true,
+                DVec3::new(0.5, 2.0, 0.5),
+                false,
+            ),
+            (
+                "sitting cat touching the side",
+                true,
+                DVec3::new(1.0 + f64::from(0.6_f32 / 2.0), 1.0, 0.5),
+                false,
+            ),
+            (
+                "sitting cat beside the chest",
+                true,
+                DVec3::new(0.5, 0.0, 0.5),
+                false,
+            ),
+        ];
+        for (name, sitting, position, expected) in cases {
+            let mut world = World::new();
+            world.spawn((
+                ClientEntity {
+                    network_id: 1,
+                    uuid: mcrs_minecraft_protocol::uuid::Uuid::from_u128(1),
+                    kind: EntityType::Cat,
+                },
+                SyncedData {
+                    tame_flags: u8::from(sitting),
+                    ..SyncedData::default()
+                },
+                Motion::new(Placement::new(position, 0.0, 0.0), DVec3::ZERO),
+            ));
+            let found = world
+                .run_system_once(move |cats: Query<(&ClientEntity, &SyncedData, &Motion)>| {
+                    sitting_cat_in_box_above(&cats, lid)
+                })
+                .unwrap();
+            assert_eq!(found, expected, "{name}");
         }
     }
 }

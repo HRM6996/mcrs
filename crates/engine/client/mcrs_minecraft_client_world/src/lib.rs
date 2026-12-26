@@ -16,4 +16,4 @@ pub use boss_bars::{BossBarArrival, BossBarMotion, WorldDarkness};
 pub use eye_in_water::{EyeInWater, EyeInWaterSystems};
 pub use gui_tick::{GuiTick, GuiTickPlugin};
 pub use send_chat::SendChat;
-pub use spectator_blocks::{SpectatorBlocks, SpectatorBlocksPlugin, sitting_cat_in_box_above};
+pub use spectator_blocks::{SpectatorBlocksPlugin, SpectatorTargets};

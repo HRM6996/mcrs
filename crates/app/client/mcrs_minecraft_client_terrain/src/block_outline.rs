@@ -5,12 +5,9 @@ use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer};
 use mcrs_minecraft_client_world::block_target::{BlockHit, Target};
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
-use mcrs_minecraft_client_world::{
-    SpectatorBlocks, SpectatorBlocksPlugin, sitting_cat_in_box_above,
-};
+use mcrs_minecraft_client_world::{SpectatorBlocksPlugin, SpectatorTargets};
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
-use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
 use mcrs_minecraft_item_stack::{Kind, Patch};
@@ -147,11 +144,10 @@ fn bake_held_rules(
 #[derive(SystemParam)]
 pub struct VanillaOutlineRule<'w, 's> {
     player: Query<'w, 's, (&'static PlayerGameMode, Option<&'static Abilities>), With<LocalPlayer>>,
-    cats: Query<'w, 's, (&'static ClientEntity, &'static SyncedData, &'static Motion)>,
     hud: Res<'w, HudVisibility>,
     blocks: Option<Res<'w, Blocks>>,
     store: Option<Res<'w, ColumnStore>>,
-    spectator_blocks: Option<Res<'w, SpectatorBlocks>>,
+    spectator_targets: SpectatorTargets<'w, 's>,
     held_rules: Res<'w, HeldRules>,
 }
 
@@ -178,14 +174,7 @@ impl VanillaOutlineRule<'_, '_> {
         }
         match mode {
             GameMode::Survival | GameMode::Creative => true,
-            GameMode::Spectator => self.spectator_blocks.as_deref().is_some_and(|table| {
-                table.is_target(
-                    &blocks.0,
-                    hit.pos,
-                    |at| store.block_or_air(at),
-                    |at| sitting_cat_in_box_above(&self.cats, at),
-                )
-            }),
+            GameMode::Spectator => self.spectator_targets.is_target(hit.pos),
             GameMode::Adventure => {
                 abilities.is_some_and(|flags| flags.may_build)
                     || self
@@ -271,7 +260,6 @@ mod tests {
 
     fn test_app(mode: GameMode, hit_pos: BlockPos, state: BlockStateId) -> (App, Entity) {
         let definitions = test_corpus().0.clone();
-        let spectator_blocks = SpectatorBlocks::of(&definitions);
         let mut store = ColumnStore::default();
         store.enter(ColumnLayout::new(0, 16).unwrap());
         store.insert(
@@ -284,7 +272,6 @@ mod tests {
         app.insert_resource(definitions)
             .insert_resource(CurrentRegistries::new(test_registries().clone()))
             .insert_resource(ItemTable::leak([]))
-            .insert_resource(spectator_blocks)
             .insert_resource(store)
             .add_plugins(BlockOutlinePlugin);
 

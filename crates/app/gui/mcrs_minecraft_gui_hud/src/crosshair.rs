@@ -2,24 +2,20 @@ use crate::attack_range::AttackRange;
 use bevy::math::{IRect, IVec2};
 use bevy::prelude::*;
 use mcrs_minecraft_attack_cooldown::AttackCounter;
-use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_player::{LocalMotion, local_dimensions};
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_client_world::GuiTick;
 use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
-use mcrs_minecraft_client_world::sitting_cat_in_box_above;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
 use mcrs_minecraft_engine_entity_visual::CameraMode;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_mob_attributes::Attributes;
 use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-use mcrs_minecraft_entity_visual::{ClientEntity, Living, Motion, SyncedData};
+use mcrs_minecraft_entity_visual::{ClientEntity, Living, SyncedData};
 use mcrs_minecraft_game_mode::{GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
-use mcrs_voxel::BlockPos;
 
 use mcrs_minecraft_gui_atlas::StitchRequests;
 use mcrs_minecraft_gui_scene::DebugOverlay;
@@ -39,7 +35,7 @@ use crate::attack_indicator::{
 };
 use crate::hud_visibility::hud_hidden;
 use mcrs_minecraft_client_session::HudVisibility;
-use mcrs_minecraft_client_world::{SpectatorBlocks, SpectatorBlocksPlugin};
+use mcrs_minecraft_client_world::{SpectatorBlocksPlugin, SpectatorTargets};
 use mcrs_minecraft_gui_screen::HidesHud;
 
 const CROSSHAIR: IVec2 = IVec2::splat(15);
@@ -143,11 +139,8 @@ fn aim_crosshair(
         With<LocalPlayer>,
     >,
     entities: Query<(&ClientEntity, &SyncedData, Has<Living>)>,
-    cats: Query<(&ClientEntity, &SyncedData, &Motion)>,
     stacks: Option<Stacks>,
-    blocks: Option<Res<Blocks>>,
-    store: Option<Res<ColumnStore>>,
-    table: Option<Res<SpectatorBlocks>>,
+    spectator_targets: SpectatorTargets,
     mut aim: ResMut<CrosshairAim>,
 ) {
     let Ok((FrameTarget(target), PlayerGameMode(mode), transform, motion, slots, selected)) =
@@ -177,17 +170,7 @@ fn aim_crosshair(
     let spectator_target = *mode == GameMode::Spectator
         && match (target, entity) {
             (Some(Target::Entity(_)), Some((client, ..))) => carries_chest(client.kind),
-            (Some(Target::Block(hit)), _) => {
-                blocks
-                    .zip(store)
-                    .zip(table)
-                    .is_some_and(|((blocks, store), table)| {
-                        let block_at = |pos| store.block_or_air(pos);
-                        let sitting_cat_above =
-                            |pos: BlockPos| sitting_cat_in_box_above(&cats, pos);
-                        table.is_target(&blocks.0, hit.pos, block_at, sitting_cat_above)
-                    })
-            }
+            (Some(Target::Block(hit)), _) => spectator_targets.is_target(hit.pos),
             _ => false,
         };
     aim.set_if_neq(CrosshairAim {
@@ -303,14 +286,12 @@ fn draw_crosshair(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
     use bevy::math::DVec3;
     use mcrs_minecraft_attribute_key::attribute_keys::Attribute;
     use mcrs_minecraft_engine_mob_attributes::spawn_attributes;
     use mcrs_minecraft_entity::attribute_bases;
     use mcrs_minecraft_entity_attribute::{AttributeInstances, InstanceEdit};
     use mcrs_minecraft_entity_type_key::entity_type_keys::EntityType;
-    use mcrs_minecraft_entity_visual::Placement;
     use mcrs_minecraft_gui_fixtures::gui_test_app::layer_quads;
 
     use mcrs_minecraft_client_world::block_target::EntityHit;
@@ -588,59 +569,6 @@ mod tests {
                 shows,
                 "{kind:?}"
             );
-        }
-    }
-
-    #[test]
-    fn chr_show_002_a_sitting_cat_in_the_box_above_blocks_the_lid() {
-        let lid = BlockPos::new(0, 0, 0);
-        let cases = [
-            ("sitting cat above", true, DVec3::new(0.5, 1.0, 0.5), true),
-            (
-                "standing cat above",
-                false,
-                DVec3::new(0.5, 1.0, 0.5),
-                false,
-            ),
-            (
-                "sitting cat touching the top",
-                true,
-                DVec3::new(0.5, 2.0, 0.5),
-                false,
-            ),
-            (
-                "sitting cat touching the side",
-                true,
-                DVec3::new(1.0 + f64::from(0.6_f32 / 2.0), 1.0, 0.5),
-                false,
-            ),
-            (
-                "sitting cat beside the chest",
-                true,
-                DVec3::new(0.5, 0.0, 0.5),
-                false,
-            ),
-        ];
-        for (name, sitting, position, expected) in cases {
-            let mut world = World::new();
-            world.spawn((
-                ClientEntity {
-                    network_id: 1,
-                    uuid: mcrs_minecraft_protocol::uuid::Uuid::from_u128(1),
-                    kind: EntityType::Cat,
-                },
-                SyncedData {
-                    tame_flags: u8::from(sitting),
-                    ..SyncedData::default()
-                },
-                Motion::new(Placement::new(position, 0.0, 0.0), DVec3::ZERO),
-            ));
-            let found = world
-                .run_system_once(move |cats: Query<(&ClientEntity, &SyncedData, &Motion)>| {
-                    sitting_cat_in_box_above(&cats, lid)
-                })
-                .unwrap();
-            assert_eq!(found, expected, "{name}");
         }
     }
 

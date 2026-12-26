@@ -8,7 +8,6 @@ use crate::hotbar_sync::ApplySelectedSlot;
 use crate::player_killed::{self, PlayerKilled};
 use crate::request_respawn::{self, RequestRespawn};
 use crate::send_chat::{SendChat, send_chat};
-use crate::spectator_blocks::SpectatorBlocksPlugin;
 use crate::wheel_input::{WheelInput, WheelInputSet};
 use mcrs_minecraft_block::definition::Blocks;
 use mcrs_minecraft_client_column_cache::ColumnStore;
@@ -20,9 +19,6 @@ pub struct ClientWorldPlugin;
 
 impl Plugin for ClientWorldPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<SpectatorBlocksPlugin>() {
-            app.add_plugins(SpectatorBlocksPlugin);
-        }
         app.register_required_components::<LocalPlayer, FrameTarget>()
             .register_required_components::<LocalPlayer, EyeInWater>()
             .init_resource::<WheelInput>()
