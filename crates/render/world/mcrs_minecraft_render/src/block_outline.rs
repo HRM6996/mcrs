@@ -26,7 +26,7 @@ use mcrs_minecraft_render_terrain::WorldFog;
 use mcrs_minecraft_voxel_shape::{Aabb, OutlineEdge, outline_edges};
 use mcrs_voxel::BlockPos;
 
-const SEGMENT_BYTES: u64 = size_of::<OutlineSegment>() as u64;
+const SEGMENT_BYTES: u64 = size_of::<[[f32; 3]; 2]>() as u64;
 const REFERENCE_VIEWPORT_WIDTH: f32 = 1920.0;
 const VIEW_SCALE: f32 = 255.0 / 256.0;
 const PERSPECTIVE_SCALE: f32 = 4095.0 / 4096.0;
@@ -141,13 +141,6 @@ impl Plugin for OutlineRenderPlugin {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct OutlineSegment {
-    start: [f32; 3],
-    end: [f32; 3],
-}
-
 struct OutlineRecord {
     entity: Entity,
     origin: BlockPos,
@@ -178,7 +171,7 @@ impl OutlineRecord {
 }
 
 #[derive(Resource, Default)]
-struct OutlineSegments(Vec<OutlineSegment>);
+struct OutlineSegments(Vec<[[f32; 3]; 2]>);
 
 #[derive(Resource, Default)]
 struct OutlineRecords(Vec<OutlineRecord>);
@@ -231,10 +224,7 @@ fn extract_outlines(
         if visibility.get() {
             segments
                 .0
-                .extend(outline.edges.iter().map(|edge| OutlineSegment {
-                    start: edge.start,
-                    end: edge.end,
-                }));
+                .extend(outline.edges.iter().map(|edge| [edge.start, edge.end]));
         }
         records.0.push(OutlineRecord {
             entity,
