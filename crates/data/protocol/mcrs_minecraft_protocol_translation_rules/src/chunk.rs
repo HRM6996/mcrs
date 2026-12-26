@@ -210,6 +210,7 @@ impl ChunkPlan {
     #[must_use]
     pub fn new<'r>(
         route: impl Iterator<Item = (ChunkRules, &'r HopContext)> + Clone,
+        extra_block_states: u32,
     ) -> Option<Self> {
         let (first, source) = route.clone().next()?;
         let (last, target) = route.clone().last()?;
@@ -233,7 +234,9 @@ impl ChunkPlan {
         for (rules, hop) in route {
             if rules.direct_states == DirectStates::RegistryWidth {
                 let states = hop.older.domain_len(Domain::BlockState)?;
-                plan.blocks.direct_bits = Some(direct_bits(usize::try_from(states).ok()?));
+                plan.blocks.direct_bits = Some(direct_bits(
+                    usize::try_from(states.saturating_add(extra_block_states)).ok()?,
+                ));
             }
             if rules.light == ChunkLight::Words {
                 plan.light = ChunkLight::Words;

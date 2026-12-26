@@ -61,17 +61,17 @@ pub(crate) struct ChunkRoute {
 
 #[cfg(feature = "oldest-777")]
 impl ChunkRoute {
-    fn new(steps: &[RouteStep]) -> Option<Self> {
+    fn new(steps: &[RouteStep], extra_block_states: u32) -> Option<Self> {
         let rules = steps.iter().map(|step| ((step.rules.chunk)(), &step.hop));
         Some(Self {
-            plan: ChunkPlan::new(rules)?,
+            plan: ChunkPlan::new(rules, extra_block_states)?,
             quarts: steps.iter().find_map(|step| (step.rules.quarts)()),
         })
     }
 }
 
 impl RouteTable {
-    pub(crate) fn of(hop: Hop) -> Option<Self> {
+    pub(crate) fn of(hop: Hop, extra_block_states: u32) -> Option<Self> {
         let target = Schema::of(hop.profile()?.protocol())?;
         let hops = HopContext::route(Schema::native(), target)?;
         let rules = hop.route();
@@ -79,15 +79,25 @@ impl RouteTable {
             return None;
         }
         let steps = rules.iter().zip(hops);
-        Self::new(
+        Self::with_extra_block_states(
             steps
                 .map(|(&rules, hop)| RouteStep { rules, hop })
                 .collect(),
+            extra_block_states,
         )
     }
 
     #[must_use]
     pub fn new(steps: Vec<RouteStep>) -> Option<Self> {
+        Self::with_extra_block_states(steps, 0)
+    }
+
+    pub(crate) fn with_extra_block_states(
+        steps: Vec<RouteStep>,
+        extra_block_states: u32,
+    ) -> Option<Self> {
+        #[cfg(not(feature = "oldest-777"))]
+        let _ = extra_block_states;
         let target = steps.last()?.hop.older;
         let source_down = Transitions::new(Schema::native(), PacketSide::Clientbound)?;
         let play_scopes = play_scopes(&steps, source_down);
@@ -100,7 +110,7 @@ impl RouteTable {
             known_packs: KnownPacks::new(target)?,
             shares_introductions: shares_introductions(&play_scopes),
             #[cfg(feature = "oldest-777")]
-            chunk: ChunkRoute::new(&steps)?,
+            chunk: ChunkRoute::new(&steps, extra_block_states)?,
             #[cfg(feature = "oldest-777")]
             entity_data: EntityDataPlan::new(
                 steps.iter().map(|step| (step.rules.data_index, &step.hop)),

@@ -7,7 +7,7 @@ use mcrs_minecraft_datapack::{
     SelectedStack, StackedPack,
 };
 use mcrs_minecraft_game_registries::registries::{
-    DATAPACK_REPORT, REGISTRY_REPORT, Reports, declarations,
+    DATAPACK_REPORT, REGISTRY_REPORT, Reports, declarations_with_fixed_names,
 };
 use mcrs_minecraft_registries::{
     Coverage, Declaration, Diagnostic, Diagnostics, Entry, EntryTable, Origin, Registries,
@@ -35,7 +35,9 @@ pub fn load_stacked(
         registries: &source.read(REGISTRY_REPORT)?,
     };
     let extra = mem::take(&mut additions.declarations);
-    let declarations = declarations(reports, extra).map_err(RegistryLoadError::Declarations)?;
+    let extra_fixed_names = mem::take(&mut additions.extra_fixed_names);
+    let declarations = declarations_with_fixed_names(reports, extra, &extra_fixed_names)
+        .map_err(RegistryLoadError::Declarations)?;
     let builder = RegistriesBuilder::new(declarations).map_err(RegistryLoadError::Load)?;
     load_packs(source, builder, additions)
 }

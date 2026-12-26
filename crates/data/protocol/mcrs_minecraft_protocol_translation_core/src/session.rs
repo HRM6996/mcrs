@@ -39,6 +39,7 @@ pub struct Settings {
     hashed_seed: Option<i64>,
     entity_cap: usize,
     core_pack: CorePack,
+    pub extra_block_states: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +55,7 @@ impl Default for Settings {
             hashed_seed: None,
             entity_cap: DEFAULT_ENTITY_CAP,
             core_pack: CorePack::default(),
+            extra_block_states: 0,
         }
     }
 }
@@ -75,6 +77,14 @@ impl Settings {
     #[must_use]
     pub fn with_core_pack(self, core_pack: CorePack) -> Self {
         Self { core_pack, ..self }
+    }
+
+    #[must_use]
+    pub fn with_extra_block_states(self, extra_block_states: u32) -> Self {
+        Self {
+            extra_block_states,
+            ..self
+        }
     }
 }
 

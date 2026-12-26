@@ -82,6 +82,7 @@ pub(crate) fn admit_login(
     In(Auth {
         entity: connection,
         refusal,
+        ..
     }): In<Auth>,
     mut logins: Query<(&mut ServerSideConnection, &GameProfile), Without<LoginState>>,
     mut admission: Admission,

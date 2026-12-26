@@ -79,9 +79,9 @@ impl EntityDataPlan {
     ) -> Result<(), TranslateError> {
         let mut input = body;
         let entity = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
-        let indices = native_type(session, entity)
-            .and_then(|kind| self.indices.get(usize::try_from(kind).ok()?))
-            .ok_or(TranslateError::Internal)?;
+        let kind = native_type(session, entity).ok_or(TranslateError::Internal)?;
+        let kind = usize::try_from(kind).map_err(|_| TranslateError::Internal)?;
+        let indices = self.indices.get(kind);
         let head = body.len().saturating_sub(input.len());
         out.extend_from_slice(body.get(..head).ok_or(TranslateError::Internal)?);
         loop {
@@ -90,8 +90,15 @@ impl EntityDataPlan {
                 return Ok(());
             }
             let index = u8::decode(&mut input).map_err(|_| MALFORMED)?;
-            let index = indices.get(usize::from(index)).copied().flatten();
-            out.push(index.ok_or(MALFORMED)?);
+            let index = match indices {
+                Some(indices) => indices
+                    .get(usize::from(index))
+                    .copied()
+                    .flatten()
+                    .ok_or(MALFORMED)?,
+                None => index,
+            };
+            out.push(index);
             let mut start = input;
             let source = VarInt::decode(&mut input).map_err(|_| MALFORMED)?.0;
             let row = usize::try_from(source).map_err(|_| MALFORMED)?;

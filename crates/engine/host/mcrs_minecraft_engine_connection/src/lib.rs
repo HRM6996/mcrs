@@ -21,6 +21,7 @@ pub use pre_game_pass::{
     run_pre_game_pass,
 };
 pub use pre_game_task::PreGameTask;
+pub use server_side_connection_event::{AwaitingCustomQuery, HelloProfileId};
 pub use status_publisher::StatusPublisher;
 pub use telemetry::{BridgeTelemetry, PacketKind};
 pub use tick_wake::{TickWake, Woken};

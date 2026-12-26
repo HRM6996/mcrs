@@ -216,19 +216,38 @@ pub fn declarations(
     reports: Reports<'_>,
     extra: Vec<Declaration>,
 ) -> Result<Vec<Declaration>, DeclarationError> {
+    declarations_with_fixed_names(reports, extra, &[])
+}
+
+pub fn declarations_with_fixed_names(
+    reports: Reports<'_>,
+    extra: Vec<Declaration>,
+    extra_fixed_names: &[(ResourceLocationBuf, Vec<ResourceLocationBuf>)],
+) -> Result<Vec<Declaration>, DeclarationError> {
     let reported: BTreeMap<&str, ReportedRegistry<'_>> =
         serde_json::from_slice(reports.registries).map_err(DeclarationError::Registries)?;
+    let append_extra = |key: &ResourceLocationBuf, names: &mut Vec<ResourceLocationBuf>| {
+        for (target, added) in extra_fixed_names {
+            if target == key {
+                names.extend(added.iter().cloned());
+            }
+        }
+    };
     let mut fixed = Vec::new();
     for &(key, names) in mcrs_minecraft_registry_catalog::STATIC_REGISTRIES {
-        let names = match names {
+        let mut names = match names {
             Names::Listed(names) => names.iter().map(|&name| name.into()).collect(),
             Names::Reported => names_by_protocol_id(&reported, key)?,
         };
-        fixed.push(Declaration::fixed(key.into(), names));
+        let key: ResourceLocationBuf = key.into();
+        append_extra(&key, &mut names);
+        fixed.push(Declaration::fixed(key, names));
     }
     for (key, names) in crate::registry_keys::STATIC_REGISTRIES {
-        let names = names.iter().map(|&name| name.into()).collect();
-        fixed.push(Declaration::fixed((*key).into(), names));
+        let mut names = names.iter().map(|&name| name.into()).collect();
+        let key: ResourceLocationBuf = (*key).into();
+        append_extra(&key, &mut names);
+        fixed.push(Declaration::fixed(key, names));
     }
     let stages = data_registries(reports.datapack)?;
     let sources = DeclarationSources {

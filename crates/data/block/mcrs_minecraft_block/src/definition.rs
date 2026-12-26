@@ -7,8 +7,10 @@ use hashbrown::hash_map::EntryRef;
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::block_schema::{
-    BlockDefinitionFile, BlockProperties, BlockProperty, Components, LavaFlammable, ModelBox,
-    NoteBlockInstrument, PlacementFilter, PropertyValue, Sticky,
+    BlockDefinition, BlockDefinitionFile, BlockProperties, BlockProperty, BoxList, Components,
+    Description, DestructibleByExplosion, DestructibleByMining, InstrumentSound, LavaFlammable,
+    ModelBox, Movable, NoteBlockInstrument, PlacementFilter, PropertyValue, RedstoneConductivity,
+    Sticky,
 };
 use crate::material::PushReaction;
 use crate::material::map::MapColor;
@@ -485,7 +487,20 @@ pub fn build_block_definitions<S: AsRef<str>>(
     blocks: &[S],
     files: impl IntoIterator<Item = (String, Vec<u8>)>,
 ) -> Result<(BlockDefinitions, LoadReport), LoadError> {
-    let mut builder = Builder::new(blocks)?;
+    build_block_definitions_with_extra(blocks, files, &[])
+}
+
+pub fn build_block_definitions_with_extra<S: AsRef<str>>(
+    blocks: &[S],
+    files: impl IntoIterator<Item = (String, Vec<u8>)>,
+    extra: &[ResourceLocationBuf],
+) -> Result<(BlockDefinitions, LoadReport), LoadError> {
+    let names: Vec<&str> = blocks
+        .iter()
+        .map(AsRef::as_ref)
+        .chain(extra.iter().map(ResourceLocationBuf::as_str))
+        .collect();
+    let mut builder = Builder::new(&names)?;
     let mut count = 0;
     for (path, bytes) in files {
         count += 1;
@@ -502,6 +517,30 @@ pub fn build_block_definitions<S: AsRef<str>>(
             .add(file)
             .map_err(|source| LoadError::Block { block, source })?;
     }
+    let vanilla_blocks = blocks.len();
+    let vanilla_states = builder.states.len();
+    for (offset, identifier) in extra.iter().enumerate() {
+        let block = identifier.as_str().to_owned();
+        let overflow = || LoadError::Block {
+            block: block.clone(),
+            source: BlockError::StateSpace {
+                base: u16::MAX,
+                states: 1,
+            },
+        };
+        let protocol_id =
+            u16::try_from(vanilla_blocks.saturating_add(offset)).map_err(|_| overflow())?;
+        let state_id =
+            u16::try_from(vanilla_states.saturating_add(offset)).map_err(|_| overflow())?;
+        builder
+            .add(default_extra_block(
+                identifier.clone(),
+                protocol_id,
+                state_id,
+            ))
+            .map_err(|source| LoadError::Block { block, source })?;
+        count += 1;
+    }
 
     let definitions = builder.finish()?;
     let report = LoadReport {
@@ -513,6 +552,53 @@ pub fn build_block_definitions<S: AsRef<str>>(
         elapsed: Duration::ZERO,
     };
     Ok((definitions, report))
+}
+
+fn default_extra_block(
+    identifier: ResourceLocationBuf,
+    protocol_id: u16,
+    state_id: u16,
+) -> BlockDefinitionFile {
+    BlockDefinitionFile {
+        format_version: "1.21.130".to_owned(),
+        block: BlockDefinition {
+            description: Description {
+                identifier,
+                properties: BlockProperties::default(),
+                protocol_id,
+                base_state_id: state_id,
+                default_state_id: state_id,
+            },
+            components: Components {
+                light_emission: Some(0),
+                light_dampening: Some(15),
+                friction: Some(0.6),
+                map_color: Some(MapColor::from_u32(0x707070)),
+                collision_box: Some(BoxList(vec![ModelBox::FULL_CUBE])),
+                selection_box: Some(BoxList(vec![ModelBox::FULL_CUBE])),
+                destructible_by_explosion: Some(DestructibleByExplosion {
+                    explosion_resistance: 6.0,
+                }),
+                redstone_conductivity: Some(RedstoneConductivity {
+                    redstone_conductor: true,
+                }),
+                destructible_by_mining: Some(DestructibleByMining {
+                    hardness: 1.5,
+                    harvested_by: Vec::new(),
+                }),
+                movable: Some(Movable {
+                    movement_type: PushReaction::Normal,
+                    sticky: Sticky::None,
+                }),
+                instrument_sound: Some(InstrumentSound(NoteBlockInstrument::Basedrum)),
+                use_shape_for_light_occlusion: Some(false),
+                occlusion_shape: Some(BoxList(vec![ModelBox::FULL_CUBE])),
+                emissive_rendering: Some(false),
+                ..Components::default()
+            },
+            permutations: Vec::new(),
+        },
+    }
 }
 
 const UNCLAIMED: BlockStateData = BlockStateData {

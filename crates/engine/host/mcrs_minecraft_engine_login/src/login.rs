@@ -9,8 +9,8 @@ use bevy_ecs::schedule::common_conditions::resource_exists;
 use bevy_ecs::system::{Commands, Res, ResMut};
 use bevy_ecs::world::EntityWorldMut;
 use mcrs_minecraft_engine_connection::{
-    ConnectionBuffers, LoginMode, NetworkSet, PreGamePass, ServerSideConnection, TickWake,
-    add_pre_game_pass,
+    AwaitingCustomQuery, ConnectionBuffers, HelloProfileId, LoginMode, NetworkSet, PreGamePass,
+    ServerSideConnection, TickWake, add_pre_game_pass,
 };
 use mcrs_minecraft_engine_packet_events::Received;
 use mcrs_minecraft_network_server::{ForwardedIdentity, ForwardingRefusal, forwarding_query};
@@ -136,6 +136,7 @@ pub(crate) fn handle_hello_packet(
             Without<LoginState>,
             Without<AwaitingForwarding>,
             Without<OnlineLogin>,
+            Without<AwaitingCustomQuery>,
         ),
     >,
     mode: Res<LoginMode>,
@@ -155,6 +156,9 @@ pub(crate) fn handle_hello_packet(
         );
         return;
     }
+    commands
+        .entity(event.entity)
+        .try_insert(HelloProfileId(pkt.profile_id));
     if let Some(identity) = identity.cloned() {
         let profile = forwarded_profile(pkt.username.0.to_owned(), identity);
         commands
@@ -213,7 +217,10 @@ pub(crate) fn handle_hello_packet(
 
 pub(crate) fn handle_custom_query_answer(
     event: On<Received<ServerboundCustomQueryAnswer<'static>>>,
-    mut query: Query<(&mut ServerSideConnection, Has<AwaitingForwarding>)>,
+    mut query: Query<
+        (&mut ServerSideConnection, Has<AwaitingForwarding>),
+        Without<AwaitingCustomQuery>,
+    >,
     mode: Res<LoginMode>,
     mut commands: Commands,
 ) {
