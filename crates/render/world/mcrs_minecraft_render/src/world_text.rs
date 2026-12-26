@@ -12,7 +12,7 @@ use bevy::render::texture::GpuImage;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
 
-use crate::roomy_buffer::roomy_buffer;
+use crate::roomy_buffer::write_roomy;
 use crate::world_text_bindings::{WorldTextTexturesEntries, WorldTextViewEntries};
 use mcrs_minecraft_render_deferred::Lightmap;
 use mcrs_minecraft_render_format::{DEPTH_COMPARE, WORLD_IMAGE_FORMAT};
@@ -180,22 +180,14 @@ fn prepare_text(
     if bytes.is_empty() {
         return;
     }
-    let len = bytes.len() as u64;
-    if pass
-        .buffer
-        .as_ref()
-        .is_none_or(|buffer| buffer.size() < len)
-    {
-        pass.buffer = Some(roomy_buffer(
-            "world text vertices",
-            BufferUsages::VERTEX,
-            len,
-            &device,
-        ));
-    }
-    if let Some(buffer) = &pass.buffer {
-        queue.write_buffer(buffer, 0, bytes);
-    }
+    write_roomy(
+        &mut pass.buffer,
+        "world text vertices",
+        BufferUsages::VERTEX,
+        bytes,
+        &device,
+        &queue,
+    );
 }
 
 #[cfg_attr(

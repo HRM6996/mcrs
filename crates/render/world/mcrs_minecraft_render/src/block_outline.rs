@@ -13,7 +13,7 @@ use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, R
 use wgpu::util::align_to;
 
 use crate::block_outline_bindings::BlockOutlineViewEntries;
-use crate::roomy_buffer::roomy_buffer;
+use crate::roomy_buffer::write_roomy;
 use mcrs_minecraft_render_format::{DEPTH_COMPARE, WORLD_IMAGE_FORMAT};
 use mcrs_minecraft_render_frame::{
     HighContrastBlockOutline, ImprovedTransparency, RenderFramePlugin, WorldFrameView,
@@ -289,11 +289,6 @@ impl OutlineStage {
     }
 }
 
-struct StrokeBuffer {
-    buffer: Buffer,
-    group: BindGroup,
-}
-
 #[derive(Resource)]
 struct OutlinePass {
     view_layout: BindGroupLayoutDescriptor,
@@ -303,7 +298,8 @@ struct OutlinePass {
     high_contrast_inner: CachedRenderPipelineId,
     frame: Buffer,
     edges: Option<Buffer>,
-    strokes: Option<StrokeBuffer>,
+    strokes: Option<Buffer>,
+    stroke_group: Option<BindGroup>,
     stroke_stride: u32,
     stroke_bytes: Vec<u8>,
 }
@@ -329,18 +325,14 @@ impl OutlinePass {
         queue: &RenderQueue,
     ) {
         let bytes: &[u8] = bytemuck::cast_slice(segments.0.as_slice());
-        let len = bytes.len() as u64;
-        if self.edges.as_ref().is_none_or(|edges| edges.size() < len) {
-            self.edges = Some(roomy_buffer(
-                "block outline edges",
-                BufferUsages::VERTEX,
-                len,
-                device,
-            ));
-        }
-        if let Some(edges) = &self.edges {
-            queue.write_buffer(edges, 0, bytes);
-        }
+        write_roomy(
+            &mut self.edges,
+            "block outline edges",
+            BufferUsages::VERTEX,
+            bytes,
+            device,
+            queue,
+        );
     }
 
     fn upload_strokes(
@@ -359,26 +351,26 @@ impl OutlinePass {
                 self.stroke_bytes.resize(end, 0);
             }
         }
-        let len = self.stroke_bytes.len() as u64;
-        if self
-            .strokes
-            .as_ref()
-            .is_none_or(|strokes| strokes.buffer.size() < len)
-        {
-            let buffer = roomy_buffer("block outline strokes", BufferUsages::UNIFORM, len, device);
-            let group = device.create_bind_group(
-                "block outline",
-                &cache.get_bind_group_layout(&self.view_layout),
-                &BlockOutlineViewEntries {
-                    frame: &self.frame,
-                    stroke: &buffer,
-                }
-                .entries(),
+        let is_reallocated = write_roomy(
+            &mut self.strokes,
+            "block outline strokes",
+            BufferUsages::UNIFORM,
+            &self.stroke_bytes,
+            device,
+            queue,
+        );
+        if is_reallocated && let Some(stroke) = &self.strokes {
+            self.stroke_group = Some(
+                device.create_bind_group(
+                    "block outline",
+                    &cache.get_bind_group_layout(&self.view_layout),
+                    &BlockOutlineViewEntries {
+                        frame: &self.frame,
+                        stroke,
+                    }
+                    .entries(),
+                ),
             );
-            self.strokes = Some(StrokeBuffer { buffer, group });
-        }
-        if let Some(strokes) = &self.strokes {
-            queue.write_buffer(&strokes.buffer, 0, &self.stroke_bytes);
         }
     }
 }
@@ -405,7 +397,7 @@ impl OutlineDraws<'_> {
         let (Some(pass), Some(records)) = (self.pass.as_deref(), self.records.as_deref()) else {
             return;
         };
-        let (Some(edges), Some(strokes)) = (&pass.edges, &pass.strokes) else {
+        let (Some(edges), Some(group)) = (&pass.edges, &pass.stroke_group) else {
             return;
         };
         let transparency = self
@@ -426,7 +418,7 @@ impl OutlineDraws<'_> {
                 }
                 let slot = outline * StrokeKind::ALL.len() + kind as usize;
                 render.set_render_pipeline(pipeline);
-                render.set_bind_group(0, &strokes.group, &[slot as u32 * pass.stroke_stride]);
+                render.set_bind_group(0, group, &[slot as u32 * pass.stroke_stride]);
                 render.set_vertex_buffer(0, edges.slice(record.edge_bytes()));
                 render.draw(0..6, 0..record.segments.len() as u32);
             }
@@ -515,6 +507,7 @@ fn init_outlines(
         frame: uniform_buffer("block outline frame", OUTLINE_FRAME_SIZE, &device),
         edges: None,
         strokes: None,
+        stroke_group: None,
         stroke_stride: align_to(
             OUTLINE_STROKE_SIZE as u32,
             device.limits().min_uniform_buffer_offset_alignment,
