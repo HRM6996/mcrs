@@ -10,7 +10,6 @@ use mcrs_minecraft_resource::{ResourceLocation, rl};
 
 const ENTRY_SIZE: i32 = 16;
 const WINDOW_WIDTH: i32 = 176;
-const SHEET: SheetSize = SheetSize::new(256, 256);
 const TITLE: TitlePosition = TitlePosition::Left(GuiPoint::new(8, 6));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,13 +168,13 @@ const fn generic_rows(rows: u16) -> MenuGeometry {
             texture,
             TextureRect::new(0, 0, WINDOW_WIDTH, split),
             GuiPoint::new(0, 0),
-            SHEET,
+            SheetSize::CONTAINER,
         )),
         Some(BackgroundPart::new(
             texture,
             TextureRect::new(0, 126, WINDOW_WIDTH, 96),
             GuiPoint::new(0, split),
-            SHEET,
+            SheetSize::CONTAINER,
         )),
     ];
     geometry
@@ -208,7 +207,7 @@ const fn whole_texture(texture: ResourceLocation<'static>, height: i32) -> Backg
         texture,
         TextureRect::new(0, 0, WINDOW_WIDTH, height),
         GuiPoint::new(0, 0),
-        SHEET,
+        SheetSize::CONTAINER,
     )
 }
 

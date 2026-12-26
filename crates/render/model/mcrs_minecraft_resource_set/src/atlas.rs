@@ -80,7 +80,7 @@ pub struct SpriteRegistry {
 
 impl Default for SpriteRegistry {
     fn default() -> Self {
-        let missing = Source::missing(SpriteAtlas::Block);
+        let missing = Source::missing();
         Self {
             arrays: vec![SpriteArray {
                 size: missing.width,

@@ -19,7 +19,7 @@ use mcrs_minecraft_client_chat::DebugFeedback;
 use mcrs_minecraft_client_player::PermissionLevel;
 use mcrs_minecraft_client_session::LocalPlayer;
 use mcrs_minecraft_font::{ClientLanguage, Font, Span};
-use mcrs_minecraft_gui_atlas::{GuiAtlasLayout, StitchRequest, StitchRequests};
+use mcrs_minecraft_gui_atlas::{GuiAtlasLayout, StitchRequest, StitchRequests, background_region};
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_primitives::draw_centered_text;
@@ -60,7 +60,6 @@ const ICON_ITEMS: [Item; ICONS.len()] = [
 const WINDOW: IVec2 = IVec2::new(125, 75);
 const WINDOW_TEXTURE: ResourceLocation<'static> =
     rl!("minecraft:textures/gui/container/gamemode_switcher.png");
-const WINDOW_REGION: &str = "container/gamemode_switcher";
 const SLOT_SPRITE: &str = "gamemode_switcher/slot";
 const SELECTION_SPRITE: &str = "gamemode_switcher/selection";
 const SLOT_SIZE: i32 = 26;
@@ -287,7 +286,8 @@ pub fn draw(
             let frame = SwitcherFrame {
                 size: *size,
                 selected: switcher.0,
-                background: atlas.find_region(WINDOW_REGION),
+                background: background_region(WINDOW_TEXTURE)
+                    .and_then(|name| atlas.find_region(name)),
             };
             draw_switcher(&mut layer, frame, font, &text, &icons, &stacks);
         }
@@ -604,7 +604,7 @@ mod tests {
             let layout = atlas_for(GameModeSwitcherPlugin).layout;
             app.insert_resource(layout.clone());
             app.update();
-            let switcher = layout.region(WINDOW_REGION);
+            let switcher = layout.region(background_region(WINDOW_TEXTURE).unwrap());
             assert_eq!(switcher.size(), IVec2::splat(128));
             let switcher_origin = switcher.min.as_vec2();
             assert_eq!(

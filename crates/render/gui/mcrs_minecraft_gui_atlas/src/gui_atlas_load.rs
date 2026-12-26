@@ -12,8 +12,10 @@ use mcrs_minecraft_font::{CELL, COLUMNS, Font, MISSING_GLYPH_SIZE, ROWS, missing
 use mcrs_minecraft_resource::{DEFAULT_NAMESPACE, ResourceLocation, rl};
 use mcrs_minecraft_resource_pack::{ImageSheet, RgbaImage};
 use mcrs_minecraft_resource_set::atlas_notice::AtlasNotice;
+use mcrs_minecraft_resource_set::atlas_sources::{
+    AtlasSources, AtlasSprite, SpriteLookup, SpriteMetadata,
+};
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-use mcrs_minecraft_resource_set::{AtlasSources, AtlasSprite, SpriteLookup, SpriteMetadata};
 use std::collections::HashMap;
 use wgpu_types::{Extent3d, TextureDimension, TextureFormat};
 
@@ -328,7 +330,7 @@ impl<'a> Loading<'a> {
         let scaling = match metadata {
             None => Ok(Scaling::Stretch),
             Some(SpriteMetadata { path, pack, bytes }) => {
-                Scaling::read(Some(bytes)).inspect_err(|error| {
+                Scaling::read(bytes).inspect_err(|error| {
                     error!(
                         "GUI image minecraft:{name}: the metadata of {path} in the pack {pack}: {error}"
                     );

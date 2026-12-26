@@ -38,13 +38,13 @@ impl Source {
         }
     }
 
-    pub(crate) fn missing(atlas: SpriteAtlas) -> Self {
+    pub(crate) fn missing() -> Self {
         Self {
             data: missing_pixels(),
             width: MISSING_SIZE,
             height: MISSING_SIZE,
             animation: None,
-            atlas,
+            atlas: SpriteAtlas::Block,
         }
     }
 

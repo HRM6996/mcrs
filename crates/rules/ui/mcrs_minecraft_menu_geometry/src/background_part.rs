@@ -56,6 +56,8 @@ pub struct SheetSize {
 }
 
 impl SheetSize {
+    pub const CONTAINER: Self = Self::new(256, 256);
+
     #[must_use]
     pub const fn new(width: i32, height: i32) -> Self {
         Self { width, height }

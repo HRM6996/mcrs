@@ -7,7 +7,6 @@ use mcrs_minecraft_resource::rl;
 
 pub(crate) const WINDOW_WIDTH: i32 = 195;
 pub(crate) const WINDOW_HEIGHT: i32 = 136;
-const SHEET: SheetSize = SheetSize::new(256, 256);
 const ITEMS: ResourceLocation<'static> =
     rl!("minecraft:textures/gui/container/creative_inventory/tab_items.png");
 const ITEM_SEARCH: ResourceLocation<'static> =
@@ -45,7 +44,7 @@ impl CreativeTabKind {
             texture,
             TextureRect::new(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT),
             GuiPoint::new(0, 0),
-            SHEET,
+            SheetSize::CONTAINER,
         )
     }
 
