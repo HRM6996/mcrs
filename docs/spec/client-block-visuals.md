@@ -243,14 +243,15 @@ Provenance: `source_suggested`. Kind: layout. Confidence: high.
      3. the name tags and the text in the world, such as the text of a sign;
      4. the normal outline of an opaque or cutout block;
      5. the translucent terrain;
-     6. the normal outline of a translucent block;
+     6. the normal outline of a translucent block. The translucent terrain writes the depth, so
+        a nearer translucent face hides the part of this outline behind it;
      7. the clouds, the weather and the world border.
   3. **Render order with Improved Transparency on.** The high-contrast outline keeps its place. The
      normal outline takes part in the translucent order-independent composition pass
      (`CFOG-TIME-002`, step 4.3), as the name tags and the text do.
 - **Postconditions:**
-  - In normal mode, the outline of a glass block or ice block is not obscured by that block's own
-    translucent face.
+  - In normal mode, the outline of a glass block or ice block draws over the faces of that block
+    that point to the camera. These faces hide the edges behind them.
   - A normal outline in front of a sign or a name tag darkens the text. It does not cut a gap into
     the text.
 
@@ -495,6 +496,20 @@ repository (`README.md`, section "Experiments").
 - **Visible to the client:** yes, where a translucent layer and the outline cover one pixel.
 - **Bug reference:** none.
 - **Test:** a differential test compares only the outline pixels with no other translucent layer.
+
+### CBV-DEV-003: A translucent face does not hide the normal outline of a translucent block
+
+- **Rule:** `CBV-OUT-006`, step 2, item 6, the normal outline of a translucent block with Improved
+  Transparency off.
+- **Reference:** the translucent terrain writes the depth. A nearer translucent face hides the part
+  of the outline behind it. Examples are the front face of the block and water in front of it.
+- **mcrs:** the translucent terrain writes no depth. All 12 edges of the outline show, and they show
+  over nearer translucent faces.
+- **Reason:** the depth write belongs to the draw of the translucent terrain. mcrs draws its faces
+  in its own order (`CFOG-DEV-002`).
+- **Visible to the client:** yes.
+- **Bug reference:** none.
+- **Test:** a differential test does not compare the outline pixels behind a translucent face.
 
 ---
 
