@@ -177,9 +177,9 @@ pub struct OutlineFrame {
     pub fog_render_distance: [f32; 3],
     pub _pad_188: u32,
     pub camera_offset: [f32; 3],
-    pub _pad_204: u32,
+    pub view_scale: f32,
     pub section: [i32; 3],
-    pub is_ortho: u32,
+    pub view_z_offset: f32,
 }
 
 pub const OUTLINE_FRAME_SIZE: u64 = size_of::<OutlineFrame>() as u64;
@@ -190,8 +190,8 @@ const _: () = assert!(OUTLINE_FRAME_SIZE > 0);
 pub struct OutlineStroke {
     pub color: [f32; 4],
     pub block: [i32; 3],
-    pub width: f32,
-    pub is_scaled: u32,
+    pub min_width: f32,
+    pub width_per_viewport_pixel: f32,
     pub _pad_36: [u32; 3],
 }
 

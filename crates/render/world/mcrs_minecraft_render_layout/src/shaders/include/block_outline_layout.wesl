@@ -6,15 +6,16 @@ struct OutlineFrame {
     fog_environmental: vec3<f32>,
     fog_render_distance: vec3<f32>,
     camera_offset: vec3<f32>,
+    view_scale: f32,
     section: vec3<i32>,
-    is_ortho: u32,
+    view_z_offset: f32,
 }
 
 struct OutlineStroke {
     color: vec4<f32>,
     block: vec3<i32>,
-    width: f32,
-    is_scaled: u32,
+    min_width: f32,
+    width_per_viewport_pixel: f32,
 }
 
 @group(0) @binding(0) var<uniform> frame: OutlineFrame;

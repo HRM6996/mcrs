@@ -2,11 +2,7 @@ import mcrs_minecraft_render_layout::shaders::include::block_outline_layout::{fr
 import mcrs_minecraft_render_layout::shaders::include::fields::SECTION_SIZE;
 import mcrs_minecraft_render_layout::shaders::include::fog::{fog_mix, fog_value};
 
-const PERSPECTIVE_SCALE: f32 = (4095.0 / 4096.0) * (255.0 / 256.0);
-const ORTHO_Z_BIAS: f32 = 1.0 / 512.0;
-const VIEW_SCALE: f32 = 255.0 / 256.0;
 const NEAR_Z: f32 = -0.01;
-const REFERENCE_WIDTH: f32 = 1920.0;
 
 struct Instance {
     @location(0) start: vec3<f32>,
@@ -19,17 +15,11 @@ struct Fragment {
 };
 
 fn layer_view(p: vec3<f32>) -> vec3<f32> {
-    if frame.is_ortho != 0u {
-        return vec3<f32>(p.x, p.y, p.z + ORTHO_Z_BIAS) * VIEW_SCALE;
-    }
-    return p * PERSPECTIVE_SCALE;
+    return vec3<f32>(p.xy, p.z + frame.view_z_offset) * frame.view_scale;
 }
 
 fn stroke_width() -> f32 {
-    if stroke.is_scaled != 0u {
-        return max(frame.viewport.x / REFERENCE_WIDTH * stroke.width, stroke.width);
-    }
-    return stroke.width;
+    return max(stroke.min_width, frame.viewport.x * stroke.width_per_viewport_pixel);
 }
 
 @vertex

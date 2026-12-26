@@ -389,8 +389,9 @@ pub(super) const OUTLINE_FRAME_STRUCT: StructDef = StructDef {
         field("fog_environmental", FieldTy::Vec3F32),
         field("fog_render_distance", FieldTy::Vec3F32),
         field("camera_offset", FieldTy::Vec3F32),
+        field("view_scale", FieldTy::F32),
         field("section", FieldTy::Vec3I32),
-        field("is_ortho", FieldTy::U32),
+        field("view_z_offset", FieldTy::F32),
     ],
     consts: &[],
 };
@@ -406,8 +407,8 @@ pub(super) const OUTLINE_STROKE_STRUCT: StructDef = StructDef {
     fields: &[
         field("color", FieldTy::Vec4F32),
         field("block", FieldTy::Vec3I32),
-        field("width", FieldTy::F32),
-        field("is_scaled", FieldTy::U32),
+        field("min_width", FieldTy::F32),
+        field("width_per_viewport_pixel", FieldTy::F32),
     ],
     consts: &[],
 };

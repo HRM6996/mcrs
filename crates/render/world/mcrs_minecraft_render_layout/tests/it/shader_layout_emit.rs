@@ -1105,8 +1105,12 @@ const OUTLINE_CHECKS: &[NagaCheck] = &[
                 "camera_offset",
                 mem::offset_of!(OutlineFrame, camera_offset),
             ),
+            ("view_scale", mem::offset_of!(OutlineFrame, view_scale)),
             ("section", mem::offset_of!(OutlineFrame, section)),
-            ("is_ortho", mem::offset_of!(OutlineFrame, is_ortho)),
+            (
+                "view_z_offset",
+                mem::offset_of!(OutlineFrame, view_z_offset),
+            ),
         ],
     },
     NagaCheck {
@@ -1117,8 +1121,11 @@ const OUTLINE_CHECKS: &[NagaCheck] = &[
         fields: &[
             ("color", mem::offset_of!(OutlineStroke, color)),
             ("block", mem::offset_of!(OutlineStroke, block)),
-            ("width", mem::offset_of!(OutlineStroke, width)),
-            ("is_scaled", mem::offset_of!(OutlineStroke, is_scaled)),
+            ("min_width", mem::offset_of!(OutlineStroke, min_width)),
+            (
+                "width_per_viewport_pixel",
+                mem::offset_of!(OutlineStroke, width_per_viewport_pixel),
+            ),
         ],
     },
 ];
