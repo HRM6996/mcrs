@@ -35,6 +35,11 @@ pub enum SpriteError {
         frame: (u32, u32),
         frames: usize,
     },
+    RegionTooLarge {
+        id: String,
+        region: (u32, u32),
+        limit: u32,
+    },
     TooManyArrays {
         id: String,
         side: u32,
@@ -88,6 +93,14 @@ impl fmt::Display for SpriteError {
             } => write!(
                 f,
                 "{id} has {frames} frames of {width}x{height}, which are too large together"
+            ),
+            SpriteError::RegionTooLarge {
+                id,
+                region: (width, height),
+                limit,
+            } => write!(
+                f,
+                "the region of {id} is {width}x{height}, and the limit of a side is {limit}"
             ),
             SpriteError::TooManyArrays { id, side, limit } => write!(
                 f,

@@ -325,11 +325,13 @@ pub(crate) fn read_origin(
                     image: (image.width, image.height),
                 });
             };
-            if limit.is_some_and(|limit| rectangle.width.max(rectangle.height) > limit) {
-                return Err(SpriteError::TooLarge {
+            if let Some(limit) = limit
+                && rectangle.width.max(rectangle.height) > limit
+            {
+                return Err(SpriteError::RegionTooLarge {
                     id: name.to_string(),
-                    frame: (rectangle.width, rectangle.height),
-                    frames: 1,
+                    region: (rectangle.width, rectangle.height),
+                    limit,
                 });
             }
             Ok(crop_image(&image, &rectangle))
@@ -1234,10 +1236,10 @@ mod tests {
         );
         assert_eq!(
             big_crop,
-            SpriteLookup::Broken(SpriteError::TooLarge {
+            SpriteLookup::Broken(SpriteError::RegionTooLarge {
                 id: "minecraft:big_crop".to_owned(),
-                frame: (2, 2),
-                frames: 1,
+                region: (2, 2),
+                limit: 1,
             })
         );
         let big_perm = atlas.sprite(
