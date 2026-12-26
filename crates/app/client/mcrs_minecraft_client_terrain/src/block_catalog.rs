@@ -232,6 +232,10 @@ impl BlockCatalog {
     }
 }
 
+pub(crate) fn bake_pending(catalog: Res<BlockCatalog>) -> bool {
+    !catalog.idle() || !catalog.items_baked
+}
+
 #[cfg_attr(
     mcrs_lint,
     expect(
@@ -248,10 +252,12 @@ pub(crate) fn bake_catalog(
     device: Option<Res<RenderDevice>>,
     mut commands: Commands,
 ) {
-    let catalog = &mut *catalog;
-    if let Some(task) = catalog.baking.as_mut()
-        && let Some(baked) = check_ready(task)
-    {
+    let finished = catalog
+        .bypass_change_detection()
+        .baking
+        .as_mut()
+        .and_then(check_ready);
+    if let Some(baked) = finished {
         catalog.baking = None;
         if let Some(items) = catalog.publish(baked, &uploads) {
             commands.insert_resource(items);
