@@ -30,16 +30,14 @@ pub(crate) struct OreVeinOutlinePlugin;
 
 impl Plugin for OreVeinOutlinePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_systems(Startup, restyle_target).add_systems(
             PostUpdate,
-            (
-                restyle_target.run_if(any_match_filter::<Added<TargetOutline>>),
-                // A block of the vein that the player does not aim at can change too.
-                outline_vein.run_if(
+            // A block of the vein that the player does not aim at can change too.
+            outline_vein
+                .run_if(
                     any_match_filter::<Changed<TargetOutline>>
                         .or_else(resource_exists_and_changed::<ColumnStore>),
-                ),
-            )
+                )
                 .after(TargetOutlineSystems),
         );
         app.world_mut().spawn((

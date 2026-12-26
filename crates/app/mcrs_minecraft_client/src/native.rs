@@ -365,7 +365,7 @@ pub fn run() -> AppExit {
     ));
 
     app.add_plugins(ClientTerrainPlugin {
-        limits: TERRAIN_LIMITS,
+        limits: TerrainLimits::NATIVE,
         cull_keys: CullKeys::Bound,
     });
     app.add_plugins((
@@ -500,12 +500,6 @@ fn log_monitors(monitors: Query<(&Monitor, Has<PrimaryMonitor>)>) {
         );
     }
 }
-
-const TERRAIN_LIMITS: TerrainLimits = TerrainLimits {
-    arena_scale: 4,
-    groups: 1 << 23,
-    sections: 1 << 19,
-};
 
 fn server_address(knobs: &Knobs) -> Option<SocketAddr> {
     let address = knobs.server()?;

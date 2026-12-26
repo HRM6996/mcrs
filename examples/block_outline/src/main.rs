@@ -18,12 +18,6 @@ use mcrs_minecraft_render::block_outline::OutlineRenderPlugin;
 
 use crate::ore_vein::OreVeinOutlinePlugin;
 
-const TERRAIN_LIMITS: TerrainLimits = TerrainLimits {
-    arena_scale: 4,
-    groups: 1 << 23,
-    sections: 1 << 19,
-};
-
 fn main() -> AppExit {
     let address = std::env::args()
         .nth(1)
@@ -82,7 +76,7 @@ fn main() -> AppExit {
             }),
         )
         .add_plugins(ClientTerrainPlugin {
-            limits: TERRAIN_LIMITS,
+            limits: TerrainLimits::NATIVE,
             cull_keys: CullKeys::Unbound,
         })
         .add_plugins((
