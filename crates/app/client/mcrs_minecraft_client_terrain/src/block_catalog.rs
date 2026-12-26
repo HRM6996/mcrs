@@ -9,8 +9,6 @@ use mcrs_minecraft_block_model::catalog_failure::CatalogFailure;
 use mcrs_minecraft_item_model::item_model_bake::{BakedItems, ItemModels, bake_all as bake_items};
 use mcrs_minecraft_item_model::item_model_error::ItemBakeError;
 use mcrs_minecraft_mesh_block::block::BlockInfo;
-use mcrs_minecraft_mesh_block::state_variants::VariantShapes;
-use mcrs_minecraft_mesh_format::pass::Pass;
 use mcrs_minecraft_render_layout::SpriteEntry;
 use mcrs_minecraft_render_sprites::{Animation, AtlasUpdate, STILL, SpriteUpload};
 use mcrs_minecraft_render_terrain::{Upload, Uploads};
@@ -71,37 +69,9 @@ impl BlockCatalog {
 
     #[must_use]
     pub fn is_translucent(&self, state: mcrs_voxel::BlockStateId) -> bool {
-        let Some(info) = self.blocks.get(state.index()) else {
-            return false;
-        };
-        let translucent_pass = Pass::Translucent as u8;
-        if info
-            .cube
-            .as_ref()
-            .is_some_and(|faces| faces.iter().any(|face| face.pass == translucent_pass))
-            || info.quads.iter().any(|quad| quad.pass == Pass::Translucent)
-        {
-            return true;
-        }
-        let Some(variants) = info.variants.as_deref() else {
-            return false;
-        };
-        match &variants.shapes {
-            VariantShapes::Whole(shapes) => shapes.iter().any(|shape| {
-                shape
-                    .cube
-                    .as_ref()
-                    .is_some_and(|faces| faces.iter().any(|face| face.pass == translucent_pass))
-                    || shape
-                        .quads
-                        .iter()
-                        .any(|quad| quad.pass == Pass::Translucent)
-            }),
-            VariantShapes::Parts(parts) => parts.iter().any(|part| {
-                part.iter()
-                    .any(|variant| variant.iter().any(|quad| quad.pass == Pass::Translucent))
-            }),
-        }
+        self.blocks
+            .get(state.index())
+            .is_some_and(|info| info.translucent)
     }
 
     #[cfg(test)]
