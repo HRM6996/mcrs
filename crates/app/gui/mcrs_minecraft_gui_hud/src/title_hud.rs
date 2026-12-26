@@ -11,7 +11,8 @@ use mcrs_minecraft_gui_slots::redraws_on;
 use mcrs_minecraft_item::Text;
 use mcrs_minecraft_registries::Named;
 
-use crate::hud_visibility::{HudVisibility, hud_hidden};
+use crate::hud_visibility::hud_hidden;
+use mcrs_minecraft_client_session::HudVisibility;
 
 const SMALLEST_TEXT_OPACITY: u8 = 26;
 

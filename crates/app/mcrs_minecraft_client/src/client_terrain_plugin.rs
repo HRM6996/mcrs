@@ -1,15 +1,11 @@
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
-use mcrs_minecraft_client_terrain::block_outline::{BlockOutlineVisibility, TargetOutlineSystems};
 use mcrs_minecraft_client_terrain::cave::CavePlugin;
 use mcrs_minecraft_client_terrain::stream;
 use mcrs_minecraft_client_terrain::terrain_debug_entry::TerrainDebugEntryPlugin;
 
 use crate::config;
-use mcrs_minecraft_client_entity_view::{
-    ClientEntityRenderPlugin, NameTagPlugin, NameTagVisibility, SignTextPlugin,
-};
-use mcrs_minecraft_gui_hud::HudVisibility;
+use mcrs_minecraft_client_entity_view::{ClientEntityRenderPlugin, NameTagPlugin, SignTextPlugin};
 
 pub struct ClientTerrainPlugin {
     pub limits: config::TerrainLimits,
@@ -39,19 +35,6 @@ impl Plugin for ClientTerrainPlugin {
         .add_plugins(ClientEntityRenderPlugin)
         .add_plugins(SignTextPlugin)
         .add_plugins(NameTagPlugin)
-        .add_systems(
-            Update,
-            sync_name_tag_visibility.run_if(resource_exists_and_changed::<HudVisibility>),
-        )
-        .add_systems(
-            PostUpdate,
-            sync_block_outline_visibility
-                .before(TargetOutlineSystems)
-                .run_if(
-                    resource_exists::<BlockOutlineVisibility>
-                        .and_then(resource_exists_and_changed::<HudVisibility>),
-                ),
-        )
         .insert_resource(mcrs_minecraft_render_terrain::Occlusion(knobs.occlusion()))
         .add_plugins(stream::StreamPlugin::new(
             budget,
@@ -79,23 +62,6 @@ impl Plugin for ClientTerrainPlugin {
         #[cfg(not(target_family = "wasm"))]
         app.add_plugins(mcrs_minecraft_client_terrain::title::TitlePanoramaPlugin);
     }
-}
-
-fn sync_name_tag_visibility(hud: Res<HudVisibility>, mut tags: ResMut<NameTagVisibility>) {
-    tags.set_if_neq(match *hud {
-        HudVisibility::Shown => NameTagVisibility::Shown,
-        HudVisibility::Hidden => NameTagVisibility::Hidden,
-    });
-}
-
-fn sync_block_outline_visibility(
-    hud: Res<HudVisibility>,
-    mut outline: ResMut<BlockOutlineVisibility>,
-) {
-    outline.set_if_neq(match *hud {
-        HudVisibility::Shown => BlockOutlineVisibility::Shown,
-        HudVisibility::Hidden => BlockOutlineVisibility::Hidden,
-    });
 }
 
 fn step_debug_view(

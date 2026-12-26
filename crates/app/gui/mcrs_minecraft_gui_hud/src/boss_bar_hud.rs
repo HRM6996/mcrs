@@ -13,7 +13,8 @@ use mcrs_minecraft_gui_scene::{
 use mcrs_minecraft_gui_screen::HidesHud;
 use mcrs_minecraft_gui_slots::redraws_on;
 
-use crate::hud_visibility::{HudVisibility, hud_hidden};
+use crate::hud_visibility::hud_hidden;
+use mcrs_minecraft_client_session::HudVisibility;
 
 const BAR_SIZE: IVec2 = IVec2::new(182, 5);
 const FIRST_BAR_TOP: i32 = 12;

@@ -2,7 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
 use mcrs_minecraft_client_column_cache::ColumnStore;
-use mcrs_minecraft_client_session::LocalPlayer;
+use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer};
 use mcrs_minecraft_client_world::block_target::{BlockHit, Target};
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
 use mcrs_minecraft_client_world::{
@@ -21,13 +21,6 @@ use mcrs_minecraft_render::block_outline::{Outline, OutlineSurface};
 use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::block_catalog::BlockCatalog;
-
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BlockOutlineVisibility {
-    #[default]
-    Shown,
-    Hidden,
-}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TargetOutline {
@@ -51,7 +44,7 @@ impl Plugin for VanillaOutlineRulePlugin {
         if !app.is_plugin_added::<SpectatorBlocksPlugin>() {
             app.add_plugins(SpectatorBlocksPlugin);
         }
-        app.init_resource::<BlockOutlineVisibility>()
+        app.init_resource::<HudVisibility>()
             .init_resource::<HeldRules>()
             .add_systems(
                 PostUpdate,
@@ -155,7 +148,7 @@ fn bake_held_rules(
 pub struct VanillaOutlineRule<'w, 's> {
     player: Query<'w, 's, (&'static PlayerGameMode, Option<&'static Abilities>), With<LocalPlayer>>,
     cats: Query<'w, 's, (&'static ClientEntity, &'static SyncedData, &'static Motion)>,
-    visibility: Option<Res<'w, BlockOutlineVisibility>>,
+    hud: Res<'w, HudVisibility>,
     blocks: Option<Res<'w, Blocks>>,
     store: Option<Res<'w, ColumnStore>>,
     spectator_blocks: Option<Res<'w, SpectatorBlocks>>,
@@ -165,7 +158,7 @@ pub struct VanillaOutlineRule<'w, 's> {
 impl VanillaOutlineRule<'_, '_> {
     #[must_use]
     pub fn allows(&self, hit: &BlockHit) -> bool {
-        if self.visibility.as_deref() == Some(&BlockOutlineVisibility::Hidden) {
+        if *self.hud == HudVisibility::Hidden {
             return false;
         }
         let (Some(blocks), Some(store)) = (self.blocks.as_deref(), self.store.as_deref()) else {
@@ -334,14 +327,14 @@ mod tests {
 
     fn run_outline_case(
         hit_pos: BlockPos,
-        visibility: BlockOutlineVisibility,
+        visibility: HudVisibility,
         mode: GameMode,
         may_build: Option<bool>,
         state: BlockStateId,
         held: Option<(ComponentType, &str)>,
     ) -> bool {
         let (mut app, player) = test_app(mode, hit_pos, state);
-        *app.world_mut().resource_mut::<BlockOutlineVisibility>() = visibility;
+        *app.world_mut().resource_mut::<HudVisibility>() = visibility;
         if let Some(may_build) = may_build {
             app.world_mut().entity_mut(player).insert(Abilities {
                 may_build,
@@ -357,8 +350,8 @@ mod tests {
 
     #[test]
     fn target_outline_follows_mode_predicates_and_visibility() {
-        use BlockOutlineVisibility::{Hidden, Shown};
         use GameMode::{Adventure, Creative, Spectator, Survival};
+        use HudVisibility::{Hidden, Shown};
 
         let definitions = &test_corpus().0;
         let stone = definitions.default_state("minecraft:stone").unwrap();

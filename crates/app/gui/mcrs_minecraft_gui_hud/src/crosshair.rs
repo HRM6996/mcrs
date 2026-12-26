@@ -37,7 +37,8 @@ use crate::attack_indicator::{
     Aim, AttackCharge, INDICATOR_BAR, INDICATOR_BELOW_CENTRE, INDICATOR_FULL,
     INDICATOR_LEFT_OF_CENTRE, Indicator, attack_indicator, charging,
 };
-use crate::hud_visibility::{HudVisibility, hud_hidden};
+use crate::hud_visibility::hud_hidden;
+use mcrs_minecraft_client_session::HudVisibility;
 use mcrs_minecraft_client_world::{SpectatorBlocks, SpectatorBlocksPlugin};
 use mcrs_minecraft_gui_screen::HidesHud;
 
