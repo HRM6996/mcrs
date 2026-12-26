@@ -1,4 +1,4 @@
-use bevy::math::{IRect, IVec2, Rect};
+use bevy::math::{IRect, IVec2};
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use mcrs_minecraft_client_connection::{ClientConnection, ClientNetworkSystems};
@@ -23,12 +23,11 @@ use mcrs_minecraft_gui_atlas::{GuiAtlasLayout, StitchRequest, StitchRequests};
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_menu::{CursorGrab, grab};
 use mcrs_minecraft_gui_primitives::draw_centered_text;
+use mcrs_minecraft_gui_primitives::draw_sheet;
 use mcrs_minecraft_gui_scene::GuiBand;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiPhase;
-use mcrs_minecraft_gui_scene::GuiQuad;
 use mcrs_minecraft_gui_scene::GuiSize;
-use mcrs_minecraft_gui_scene::QuadSink;
 use mcrs_minecraft_gui_scene::layer_stale;
 use mcrs_minecraft_gui_scene::sprite;
 use mcrs_minecraft_gui_scene::{
@@ -70,7 +69,6 @@ const SLOT_AREA_PADDED: i32 = 31;
 const ALL_SLOTS_WIDTH: i32 = ICONS.len() as i32 * SLOT_AREA_PADDED - 5;
 const WHITE: u32 = 0xFFFF_FFFF;
 const AQUA: u32 = 0xFF55_FFFF;
-const WINDOW_SHEET: f32 = 128.0;
 
 pub fn next(mode: GameMode) -> GameMode {
     let at = ICONS.iter().position(|&icon| icon == mode).unwrap_or(0);
@@ -331,13 +329,8 @@ fn draw_switcher(
     let mut out = layer.redraw();
     if let Some(region) = frame.background {
         let at = IVec2::new(cx - 62, cy - SLOT_AREA_PADDED - 27);
-        let origin = region.min.as_vec2();
-        let sheet = region.size().as_vec2();
-        out.push(GuiQuad::Texels {
-            rect: IRect::from_corners(at, at + WINDOW),
-            texels: Rect::from_corners(origin, origin + WINDOW.as_vec2() / WINDOW_SHEET * sheet),
-            color: WHITE,
-        });
+        let source = IRect::from_corners(IVec2::ZERO, WINDOW);
+        draw_sheet(region, IVec2::splat(128), source, at, &mut out);
     }
     let name = text
         .names
@@ -366,10 +359,12 @@ mod tests {
     use super::*;
     use bevy::input::InputPlugin;
     use bevy::input::keyboard::Key;
+    use bevy::math::Rect;
     use bevy::window::CursorGrabMode;
     use mcrs_minecraft_gui_debug::DebugOverlayPlugin;
     use mcrs_minecraft_gui_fixtures::gui_test_app::{drained, hold, release};
     use mcrs_minecraft_gui_scene::DebugOverlay;
+    use mcrs_minecraft_gui_scene::GuiQuad;
     use mcrs_minecraft_gui_screen::GuiScreenPlugin;
 
     fn key_app(permission: u8) -> App {

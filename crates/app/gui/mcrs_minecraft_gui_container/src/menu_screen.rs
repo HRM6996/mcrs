@@ -1,4 +1,4 @@
-use bevy::math::{IRect, IVec2, Rect};
+use bevy::math::{IRect, IVec2};
 use bevy::prelude::Entity;
 use mcrs_minecraft_container_click::Clicked;
 use mcrs_minecraft_container_gesture::DragPreview;
@@ -14,16 +14,15 @@ use mcrs_minecraft_gui_atlas::GuiAtlasLayout;
 use mcrs_minecraft_gui_atlas::background_region;
 use mcrs_minecraft_gui_item_icon::ItemIcons;
 use mcrs_minecraft_gui_item_icon::SlotIcon;
+use mcrs_minecraft_gui_primitives::draw_sheet;
 use mcrs_minecraft_gui_scene::GuiLayer;
 use mcrs_minecraft_gui_scene::GuiSize;
 use mcrs_minecraft_gui_scene::QuadSink;
-use mcrs_minecraft_gui_scene::WHITE;
 use mcrs_minecraft_gui_scene::{GuiQuad, sprite};
 use mcrs_minecraft_gui_slots::MenuStacks;
 
 const RECIPE_BOOK_BUTTON: GuiRect = GuiRect::new(104, 61, 20, 18);
 const DRAG_FILL: u32 = 0x80FF_FFFF;
-const CONTAINER_SHEET: f32 = 256.0;
 
 pub const SLOT_HIGHLIGHT_BACK: &str = "container/slot_highlight_back";
 pub const SLOT_HIGHLIGHT_FRONT: &str = "container/slot_highlight_front";
@@ -204,24 +203,21 @@ fn recipe_book(out: &mut impl QuadSink, corner: GuiPoint, pointer: GuiPoint) {
     ));
 }
 
-fn background_region_quad(region: IRect, top_left: IVec2, part: BackgroundPart) -> GuiQuad {
+fn draw_background_part(
+    region: IRect,
+    top_left: IVec2,
+    part: BackgroundPart,
+    out: &mut impl QuadSink,
+) {
     let source = IRect::new(
         part.source.x,
         part.source.y,
         part.source.x.saturating_add(part.source.width),
         part.source.y.saturating_add(part.source.height),
     );
+    let sheet = IVec2::new(part.sheet.width, part.sheet.height);
     let at = top_left + part.destination.ivec2();
-    let origin = region.min.as_vec2();
-    let sheet = region.size().as_vec2();
-    GuiQuad::Texels {
-        rect: IRect::from_corners(at, at + source.size()),
-        texels: Rect::from_corners(
-            origin + source.min.as_vec2() / CONTAINER_SHEET * sheet,
-            origin + source.max.as_vec2() / CONTAINER_SHEET * sheet,
-        ),
-        color: WHITE,
-    }
+    draw_sheet(region, sheet, source, at, out);
 }
 
 pub fn background(
@@ -234,7 +230,7 @@ pub fn background(
     else {
         return;
     };
-    out.push(background_region_quad(region, top_left, part));
+    draw_background_part(region, top_left, part, out);
 }
 
 #[cfg(test)]
@@ -243,7 +239,7 @@ mod tests {
 
     use crate::container_test_app::ATLAS;
     use bevy::app::App;
-    use bevy::math::{UVec2, Vec2};
+    use bevy::math::{Rect, UVec2, Vec2};
     use mcrs_minecraft_engine_inventory_menu::MenuParts;
     use mcrs_minecraft_engine_inventory_menu::MenuTitle;
     use mcrs_minecraft_engine_inventory_menu::Menus;
@@ -253,6 +249,7 @@ mod tests {
     use mcrs_minecraft_engine_slots::Slots;
     use mcrs_minecraft_gui_fixtures::gui_test_assets::corpus_font;
     use mcrs_minecraft_gui_fixtures::gui_test_assets::corpus_language;
+    use mcrs_minecraft_gui_scene::WHITE;
     use mcrs_minecraft_inventory_drag::DragEntry;
     use mcrs_minecraft_inventory_drag::DragKind;
     use mcrs_minecraft_inventory_drag::DragSplit;
@@ -630,16 +627,17 @@ mod tests {
             ),
         ] {
             let region = IRect::from_corners(origin, origin + IVec2::splat(side));
-            let quads: Vec<_> = parts
-                .iter()
-                .map(|part| background_region_quad(region, top_left, *part))
-                .collect();
+            let mut quads = Vec::new();
+            for part in &parts {
+                draw_background_part(region, top_left, *part, &mut quads);
+            }
             assert_eq!(quads, expected, "side {side}");
         }
         let unknown = BackgroundPart::new(
             ResourceLocation::read("minecraft:textures/gui/container/unknown.png").unwrap(),
             parts[0].source,
             parts[0].destination,
+            parts[0].sheet,
         );
         let mut out = Vec::new();
         background(&ATLAS.layout, top_left, unknown, &mut out);

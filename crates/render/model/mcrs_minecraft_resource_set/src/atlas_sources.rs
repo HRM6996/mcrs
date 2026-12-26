@@ -46,6 +46,13 @@ pub struct AtlasSprite<'a> {
     pub metadata: Option<SpriteMetadata<'a>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpriteLookup<'a> {
+    Found(AtlasSprite<'a>),
+    Unlisted,
+    Broken(SpriteError),
+}
+
 enum SpriteSource {
     Directory {
         source: String,
@@ -223,68 +230,27 @@ impl AtlasSources {
         name: ResourceLocation<'_>,
         limit: u32,
         notices: &mut Vec<AtlasNotice>,
-    ) -> Option<Result<AtlasSprite<'a>, SpriteError>> {
+    ) -> SpriteLookup<'a> {
         if name == MISSING_SPRITE {
-            return None;
+            return SpriteLookup::Unlisted;
         }
-        match self.find(pack, name, notices) {
-            Found::Listed(Origin::Texture(texture)) => {
-                let files = pack.files();
-                let image = match files.image_within(&texture, limit) {
-                    Ok(image) => image,
-                    Err(error) => return Some(Err(error.into())),
-                };
-                let metadata = files.metadata(&texture).map(|file| SpriteMetadata {
-                    path: texture,
-                    pack: files.pack_id(file),
-                    bytes: file.bytes.as_slice(),
-                });
-                Some(Ok(AtlasSprite { image, metadata }))
-            }
-            Found::Listed(Origin::Permuted { texture, mapping }) => {
-                let mut image = match pack.files().image_within(texture, limit) {
-                    Ok(image) => image,
-                    Err(error) => return Some(Err(error.into())),
-                };
-                mapping.recolor(&mut image.rgba);
-                Some(Ok(AtlasSprite {
-                    image,
-                    metadata: None,
-                }))
-            }
-            Found::Listed(Origin::Region {
-                texture,
-                region,
-                divisor,
-            }) => {
-                let image = match pack.files().image(texture) {
-                    Ok(image) => image,
-                    Err(error) => return Some(Err(error.into())),
-                };
-                let Some(rectangle) = region.rectangle(divisor, (image.width, image.height)) else {
-                    return Some(Err(SpriteError::RegionOutOfBounds {
-                        id: name.to_string(),
-                        path: texture.to_owned(),
-                        image: (image.width, image.height),
-                    }));
-                };
-                if rectangle.width.max(rectangle.height) > limit {
-                    return Some(Err(SpriteError::TooLarge {
-                        id: name.to_string(),
-                        frame: (rectangle.width, rectangle.height),
-                        frames: 1,
-                    }));
-                }
-                Some(Ok(AtlasSprite {
-                    image: crop_image(&image, &rectangle),
-                    metadata: None,
-                }))
-            }
-            Found::Listed(Origin::Missing) => Some(Err(SpriteError::BrokenPalette {
-                id: name.to_string(),
-            })),
-            Found::Removed | Found::Unlisted => None,
-        }
+        let Found::Listed(origin) = self.find(pack, name, notices) else {
+            return SpriteLookup::Unlisted;
+        };
+        let image = match read_origin(pack, name, &origin, Some(limit)) {
+            Ok(image) => image,
+            Err(error) => return SpriteLookup::Broken(error),
+        };
+        let files = pack.files();
+        let metadata = match origin {
+            Origin::Texture(texture) => files.metadata(&texture).map(|file| SpriteMetadata {
+                path: texture,
+                pack: files.pack_id(file),
+                bytes: file.bytes.as_slice(),
+            }),
+            Origin::Permuted { .. } | Origin::Region { .. } | Origin::Missing => None,
+        };
+        SpriteLookup::Found(AtlasSprite { image, metadata })
     }
 
     fn find(
@@ -325,6 +291,52 @@ impl AtlasSources {
             }
         }
         Found::Unlisted
+    }
+}
+
+pub(crate) fn read_origin(
+    pack: &ResourceSet,
+    name: ResourceLocation<'_>,
+    origin: &Origin<'_>,
+    limit: Option<u32>,
+) -> Result<RgbaImage, SpriteError> {
+    let files = pack.files();
+    let whole = |texture: &str| match limit {
+        Some(limit) => files.image_within(texture, limit),
+        None => files.image(texture),
+    };
+    match origin {
+        Origin::Texture(texture) => Ok(whole(texture)?),
+        Origin::Permuted { texture, mapping } => {
+            let mut image = whole(texture)?;
+            mapping.recolor(&mut image.rgba);
+            Ok(image)
+        }
+        Origin::Region {
+            texture,
+            region,
+            divisor,
+        } => {
+            let image = files.image(texture)?;
+            let Some(rectangle) = region.rectangle(*divisor, (image.width, image.height)) else {
+                return Err(SpriteError::RegionOutOfBounds {
+                    id: name.to_string(),
+                    path: (*texture).to_owned(),
+                    image: (image.width, image.height),
+                });
+            };
+            if limit.is_some_and(|limit| rectangle.width.max(rectangle.height) > limit) {
+                return Err(SpriteError::TooLarge {
+                    id: name.to_string(),
+                    frame: (rectangle.width, rectangle.height),
+                    frames: 1,
+                });
+            }
+            Ok(crop_image(&image, &rectangle))
+        }
+        Origin::Missing => Err(SpriteError::BrokenPalette {
+            id: name.to_string(),
+        }),
     }
 }
 
@@ -1087,8 +1099,8 @@ mod tests {
         height: u32,
         rgba: Vec<u8>,
         metadata: Option<(&str, &'static str, &'static [u8])>,
-    ) -> Option<Result<AtlasSprite<'static>, SpriteError>> {
-        Some(Ok(AtlasSprite {
+    ) -> SpriteLookup<'static> {
+        SpriteLookup::Found(AtlasSprite {
             image: RgbaImage {
                 rgba,
                 width,
@@ -1099,13 +1111,10 @@ mod tests {
                 pack,
                 bytes,
             }),
-        }))
+        })
     }
 
-    fn expected_gui_sprites() -> Vec<(
-        &'static str,
-        Option<Result<AtlasSprite<'static>, SpriteError>>,
-    )> {
+    fn expected_gui_sprites() -> Vec<(&'static str, SpriteLookup<'static>)> {
         let dir_spr = gui_sprite(
             1,
             1,
@@ -1132,7 +1141,7 @@ mod tests {
                 ),
             ),
             ("stale_meta", gui_sprite(1, 1, vec![70, 80, 90, 255], None)),
-            ("gone", None),
+            ("gone", SpriteLookup::Unlisted),
             ("readded", dir_spr),
             (
                 "extra/badge",
@@ -1152,29 +1161,29 @@ mod tests {
                 "gui/pal_base_alt",
                 gui_sprite(2, 1, vec![200, 100, 50, 64, 1, 2, 3, 255], None),
             ),
-            ("minecraft:missingno", None),
-            ("unlisted_raw", None),
+            ("minecraft:missingno", SpriteLookup::Unlisted),
+            ("unlisted_raw", SpriteLookup::Unlisted),
             (
                 "oob",
-                Some(Err(SpriteError::RegionOutOfBounds {
+                SpriteLookup::Broken(SpriteError::RegionOutOfBounds {
                     id: "minecraft:oob".to_owned(),
                     path: "minecraft/textures/gui/sheet.png".to_owned(),
                     image: (4, 2),
-                })),
+                }),
             ),
             (
                 "corrupt_over",
-                Some(Err(SpriteError::Pack(PackError::Image {
+                SpriteLookup::Broken(SpriteError::Pack(PackError::Image {
                     path: "minecraft/textures/gui/sprites/bad_png.png".to_owned(),
                     pack: "top".to_owned(),
                     error: RgbaImage::decode_png(b"not a png").unwrap_err(),
-                }))),
+                })),
             ),
             (
                 "gui/pal_base_bad",
-                Some(Err(SpriteError::BrokenPalette {
+                SpriteLookup::Broken(SpriteError::BrokenPalette {
                     id: "minecraft:gui/pal_base_bad".to_owned(),
-                })),
+                }),
             ),
         ]
     }
@@ -1225,11 +1234,11 @@ mod tests {
         );
         assert_eq!(
             big_crop,
-            Some(Err(SpriteError::TooLarge {
+            SpriteLookup::Broken(SpriteError::TooLarge {
                 id: "minecraft:big_crop".to_owned(),
                 frame: (2, 2),
                 frames: 1,
-            }))
+            })
         );
         let big_perm = atlas.sprite(
             &pack,
@@ -1239,7 +1248,7 @@ mod tests {
         );
         assert_eq!(
             big_perm,
-            Some(Err(SpriteError::Pack(PackError::Image {
+            SpriteLookup::Broken(SpriteError::Pack(PackError::Image {
                 path: "minecraft/textures/gui/pal_base.png".to_owned(),
                 pack: "vanilla".to_owned(),
                 error: PngError::Size {
@@ -1248,7 +1257,7 @@ mod tests {
                     limit: 1,
                     texels: 1 << 26,
                 },
-            })))
+            }))
         );
         assert_eq!(query_notices, []);
     }

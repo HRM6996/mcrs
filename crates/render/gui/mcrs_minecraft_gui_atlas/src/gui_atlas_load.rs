@@ -13,7 +13,7 @@ use mcrs_minecraft_resource::{DEFAULT_NAMESPACE, ResourceLocation, rl};
 use mcrs_minecraft_resource_pack::{ImageSheet, RgbaImage};
 use mcrs_minecraft_resource_set::atlas_notice::AtlasNotice;
 use mcrs_minecraft_resource_set::resource_set::ResourceSet;
-use mcrs_minecraft_resource_set::{AtlasSources, AtlasSprite, SpriteMetadata};
+use mcrs_minecraft_resource_set::{AtlasSources, AtlasSprite, SpriteLookup, SpriteMetadata};
 use std::collections::HashMap;
 use wgpu_types::{Extent3d, TextureDimension, TextureFormat};
 
@@ -312,13 +312,13 @@ impl<'a> Loading<'a> {
             .atlas
             .sprite(self.pack, location, self.limit, &mut self.notices)
         {
-            Some(Ok(sprite)) => sprite,
-            Some(Err(error)) => {
+            SpriteLookup::Found(sprite) => sprite,
+            SpriteLookup::Broken(error) => {
                 error!("GUI image minecraft:{name}: {error}");
                 self.keep(name, None);
                 return None;
             }
-            None => {
+            SpriteLookup::Unlisted => {
                 error!("GUI image minecraft:{name}: not in the GUI atlas");
                 self.keep(name, None);
                 return None;
