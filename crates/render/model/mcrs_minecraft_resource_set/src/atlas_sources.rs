@@ -1201,7 +1201,7 @@ mod tests {
                 AtlasNotice::IgnoredFile {
                     atlas: "minecraft:gui".to_owned(),
                     pack: "broken".to_owned(),
-                    reason: "unknown variant `no`, expected one of `minecraft:paletted_permutations`, `paletted_permutations`, `directory`, `minecraft:directory`, `minecraft:single`, `single`, `minecraft:unstitch`, `unstitch`, `filter`, `minecraft:filter` at line 1 column 24".to_owned(),
+                    reason: "sources[0]: unknown variant `no`, expected one of `minecraft:paletted_permutations`, `paletted_permutations`, `directory`, `minecraft:directory`, `minecraft:single`, `single`, `minecraft:unstitch`, `unstitch`, `filter`, `minecraft:filter`".to_owned(),
                 },
             ]
         );
