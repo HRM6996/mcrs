@@ -33,6 +33,8 @@ architecture.
 - **Sprite name**: the identifier under which an atlas holds a sprite.
 - **Missing texture**: the check pattern of magenta and black that GSPR-MISS-001 of
   `client-gui-sprite.md` states.
+- **Nominal size**: the width and the height of a background texture in GUI units. The rule of a
+  screen states it, and the image can have another size in pixels (RPL-TEX-008, item 5).
 - **Colormap**: an image from which the client takes the colour of grass or leaves.
 - **Report**: the client writes a log line that names the file or the sprite, the pack and the
   defect. It writes the line one time for each load.
@@ -81,7 +83,8 @@ Out of scope:
 
 - The choice and the order of the active packs.
 - The placeholders of a template, and a change of a template at the load.
-- The animation of an image of the sky and of the GUI.
+- The animation of an image of the sky.
+- The animation of a GUI sprite. GSPR-META-003 of `client-gui-sprite.md` states it.
 
 ---
 
@@ -503,9 +506,12 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05). Kind: semantic.
   `assets/<namespace>/textures/<source>/<rest>.png` of each namespace. `<rest>` can hold a `/`.
   The sprite name is `<namespace>:<prefix><rest>`. The source adds no `/` after `prefix`.
 - **Behavior of `unstitch`:** each region adds the sprite name `sprite`.
-  1. `x` and `width` are multiplied by the width of the image and divided by `divisor_x`. `y` and
-     `height` are multiplied by the height of the image and divided by `divisor_y`. Each result is
-     rounded down to an integer.
+  1. `x` and `width` use the width of the image and `divisor_x`. `y` and `height` use the height of
+     the image and `divisor_y`. The client computes each result with 64-bit floating point numbers,
+     in this order:
+     1. It divides the size of the image by the divisor.
+     2. It multiplies the quotient by the value of the field.
+     3. It rounds the product down to an integer.
   2. The four results are the rectangle of the image, in pixels, from the top left corner. Thus the
      default divisors give fractions of the image. The image width as `divisor_x` gives pixels.
   3. A rectangle that has no pixel, or that is not fully in the image, makes no image. The sprite
@@ -537,10 +543,14 @@ Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05). Kind: semantic.
       identifier cannot have.
 - **Example:** `{"type": "directory", "source": "block", "prefix": "block/"}` adds the file
   `textures/block/a/b.png` of the namespace `foo` as the sprite `foo:block/a/b`.
+- **Example of `unstitch`:** an image is 16 pixels wide, and `divisor_x` is 49. A region with the
+  `width` 49 has 15 columns, not 16. The quotient 16 / 49 has a rounding error, and the product is
+  15.999999999999998.
 
 Provenance: `source_suggested_black_box_confirmed` (RPL-EXP-05); `source_suggested` for the
-metadata; `design` for the content errors of the last edge case. Kind: semantic, and deviation for
-those content errors. Confidence: high.
+metadata and for the order in item 1 of `unstitch`; `design` for the content errors of the last edge
+case. Kind: semantic, and deviation for those content errors. Confidence: high, and medium for that
+order. Experiment: RPL-EXP-10 for that order.
 
 ---
 
@@ -859,13 +869,18 @@ square (RPL-DEV-009). Confidence: medium.
   4. When the glint texture is unreadable or absent, the glint samples the missing texture with the
      nearest filter, and the texture repeats (GSPR-GLINT-001). The items stay visible, and an item
      without the glint does not change.
-  5. A container background image is a sheet of 256 × 256 units (CCS-LAY-002 of
-     `client-container-screen.md`, CINV-LAY-001 of `client-inventory.md`, and CCI-LAY-001 of
-     `client-creative-inventory.md`), and the game mode switcher background image is a sheet of
-     128 × 128 units (CGMS-LAY-001 of `client-game-mode-switcher.md`), for each image size. The
-     client draws each source rectangle as fractions of its sheet.
+  5. The source rectangle of a background texture is a part of its nominal size. The client
+     divides the horizontal values of the rectangle by the nominal width, and the vertical values by
+     the nominal height. The results are fractions of the width and of the height of the image. Thus
+     the size and the shape of the image do not change the destination.
+     - The nominal size is 256 × 256 for CCS-LAY-002 of `client-container-screen.md`, CINV-LAY-001
+       of `client-inventory.md` and CCI-LAY-001 of `client-creative-inventory.md`.
+     - The nominal size is 128 × 128 for CGMS-LAY-001 of `client-game-mode-switcher.md`.
+- **Example:** the nominal size is 256 × 256, and the image has 512 × 256 pixels. The source
+  rectangle (0, 126, 176, 96) is the rectangle (0, 126, 352, 96) of the image, in pixels.
 
-Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
+Provenance: `source_suggested`. Kind: semantic. Confidence: medium. Experiment: RPL-EXP-10 for
+item 5.
 
 ### RPL-TEX-009: The colormaps
 
@@ -927,9 +942,9 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: high. Experiment: RP
 
 ## 10. Experiments
 
-Each experiment calls the game with the class path of `tools/vanilla-oracle`. No server and no
-client window run. Each pack is a directory with only the files that the step names. Pack `L` is
-the lowest pack, and it counts as a pack that the game ships. Pack `H` is above `L`.
+Each experiment except RPL-EXP-10 calls the game with the class path of `tools/vanilla-oracle`, with
+no server and no client window. Each pack is a directory with only the files that the step names.
+Pack `L` is the lowest pack, and it counts as a pack that the game ships. Pack `H` is above `L`.
 
 ### RPL-EXP-01: Default rule and filter
 
@@ -1140,6 +1155,38 @@ in `assets/` and in `o/assets/`. Read the compatibility of the pack and the text
    frame. Remove `frametime`, and read the times again.
 
 This experiment has no run. The rules RPL-DEF-003 and RPL-TEX-010 state the expected results.
+
+### RPL-EXP-10: The nominal size of a background and the order of `unstitch`
+
+`tools/vanilla-client` starts the vanilla client with the pack `H` active. The GUI scale is 2. A
+person opens the screens and takes the screenshots.
+
+1. Give `H` the texture `minecraft:textures/gui/container/generic_54.png` with 512 × 512 pixels. The
+   pixels with a column below 176 and a row below 222 are red. Each other pixel is blue.
+2. Open a chest with three rows, and take a screenshot. The red area starts at the top left corner of
+   the window area, and it has 88 × 71 GUI units. The rest of the background is blue.
+3. Give that texture 512 × 256 pixels, with the same two areas. Take a screenshot again. The left
+   88 GUI units of the background are red from the top to the bottom. The right 88 GUI units are
+   blue.
+4. Give `H` the texture `minecraft:textures/gui/container/gamemode_switcher.png` with 256 × 256
+   pixels. The pixels with a column below 125 and a row below 75 are red. Each other pixel is blue.
+5. Open the game mode switcher, and take a screenshot. The red area starts at the top left corner of
+   the background, and it has 125 × 75 window pixels.
+6. Give `H` the texture `minecraft:textures/gui/sheet.png` with 16 × 16 pixels. The last column is
+   green. Each other pixel is red.
+7. Give `H` this file `assets/minecraft/atlases/gui.json`:
+
+```json
+{ "sources": [ { "type": "unstitch", "resource": "gui/sheet", "divisor_x": 49, "divisor_y": 1,
+  "regions": [ { "sprite": "hud/hotbar", "x": 0, "y": 0, "width": 49, "height": 1 } ] } ] }
+```
+
+8. Join a world, and take a screenshot of the hotbar. Its background is red, with no green strip at
+   the right edge.
+9. Change `divisor_x` and `width` to 16. The background of the hotbar has a green strip at the right
+   edge.
+
+This experiment has no run. RPL-TEX-008, item 5, and RPL-ATLAS-004 state the expected results.
 
 ---
 

@@ -960,7 +960,8 @@ for steps 2 and 3, CCI-EXP-005 for the other steps.
   1. The creative screen is a rectangle of 195 × 136 GUI units. Its top left corner is at
      `left = floor((W − 195) / 2)` and `top = floor((H − 136) / 2)`.
   2. The client draws the region (0, 0) to (195, 136) of the background texture of the selected
-     tab at (`left`, `top`). The texture size is 256 × 256.
+     tab at (`left`, `top`). The nominal size of the texture is 256 × 256
+     (`resource-pack-layers.md`, RPL-TEX-008).
   3. The window area of the creative screen (`client-container-screen.md`) is this rectangle and
      the button rectangle of each visible tab (CCI-LAY-002). Outside the window area, the pointer
      index is −999 (CCI-CLK-003).

@@ -765,9 +765,10 @@ pointer test are those of `client-container-screen.md`, CCS-LAY-005 and CCS-LAY-
      `iw` = 176 and the height `ih` = 166.
   2. `left` is `floor((W − 176) / 2)`, and `top` is `floor((H − 166) / 2)`.
   3. The screen draws the background of an in-game screen (`client-widget.md`, WID-SCR-004).
-  4. The screen then copies the source rectangle (0, 0, 176, 166) of the texture
-     `minecraft:textures/gui/container/inventory.png` to (`left`, `top`), at the same size. One
-     texel is one GUI unit, and the texture is 256 × 256 texels.
+  4. The screen then draws the source rectangle (0, 0, 176, 166) of the texture
+     `minecraft:textures/gui/container/inventory.png` at (`left`, `top`), with the size 176 × 166.
+     The nominal size of the texture is 256 × 256 (RPL-TEX-008, item 5, of
+     `resource-pack-layers.md`).
 - **Postconditions:**
   - With W = 427 and H = 240, the window area has the corner (125, 37).
   - The window area stays at the centre of the screen after a resize (`client-widget.md`,
@@ -775,7 +776,8 @@ pointer test are those of `client-container-screen.md`, CCS-LAY-005 and CCS-LAY-
   - The status effects that the screen shows at the right of the window area do not move the
     window area.
 
-Provenance: `source_suggested`. Kind: layout. Confidence: high.
+Provenance: `source_suggested`. Kind: layout. Confidence: high, and medium for the nominal size.
+Experiment: RPL-EXP-10 of `resource-pack-layers.md` for the nominal size.
 
 ### CINV-LAY-002: The entry areas
 
