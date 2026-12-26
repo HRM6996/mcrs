@@ -11,39 +11,11 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 
 use crate::frame_target::FrameTargetSystems;
 
-const MENU_BLOCKS: [&str; 21] = [
-    "minecraft:crafting_table",
-    "minecraft:cartography_table",
-    "minecraft:smithing_table",
-    "minecraft:loom",
-    "minecraft:stonecutter",
-    "minecraft:grindstone",
-    "minecraft:anvil",
-    "minecraft:chipped_anvil",
-    "minecraft:damaged_anvil",
-    "minecraft:enchanting_table",
-    "minecraft:furnace",
-    "minecraft:smoker",
-    "minecraft:blast_furnace",
-    "minecraft:brewing_stand",
-    "minecraft:beacon",
-    "minecraft:barrel",
-    "minecraft:dispenser",
-    "minecraft:dropper",
-    "minecraft:hopper",
-    "minecraft:crafter",
-    "minecraft:shulker_box",
-];
 const PORTALS: [&str; 3] = [
     "minecraft:nether_portal",
     "minecraft:end_portal",
     "minecraft:end_gateway",
 ];
-const CHESTS: [&str; 2] = ["minecraft:chest", "minecraft:trapped_chest"];
-const SHULKER_BOX_SUFFIX: &str = "_shulker_box";
-const COPPER_CHEST_SUFFIX: &str = "copper_chest";
-const LECTERN: &str = "minecraft:lectern";
-const HAS_BOOK: &str = "has_book";
 const FACING: &str = "facing";
 const TYPE: &str = "type";
 const LEFT: &str = "left";
@@ -62,14 +34,6 @@ pub(crate) struct OtherHalf {
     dx: i32,
     dz: i32,
     state: BlockStateId,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BlockRole {
-    Other,
-    Target,
-    Chest,
-    Lectern,
 }
 
 #[derive(Resource, Debug, Default)]
@@ -121,13 +85,13 @@ impl SpectatorBlocks {
     fn of(definitions: &BlockDefinitions) -> Self {
         let mut states = vec![SpectatorBlock::Other; definitions.state_count()];
         for entry in definitions.blocks() {
-            let role = block_role(entry.identifier.as_str());
+            let portal = PORTALS.contains(&entry.identifier.as_str());
             for offset in 0..entry.state_count {
                 let Some(state) = entry.state_at(offset) else {
                     continue;
                 };
                 if let Some(slot) = states.get_mut(state.index()) {
-                    *slot = state_role(entry, state, role);
+                    *slot = state_role(definitions, entry, state, portal);
                 }
             }
         }
@@ -211,33 +175,29 @@ fn other_half(entry: &BlockEntry, state: BlockStateId) -> Option<OtherHalf> {
     })
 }
 
-fn block_role(id: &str) -> BlockRole {
-    if MENU_BLOCKS.contains(&id) || PORTALS.contains(&id) || id.ends_with(SHULKER_BOX_SUFFIX) {
-        BlockRole::Target
-    } else if CHESTS.contains(&id) || id.ends_with(COPPER_CHEST_SUFFIX) {
-        BlockRole::Chest
-    } else if id == LECTERN {
-        BlockRole::Lectern
-    } else {
-        BlockRole::Other
-    }
-}
-
-fn state_role(entry: &BlockEntry, state: BlockStateId, role: BlockRole) -> SpectatorBlock {
-    match role {
-        BlockRole::Other => SpectatorBlock::Other,
-        BlockRole::Target => SpectatorBlock::Target,
-        BlockRole::Chest => SpectatorBlock::Chest(other_half(entry, state)),
-        BlockRole::Lectern => {
-            if entry
-                .value_of(state, HAS_BOOK)
-                .is_some_and(|value| value.renders_to("true"))
-            {
-                SpectatorBlock::Target
-            } else {
-                SpectatorBlock::Other
-            }
+fn state_role(
+    definitions: &BlockDefinitions,
+    entry: &BlockEntry,
+    state: BlockStateId,
+    portal: bool,
+) -> SpectatorBlock {
+    if definitions
+        .state(state)
+        .flags
+        .contains(BlockStateFlags::OPENS_MENU)
+    {
+        if [LEFT, RIGHT]
+            .into_iter()
+            .all(|half| entry.with_text(state, TYPE, half).is_some())
+        {
+            SpectatorBlock::Chest(other_half(entry, state))
+        } else {
+            SpectatorBlock::Target
         }
+    } else if portal {
+        SpectatorBlock::Target
+    } else {
+        SpectatorBlock::Other
     }
 }
 
@@ -349,8 +309,8 @@ mod tests {
                 .default_state(&format!("minecraft:{name}"))
                 .unwrap()
         };
-        let with_book = block_state(LECTERN, &[(HAS_BOOK, "true")]);
-        let without_book = block_state(LECTERN, &[(HAS_BOOK, "false")]);
+        let with_book = block_state("minecraft:lectern", &[("has_book", "true")]);
+        let without_book = block_state("minecraft:lectern", &[("has_book", "false")]);
         let at = BlockPos::new(0, 0, 0);
         let cases = [
             ("crafting table", default("crafting_table"), "air", true),
