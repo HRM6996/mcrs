@@ -219,15 +219,13 @@ fn write_target_outline(
 mod tests {
     use super::*;
     use mcrs_minecraft_client_column::Column;
-    use mcrs_minecraft_client_session_fixtures::air_section;
+    use mcrs_minecraft_client_session_fixtures::{TestSession, air_section};
     use mcrs_minecraft_client_world::block_target::BlockHit;
     use mcrs_minecraft_core::Direction;
     use mcrs_minecraft_engine_slots::InSlot;
-    use mcrs_minecraft_item_component_key::component_type::ComponentType;
     use mcrs_minecraft_item_registries::registry_names::RegistryNames;
-    use mcrs_minecraft_item_shape::Typed;
-    use mcrs_minecraft_item_stack::{Count, Kind, Patch, PatchEntry, UndecodedWireValue};
-    use mcrs_minecraft_item_stack_saved::read_saved_bytes;
+    use mcrs_minecraft_item_stack::{Count, Kind, Patch};
+    use mcrs_minecraft_item_stack_saved::read_saved_patch;
     use mcrs_minecraft_item_table::ItemTable;
     use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
     use mcrs_minecraft_volume::ColumnLayout;
@@ -237,21 +235,14 @@ mod tests {
     #[derive(Resource, Default)]
     struct OutlineWrites(usize);
 
-    fn predicate_patch(ty: ComponentType, snbt: &str) -> Patch {
+    fn predicate_patch(snbt: &str) -> Patch {
         let items = ItemTable::leak([]);
         let names = RegistryNames::new(test_registries(), &items);
-        let tag = mcrs_minecraft_snbt::parse_tag(snbt).unwrap();
-        let mut out = Vec::new();
-        read_saved_bytes(ty, &tag, &names, &mut out)
-            .unwrap()
-            .unwrap();
-        let mut patch = Patch::default();
-        patch.put_entry(PatchEntry::Value(UndecodedWireValue::new(ty, out)));
-        patch
+        let saved = mcrs_minecraft_snbt::parse_compound(snbt).unwrap();
+        read_saved_patch(&saved, &names).unwrap()
     }
 
-    fn test_app(mode: GameMode, hit_pos: BlockPos, state: BlockStateId) -> (App, Entity) {
-        let definitions = test_corpus().0.clone();
+    fn test_session(mode: GameMode, hit_pos: BlockPos, state: BlockStateId) -> TestSession {
         let mut store = ColumnStore::default();
         store.enter(ColumnLayout::new(0, 16).unwrap());
         store.insert(
@@ -260,16 +251,9 @@ mod tests {
         );
         store.set_block(hit_pos, state);
 
-        let mut app = App::new();
-        app.insert_resource(definitions)
-            .insert_resource(CurrentRegistries::new(test_registries().clone()))
-            .insert_resource(ItemTable::leak([]))
-            .insert_resource(store)
-            .add_plugins(BlockOutlinePlugin);
-
-        let player = app
-            .world_mut()
-            .spawn((
+        let mut session = TestSession::new(
+            BlockOutlinePlugin,
+            (
                 LocalPlayer,
                 PlayerGameMode(mode),
                 FrameTarget(Some(Target::Block(BlockHit {
@@ -277,9 +261,13 @@ mod tests {
                     face: Direction::Up,
                     point: bevy::math::DVec3::new(1.5, 1.0, 1.5),
                 }))),
-            ))
-            .id();
-        (app, player)
+            ),
+        );
+        session
+            .app
+            .insert_resource(ItemTable::leak([]))
+            .insert_resource(store);
+        session
     }
 
     fn drawn(app: &mut App) -> (Outline, Option<(BlockPos, BlockStateId)>) {
@@ -291,40 +279,36 @@ mod tests {
         (outline.clone(), target.block())
     }
 
-    fn equip_patch(app: &mut App, player: Entity, ty: ComponentType, snbt: &str) {
-        let patch = predicate_patch(ty, snbt);
-        app.world_mut()
-            .entity_mut(player)
-            .insert((Slots::new(9), Selected(0)));
-        app.world_mut().spawn((
+    fn equip_patch(session: &mut TestSession, snbt: &str) {
+        session.insert((Slots::new(9), Selected(0)));
+        session.app.world_mut().spawn((
             Kind(0),
             Count::new(1).unwrap(),
-            patch,
-            InSlot::new_raw(player, 0),
+            predicate_patch(snbt),
+            InSlot::new_raw(session.player, 0),
         ));
     }
 
     fn run_outline_case(
-        hit_pos: BlockPos,
         visibility: HudVisibility,
         mode: GameMode,
         may_build: Option<bool>,
         state: BlockStateId,
-        held: Option<(ComponentType, &str)>,
+        held: Option<&str>,
     ) -> bool {
-        let (mut app, player) = test_app(mode, hit_pos, state);
-        *app.world_mut().resource_mut::<HudVisibility>() = visibility;
+        let mut session = test_session(mode, BlockPos::new(1, 0, 1), state);
+        *session.app.world_mut().resource_mut::<HudVisibility>() = visibility;
         if let Some(may_build) = may_build {
-            app.world_mut().entity_mut(player).insert(Abilities {
+            session.insert(Abilities {
                 may_build,
                 ..Abilities::new(mode)
             });
         }
-        if let Some((ty, snbt)) = held {
-            equip_patch(&mut app, player, ty, snbt);
+        if let Some(snbt) = held {
+            equip_patch(&mut session, snbt);
         }
-        app.update();
-        !drawn(&mut app).0.edges.is_empty()
+        session.app.update();
+        !drawn(&mut session.app).0.edges.is_empty()
     }
 
     #[test]
@@ -339,8 +323,8 @@ mod tests {
         let portal = definitions
             .default_state("minecraft:nether_portal")
             .unwrap();
-        let hit_pos = BlockPos::new(1, 0, 1);
-        let stone_pred = r#"[{blocks: "minecraft:stone"}]"#;
+        let can_break = r#"{"minecraft:can_break": [{blocks: "minecraft:stone"}]}"#;
+        let can_place_on = r#"{"minecraft:can_place_on": [{blocks: "minecraft:stone"}]}"#;
 
         let cases = [
             ("survival stone", Shown, Survival, None, stone, None, true),
@@ -371,7 +355,7 @@ mod tests {
                 Adventure,
                 Some(false),
                 stone,
-                Some((CanBreak::TYPE, stone_pred)),
+                Some(can_break),
                 true,
             ),
             (
@@ -380,7 +364,7 @@ mod tests {
                 Adventure,
                 Some(false),
                 stone,
-                Some((CanPlaceOn::TYPE, stone_pred)),
+                Some(can_place_on),
                 true,
             ),
             (
@@ -389,7 +373,7 @@ mod tests {
                 Adventure,
                 Some(false),
                 chest,
-                Some((CanBreak::TYPE, stone_pred)),
+                Some(can_break),
                 false,
             ),
             (
@@ -423,7 +407,7 @@ mod tests {
 
         for (name, visibility, mode, may_build, state, held, expected) in cases {
             assert_eq!(
-                run_outline_case(hit_pos, visibility, mode, may_build, state, held),
+                run_outline_case(visibility, mode, may_build, state, held),
                 expected,
                 "{name}"
             );
@@ -437,7 +421,8 @@ mod tests {
         let slab = definitions.default_state("minecraft:stone_slab").unwrap();
         let hit_pos = BlockPos::new(1, 0, 1);
 
-        let (mut app, player) = test_app(GameMode::Survival, hit_pos, stone);
+        let mut session = test_session(GameMode::Survival, hit_pos, stone);
+        let app = &mut session.app;
         app.add_systems(
             Last,
             |changed: Query<(), Changed<Outline>>, mut writes: ResMut<OutlineWrites>| {
@@ -456,26 +441,27 @@ mod tests {
         };
 
         app.update();
-        let (outline, block) = drawn(&mut app);
+        let (outline, block) = drawn(app);
         assert_eq!(outline, expected(1.0));
         assert_eq!(block, Some((hit_pos, stone)));
-        assert_eq!(writes(&app), 1);
+        assert_eq!(writes(app), 1);
 
         app.update();
-        assert_eq!(writes(&app), 1);
+        assert_eq!(writes(app), 1);
 
         app.world_mut()
             .resource_mut::<ColumnStore>()
             .set_block(hit_pos, slab);
         app.update();
-        let (outline, block) = drawn(&mut app);
+        let (outline, block) = drawn(app);
         assert_eq!(outline, expected(0.5));
         assert_eq!(block, Some((hit_pos, slab)));
-        assert_eq!(writes(&app), 2);
+        assert_eq!(writes(app), 2);
 
-        app.world_mut().entity_mut(player).insert(FrameTarget(None));
+        session.insert(FrameTarget(None));
+        let app = &mut session.app;
         app.update();
-        assert_eq!(drawn(&mut app), (Outline::EMPTY, None));
-        assert_eq!(writes(&app), 3);
+        assert_eq!(drawn(app), (Outline::EMPTY, None));
+        assert_eq!(writes(app), 3);
     }
 }

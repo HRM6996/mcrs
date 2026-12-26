@@ -5788,7 +5788,6 @@ dependencies = [
  "mcrs_minecraft_fixtures",
  "mcrs_minecraft_game_mode",
  "mcrs_minecraft_gui_debug",
- "mcrs_minecraft_item_component_key",
  "mcrs_minecraft_item_model",
  "mcrs_minecraft_item_registries",
  "mcrs_minecraft_item_shape",
