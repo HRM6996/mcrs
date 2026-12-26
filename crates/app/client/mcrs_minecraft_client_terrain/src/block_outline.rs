@@ -257,6 +257,7 @@ mod tests {
     use mcrs_minecraft_item_table::ItemTable;
     use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
     use mcrs_minecraft_volume::ColumnLayout;
+    use mcrs_minecraft_voxel_shape::Aabb;
     use mcrs_voxel::ColumnPos;
 
     #[derive(Resource, Default)]
@@ -474,11 +475,17 @@ mod tests {
         .init_resource::<OutlineWrites>();
         let writes = |app: &App| app.world().resource::<OutlineWrites>().0;
 
+        let expected = |height: f32| {
+            let shape = Aabb {
+                min: Vec3::ZERO,
+                max: Vec3::new(1.0, height, 1.0),
+            };
+            Outline::from_boxes(hit_pos, &[shape], OutlineSurface::Solid)
+        };
+
         app.update();
         let (outline, block) = drawn(&mut app);
-        assert_eq!(outline.edges.len(), 12);
-        assert_eq!(outline.origin, hit_pos);
-        assert_eq!(outline.surface, OutlineSurface::Solid);
+        assert_eq!(outline, expected(1.0));
         assert_eq!(block, Some((hit_pos, stone)));
         assert_eq!(writes(&app), 1);
 
@@ -490,7 +497,7 @@ mod tests {
             .set_block(hit_pos, slab);
         app.update();
         let (outline, block) = drawn(&mut app);
-        assert_eq!(outline.edges.len(), 12);
+        assert_eq!(outline, expected(0.5));
         assert_eq!(block, Some((hit_pos, slab)));
         assert_eq!(writes(&app), 2);
 

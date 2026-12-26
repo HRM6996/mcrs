@@ -65,6 +65,7 @@ mcrs_minecraft_protocol.workspace = true
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLCaptureManager", "MTLDevice"] }
 
 [dev-dependencies]
+mcrs_minecraft_voxel_shape.workspace = true
 mcrs_minecraft_chunk = { workspace = true, features = ["bevy"] }
 mcrs_minecraft_client_connection.workspace = true
 mcrs_minecraft_client_session_fixtures.workspace = true

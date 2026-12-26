@@ -5817,6 +5817,7 @@ dependencies = [
  "mcrs_minecraft_resource_set",
  "mcrs_minecraft_snbt",
  "mcrs_minecraft_volume",
+ "mcrs_minecraft_voxel_shape",
  "mcrs_minecraft_wire",
  "mcrs_voxel",
  "objc2-metal 0.3.2",
