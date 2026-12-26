@@ -1158,8 +1158,19 @@ This experiment has no run. The rules RPL-DEF-003 and RPL-TEX-010 state the expe
 
 ### RPL-EXP-10: The nominal size of a background and the order of `unstitch`
 
-`tools/vanilla-client` starts the vanilla client with the pack `H` active. The GUI scale is 2. A
-person opens the screens and takes the screenshots.
+A person does this experiment in the window of `tools/vanilla-client`. The launcher selects no pack
+and no GUI scale, and it writes `options.txt` again at each start. Thus the person does this setup
+for each start of the client:
+
+- Put `H` in the directory `resourcepacks/` of the game directory, before the start.
+- Give the launcher an `INPUT_FILE` with only the line `go 0`. The input agent then presses no key.
+- Give the launcher a `MAX_FPS` of 60. The window then stays open.
+- In the menu "Options...", open "Resource Packs..." and select `H`.
+- In "Video Settings...", set "GUI Scale" to 2. When the option does not offer 2, make the window
+  larger first.
+- After each change of a file of `H`, press F3 + T. The client then loads the packs again.
+
+The person opens the screens and takes the screenshots.
 
 1. Give `H` the texture `minecraft:textures/gui/container/generic_54.png` with 512 × 512 pixels. The
    pixels with a column below 176 and a row below 222 are red. Each other pixel is blue.
