@@ -38,6 +38,12 @@ pub struct BakedBlockPredicate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BlockForm {
+    World,
+    Held,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ComponentTest {
     Absent,
     Unmatched,
@@ -57,11 +63,12 @@ impl BakedBlockPredicate {
             .map_err(|error| LocationIssue::UnreadableBlockPredicate(Some(error.to_string())))?;
         let value = ValueRef::at_root(&SHAPES, BLOCK_PREDICATE_ROOT, &bytes)
             .ok_or(LocationIssue::UnreadableBlockPredicate(None))?;
-        Self::bake(value, registries, definitions)
+        Self::bake(value, BlockForm::World, registries, definitions)
     }
 
-    fn bake(
+    pub(crate) fn bake(
         value: ValueRef<'_>,
+        form: BlockForm,
         registries: &Registries,
         definitions: &BlockDefinitions,
     ) -> Result<Self, LocationIssue> {
@@ -83,12 +90,17 @@ impl BakedBlockPredicate {
             .map(compound)
             .transpose()
             .map_err(unreadable)?;
-        let components = if is_empty(field(BLOCK_PREDICATE_COMPONENTS)?).map_err(unreadable)?
-            && is_empty(field(BLOCK_PREDICATE_PREDICATES)?).map_err(unreadable)?
-        {
-            ComponentTest::Absent
-        } else {
-            ComponentTest::Unmatched
+        let components = match form {
+            BlockForm::Held => ComponentTest::Absent,
+            BlockForm::World => {
+                if is_empty(field(BLOCK_PREDICATE_COMPONENTS)?).map_err(unreadable)?
+                    && is_empty(field(BLOCK_PREDICATE_PREDICATES)?).map_err(unreadable)?
+                {
+                    ComponentTest::Absent
+                } else {
+                    ComponentTest::Unmatched
+                }
+            }
         };
         let state = state.as_ref().filter(|state| !state.is_any());
         let states = match (&blocks, state) {
@@ -190,160 +202,51 @@ impl<'a> Typed<'a> for CanPlaceOn<'a> {
     }
 }
 
-pub fn block_predicates_allow(
-    value: ValueRef<'_>,
-    registries: &Registries,
-    definitions: &BlockDefinitions,
-    state: BlockStateId,
-    mut nbt_matches: impl FnMut(&[u8]) -> bool,
-) -> bool {
-    let (Some(block), Some(block_id)) = (definitions.owner(state), definitions.block_index(state))
-    else {
-        return false;
-    };
-    let Ok(ValueView::Elements(elements)) = ValueView::of(value) else {
-        return false;
-    };
-    for element in elements {
-        let Ok(ValueView::Record(record)) = element.and_then(ValueView::of) else {
-            continue;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeldBlockPredicates(Vec<BakedBlockPredicate>);
+
+impl HeldBlockPredicates {
+    #[must_use]
+    pub fn bake(
+        value: ValueRef<'_>,
+        registries: &Registries,
+        definitions: &BlockDefinitions,
+    ) -> Self {
+        let Ok(ValueView::Elements(elements)) = ValueView::of(value) else {
+            return Self::default();
         };
-        let Ok(blocks) = record.field(BLOCK_PREDICATE_BLOCKS).and_then(present) else {
-            continue;
-        };
-        if let Some(blocks) = blocks
-            && block_set_matches_value(blocks, registries, definitions, block_id) != Some(true)
-        {
-            continue;
-        }
-        let Ok(state_field) = record.field(BLOCK_PREDICATE_STATE).and_then(present) else {
-            continue;
-        };
-        if let Some(state_value) = state_field
-            && state_properties_match(state_value, block, state) != Some(true)
-        {
-            continue;
-        }
-        let Ok(nbt_field) = record.field(BLOCK_PREDICATE_NBT).and_then(present) else {
-            continue;
-        };
-        if let Some(nbt_value) = nbt_field {
-            let Ok(ValueView::Nbt(bytes)) = ValueView::of(nbt_value) else {
-                continue;
-            };
-            if !nbt_matches(bytes) {
-                continue;
+        Self(
+            elements
+                .filter_map(|element| {
+                    BakedBlockPredicate::bake(
+                        element.ok()?,
+                        BlockForm::Held,
+                        registries,
+                        definitions,
+                    )
+                    .ok()
+                })
+                .collect(),
+        )
+    }
+
+    #[must_use]
+    pub fn matches(
+        &self,
+        state: BlockStateId,
+        block_entity: impl FnOnce() -> Option<NbtCompound>,
+    ) -> bool {
+        let mut read = Some(block_entity);
+        let mut data = None;
+        self.0.iter().any(|predicate| {
+            if predicate.reads_block_entity()
+                && let Some(read) = read.take()
+            {
+                data = read();
             }
-        }
-        return true;
+            predicate.matches_state(Some(state), data.as_ref())
+        })
     }
-    false
-}
-
-pub fn nbt_predicate_matches(mut bytes: &[u8], data: &NbtCompound) -> bool {
-    NbtCompound::decode(&mut bytes).is_ok_and(|nbt| nbt.matches(data))
-}
-
-fn block_set_matches_value(
-    value: ValueRef<'_>,
-    registries: &Registries,
-    definitions: &BlockDefinitions,
-    block_id: Id<Block>,
-) -> Option<bool> {
-    match ValueView::of(value).ok()? {
-        ValueView::EntrySet(EntrySet::Tag(number)) => {
-            let tags = registries.tags::<Block>()?;
-            Some(
-                tags.iter()
-                    .find_map(|(tag, _)| (i32::try_from(tag.index()) == Ok(number)).then_some(tag))
-                    .is_some_and(|tag| tags.contains(tag, block_id)),
-            )
-        }
-        ValueView::EntrySet(EntrySet::Ids(ids)) => {
-            let count = definitions.blocks().len();
-            Some(ids.into_iter().any(|id| {
-                id.ok()
-                    .and_then(|id| u16::try_from(id).ok())
-                    .and_then(|id| Id::checked(id, count))
-                    == Some(block_id)
-            }))
-        }
-        _ => None,
-    }
-}
-
-fn bound_str(value: ValueRef<'_>) -> Option<Option<&str>> {
-    let Some(value) = present(value).ok()? else {
-        return Some(None);
-    };
-    match ValueView::of(value).ok()? {
-        ValueView::Leaf(Leaf::String(text)) => Some(Some(text)),
-        _ => None,
-    }
-}
-
-fn state_properties_match(
-    value: ValueRef<'_>,
-    block: &BlockEntry,
-    state: BlockStateId,
-) -> Option<bool> {
-    let ValueView::Entries(entries) = ValueView::of(value).ok()? else {
-        return None;
-    };
-    for entry in entries {
-        let (EntryKey::Value(name), matcher) = entry.ok()? else {
-            return None;
-        };
-        let ValueView::Leaf(Leaf::String(name)) = ValueView::of(name).ok()? else {
-            return None;
-        };
-        let Some(property) = block
-            .properties
-            .0
-            .iter()
-            .find(|property| *property.name == *name)
-        else {
-            return Some(false);
-        };
-        let Some(actual) = block.value_of(state, name) else {
-            return Some(false);
-        };
-        let ValueView::Case { index, value } = ValueView::of(matcher).ok()? else {
-            return None;
-        };
-        match (index, ValueView::of(value).ok()?) {
-            (EXACT_CASE, ValueView::Leaf(Leaf::String(text))) => {
-                if !actual.renders_to(text) {
-                    return Some(false);
-                }
-            }
-            (RANGED_CASE, ValueView::Record(record)) => {
-                let min = bound_str(record.field(RANGE_MIN).ok()?)?;
-                let max = bound_str(record.field(RANGE_MAX).ok()?)?;
-                let Some(actual_rank) = rank(property, actual) else {
-                    return Some(false);
-                };
-                if let Some(min_text) = min {
-                    let Some(min_rank) = named_rank(property, min_text) else {
-                        return Some(false);
-                    };
-                    if min_rank > actual_rank {
-                        return Some(false);
-                    }
-                }
-                if let Some(max_text) = max {
-                    let Some(max_rank) = named_rank(property, max_text) else {
-                        return Some(false);
-                    };
-                    if max_rank < actual_rank {
-                        return Some(false);
-                    }
-                }
-            }
-            _ => return None,
-        }
-    }
-    Some(true)
 }
 
 fn present(value: ValueRef<'_>) -> Result<Option<ValueRef<'_>>, ShapeError> {

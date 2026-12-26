@@ -4,9 +4,7 @@ use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_engine_item::Stacks;
 use mcrs_minecraft_engine_section::{BlockEntities, SectionIndex};
 use mcrs_minecraft_item_shape::Holds;
-use mcrs_minecraft_location_predicate::{
-    CanPlaceOn, block_predicates_allow, nbt_predicate_matches,
-};
+use mcrs_minecraft_location_predicate::{CanPlaceOn, HeldBlockPredicates};
 use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_voxel::{BlockPos, BlockStateId, SectionPos};
@@ -43,18 +41,8 @@ impl AdventureRules<'_, '_> {
         let Some(can_place_on): Option<CanPlaceOn> = view.get() else {
             return false;
         };
-        let mut cached_data: Option<Option<NbtCompound>> = None;
-        block_predicates_allow(
-            can_place_on.0,
-            registries,
-            definitions,
-            clicked.state,
-            |bytes| {
-                let data = cached_data.get_or_insert_with(|| self.block_entity(clicked));
-                data.as_ref()
-                    .is_some_and(|data| nbt_predicate_matches(bytes, data))
-            },
-        )
+        HeldBlockPredicates::bake(can_place_on.0, registries, definitions)
+            .matches(clicked.state, || self.block_entity(clicked))
     }
 
     fn block_entity(&self, clicked: Clicked) -> Option<NbtCompound> {

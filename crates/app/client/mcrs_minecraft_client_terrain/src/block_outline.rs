@@ -13,7 +13,9 @@ use mcrs_minecraft_engine_slots::{Selected, Slots};
 use mcrs_minecraft_entity_visual::{ClientEntity, Motion, SyncedData};
 use mcrs_minecraft_game_mode::{Abilities, GameMode, PlayerGameMode};
 use mcrs_minecraft_item_shape::Holds;
-use mcrs_minecraft_location_predicate::{CanBreak, CanPlaceOn, block_predicates_allow};
+use mcrs_minecraft_item_stack::{Kind, Patch};
+use mcrs_minecraft_item_table::ItemTable;
+use mcrs_minecraft_location_predicate::{CanBreak, CanPlaceOn, HeldBlockPredicates};
 use mcrs_minecraft_registries::CurrentRegistries;
 use mcrs_minecraft_render::block_outline::{Outline, OutlineSurface};
 use mcrs_voxel::{BlockPos, BlockStateId};
@@ -42,14 +44,32 @@ impl TargetOutline {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TargetOutlineSystems;
 
-pub struct BlockOutlinePlugin;
+pub struct VanillaOutlineRulePlugin;
 
-impl Plugin for BlockOutlinePlugin {
+impl Plugin for VanillaOutlineRulePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<SpectatorBlocksPlugin>() {
             app.add_plugins(SpectatorBlocksPlugin);
         }
-        app.init_resource::<BlockOutlineVisibility>().add_systems(
+        app.init_resource::<BlockOutlineVisibility>()
+            .init_resource::<HeldRules>()
+            .add_systems(
+                PostUpdate,
+                bake_held_rules
+                    .run_if(held_rules_stale)
+                    .before(FrameTargetSystems),
+            );
+    }
+}
+
+pub struct BlockOutlinePlugin;
+
+impl Plugin for BlockOutlinePlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<VanillaOutlineRulePlugin>() {
+            app.add_plugins(VanillaOutlineRulePlugin);
+        }
+        app.add_systems(
             PostUpdate,
             write_target_outline
                 .in_set(TargetOutlineSystems)
@@ -65,37 +85,93 @@ fn target_outlined(targets: Query<&TargetOutline>) -> bool {
     targets.iter().any(|target| target.block.is_some())
 }
 
+#[derive(Resource, Default)]
+struct HeldRules {
+    stack: Option<Entity>,
+    lists: [HeldBlockPredicates; 2],
+}
+
+type Holder = (
+    &'static PlayerGameMode,
+    Option<&'static Abilities>,
+    Option<&'static Slots>,
+    Option<&'static Selected>,
+);
+
+fn wanted_stack(player: &Query<Holder, With<LocalPlayer>>) -> Option<Entity> {
+    let (PlayerGameMode(mode), abilities, slots, selected) = player.single().ok()?;
+    if *mode != GameMode::Adventure || abilities.is_some_and(|flags| flags.may_build) {
+        return None;
+    }
+    slots?.get(usize::from(selected?.0))
+}
+
+#[cfg_attr(mcrs_lint, mcrs::event_condition)]
+fn held_rules_stale(
+    player: Query<Holder, With<LocalPlayer>>,
+    held: Query<(Ref<Kind>, Ref<Patch>)>,
+    blocks: Option<Res<Blocks>>,
+    registries: Option<Res<CurrentRegistries>>,
+    items: Option<Res<ItemTable>>,
+    rules: Res<HeldRules>,
+) -> bool {
+    let stack = wanted_stack(&player);
+    stack != rules.stack
+        || stack.is_some_and(|stack| {
+            held.get(stack)
+                .is_ok_and(|(kind, patch)| kind.is_changed() || patch.is_changed())
+                || blocks.is_some_and(|blocks| blocks.is_changed())
+                || registries.is_some_and(|registries| registries.is_changed())
+                || items.is_some_and(|items| items.is_changed())
+        })
+}
+
+fn bake_held_rules(
+    player: Query<Holder, With<LocalPlayer>>,
+    stacks: Option<Stacks>,
+    blocks: Option<Res<Blocks>>,
+    registries: Option<Res<CurrentRegistries>>,
+    mut rules: ResMut<HeldRules>,
+) {
+    let stack = wanted_stack(&player);
+    let view = stack
+        .zip(stacks.as_ref())
+        .and_then(|(stack, stacks)| stacks.view(stack));
+    let lists = match (view, blocks, registries) {
+        (Some(view), Some(blocks), Some(registries)) => {
+            let bake = |value| HeldBlockPredicates::bake(value, &registries, &blocks.0);
+            [
+                Holds::<CanBreak>::get(&view).map(|list| bake(list.0)),
+                Holds::<CanPlaceOn>::get(&view).map(|list| bake(list.0)),
+            ]
+            .map(Option::unwrap_or_default)
+        }
+        _ => Default::default(),
+    };
+    *rules = HeldRules { stack, lists };
+}
+
 #[derive(SystemParam)]
 pub struct VanillaOutlineRule<'w, 's> {
-    player: Query<
-        'w,
-        's,
-        (
-            &'static PlayerGameMode,
-            Option<&'static Abilities>,
-            Option<&'static Slots>,
-            Option<&'static Selected>,
-        ),
-        With<LocalPlayer>,
-    >,
+    player: Query<'w, 's, (&'static PlayerGameMode, Option<&'static Abilities>), With<LocalPlayer>>,
     cats: Query<'w, 's, (&'static ClientEntity, &'static SyncedData, &'static Motion)>,
-    stacks: Option<Stacks<'w, 's>>,
     visibility: Option<Res<'w, BlockOutlineVisibility>>,
     blocks: Option<Res<'w, Blocks>>,
     store: Option<Res<'w, ColumnStore>>,
-    registries: Option<Res<'w, CurrentRegistries>>,
     spectator_blocks: Option<Res<'w, SpectatorBlocks>>,
+    held_rules: Res<'w, HeldRules>,
 }
 
 impl VanillaOutlineRule<'_, '_> {
-    pub fn allows(&mut self, hit: &BlockHit) -> bool {
+    #[must_use]
+    pub fn allows(&self, hit: &BlockHit) -> bool {
         if self.visibility.as_deref() == Some(&BlockOutlineVisibility::Hidden) {
             return false;
         }
         let (Some(blocks), Some(store)) = (self.blocks.as_deref(), self.store.as_deref()) else {
             return false;
         };
-        let Ok((PlayerGameMode(mode), abilities, slots, selected)) = self.player.single() else {
+        let Ok((PlayerGameMode(mode), abilities)) = self.player.single() else {
             return false;
         };
         let state = store.block_or_air(hit.pos);
@@ -119,30 +195,19 @@ impl VanillaOutlineRule<'_, '_> {
             }),
             GameMode::Adventure => {
                 abilities.is_some_and(|flags| flags.may_build)
-                    || slots
-                        .zip(selected)
-                        .and_then(|(slots, selected)| slots.get(usize::from(selected.0)))
-                        .is_some_and(|stack| self.stack_allows(stack, blocks, state))
+                    || self
+                        .held_rules
+                        .lists
+                        .iter()
+                        .any(|list| list.matches(state, || None))
             }
         }
-    }
-
-    fn stack_allows(&self, stack: Entity, blocks: &Blocks, state: BlockStateId) -> bool {
-        let (Some(registries), Some(held)) = (
-            self.registries.as_deref(),
-            self.stacks.as_ref().and_then(|stacks| stacks.view(stack)),
-        ) else {
-            return false;
-        };
-        let allows = |value| block_predicates_allow(value, registries, &blocks.0, state, |_| false);
-        Holds::<CanBreak>::get(&held).is_some_and(|predicate| allows(predicate.0))
-            || Holds::<CanPlaceOn>::get(&held).is_some_and(|predicate| allows(predicate.0))
     }
 }
 
 fn write_target_outline(
     aimed: Query<&FrameTarget, With<LocalPlayer>>,
-    mut rule: VanillaOutlineRule,
+    rule: VanillaOutlineRule,
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
     catalog: Option<Res<BlockCatalog>>,
@@ -227,10 +292,7 @@ mod tests {
             .insert_resource(ItemTable::leak([]))
             .insert_resource(spectator_blocks)
             .insert_resource(store)
-            .init_resource::<BlockOutlineVisibility>()
-            .add_systems(Update, write_target_outline);
-        app.world_mut()
-            .spawn((Outline::EMPTY, TargetOutline::default()));
+            .add_plugins(BlockOutlinePlugin);
 
         let player = app
             .world_mut()
@@ -404,7 +466,7 @@ mod tests {
 
         let (mut app, player) = test_app(GameMode::Survival, hit_pos, stone);
         app.add_systems(
-            PostUpdate,
+            Last,
             |changed: Query<(), Changed<Outline>>, mut writes: ResMut<OutlineWrites>| {
                 writes.0 += changed.iter().count();
             },

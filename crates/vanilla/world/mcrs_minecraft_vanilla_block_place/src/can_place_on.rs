@@ -5,9 +5,7 @@ mod tests {
     use mcrs_minecraft_item_shape::{Typed, ValueRef};
     use mcrs_minecraft_item_stack_saved::read_saved_bytes;
     use mcrs_minecraft_item_table::ItemTable;
-    use mcrs_minecraft_location_predicate::{
-        CanPlaceOn, block_predicates_allow, nbt_predicate_matches,
-    };
+    use mcrs_minecraft_location_predicate::{CanPlaceOn, HeldBlockPredicates};
     use mcrs_minecraft_nbt::nbt_tag::NbtCompound;
     use mcrs_minecraft_registry_fixtures::{test_corpus, test_registries};
     use mcrs_voxel::BlockStateId;
@@ -47,17 +45,8 @@ mod tests {
         let value =
             ValueRef::new(&SHAPES, CanPlaceOn::TYPE, &data).expect("the component has a shape");
         let entity = entity.map(compound);
-        block_predicates_allow(
-            value,
-            test_registries(),
-            &test_corpus().0,
-            clicked,
-            |bytes| {
-                entity
-                    .as_ref()
-                    .is_some_and(|data| nbt_predicate_matches(bytes, data))
-            },
-        )
+        HeldBlockPredicates::bake(value, test_registries(), &test_corpus().0)
+            .matches(clicked, || entity)
     }
 
     struct Case {
