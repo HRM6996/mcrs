@@ -168,7 +168,7 @@ Signs share the font and glyph atlas with name tags. Standing and wall signs dra
 
 ## Block outlines are entities
 
-Every block outline is an entity with an `Outline` component. `OutlineRenderPlugin` draws all of them, and `BlockOutlinePlugin` keeps one entity, marked with `TargetOutline`, on the block under the crosshair. Neither belongs to `ClientTerrainPlugin`: the client adds both itself.[^1375]
+Every block outline is an entity with an `Outline` component. `OutlineRenderPlugin` draws all of them. `BlockOutlinePlugin` spawns one entity with `TargetOutline` and builds its `Outline` from the block named there, and `VanillaOutlineRulePlugin` decides which block that is. None of the three belongs to `ClientTerrainPlugin`: the client adds them itself.[^1375]
 
 | To | Do this |
 |---|---|
@@ -176,7 +176,8 @@ Every block outline is an entity with an `Outline` component. `OutlineRenderPlug
 | Change its colour or width | Write `OutlineStyle` on the `TargetOutline` entity. The plugin never resets it. |
 | Hide it for a while | Set `Visibility` on that entity. |
 | Draw another outline | Spawn an entity with `Outline::from_boxes`. |
-| Replace the rule or the shape | Leave out `BlockOutlinePlugin`, add `VanillaOutlineRulePlugin`, call `VanillaOutlineRule::allows` from your own system and write your own `Outline`. |
+| Replace the rule | Leave out `VanillaOutlineRulePlugin` and write `TargetOutline` from your own system in `TargetOutlineSystems`. |
+| Replace the shape | Leave out `BlockOutlinePlugin`, spawn an entity with `TargetOutline` and write its `Outline` after `TargetOutlineSystems`. |
 
 `OutlineStyle` holds the normal look and the high-contrast look separately, so a new normal colour keeps the accessibility option working. The [block outline example](https://github.com/PfauLabs/mcrs/blob/main/examples/block_outline/) restyles the aimed block and outlines a whole ore vein. The outline does not follow the random offset of flowers and bamboo yet, and it ignores the world border.[^1375]
 

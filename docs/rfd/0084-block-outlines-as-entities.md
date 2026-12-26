@@ -28,17 +28,23 @@ them. This shape had four defects:
 
 1. **An outline is an entity.** `Outline` holds the position, the edges and the surface behind them.
    The renderer draws each such entity and knows nothing about a player.
-2. **Three parts are independent: the rule, the geometry and the draw.** `VanillaOutlineRule` decides,
-   `Outline::from_boxes` makes the edges, and `OutlineRenderPlugin` draws. A program replaces one part
-   and keeps the others. `VanillaOutlineRulePlugin` holds the state of the rule, so a program can use
-   the rule without `BlockOutlinePlugin`. `examples/block_outline` shows a style and a second outline.
-3. **Each component has one writer.** `BlockOutlinePlugin` writes the geometry of the target outline.
-   The user owns `OutlineStyle` and `Visibility`. The plugin never resets them.
+2. **Three parts are independent: the rule, the geometry and the draw.** Each part is one plugin, and
+   no part adds another part. `VanillaOutlineRulePlugin` decides, `BlockOutlinePlugin` makes the edges,
+   and `OutlineRenderPlugin` draws. `TargetOutline` is the seam between the rule and the geometry. It
+   holds the position and the state of the block to outline, or nothing. `examples/block_outline` shows
+   a style and a second outline.
+   - To replace the rule, a program leaves out `VanillaOutlineRulePlugin`. It writes `TargetOutline`
+     from its own system in `TargetOutlineSystems`.
+   - To replace the geometry, a program leaves out `BlockOutlinePlugin`. It spawns an entity with
+     `TargetOutline`, and it writes `Outline` from its own system after `TargetOutlineSystems`.
+3. **Each component has one writer.** The rule writes `TargetOutline`. `BlockOutlinePlugin` writes the
+   `Outline` of each entity that has a `TargetOutline`. The user owns `OutlineStyle` and `Visibility`.
+   The plugins never reset them.
 4. **An outline that the rule refuses has no edges.** Thus a change of the style or of `Visibility`
    cannot show it.
 5. **The style holds the normal look and the high-contrast look.** The renderer selects one by the
    option. A program that changes the normal colour keeps the accessible look.
-6. **A program removes the outline when it does not add the plugin.** No other plugin adds it.
+6. **A program removes the outline when it does not add `BlockOutlinePlugin`.** No other plugin adds it.
 7. **`OutlineSurface` is a fact, not an order.** The renderer selects the place of an outline in the
    forward pass from the surface and the option.
 8. **The renderer keeps one list of all outlines.** The edges share one buffer, and each stroke has its
@@ -62,8 +68,11 @@ them. This shape had four defects:
 
 ## Consequences
 
-- A system that changes the target outline runs in `PostUpdate` after `TargetOutlineSystems`. A system
-  that writes `Visibility` also runs before `VisibilityPropagate`.
+- `TargetOutlineSystems` is the set of the systems that write `TargetOutline`. It is in `PostUpdate`
+  after `FrameTargetSystems`. A system that reads `TargetOutline` runs after this set.
+- A system that writes `Visibility` runs in `PostUpdate` before `VisibilityPropagate`.
+- The rule and the geometry apply to each entity that has a `TargetOutline`. A second such entity with
+  another `OutlineStyle` outlines the same block in that style.
 - Two plugins that both restyle the target outline need one system that decides. The application writes
   that system.
 - A change of any geometry packs and uploads all edges again. A program with a large selection measures
