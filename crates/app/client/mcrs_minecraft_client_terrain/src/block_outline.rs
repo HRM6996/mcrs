@@ -81,18 +81,10 @@ struct HeldRules {
     lists: [HeldBlockPredicates; 2],
 }
 
-type Holder = (
-    &'static PlayerGameMode,
-    Option<&'static Abilities>,
-    Option<&'static Slots>,
-    Option<&'static Selected>,
-);
+type Holder = (Option<&'static Slots>, Option<&'static Selected>);
 
 fn wanted_stack(player: &Query<Holder, With<LocalPlayer>>) -> Option<Entity> {
-    let (PlayerGameMode(mode), abilities, slots, selected) = player.single().ok()?;
-    if *mode != GameMode::Adventure || abilities.is_some_and(|flags| flags.may_build) {
-        return None;
-    }
+    let (slots, selected) = player.single().ok()?;
     slots?.get(usize::from(selected?.0))
 }
 
