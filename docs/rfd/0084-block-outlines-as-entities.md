@@ -39,8 +39,8 @@ them. This shape had four defects:
 5. **The style holds the normal look and the high-contrast look.** The renderer selects one by the
    option. A program that changes the normal colour keeps the accessible look.
 6. **A program removes the outline when it does not add the plugin.** No other plugin adds it.
-7. **`OutlineSurface` is a fact, not an order.** The renderer derives the pass from the surface and the
-   option.
+7. **`OutlineSurface` is a fact, not an order.** The renderer selects the place of an outline in the
+   forward pass from the surface and the option.
 8. **The renderer keeps one list of all outlines.** The edges share one buffer, and each stroke has its
    own slot. A change of a style writes only slots.
 9. **`BlockOutlinePlugin` is in `mcrs_minecraft_client_terrain`.** That crate already knows which blocks
@@ -48,6 +48,16 @@ them. This shape had four defects:
 10. **A fact that several client crates read lives in the session crate.** `HudVisibility` is in
     `mcrs_minecraft_client_session`. The rule of the target outline and the name tags read it, and no
     crate keeps a copy. This supersedes the resource of the name tags in RFD 33.
+11. **The outlines draw inside the forward pass of the world.** The pass draws in this order:
+    1. With the high-contrast option on, all outlines.
+    2. The texts in the world, then the name tags.
+    3. With the option off, the outlines of solid blocks.
+    4. The translucent terrain.
+    5. With the option off, the outlines of translucent blocks.
+    6. The clouds, if the cloud image does not hold them.
+
+    A small overlay draws inside this pass, not in a separate pass. The separate pass drew before the
+    texts and left gaps in them. It also cost one more load and store of the attachments.
 
 ## Consequences
 
