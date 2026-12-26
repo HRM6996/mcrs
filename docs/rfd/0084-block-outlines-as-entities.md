@@ -1,0 +1,74 @@
+# RFD 84: Block outlines as entities
+
+- Authors: andreypfau
+- State: published
+- Labels: client, render
+
+This RFD states how a program draws, restyles, replaces or removes the outline of a block. Read it
+before you change the outline renderer, the outline of the aimed block or the rule that shows it.
+`docs/spec/client-block-visuals.md` states the result that a player sees.
+
+## Terms
+
+- **Outline**: a set of line segments at a block position, drawn in the world.
+- **Target outline**: the outline of the block that the player aims at.
+- **Stroke**: the colour and the width of one line.
+
+## Problem
+
+The first design kept one outline in a resource. The plugins were private, and other plugins added
+them. This shape had four defects:
+
+- A program could not remove the outline.
+- The colours and the widths were private constants.
+- A second outline was not possible, because its colour and position were in the frame uniform.
+- The rule that shows the target outline was in the application, so another client could not take it.
+
+## Determinations
+
+1. **An outline is an entity.** `Outline` holds the position, the edges and the surface behind them.
+   The renderer draws each such entity and knows nothing about a player.
+2. **Three parts are independent: the rule, the geometry and the draw.** `VanillaOutlineRule` decides,
+   `Outline::from_boxes` makes the edges, and `OutlineRenderPlugin` draws. A program replaces one part
+   and keeps the others.
+3. **Each component has one writer.** `BlockOutlinePlugin` writes the geometry of the target outline.
+   The user owns `OutlineStyle` and `Visibility`. The plugin never resets them.
+4. **An outline that the rule refuses has no edges.** Thus a change of the style or of `Visibility`
+   cannot show it.
+5. **The style holds the normal look and the high-contrast look.** The renderer selects one by the
+   option. A program that changes the normal colour keeps the accessible look.
+6. **A program removes the outline when it does not add the plugin.** No other plugin adds it.
+7. **`OutlineSurface` is a fact, not an order.** The renderer derives the pass from the surface and the
+   option.
+8. **The renderer keeps one list of all outlines.** The edges share one buffer, and each stroke has its
+   own slot. A change of a style writes only slots.
+9. **`BlockOutlinePlugin` is in `mcrs_minecraft_client_terrain`.** That crate already knows which blocks
+   are translucent, and a client takes it without the application.
+
+## Consequences
+
+- A system that changes the target outline runs in `PostUpdate` after `TargetOutlineSystems`. A system
+  that writes `Visibility` also runs before `VisibilityPropagate`.
+- Two plugins that both restyle the target outline need one system that decides. The application writes
+  that system.
+- A change of any geometry packs and uploads all edges again. A program with a large selection measures
+  this cost first.
+- The draw needs `TerrainPlugin`, which owns the image and the depth of the world.
+
+## Options that were rejected
+
+- **An event that a listener cancels.** A listener that wants another colour must cancel the outline and
+  draw it again. The event is also a second mechanism beside the components.
+- **A system set in which users change the style after the plugin.** The style then has two writers, and
+  a change of an option removes the change of the user.
+- **A resource with the default style.** It is a second way to set the same value, and no user needs it.
+- **High contrast as a mode of the renderer.** Each outline then takes the same colours, so two regions
+  of an editor look the same.
+- **A buffer for each outline.** Each buffer then needs an owner when an entity goes away or the device
+  is lost.
+- **A new crate.** No user takes the target outline without the terrain.
+
+## What would reopen this
+
+- Two released plugins restyle the target outline and cannot share one system.
+- A measurement shows that the upload of all edges costs too much in a real editor.
