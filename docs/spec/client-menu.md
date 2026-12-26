@@ -1339,8 +1339,8 @@ Confidence: medium.
      U+000A (`client-tooltip.md`, section 0.3).
   3. Each change applies from the next frame. `client-fog.md` states the effect of each value.
      A change does not build the chunk meshes again.
-  4. Each change writes the options file (MENU-SAVE-001). The options file stores the value
-     under the key `improvedFog`.
+  4. Each change writes the options file (MENU-SAVE-001). The vanilla options file stores the
+     value under the key `improvedFog`. mcrs stores it under the key `improved_fog`.
 - **Postconditions:**
   - The captions are "Improved Fog: ON" and "Improved Fog: OFF".
   - In the frame after a change to ON, the terrain at the end of the render distance has the
@@ -1373,8 +1373,9 @@ Confidence: medium.
      `options.accessibility.high_contrast_block_outline.tooltip`.
   3. Each change applies from the next frame. `client-block-visuals.md`, CBV-OUT-004 and
      CBV-OUT-005, state the look of the outline for each value.
-  4. Each change writes the options file (MENU-SAVE-001). The options file stores the value
-     under the key `highContrastBlockOutline`.
+  4. Each change writes the options file (MENU-SAVE-001). The vanilla options file stores the
+     value under the key `highContrastBlockOutline`. mcrs stores it under the key
+     `high_contrast_block_outline`.
 - **Postconditions:** after a change to ON, the outline of the aimed block is cyan with a black
   border.
 
@@ -1457,6 +1458,8 @@ Provenance: `source_suggested`. Kind: semantic. Confidence: medium.
 ### MENU-SAVE-001: When the client writes the options file
 
 - **Observer:** the options file, as the client reads it at the next start.
+- **Keys:** the options file of mcrs is `options.json`, and its keys are its own. A rule that
+  gives a key of the vanilla options file says "vanilla options file".
 - **Behavior:** the client writes the options file at these moments:
   1. after each change of the value of an option cycle button by an activation. An option cycle
      button is a cycle button that shows an option, for example Smooth Lighting;
