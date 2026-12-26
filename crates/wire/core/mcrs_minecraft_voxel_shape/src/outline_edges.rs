@@ -15,9 +15,6 @@ pub struct OutlineEdge {
 #[must_use]
 pub fn outline_edges(boxes: &[Aabb]) -> Vec<OutlineEdge> {
     let solid: Vec<Aabb> = boxes.iter().copied().filter(non_degenerate).collect();
-    if let ([_], [only]) = (boxes, solid.as_slice()) {
-        return box_edges(only).to_vec();
-    }
     let xs = coordinates(&solid, |corner| corner.x);
     let ys = coordinates(&solid, |corner| corner.y);
     let zs = coordinates(&solid, |corner| corner.z);
@@ -104,97 +101,120 @@ fn centers(coordinates: &[f32]) -> impl Iterator<Item = f32> {
         .map(|(low, high)| 0.5 * (low + high))
 }
 
-fn box_edges(only: &Aabb) -> [OutlineEdge; 12] {
-    let [x0, y0, z0] = only.min.to_array();
-    let [x1, y1, z1] = only.max.to_array();
-    [
-        ([x0, y0, z0], [x1, y0, z0]),
-        ([x0, y1, z0], [x1, y1, z0]),
-        ([x0, y0, z1], [x1, y0, z1]),
-        ([x0, y1, z1], [x1, y1, z1]),
-        ([x0, y0, z0], [x0, y1, z0]),
-        ([x1, y0, z0], [x1, y1, z0]),
-        ([x0, y0, z1], [x0, y1, z1]),
-        ([x1, y0, z1], [x1, y1, z1]),
-        ([x0, y0, z0], [x0, y0, z1]),
-        ([x1, y0, z0], [x1, y0, z1]),
-        ([x0, y1, z0], [x0, y1, z1]),
-        ([x1, y1, z0], [x1, y1, z1]),
-    ]
-    .map(|(start, end)| OutlineEdge { start, end })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn aabb(min: [f32; 3], max: [f32; 3]) -> Aabb {
+    fn aabb((min, max): ([f32; 3], [f32; 3])) -> Aabb {
         Aabb {
             min: Vec3::from(min),
             max: Vec3::from(max),
         }
     }
 
-    fn total_length(edges: &[OutlineEdge]) -> f32 {
+    fn box_edges((min, max): ([f32; 3], [f32; 3])) -> Vec<OutlineEdge> {
+        let mut edges = Vec::new();
+        for axis in 0..3 {
+            let [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
+            for (at_u, at_v) in [
+                (min[u], min[v]),
+                (max[u], min[v]),
+                (min[u], max[v]),
+                (max[u], max[v]),
+            ] {
+                let mut start = min;
+                start[u] = at_u;
+                start[v] = at_v;
+                let mut end = start;
+                end[axis] = max[axis];
+                edges.push(OutlineEdge { start, end });
+            }
+        }
         edges
-            .iter()
-            .map(|e| {
-                let d = Vec3::from(e.end) - Vec3::from(e.start);
-                d.length()
-            })
-            .sum()
     }
 
-    fn has_edge(edges: &[OutlineEdge], a: [f32; 3], b: [f32; 3]) -> bool {
-        let same = |p: [f32; 3], q: [f32; 3]| (Vec3::from(p) - Vec3::from(q)).length() < 1e-4;
+    fn edge_list(edges: &[([f32; 3], [f32; 3])]) -> Vec<OutlineEdge> {
         edges
             .iter()
-            .any(|e| (same(e.start, a) && same(e.end, b)) || (same(e.start, b) && same(e.end, a)))
+            .map(|&(start, end)| OutlineEdge { start, end })
+            .collect()
+    }
+
+    fn sorted(mut edges: Vec<OutlineEdge>) -> Vec<OutlineEdge> {
+        edges.sort_by_key(|edge| (edge.start.map(f32::to_bits), edge.end.map(f32::to_bits)));
+        edges
     }
 
     #[test]
     fn outline_edges_match_canonical_block_shapes() {
-        let unit = aabb([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
-        let bottom_slab = aabb([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]);
-        let top_slab = aabb([0.0, 0.5, 0.0], [1.0, 1.0, 1.0]);
-        let stair_top = aabb([0.0, 0.5, 0.0], [1.0, 1.0, 0.5]);
-        let fence_post = aabb([0.375, 0.0, 0.375], [0.625, 1.0, 0.625]);
-        let fence_east = aabb([0.625, 0.375, 0.4375], [1.0, 0.5625, 0.5625]);
-        let diag_a = aabb([0.0, 0.0, 0.0], [0.5, 0.5, 1.0]);
-        let diag_b = aabb([0.5, 0.5, 0.0], [1.0, 1.0, 1.0]);
+        let unit = ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let flat = ([0.0, 0.0, 0.0], [0.0, 1.0, 1.0]);
+        let bottom_slab = ([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]);
+        let top_slab = ([0.0, 0.5, 0.0], [1.0, 1.0, 1.0]);
+        let stair_top = ([0.0, 0.5, 0.0], [1.0, 1.0, 0.5]);
+        let fence_post = ([0.375, 0.0, 0.375], [0.625, 1.0, 0.625]);
+        let fence_east = ([0.625, 0.375, 0.4375], [1.0, 0.5625, 0.5625]);
+        let diagonal_low = ([0.0, 0.0, 0.0], [0.5, 0.5, 1.0]);
+        let diagonal_high = ([0.5, 0.5, 0.0], [1.0, 1.0, 1.0]);
 
-        let out = outline_edges(&[]);
-        assert!(out.is_empty());
+        let stair = edge_list(&[
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 0.0, 1.0], [1.0, 0.0, 1.0]),
+            ([0.0, 0.5, 1.0], [1.0, 0.5, 1.0]),
+            ([0.0, 0.5, 0.5], [1.0, 0.5, 0.5]),
+            ([0.0, 1.0, 0.5], [1.0, 1.0, 0.5]),
+            ([0.0, 1.0, 0.0], [1.0, 1.0, 0.0]),
+            ([0.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.5, 1.0]),
+            ([0.0, 0.5, 0.5], [0.0, 1.0, 0.5]),
+            ([1.0, 0.0, 0.0], [1.0, 1.0, 0.0]),
+            ([1.0, 0.0, 1.0], [1.0, 0.5, 1.0]),
+            ([1.0, 0.5, 0.5], [1.0, 1.0, 0.5]),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 0.5, 0.5], [0.0, 0.5, 1.0]),
+            ([0.0, 1.0, 0.0], [0.0, 1.0, 0.5]),
+            ([1.0, 0.0, 0.0], [1.0, 0.0, 1.0]),
+            ([1.0, 0.5, 0.5], [1.0, 0.5, 1.0]),
+            ([1.0, 1.0, 0.0], [1.0, 1.0, 0.5]),
+        ]);
+        let diagonal = edge_list(&[
+            ([0.0, 0.0, 0.0], [0.5, 0.0, 0.0]),
+            ([0.0, 0.5, 0.0], [1.0, 0.5, 0.0]),
+            ([0.5, 1.0, 0.0], [1.0, 1.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.5, 0.0, 1.0]),
+            ([0.0, 0.5, 1.0], [1.0, 0.5, 1.0]),
+            ([0.5, 1.0, 1.0], [1.0, 1.0, 1.0]),
+            ([0.0, 0.0, 0.0], [0.0, 0.5, 0.0]),
+            ([0.5, 0.0, 0.0], [0.5, 1.0, 0.0]),
+            ([1.0, 0.5, 0.0], [1.0, 1.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.5, 1.0]),
+            ([0.5, 0.0, 1.0], [0.5, 1.0, 1.0]),
+            ([1.0, 0.5, 1.0], [1.0, 1.0, 1.0]),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.5, 0.0, 0.0], [0.5, 0.0, 1.0]),
+            ([0.0, 0.5, 0.0], [0.0, 0.5, 1.0]),
+            ([0.5, 0.5, 0.0], [0.5, 0.5, 1.0]),
+            ([1.0, 0.5, 0.0], [1.0, 0.5, 1.0]),
+            ([0.5, 1.0, 0.0], [0.5, 1.0, 1.0]),
+            ([1.0, 1.0, 0.0], [1.0, 1.0, 1.0]),
+        ]);
 
-        let out = outline_edges(&[aabb([0.0, 0.0, 0.0], [0.0, 1.0, 1.0])]);
-        assert!(out.is_empty());
-
-        let out = outline_edges(&[unit]);
-        assert_eq!(out.len(), 12);
-        assert!((total_length(&out) - 12.0).abs() < 1e-4);
-
-        let out = outline_edges(&[bottom_slab]);
-        assert_eq!(out.len(), 12);
-        assert!((total_length(&out) - 10.0).abs() < 1e-4);
-
-        let out = outline_edges(&[bottom_slab, top_slab]);
-        assert_eq!(out.len(), 12, "stacked half slabs merge with no seam");
-        assert!((total_length(&out) - 12.0).abs() < 1e-4);
-
-        let out = outline_edges(&[bottom_slab, stair_top]);
-        assert!(has_edge(&out, [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]));
-        assert!(has_edge(&out, [0.0, 0.5, 0.5], [1.0, 0.5, 0.5]));
-        assert!(!has_edge(&out, [0.0, 0.5, 0.0], [1.0, 0.5, 0.0]));
-
-        let out = outline_edges(&[fence_post, fence_east]);
-        assert_eq!(out.len(), 24);
-        assert!(has_edge(&out, [0.625, 0.375, 0.4375], [1.0, 0.375, 0.4375]));
-        assert!((total_length(&out) - 8.75).abs() < 1e-4);
-
-        let out = outline_edges(&[diag_a, diag_b]);
-        assert!(
-            has_edge(&out, [0.5, 0.5, 0.0], [0.5, 0.5, 1.0]),
-            "diagonal touch retains the shared edge"
-        );
+        for (shape, boxes, expected) in [
+            ("empty", &[][..], Vec::new()),
+            ("degenerate", &[flat], Vec::new()),
+            ("unit cube", &[unit], box_edges(unit)),
+            ("bottom slab", &[bottom_slab], box_edges(bottom_slab)),
+            ("stacked slabs", &[bottom_slab, top_slab], box_edges(unit)),
+            ("stair", &[bottom_slab, stair_top], stair),
+            (
+                "fence post with arm",
+                &[fence_post, fence_east],
+                [box_edges(fence_post), box_edges(fence_east)].concat(),
+            ),
+            ("diagonal touch", &[diagonal_low, diagonal_high], diagonal),
+        ] {
+            let boxes: Vec<Aabb> = boxes.iter().copied().map(aabb).collect();
+            assert_eq!(sorted(outline_edges(&boxes)), sorted(expected), "{shape}");
+        }
     }
 }
