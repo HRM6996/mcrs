@@ -106,8 +106,8 @@ pub(crate) struct Region {
 impl Region {
     pub(crate) fn rectangle(&self, divisor: (f64, f64), image: (u32, u32)) -> Option<Rectangle> {
         let (width, height) = (f64::from(image.0), f64::from(image.1));
-        let across = |value: f64| (value * width / divisor.0).floor();
-        let down = |value: f64| (value * height / divisor.1).floor();
+        let across = |value: f64| (width / divisor.0 * value).floor();
+        let down = |value: f64| (height / divisor.1 * value).floor();
         let (x, y) = (across(self.x), down(self.y));
         let (columns, rows) = (across(self.width), down(self.height));
         let inside = x >= 0.0

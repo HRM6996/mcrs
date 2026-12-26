@@ -1136,6 +1136,12 @@ mod tests {
                 vec![],
             ),
             (
+                r#""divisor_x":49,"divisor_y":2,"#,
+                r#""x":0,"y":0,"width":49,"height":1"#,
+                [0, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255].repeat(3),
+                vec![],
+            ),
+            (
                 "",
                 r#""x":0,"y":0,"width":2,"height":1"#,
                 missing_pixels(),
