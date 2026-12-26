@@ -13,6 +13,7 @@ use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery
 use bevy::render::view::ViewDepthStencilTexture;
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
+use wgpu::util::align_to;
 
 use crate::block_outline_bindings::BlockOutlineViewEntries;
 use crate::world_text::draw_world_text;
@@ -20,14 +21,15 @@ use mcrs_minecraft_render_deferred::{DeferredFrame, loaded};
 use mcrs_minecraft_render_format::{DEPTH_COMPARE, WORLD_IMAGE_FORMAT};
 use mcrs_minecraft_render_frame::{
     HighContrastBlockOutline, ImprovedTransparency, PassSlot, PassTimestamps, RenderFramePlugin,
-    WorldFrameView, WorldFrameViewSystems, WorldPass, descriptor,
+    WorldFrameView, WorldFrameViewSystems, WorldPass, descriptor, uniform_buffer,
 };
-use mcrs_minecraft_render_layout::{OUTLINE_FRAME_SIZE, OutlineFrame, RenderLayoutPlugin};
+use mcrs_minecraft_render_layout::{
+    OUTLINE_FRAME_SIZE, OUTLINE_STROKE_SIZE, OutlineFrame, OutlineStroke, RenderLayoutPlugin,
+};
 use mcrs_minecraft_render_terrain::WorldFog;
 use mcrs_minecraft_voxel_shape::{Aabb, OutlineEdge, OutlineScratch, outline_edges_with};
 use mcrs_voxel::BlockPos;
 
-const REFERENCE_WIDTH: f32 = 1920.0;
 const SEGMENT_BYTES: u64 = size_of::<OutlineSegment>() as u64;
 
 #[derive(Component, Clone, Debug, PartialEq)]
@@ -111,15 +113,6 @@ pub enum StrokeWidth {
     Scaled(f32),
 }
 
-impl StrokeWidth {
-    fn pixels(self, viewport_width: f32) -> f32 {
-        match self {
-            Self::Pixels(width) => width,
-            Self::Scaled(width) => (viewport_width / REFERENCE_WIDTH * width).max(width),
-        }
-    }
-}
-
 pub struct OutlineRenderPlugin;
 
 impl Plugin for OutlineRenderPlugin {
@@ -170,11 +163,33 @@ struct OutlineRecord {
     segments: Range<u32>,
 }
 
+impl OutlineRecord {
+    fn stroke(&self, kind: StrokeKind) -> OutlineStroke {
+        let Stroke { color, width } = self.style.stroke(kind);
+        let (width, is_scaled) = match width {
+            StrokeWidth::Pixels(width) => (width, 0),
+            StrokeWidth::Scaled(width) => (width, 1),
+        };
+        OutlineStroke {
+            color: color.to_f32_array(),
+            block: self.origin.to_array(),
+            width,
+            is_scaled,
+            ..default()
+        }
+    }
+
+    fn edge_bytes(&self) -> Range<u64> {
+        u64::from(self.segments.start) * SEGMENT_BYTES..u64::from(self.segments.end) * SEGMENT_BYTES
+    }
+}
+
 #[derive(Resource, Default)]
 struct OutlineList {
     records: Vec<OutlineRecord>,
     segments: Vec<OutlineSegment>,
-    revision: u64,
+    edge_revision: u64,
+    stroke_revision: u64,
 }
 
 impl OutlineList {
@@ -199,7 +214,8 @@ impl OutlineList {
             });
         }
         self.records.sort_unstable_by_key(|record| record.entity);
-        self.revision = self.revision.wrapping_add(1);
+        self.edge_revision = self.edge_revision.wrapping_add(1);
+        self.stroke_revision = self.stroke_revision.wrapping_add(1);
     }
 
     fn restyle(&mut self, entity: Entity, style: OutlineStyle) {
@@ -209,6 +225,7 @@ impl OutlineList {
             && let Some(record) = self.records.get_mut(index)
         {
             record.style = style;
+            self.stroke_revision = self.stroke_revision.wrapping_add(1);
         }
     }
 
@@ -314,7 +331,7 @@ impl Look {
     }
 }
 
-struct StrokeSlot {
+struct StrokeBuffer {
     buffer: Buffer,
     group: BindGroup,
 }
@@ -325,10 +342,13 @@ struct OutlinePass {
     depth_write: CachedRenderPipelineId,
     no_depth_write: CachedRenderPipelineId,
     inner: CachedRenderPipelineId,
+    frame: Buffer,
     edges: Option<Buffer>,
-    capacity: u64,
-    revision: Option<u64>,
-    slots: Vec<[StrokeSlot; StrokeKind::ALL.len()]>,
+    edge_revision: Option<u64>,
+    strokes: Option<StrokeBuffer>,
+    stroke_revision: Option<u64>,
+    stroke_stride: u32,
+    stroke_bytes: Vec<u8>,
 }
 
 impl OutlinePass {
@@ -345,43 +365,76 @@ impl OutlinePass {
     }
 
     fn upload_edges(&mut self, list: &OutlineList, device: &RenderDevice, queue: &RenderQueue) {
-        if self.revision == Some(list.revision) {
+        if self.edge_revision == Some(list.edge_revision) {
             return;
         }
-        self.revision = Some(list.revision);
+        self.edge_revision = Some(list.edge_revision);
         let bytes: &[u8] = bytemuck::cast_slice(list.segments.as_slice());
-        if self.edges.is_none() || self.capacity < bytes.len() as u64 {
-            self.capacity = (bytes.len() as u64 * 2).next_power_of_two();
-            self.edges = Some(device.create_buffer(&BufferDescriptor {
-                label: Some("block outline edges"),
-                size: self.capacity,
-                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
+        let len = bytes.len() as u64;
+        if self.edges.as_ref().is_none_or(|edges| edges.size() < len) {
+            self.edges = Some(roomy_buffer(
+                "block outline edges",
+                BufferUsages::VERTEX,
+                len,
+                device,
+            ));
         }
         if let Some(edges) = &self.edges {
             queue.write_buffer(edges, 0, bytes);
         }
     }
 
-    fn fit_slots(&mut self, outlines: usize, device: &RenderDevice, cache: &PipelineCache) {
-        while self.slots.len() < outlines {
-            self.slots.push(StrokeKind::ALL.map(|_| {
-                let buffer = device.create_buffer(&BufferDescriptor {
-                    label: Some("block outline stroke"),
-                    size: OUTLINE_FRAME_SIZE,
-                    usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let group = device.create_bind_group(
-                    "block outline stroke",
-                    &cache.get_bind_group_layout(&self.view_layout),
-                    &BlockOutlineViewEntries { frame: &buffer }.entries(),
-                );
-                StrokeSlot { buffer, group }
-            }));
+    fn upload_strokes(
+        &mut self,
+        list: &OutlineList,
+        device: &RenderDevice,
+        queue: &RenderQueue,
+        cache: &PipelineCache,
+    ) {
+        if self.stroke_revision == Some(list.stroke_revision) {
+            return;
+        }
+        self.stroke_revision = Some(list.stroke_revision);
+        self.stroke_bytes.clear();
+        for record in &list.records {
+            for kind in StrokeKind::ALL {
+                let end = self.stroke_bytes.len() + self.stroke_stride as usize;
+                self.stroke_bytes
+                    .extend_from_slice(bytemuck::bytes_of(&record.stroke(kind)));
+                self.stroke_bytes.resize(end, 0);
+            }
+        }
+        let len = self.stroke_bytes.len() as u64;
+        if self
+            .strokes
+            .as_ref()
+            .is_none_or(|strokes| strokes.buffer.size() < len)
+        {
+            let buffer = roomy_buffer("block outline strokes", BufferUsages::UNIFORM, len, device);
+            let group = device.create_bind_group(
+                "block outline",
+                &cache.get_bind_group_layout(&self.view_layout),
+                &BlockOutlineViewEntries {
+                    frame: &self.frame,
+                    stroke: &buffer,
+                }
+                .entries(),
+            );
+            self.strokes = Some(StrokeBuffer { buffer, group });
+        }
+        if let Some(strokes) = &self.strokes {
+            queue.write_buffer(&strokes.buffer, 0, &self.stroke_bytes);
         }
     }
+}
+
+fn roomy_buffer(label: &str, usage: BufferUsages, len: u64, device: &RenderDevice) -> Buffer {
+    device.create_buffer(&BufferDescriptor {
+        label: Some(label),
+        size: (len * 2).next_power_of_two(),
+        usage: usage | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 #[derive(SystemParam)]
@@ -417,15 +470,17 @@ impl OutlineDraws<'_> {
             return;
         };
         let look = self.look();
-        let Some(edges) = pass.edges.as_ref().filter(|_| list.draws_in(stage, look)) else {
+        let (Some(edges), Some(strokes)) = (&pass.edges, &pass.strokes) else {
             return;
         };
+        if !list.draws_in(stage, look) {
+            return;
+        }
         let transparency = self
             .improved_transparency
             .as_deref()
             .copied()
             .unwrap_or_default();
-        render.set_vertex_buffer(0, edges.slice(..));
         for &kind in look.strokes() {
             let Some(pipeline) = self
                 .cache
@@ -434,15 +489,14 @@ impl OutlineDraws<'_> {
                 continue;
             };
             render.set_render_pipeline(pipeline);
-            for (record, slots) in list.records.iter().zip(&pass.slots) {
+            for (outline, record) in list.records.iter().enumerate() {
                 if record.segments.is_empty() || look.stage(record.surface) != stage {
                     continue;
                 }
-                let Some(slot) = slots.get(kind as usize) else {
-                    continue;
-                };
-                render.set_bind_group(0, &slot.group, &[]);
-                render.draw(0..6, record.segments.clone());
+                let slot = outline * StrokeKind::ALL.len() + kind as usize;
+                render.set_bind_group(0, &strokes.group, &[slot as u32 * pass.stroke_stride]);
+                render.set_vertex_buffer(0, edges.slice(record.edge_bytes()));
+                render.draw(0..6, 0..record.segments.len() as u32);
             }
         }
     }
@@ -452,6 +506,7 @@ fn init_outlines(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     cache: Res<PipelineCache>,
+    device: Res<RenderDevice>,
 ) {
     let view_layout = BlockOutlineViewEntries::layout();
     let shader = asset_server.load("embedded://mcrs_minecraft_render/shaders/block_outline.wesl");
@@ -482,10 +537,16 @@ fn init_outlines(
         depth_write,
         no_depth_write,
         inner,
+        frame: uniform_buffer("block outline frame", OUTLINE_FRAME_SIZE, &device),
         edges: None,
-        capacity: 0,
-        revision: None,
-        slots: Vec::new(),
+        edge_revision: None,
+        strokes: None,
+        stroke_revision: None,
+        stroke_stride: align_to(
+            OUTLINE_STROKE_SIZE as u32,
+            device.limits().min_uniform_buffer_offset_alignment,
+        ),
+        stroke_bytes: Vec::new(),
     });
 }
 
@@ -558,7 +619,7 @@ fn prepare_outlines(
     cache: Res<PipelineCache>,
 ) {
     pass.upload_edges(&list, &device, &queue);
-    pass.fit_slots(list.records.len(), &device, &cache);
+    pass.upload_strokes(&list, &device, &queue, &cache);
     let Some(WorldFrameView(view)) = frame_view.as_deref() else {
         return;
     };
@@ -575,21 +636,7 @@ fn prepare_outlines(
         is_ortho: u32::from(view.clip_from_view.w_axis.w == 1.0),
         ..default()
     };
-    for (record, slots) in list.records.iter().zip(&pass.slots) {
-        if record.segments.is_empty() {
-            continue;
-        }
-        for (kind, slot) in StrokeKind::ALL.into_iter().zip(slots) {
-            let stroke = record.style.stroke(kind);
-            let stroke_frame = OutlineFrame {
-                color: stroke.color.to_f32_array(),
-                line_width: stroke.width.pixels(view.viewport.x),
-                block: record.origin.to_array(),
-                ..frame
-            };
-            queue.write_buffer(&slot.buffer, 0, bytemuck::bytes_of(&stroke_frame));
-        }
-    }
+    queue.write_buffer(&pass.frame, 0, bytemuck::bytes_of(&frame));
 }
 
 fn draw_overlay(

@@ -169,21 +169,31 @@ const _: () = assert!(TEXT_FRAME_SIZE > 0);
 pub struct OutlineFrame {
     pub view_from_relative: [f32; 16],
     pub clip_from_view: [f32; 16],
-    pub color: [f32; 4],
     pub fog_color: [f32; 4],
     pub viewport: [f32; 2],
-    pub _pad_168: [u32; 2],
+    pub _pad_152: [u32; 2],
     pub fog_environmental: [f32; 3],
-    pub _pad_188: u32,
+    pub _pad_172: u32,
     pub fog_render_distance: [f32; 3],
-    pub _pad_204: u32,
+    pub _pad_188: u32,
     pub camera_offset: [f32; 3],
-    pub line_width: f32,
+    pub _pad_204: u32,
     pub section: [i32; 3],
     pub is_ortho: u32,
-    pub block: [i32; 3],
-    pub _pad_252: u32,
 }
 
 pub const OUTLINE_FRAME_SIZE: u64 = size_of::<OutlineFrame>() as u64;
 const _: () = assert!(OUTLINE_FRAME_SIZE > 0);
+
+#[derive(Copy, Clone, Default, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub struct OutlineStroke {
+    pub color: [f32; 4],
+    pub block: [i32; 3],
+    pub width: f32,
+    pub is_scaled: u32,
+    pub _pad_36: [u32; 3],
+}
+
+pub const OUTLINE_STROKE_SIZE: u64 = size_of::<OutlineStroke>() as u64;
+const _: () = assert!(OUTLINE_STROKE_SIZE > 0);

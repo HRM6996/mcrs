@@ -305,6 +305,6 @@ fn the_block_outline_shader_compiles_for_webgl2_and_matches_its_bindings() {
             .validate(&module)
             .unwrap_or_else(|error| panic!("block_outline validates: {error}"));
         assert_writes_for_webgl2("block_outline", &module, &info);
-        assert_bindings(&module, &[(0, 0)]);
+        assert_bindings(&module, &[(0, 0), (0, 1)]);
     }
 }

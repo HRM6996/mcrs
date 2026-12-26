@@ -14,14 +14,15 @@ use crate::shader_layout::{
     ANIMATION_FRAME_STRUCT, BLOCK_OUTLINE_VIEW_BINDINGS, BindingCond, BindingDef, BindingKind,
     CAMERA_STRUCT, CULL_BINDINGS, CULL_ORDERED, CULL_QUAD, DEPTH_PYRAMID_BINDINGS, DRAW_ARG_ROWS,
     DRAW_ARGS_WGSL_FIELDS, GBUFFER_BINDINGS, HIZ_BINDINGS, HIZ_DOWN, HIZ_FROM_DEPTH,
-    OUTLINE_FRAME_STRUCT, PARAMS_STRUCT, PRESENT_BINDINGS, RECONSTRUCTION_STRUCT,
-    SECTION_DESC_STRUCT, SHOW_BINDINGS, SKY_STRUCT, SKY_TEXTURES_BINDINGS, SKY_VIEW_BINDINGS,
-    SPRITE_ENTRY_STRUCT, Stages, TERRAIN_DRAW_BINDINGS, TERRAIN_VIEW_BINDINGS, TEXT_FRAME_STRUCT,
-    TRANSPARENCY_BINDINGS, WORLD_TEXT_TEXTURES_BINDINGS, WORLD_TEXT_VIEW_BINDINGS,
+    OUTLINE_FRAME_STRUCT, OUTLINE_STROKE_STRUCT, PARAMS_STRUCT, PRESENT_BINDINGS,
+    RECONSTRUCTION_STRUCT, SECTION_DESC_STRUCT, SHOW_BINDINGS, SKY_STRUCT, SKY_TEXTURES_BINDINGS,
+    SKY_VIEW_BINDINGS, SPRITE_ENTRY_STRUCT, Stages, TERRAIN_DRAW_BINDINGS, TERRAIN_VIEW_BINDINGS,
+    TEXT_FRAME_STRUCT, TRANSPARENCY_BINDINGS, WORLD_TEXT_TEXTURES_BINDINGS,
+    WORLD_TEXT_VIEW_BINDINGS,
 };
 use mcrs_minecraft_render_layout::{
-    AnimationFrame, CameraUniform, DrawArgs, OutlineFrame, Params, Reconstruction, SectionDesc,
-    SkyUniform, SpriteEntry, TextFrame,
+    AnimationFrame, CameraUniform, DrawArgs, OutlineFrame, OutlineStroke, Params, Reconstruction,
+    SectionDesc, SkyUniform, SpriteEntry, TextFrame,
 };
 
 fn generate_draw_arg_row(out: &mut String) {
@@ -59,6 +60,7 @@ fn generate_shared_types() -> String {
     SKY_STRUCT.emit_rust(&mut out);
     TEXT_FRAME_STRUCT.emit_rust(&mut out);
     OUTLINE_FRAME_STRUCT.emit_rust(&mut out);
+    OUTLINE_STROKE_STRUCT.emit_rust(&mut out);
     if out.ends_with("\n\n") {
         out.pop();
     }
@@ -392,6 +394,7 @@ const IMPORT_GROUPS: &[&[ImportSource]] = &[
             symbols: &[
                 "CAMERA_SIZE",
                 "OUTLINE_FRAME_SIZE",
+                "OUTLINE_STROKE_SIZE",
                 "PARAMS_SIZE",
                 "RECONSTRUCTION_SIZE",
                 "SKY_SIZE",
@@ -771,6 +774,7 @@ fn generate_wesl_files() -> Vec<(&'static str, String)> {
 
     let mut block_outline_layout = String::new();
     OUTLINE_FRAME_STRUCT.emit_wgsl(&mut block_outline_layout);
+    OUTLINE_STROKE_STRUCT.emit_wgsl(&mut block_outline_layout);
     emit_wgsl_bindings(&mut block_outline_layout, 0, BLOCK_OUTLINE_VIEW_BINDINGS);
 
     vec![
@@ -1071,6 +1075,53 @@ fn terrain_material_and_cull_structs_match_naga_offsets_and_sizes() {
     );
 }
 
+const OUTLINE_CHECKS: &[NagaCheck] = &[
+    NagaCheck {
+        struct_name: "OutlineFrame",
+        rust_size: mem::size_of::<OutlineFrame>(),
+        uniform: true,
+        min_stride_bytes: 0,
+        fields: &[
+            (
+                "view_from_relative",
+                mem::offset_of!(OutlineFrame, view_from_relative),
+            ),
+            (
+                "clip_from_view",
+                mem::offset_of!(OutlineFrame, clip_from_view),
+            ),
+            ("fog_color", mem::offset_of!(OutlineFrame, fog_color)),
+            ("viewport", mem::offset_of!(OutlineFrame, viewport)),
+            (
+                "fog_environmental",
+                mem::offset_of!(OutlineFrame, fog_environmental),
+            ),
+            (
+                "fog_render_distance",
+                mem::offset_of!(OutlineFrame, fog_render_distance),
+            ),
+            (
+                "camera_offset",
+                mem::offset_of!(OutlineFrame, camera_offset),
+            ),
+            ("section", mem::offset_of!(OutlineFrame, section)),
+            ("is_ortho", mem::offset_of!(OutlineFrame, is_ortho)),
+        ],
+    },
+    NagaCheck {
+        struct_name: "OutlineStroke",
+        rust_size: mem::size_of::<OutlineStroke>(),
+        uniform: true,
+        min_stride_bytes: 0,
+        fields: &[
+            ("color", mem::offset_of!(OutlineStroke, color)),
+            ("block", mem::offset_of!(OutlineStroke, block)),
+            ("width", mem::offset_of!(OutlineStroke, width)),
+            ("is_scaled", mem::offset_of!(OutlineStroke, is_scaled)),
+        ],
+    },
+];
+
 #[test]
 fn pass_and_view_structs_match_naga_offsets_and_sizes() {
     verify_naga_struct(
@@ -1127,44 +1178,10 @@ fn pass_and_view_structs_match_naga_offsets_and_sizes() {
             ],
         },
     );
-    verify_naga_struct(
-        include_str!("../../src/shaders/include/block_outline_layout.wesl"),
-        &NagaCheck {
-            struct_name: "OutlineFrame",
-            rust_size: mem::size_of::<OutlineFrame>(),
-            uniform: true,
-            min_stride_bytes: 0,
-            fields: &[
-                (
-                    "view_from_relative",
-                    mem::offset_of!(OutlineFrame, view_from_relative),
-                ),
-                (
-                    "clip_from_view",
-                    mem::offset_of!(OutlineFrame, clip_from_view),
-                ),
-                ("color", mem::offset_of!(OutlineFrame, color)),
-                ("fog_color", mem::offset_of!(OutlineFrame, fog_color)),
-                ("viewport", mem::offset_of!(OutlineFrame, viewport)),
-                (
-                    "fog_environmental",
-                    mem::offset_of!(OutlineFrame, fog_environmental),
-                ),
-                (
-                    "fog_render_distance",
-                    mem::offset_of!(OutlineFrame, fog_render_distance),
-                ),
-                (
-                    "camera_offset",
-                    mem::offset_of!(OutlineFrame, camera_offset),
-                ),
-                ("line_width", mem::offset_of!(OutlineFrame, line_width)),
-                ("section", mem::offset_of!(OutlineFrame, section)),
-                ("is_ortho", mem::offset_of!(OutlineFrame, is_ortho)),
-                ("block", mem::offset_of!(OutlineFrame, block)),
-            ],
-        },
-    );
+    let outline = include_str!("../../src/shaders/include/block_outline_layout.wesl");
+    for check in OUTLINE_CHECKS {
+        verify_naga_struct(outline, check);
+    }
 }
 
 fn wesl_resolve_file(rel: &str) -> String {

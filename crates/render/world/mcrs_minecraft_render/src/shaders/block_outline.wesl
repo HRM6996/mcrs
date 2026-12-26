@@ -1,4 +1,4 @@
-import mcrs_minecraft_render_layout::shaders::include::block_outline_layout::frame;
+import mcrs_minecraft_render_layout::shaders::include::block_outline_layout::{frame, stroke};
 import mcrs_minecraft_render_layout::shaders::include::fields::SECTION_SIZE;
 import mcrs_minecraft_render_layout::shaders::include::fog::{fog_mix, fog_value};
 
@@ -6,6 +6,7 @@ const PERSPECTIVE_SCALE: f32 = (4095.0 / 4096.0) * (255.0 / 256.0);
 const ORTHO_Z_BIAS: f32 = 1.0 / 512.0;
 const VIEW_SCALE: f32 = 255.0 / 256.0;
 const NEAR_Z: f32 = -0.01;
+const REFERENCE_WIDTH: f32 = 1920.0;
 
 struct Instance {
     @location(0) start: vec3<f32>,
@@ -24,10 +25,17 @@ fn layer_view(p: vec3<f32>) -> vec3<f32> {
     return p * PERSPECTIVE_SCALE;
 }
 
+fn stroke_width() -> f32 {
+    if stroke.is_scaled != 0u {
+        return max(frame.viewport.x / REFERENCE_WIDTH * stroke.width, stroke.width);
+    }
+    return stroke.width;
+}
+
 @vertex
 fn vertex(@builtin(vertex_index) vid: u32, in: Instance) -> Fragment {
     var out: Fragment;
-    let base = vec3<f32>(frame.block - frame.section * i32(SECTION_SIZE));
+    let base = vec3<f32>(stroke.block - frame.section * i32(SECTION_SIZE));
     var rel_a = base + in.start;
     var rel_b = base + in.end;
     var va = layer_view((frame.view_from_relative * vec4<f32>(rel_a, 1.0)).xyz);
@@ -60,7 +68,7 @@ fn vertex(@builtin(vertex_index) vid: u32, in: Instance) -> Fragment {
     let side = select(-1.0, 1.0, vid == 2u || vid == 4u || vid == 5u);
     let clip = select(ca, cb, at_end);
     let rel = select(rel_a, rel_b, at_end);
-    let offset_ndc = perp * (side * frame.line_width / frame.viewport);
+    let offset_ndc = perp * (side * stroke_width() / frame.viewport);
 
     out.clip_position = vec4<f32>(clip.xy + offset_ndc * clip.w, clip.z, clip.w);
     out.offset = rel - frame.camera_offset;
@@ -70,5 +78,5 @@ fn vertex(@builtin(vertex_index) vid: u32, in: Instance) -> Fragment {
 @fragment
 fn fragment(in: Fragment) -> @location(0) vec4<f32> {
     let fog = fog_value(in.offset, frame.fog_environmental, frame.fog_render_distance);
-    return vec4<f32>(fog_mix(frame.color.rgb, fog, frame.fog_color.rgb), frame.color.a);
+    return vec4<f32>(fog_mix(stroke.color.rgb, fog, frame.fog_color.rgb), stroke.color.a);
 }
