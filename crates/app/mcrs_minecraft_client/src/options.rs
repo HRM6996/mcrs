@@ -8,9 +8,8 @@ use mcrs_minecraft_client_session::RequestedViewDistance;
 use mcrs_minecraft_gui_options::MenuOptionsSystems;
 use mcrs_minecraft_gui_scene::GuiConfig;
 use mcrs_minecraft_mesh_block::smooth_light::SmoothLight;
-use mcrs_minecraft_render_frame::{
-    Brightness, HighContrastBlockOutline, ImprovedFog, ImprovedTransparency,
-};
+use mcrs_minecraft_render::block_outline::HighContrastBlockOutline;
+use mcrs_minecraft_render_frame::{Brightness, ImprovedFog, ImprovedTransparency};
 
 use mcrs_minecraft_client_sky::Clouds;
 use mcrs_minecraft_client_terrain::stream::{BiomeBlend, LightOptions};

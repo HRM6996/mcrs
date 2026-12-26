@@ -11,9 +11,7 @@ use crate::camera_origin::CameraOrigin;
 use crate::render_path::RenderPath;
 use crate::terrain_shade::TerrainShade;
 use crate::timestamps::PassTimestamps;
-use crate::video_options::{
-    Brightness, HighContrastBlockOutline, ImprovedFog, ImprovedTransparency,
-};
+use crate::video_options::{Brightness, ImprovedFog, ImprovedTransparency};
 use crate::world_frame_view::{WorldFrameViewSystems, write_frame_view};
 use crate::world_pass::WorldPass;
 
@@ -44,13 +42,11 @@ impl Plugin for RenderFramePlugin {
             .init_resource::<Brightness>()
             .init_resource::<ImprovedTransparency>()
             .init_resource::<ImprovedFog>()
-            .init_resource::<HighContrastBlockOutline>()
             .add_plugins(ExtractResourcePlugin::<CameraOrigin>::default())
             .add_plugins(ExtractResourcePlugin::<TerrainShade>::default())
             .add_plugins(ExtractResourcePlugin::<Brightness>::default())
             .add_plugins(ExtractResourcePlugin::<ImprovedTransparency>::default())
-            .add_plugins(ExtractResourcePlugin::<ImprovedFog>::default())
-            .add_plugins(ExtractResourcePlugin::<HighContrastBlockOutline>::default());
+            .add_plugins(ExtractResourcePlugin::<ImprovedFog>::default());
 
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;

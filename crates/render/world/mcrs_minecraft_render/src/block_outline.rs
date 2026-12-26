@@ -6,6 +6,7 @@ use bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT;
 use bevy::ecs::system::SystemParam;
 use bevy::mesh::VertexBufferLayout;
 use bevy::prelude::*;
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_phase::TrackedRenderPass;
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
@@ -16,8 +17,8 @@ use crate::block_outline_bindings::BlockOutlineViewEntries;
 use crate::roomy_buffer::write_roomy;
 use mcrs_minecraft_render_format::{DEPTH_COMPARE, WORLD_IMAGE_FORMAT};
 use mcrs_minecraft_render_frame::{
-    HighContrastBlockOutline, ImprovedTransparency, RenderFramePlugin, WorldFrameView,
-    WorldFrameViewSystems, descriptor, uniform_buffer,
+    ImprovedTransparency, RenderFramePlugin, WorldFrameView, WorldFrameViewSystems, descriptor,
+    uniform_buffer,
 };
 use mcrs_minecraft_render_layout::{
     OUTLINE_FRAME_SIZE, OUTLINE_STROKE_SIZE, OutlineFrame, OutlineStroke, RenderLayoutPlugin,
@@ -111,6 +112,10 @@ pub enum StrokeWidth {
     Scaled(f32),
 }
 
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, ExtractResource)]
+#[extract_app(RenderApp)]
+pub struct HighContrastBlockOutline(pub bool);
+
 pub struct OutlineRenderPlugin;
 
 impl Plugin for OutlineRenderPlugin {
@@ -122,6 +127,8 @@ impl Plugin for OutlineRenderPlugin {
             app.add_plugins(RenderLayoutPlugin);
         }
         embedded_asset!(app, "shaders/block_outline.wesl");
+        app.init_resource::<HighContrastBlockOutline>()
+            .add_plugins(ExtractResourcePlugin::<HighContrastBlockOutline>::default());
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
