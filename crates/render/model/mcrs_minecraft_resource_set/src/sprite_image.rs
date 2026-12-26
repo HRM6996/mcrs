@@ -19,25 +19,23 @@ impl Source {
         texture: &str,
         atlas: SpriteAtlas,
     ) -> Result<Self, SpriteError> {
-        Ok(Self {
-            animation: anim::read(pack, texture)?,
-            ..Self::image(pack, texture, atlas)?
-        })
+        let animation = anim::read(pack, texture)?;
+        let image = pack.files().image(texture)?;
+        Ok(Self::new(image, animation, atlas))
     }
 
-    pub(crate) fn image(
-        pack: &ResourceSet,
-        texture: &str,
+    pub(crate) fn new(
+        image: RgbaImage,
+        animation: Option<anim::Animation>,
         atlas: SpriteAtlas,
-    ) -> Result<Self, SpriteError> {
-        let image = pack.files().image(texture)?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             data: image.rgba,
             width: image.width,
             height: image.height,
-            animation: None,
+            animation,
             atlas,
-        })
+        }
     }
 
     pub(crate) fn missing(atlas: SpriteAtlas) -> Self {
@@ -64,18 +62,6 @@ impl Source {
             data: image.canvas(side, side).rgba,
             width: side,
             height: side,
-            ..self
-        }
-    }
-
-    pub(crate) fn crop(self, rectangle: &Rectangle) -> Self {
-        Self {
-            data: rows_of(&self.data, self.width, *rectangle)
-                .flatten()
-                .copied()
-                .collect(),
-            width: rectangle.width,
-            height: rectangle.height,
             ..self
         }
     }

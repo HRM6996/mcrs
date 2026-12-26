@@ -1,6 +1,6 @@
 use crate::anim;
 use crate::atlas_notice::AtlasNotice;
-use crate::atlas_sources::{Atlases, Listing, Origin};
+use crate::atlas_sources::{Atlases, Listing, Origin, read_origin};
 use crate::resource_set::ResourceSet;
 use crate::sprite_atlas::{ArrayPlan, MISSING_SPRITE, SpriteAtlas, SpriteLimits};
 use crate::sprite_error::SpriteError;
@@ -231,39 +231,14 @@ impl SpriteRegistry {
     ) -> Result<Source, SpriteError> {
         let path = pack_path(location, "textures", "png");
         match self.atlases.find(pack, location, &mut self.notices) {
-            Listing::Listed {
-                atlas,
-                origin: Origin::Texture(texture),
-            } => Source::read(pack, &texture, atlas),
-            Listing::Listed {
-                atlas,
-                origin: Origin::Permuted { texture, mapping },
-            } => {
-                let mut source = Source::image(pack, texture, atlas)?;
-                mapping.recolor(&mut source.data);
-                Ok(source)
+            Listing::Listed { atlas, origin } => {
+                let animation = match &origin {
+                    Origin::Texture(texture) => anim::read(pack, texture)?,
+                    Origin::Permuted { .. } | Origin::Region { .. } | Origin::Missing => None,
+                };
+                let image = read_origin(pack, location, &origin, None)?;
+                Ok(Source::new(image, animation, atlas))
             }
-            Listing::Listed {
-                atlas,
-                origin:
-                    Origin::Region {
-                        texture,
-                        region,
-                        divisor,
-                    },
-            } => {
-                let image = Source::image(pack, texture, atlas)?;
-                Ok(region
-                    .rectangle(divisor, (image.width, image.height))
-                    .map_or_else(
-                        || Source::missing(atlas),
-                        |rectangle| image.crop(&rectangle),
-                    ))
-            }
-            Listing::Listed {
-                atlas,
-                origin: Origin::Missing,
-            } => Ok(Source::missing(atlas)),
             Listing::Unlisted if pack.get(&path).is_some() => {
                 Source::read(pack, &path, SpriteAtlas::Block)
             }
@@ -1148,17 +1123,29 @@ mod tests {
     #[test]
     fn an_unstitched_region_takes_the_pixels_of_its_rectangle_or_the_missing_texture() {
         const GRID: &str = r#""divisor_x":4,"divisor_y":2,"#;
-        for (divisors, region, expected) in [
+        let out_of_bounds = SpriteError::RegionOutOfBounds {
+            id: "minecraft:block/part".to_owned(),
+            path: "minecraft/textures/block/sheet.png".to_owned(),
+            image: (4, 2),
+        };
+        for (divisors, region, expected, errors) in [
             (
                 GRID,
                 r#""x":1.9,"y":1,"width":1,"height":1"#,
                 vec![1, 1, 0, 255],
+                vec![],
             ),
-            ("", r#""x":0,"y":0,"width":2,"height":1"#, missing_pixels()),
+            (
+                "",
+                r#""x":0,"y":0,"width":2,"height":1"#,
+                missing_pixels(),
+                vec![out_of_bounds.clone()],
+            ),
             (
                 GRID,
                 r#""x":4,"y":0,"width":1,"height":1"#,
                 missing_pixels(),
+                vec![out_of_bounds],
             ),
         ] {
             let atlas = format!(
@@ -1178,7 +1165,10 @@ mod tests {
             let mut registry = SpriteRegistry::default();
             registry.load_atlases(&pack, SpriteLimits::default());
             assert_eq!(registry.take_notices(), []);
-            let part = registry.intern(&pack, "minecraft:block/part").unwrap();
+            let mut lacking = Vec::new();
+            let part =
+                sprite_or_missing(registry.intern(&pack, "minecraft:block/part"), &mut lacking);
+            assert_eq!(lacking, errors, "{atlas}");
             assert_eq!(registry.frames(part), [expected.as_slice()], "{atlas}");
         }
     }
