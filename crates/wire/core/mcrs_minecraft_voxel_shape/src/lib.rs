@@ -13,6 +13,6 @@ mod voxel_shape;
 pub use aabb::Aabb;
 pub use face_area::{FULL_FACE, FaceRect, covers, fill_face_area, has_area, is_full_face};
 pub use face_mask::{FACE_RESOLUTION, FaceMask};
-pub use outline_edges::{OutlineEdge, OutlineScratch, outline_edges_with};
+pub use outline_edges::{OutlineEdge, outline_edges};
 pub use shape_registry::ShapeRegistry;
 pub use voxel_shape::{ShapeRepr, VoxelShape};

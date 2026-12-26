@@ -61,10 +61,18 @@ impl Plugin for BlockOutlinePlugin {
         }
         app.add_systems(
             PostUpdate,
-            write_target_outline
+            (
+                decide_target_outline
+                    .run_if(any_with_component::<FrameTarget>.or_else(target_outlined)),
+                write_target_outline.run_if(
+                    any_match_filter::<Changed<TargetOutline>>
+                        .or_else(resource_exists_and_changed::<Blocks>)
+                        .or_else(resource_changed_or_removed::<BlockCatalog>),
+                ),
+            )
+                .chain()
                 .in_set(TargetOutlineSystems)
-                .after(FrameTargetSystems)
-                .run_if(any_with_component::<FrameTarget>.or_else(target_outlined)),
+                .after(FrameTargetSystems),
         );
         app.world_mut()
             .spawn((Outline::EMPTY, TargetOutline::default()));
@@ -179,39 +187,46 @@ impl VanillaOutlineRule<'_, '_> {
     }
 }
 
-fn write_target_outline(
+fn decide_target_outline(
     aimed: Query<&FrameTarget, With<LocalPlayer>>,
     rule: VanillaOutlineRule,
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
-    catalog: Option<Res<BlockCatalog>>,
-    target: Single<(&mut Outline, &mut TargetOutline)>,
+    mut target: Single<&mut TargetOutline>,
 ) {
-    let (mut outline, mut target) = target.into_inner();
     let hit = match aimed.single() {
         Ok(FrameTarget(Some(Target::Block(hit)))) if rule.allows(hit) => Some(hit),
         _ => None,
     };
-    let (Some(hit), Some(blocks), Some(store)) = (hit, blocks, store) else {
-        outline.set_if_neq(Outline::EMPTY);
-        target.set_if_neq(TargetOutline::default());
-        return;
+    let block = hit
+        .zip(blocks)
+        .zip(store)
+        .and_then(|((hit, blocks), store)| {
+            let state = store.block_or_air(hit.pos);
+            let shape = blocks.0.shape(blocks.0.state(state).selection_shape);
+            (!shape.is_empty()).then_some((hit.pos, state))
+        });
+    target.set_if_neq(TargetOutline { block });
+}
+
+fn write_target_outline(
+    blocks: Option<Res<Blocks>>,
+    catalog: Option<Res<BlockCatalog>>,
+    target: Single<(&mut Outline, &TargetOutline)>,
+) {
+    let (mut outline, target) = target.into_inner();
+    let next = match (target.block, blocks) {
+        (Some((pos, state)), Some(blocks)) => {
+            let surface = if catalog.is_some_and(|catalog| catalog.is_translucent(state)) {
+                OutlineSurface::Translucent
+            } else {
+                OutlineSurface::Solid
+            };
+            let shape = blocks.0.shape(blocks.0.state(state).selection_shape);
+            Outline::from_boxes(pos, shape, surface)
+        }
+        _ => Outline::EMPTY,
     };
-    let state = store.block_or_air(hit.pos);
-    let surface = if catalog.is_some_and(|catalog| catalog.is_translucent(state)) {
-        OutlineSurface::Translucent
-    } else {
-        OutlineSurface::Solid
-    };
-    let block = Some((hit.pos, state));
-    if target.block == block && outline.surface == surface && !blocks.is_changed() {
-        return;
-    }
-    let shape = blocks.0.shape(blocks.0.state(state).selection_shape);
-    let next = Outline::from_boxes(hit.pos, shape, surface);
-    target.set_if_neq(TargetOutline {
-        block: block.filter(|_| !next.edges.is_empty()),
-    });
     outline.set_if_neq(next);
 }
 

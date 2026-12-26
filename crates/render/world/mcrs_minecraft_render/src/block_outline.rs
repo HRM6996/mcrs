@@ -23,7 +23,7 @@ use mcrs_minecraft_render_layout::{
     OUTLINE_FRAME_SIZE, OUTLINE_STROKE_SIZE, OutlineFrame, OutlineStroke, RenderLayoutPlugin,
 };
 use mcrs_minecraft_render_terrain::WorldFog;
-use mcrs_minecraft_voxel_shape::{Aabb, OutlineEdge, OutlineScratch, outline_edges_with};
+use mcrs_minecraft_voxel_shape::{Aabb, OutlineEdge, outline_edges};
 use mcrs_voxel::BlockPos;
 
 const SEGMENT_BYTES: u64 = size_of::<OutlineSegment>() as u64;
@@ -49,13 +49,11 @@ impl Outline {
 
     #[must_use]
     pub fn from_boxes(origin: BlockPos, boxes: &[Aabb], surface: OutlineSurface) -> Self {
-        let mut outline = Self {
+        Self {
             origin,
+            edges: outline_edges(boxes),
             surface,
-            ..Self::EMPTY
-        };
-        outline_edges_with(boxes, &mut OutlineScratch::default(), &mut outline.edges);
-        outline
+        }
     }
 }
 
