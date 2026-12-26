@@ -1,11 +1,10 @@
 use bevy::color::Srgba;
-use bevy::math::{IVec3, Vec3};
+use bevy::math::Vec3;
 use bevy::prelude::*;
 use mcrs_minecraft_block::definition::Blocks;
-use mcrs_minecraft_block_key::block_keys::Block;
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_terrain::block_outline::{TargetOutline, TargetOutlineSystems};
-use mcrs_minecraft_registries::CurrentRegistries;
+use mcrs_minecraft_core::Direction;
 use mcrs_minecraft_render::block_outline::{
     Outline, OutlineStyle, OutlineSurface, Stroke, StrokeWidth,
 };
@@ -35,7 +34,11 @@ impl Plugin for OreVeinOutlinePlugin {
             PostUpdate,
             (
                 restyle_target.run_if(any_match_filter::<Added<TargetOutline>>),
-                outline_vein.run_if(any_match_filter::<Changed<TargetOutline>>),
+                // A block of the vein that the player does not aim at can change too.
+                outline_vein.run_if(
+                    any_match_filter::<Changed<TargetOutline>>
+                        .or_else(resource_exists_and_changed::<ColumnStore>),
+                ),
             )
                 .after(TargetOutlineSystems),
         );
@@ -59,13 +62,10 @@ fn outline_vein(
     target: Single<&TargetOutline>,
     mut vein: Single<&mut Outline, With<VeinOutline>>,
     blocks: Option<Res<Blocks>>,
-    registries: Option<Res<CurrentRegistries>>,
     store: Option<Res<ColumnStore>>,
 ) {
-    let next = match (target.block(), blocks, registries, store) {
-        (Some((origin, state)), Some(blocks), Some(registries), Some(store))
-            if is_ore(&blocks, &registries, state) =>
-        {
+    let next = match (target.block(), blocks, store) {
+        (Some((origin, state)), Some(blocks), Some(store)) if is_ore(&blocks, state) => {
             let block = blocks.0.block_index(state);
             let boxes: Vec<Aabb> = connected(origin, |pos| {
                 blocks.0.block_index(store.block_or_air(pos)) == block
@@ -80,31 +80,22 @@ fn outline_vein(
     vein.set_if_neq(next);
 }
 
-// The game has no single tag for all ores. It has one block tag for each metal and gem.
-fn is_ore(blocks: &Blocks, registries: &CurrentRegistries, state: BlockStateId) -> bool {
-    let (Some(block), Some(tags)) = (blocks.0.block_index(state), registries.tags::<Block>())
-    else {
-        return false;
-    };
-    tags.iter()
-        .any(|(tag, name)| name.path().ends_with("_ores") && tags.contains(tag, block))
+// No tag holds all ores: the tags for each metal and gem miss nether quartz ore.
+fn is_ore(blocks: &Blocks, state: BlockStateId) -> bool {
+    blocks
+        .0
+        .block_index(state)
+        .and_then(|block| blocks.0.entry(block))
+        .is_some_and(|entry| entry.identifier.path().ends_with("_ore"))
 }
 
 fn connected(origin: BlockPos, same: impl Fn(BlockPos) -> bool) -> Vec<BlockPos> {
-    const FACES: [IVec3; 6] = [
-        IVec3::X,
-        IVec3::NEG_X,
-        IVec3::Y,
-        IVec3::NEG_Y,
-        IVec3::Z,
-        IVec3::NEG_Z,
-    ];
     let mut found = vec![origin];
     let mut visited = 0;
     while let Some(&from) = found.get(visited) {
         visited += 1;
-        for face in FACES {
-            let next = from + face;
+        for direction in Direction::ALL {
+            let next = from + direction.normal();
             if found.len() < VEIN_LIMIT && !found.contains(&next) && same(next) {
                 found.push(next);
             }
@@ -114,11 +105,7 @@ fn connected(origin: BlockPos, same: impl Fn(BlockPos) -> bool) -> Vec<BlockPos>
 }
 
 fn unit_box(origin: BlockPos, pos: BlockPos) -> Aabb {
-    let min = Vec3::new(
-        (pos.x - origin.x) as f32,
-        (pos.y - origin.y) as f32,
-        (pos.z - origin.z) as f32,
-    );
+    let min = (pos - origin).as_vec3();
     Aabb {
         min,
         max: min + Vec3::ONE,
