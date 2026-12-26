@@ -18,7 +18,7 @@ use bevy::window::{
 };
 use bevy::winit::WinitPlugin;
 use mcrs_minecraft_biome_file::BiomeFile;
-use mcrs_minecraft_client_terrain::block_outline::BlockOutlinePlugin;
+use mcrs_minecraft_client_terrain::block_outline::{BlockOutlinePlugin, VanillaOutlineRulePlugin};
 use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_dimension_environment::dimension_type::DimensionTypeFile;
 use mcrs_minecraft_engine_entity::Transform as PhysicsTransform;
@@ -368,7 +368,11 @@ pub fn run() -> AppExit {
         limits: TERRAIN_LIMITS,
         cull_keys: CullKeys::Bound,
     });
-    app.add_plugins((OutlineRenderPlugin, BlockOutlinePlugin));
+    app.add_plugins((
+        OutlineRenderPlugin,
+        VanillaOutlineRulePlugin,
+        BlockOutlinePlugin,
+    ));
     #[cfg(feature = "dev")]
     {
         app.add_plugins(mcrs_minecraft_client_dev::DevPlugin {

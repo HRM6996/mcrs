@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use mcrs_minecraft_block::definition::{BlockStateFlags, Blocks};
 use mcrs_minecraft_client_column_cache::ColumnStore;
 use mcrs_minecraft_client_session::{HudVisibility, LocalPlayer};
-use mcrs_minecraft_client_world::block_target::{BlockHit, Target};
+use mcrs_minecraft_client_world::block_target::Target;
 use mcrs_minecraft_client_world::frame_target::{FrameTarget, FrameTargetSystems};
 use mcrs_minecraft_client_world::{SpectatorBlocksPlugin, SpectatorTargets};
 use mcrs_minecraft_engine_item::Stacks;
@@ -22,19 +22,15 @@ use mcrs_voxel::{BlockPos, BlockStateId};
 use crate::block_catalog::BlockCatalog;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TargetOutline {
-    block: Option<(BlockPos, BlockStateId)>,
-}
-
-impl TargetOutline {
-    #[must_use]
-    pub const fn block(&self) -> Option<(BlockPos, BlockStateId)> {
-        self.block
-    }
-}
+#[require(Outline = Outline::EMPTY)]
+pub struct TargetOutline(pub Option<(BlockPos, BlockStateId)>);
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TargetOutlineSystems;
+
+fn order_target_outline(app: &mut App) {
+    app.configure_sets(PostUpdate, TargetOutlineSystems.after(FrameTargetSystems));
+}
 
 pub struct VanillaOutlineRulePlugin;
 
@@ -43,13 +39,19 @@ impl Plugin for VanillaOutlineRulePlugin {
         if !app.is_plugin_added::<SpectatorBlocksPlugin>() {
             app.add_plugins(SpectatorBlocksPlugin);
         }
+        order_target_outline(app);
         app.init_resource::<HudVisibility>()
             .init_resource::<HeldRules>()
             .add_systems(
                 PostUpdate,
-                bake_held_rules
-                    .run_if(held_rules_stale)
-                    .before(FrameTargetSystems),
+                (
+                    bake_held_rules
+                        .run_if(held_rules_stale)
+                        .before(TargetOutlineSystems),
+                    decide_target_outline
+                        .run_if(any_with_component::<FrameTarget>.or_else(target_outlined))
+                        .in_set(TargetOutlineSystems),
+                ),
             );
     }
 }
@@ -58,31 +60,23 @@ pub struct BlockOutlinePlugin;
 
 impl Plugin for BlockOutlinePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<VanillaOutlineRulePlugin>() {
-            app.add_plugins(VanillaOutlineRulePlugin);
-        }
+        order_target_outline(app);
         app.add_systems(
             PostUpdate,
-            (
-                decide_target_outline
-                    .run_if(any_with_component::<FrameTarget>.or_else(target_outlined)),
-                write_target_outline.run_if(
+            shape_target_outline
+                .run_if(
                     any_match_filter::<Changed<TargetOutline>>
                         .or_else(resource_exists_and_changed::<Blocks>)
                         .or_else(resource_changed_or_removed::<BlockCatalog>),
-                ),
-            )
-                .chain()
-                .in_set(TargetOutlineSystems)
-                .after(FrameTargetSystems),
+                )
+                .after(TargetOutlineSystems),
         );
-        app.world_mut()
-            .spawn((Outline::EMPTY, TargetOutline::default()));
+        app.world_mut().spawn(TargetOutline::default());
     }
 }
 
 fn target_outlined(targets: Query<&TargetOutline>) -> bool {
-    targets.iter().any(|target| target.block.is_some())
+    targets.iter().any(|target| target.0.is_some())
 }
 
 #[derive(Resource, Default)]
@@ -144,7 +138,7 @@ fn bake_held_rules(
 }
 
 #[derive(SystemParam)]
-pub struct VanillaOutlineRule<'w, 's> {
+struct VanillaOutlineRule<'w, 's> {
     player: Query<'w, 's, (&'static PlayerGameMode, Option<&'static Abilities>), With<LocalPlayer>>,
     hud: Res<'w, HudVisibility>,
     blocks: Option<Res<'w, Blocks>>,
@@ -154,78 +148,72 @@ pub struct VanillaOutlineRule<'w, 's> {
 }
 
 impl VanillaOutlineRule<'_, '_> {
-    #[must_use]
-    pub fn allows(&self, hit: &BlockHit) -> bool {
+    fn allowed_state(&self, pos: BlockPos) -> Option<BlockStateId> {
         if *self.hud == HudVisibility::Hidden {
-            return false;
+            return None;
         }
-        let (Some(blocks), Some(store)) = (self.blocks.as_deref(), self.store.as_deref()) else {
-            return false;
-        };
-        let Ok((PlayerGameMode(mode), abilities)) = self.player.single() else {
-            return false;
-        };
-        let state = store.block_or_air(hit.pos);
+        let blocks = self.blocks.as_deref()?;
+        let (PlayerGameMode(mode), abilities) = self.player.single().ok()?;
+        let state = self.store.as_deref()?.block_or_air(pos);
         if blocks
             .0
             .state(state)
             .flags
             .contains(BlockStateFlags::IS_AIR)
         {
-            return false;
+            return None;
         }
-        match mode {
+        let allowed = match mode {
             GameMode::Survival | GameMode::Creative => true,
-            GameMode::Spectator => self.spectator_targets.is_target(hit.pos),
+            GameMode::Spectator => self.spectator_targets.is_target(pos),
             GameMode::Adventure => {
                 abilities.is_some_and(|flags| flags.may_build)
                     || any_predicate_matches(&self.held_rules.predicates, state, || None)
             }
-        }
+        };
+        allowed.then_some(state)
     }
 }
 
 fn decide_target_outline(
     aimed: Query<&FrameTarget, With<LocalPlayer>>,
     rule: VanillaOutlineRule,
-    blocks: Option<Res<Blocks>>,
-    store: Option<Res<ColumnStore>>,
-    mut target: Single<&mut TargetOutline>,
+    mut targets: Query<&mut TargetOutline>,
 ) {
-    let hit = match aimed.single() {
-        Ok(FrameTarget(Some(Target::Block(hit)))) if rule.allows(hit) => Some(hit),
+    let block = match aimed.single() {
+        Ok(FrameTarget(Some(Target::Block(hit)))) => {
+            rule.allowed_state(hit.pos).map(|state| (hit.pos, state))
+        }
         _ => None,
     };
-    let block = hit
-        .zip(blocks)
-        .zip(store)
-        .and_then(|((hit, blocks), store)| {
-            let state = store.block_or_air(hit.pos);
-            let shape = blocks.0.shape(blocks.0.state(state).selection_shape);
-            (!shape.is_empty()).then_some((hit.pos, state))
-        });
-    target.set_if_neq(TargetOutline { block });
+    for mut target in &mut targets {
+        target.set_if_neq(TargetOutline(block));
+    }
 }
 
-fn write_target_outline(
+fn shape_target_outline(
     blocks: Option<Res<Blocks>>,
     catalog: Option<Res<BlockCatalog>>,
-    target: Single<(&mut Outline, &TargetOutline)>,
+    mut targets: Query<(&mut Outline, &TargetOutline)>,
 ) {
-    let (mut outline, target) = target.into_inner();
-    let next = match (target.block, blocks) {
-        (Some((pos, state)), Some(blocks)) => {
-            let surface = if catalog.is_some_and(|catalog| catalog.is_translucent(state)) {
-                OutlineSurface::Translucent
-            } else {
-                OutlineSurface::Solid
-            };
-            let shape = blocks.0.shape(blocks.0.state(state).selection_shape);
-            Outline::from_boxes(pos, shape, surface)
-        }
-        _ => Outline::EMPTY,
-    };
-    outline.set_if_neq(next);
+    for (mut outline, target) in &mut targets {
+        let next = match (target.0, blocks.as_deref()) {
+            (Some((pos, state)), Some(Blocks(blocks))) => {
+                let surface = if catalog
+                    .as_deref()
+                    .is_some_and(|catalog| catalog.is_translucent(state))
+                {
+                    OutlineSurface::Translucent
+                } else {
+                    OutlineSurface::Solid
+                };
+                let shape = blocks.shape(blocks.state(state).selection_shape);
+                Outline::from_boxes(pos, shape, surface)
+            }
+            _ => Outline::EMPTY,
+        };
+        outline.set_if_neq(next);
+    }
 }
 
 #[cfg(test)]
@@ -265,7 +253,7 @@ mod tests {
         store.set_block(hit_pos, state);
 
         let mut session = TestSession::new(
-            BlockOutlinePlugin,
+            (VanillaOutlineRulePlugin, BlockOutlinePlugin),
             (
                 LocalPlayer,
                 PlayerGameMode(mode),
@@ -289,7 +277,7 @@ mod tests {
             .query::<(&Outline, &TargetOutline)>()
             .single(world)
             .unwrap();
-        (outline.clone(), target.block())
+        (outline.clone(), target.0)
     }
 
     fn equip_patch(session: &mut TestSession, snbt: &str) {

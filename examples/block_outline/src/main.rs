@@ -12,7 +12,7 @@ use mcrs_minecraft_client_connection::JoinRequest;
 use mcrs_minecraft_client_headless::ClientCorePlugins;
 use mcrs_minecraft_client_jar::{ClientJar, Progress, vanilla_data};
 use mcrs_minecraft_client_session::{ClientRegistriesPlugin, asset_source};
-use mcrs_minecraft_client_terrain::block_outline::BlockOutlinePlugin;
+use mcrs_minecraft_client_terrain::block_outline::{BlockOutlinePlugin, VanillaOutlineRulePlugin};
 use mcrs_minecraft_datapack::DirectoryPacks;
 use mcrs_minecraft_render::block_outline::OutlineRenderPlugin;
 
@@ -87,6 +87,7 @@ fn main() -> AppExit {
         })
         .add_plugins((
             OutlineRenderPlugin,
+            VanillaOutlineRulePlugin,
             BlockOutlinePlugin,
             OreVeinOutlinePlugin,
         ));

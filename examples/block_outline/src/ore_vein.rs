@@ -64,7 +64,7 @@ fn outline_vein(
     blocks: Option<Res<Blocks>>,
     store: Option<Res<ColumnStore>>,
 ) {
-    let next = match (target.block(), blocks, store) {
+    let next = match (target.0, blocks, store) {
         (Some((origin, state)), Some(blocks), Some(store)) if is_ore(&blocks, state) => {
             let block = blocks.0.block_index(state);
             let boxes: Vec<Aabb> = connected(origin, |pos| {
