@@ -1,4 +1,6 @@
 use alloc::borrow::ToOwned;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use mcrs_minecraft_block::definition::BlockDefinitions;
@@ -13,6 +15,65 @@ use mcrs_minecraft_registries::{Registries, Resolver};
 use mcrs_minecraft_resource::{ResourceKeyBuf, ResourceLocationBuf};
 
 use crate::registry_names::RegistryNames;
+
+pub fn corpus_with_extra(
+    files: Vec<(String, Vec<u8>)>,
+    registries: &Registries,
+    extra_items: &[ResourceLocationBuf],
+) -> Result<Vec<(String, Vec<u8>)>, ItemCorpusError> {
+    let Some(registry) = registries.entries::<Item>() else {
+        return Ok(files);
+    };
+    let active: BTreeMap<&str, usize> = registry
+        .names()
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (name.as_str(), index))
+        .collect();
+    let mut filtered = Vec::with_capacity(files.len() + extra_items.len());
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for (path, bytes) in files {
+        if bytes.is_empty() {
+            return Err(ItemCorpusError::Empty { path });
+        }
+        let file: ItemDefinitionFile =
+            serde_json::from_slice(&bytes).map_err(|source| ItemCorpusError::Parse {
+                path: path.clone(),
+                source,
+            })?;
+        let name = file.item.description.identifier.as_str();
+        if !active.contains_key(name) {
+            continue;
+        }
+        seen.insert(name.to_owned());
+        filtered.push((path, bytes));
+    }
+    for identifier in extra_items {
+        let name = identifier.as_str();
+        if seen.contains(name) {
+            continue;
+        }
+        let Some(&index) = active.get(name) else {
+            continue;
+        };
+        let protocol_id = u16::try_from(index).map_err(|_| ItemCorpusError::ProtocolIds {
+            expected: u16::MAX,
+            found: u16::MAX,
+            file: name.to_owned(),
+        })?;
+        seen.insert(name.to_owned());
+        filtered.push(extra_item_file(identifier, protocol_id));
+    }
+    Ok(filtered)
+}
+
+fn extra_item_file(identifier: &ResourceLocationBuf, protocol_id: u16) -> (String, Vec<u8>) {
+    let name = identifier.as_str();
+    let body = format!(
+        "{{\"format_version\":\"{FORMAT_VERSION}\",\"minecraft:item\":{{\"description\":{{\"identifier\":\"{name}\",\"protocol_id\":{protocol_id}}},\"components\":{{\"minecraft:max_stack_size\":64}}}}}}"
+    );
+    (format!("{name}.json"), body.into_bytes())
+}
 
 pub fn from_files(
     files: impl IntoIterator<Item = (String, Vec<u8>)>,

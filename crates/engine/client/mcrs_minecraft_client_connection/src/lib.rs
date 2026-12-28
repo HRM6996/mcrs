@@ -11,6 +11,6 @@ pub use crate::connection::{
 };
 pub use crate::connection_end::{ConnectionEnd, ConnectionEnded, close_connection_later};
 pub use crate::join::{
-    CancelJoin, ClientAccount, ClientSession, JoinRequest, LeaveRequest, SentViewDistance,
-    ServerAddress,
+    CancelJoin, ClientAccount, ClientLoginQueryHandler, ClientSession, JoinRequest, LeaveRequest,
+    SentViewDistance, ServerAddress,
 };

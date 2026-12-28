@@ -73,6 +73,7 @@ async fn logged_in(address: SocketAddr, name: &str) -> Result<PacketIo<TcpStream
         view_distance: 2,
         holds_vanilla_pack: false,
         online: OnlineLogin::default(),
+        login_query_handler: None,
     };
     log_in(&mut io, &request)
         .await

@@ -501,9 +501,10 @@ pub fn build_block_definitions_with_extra<S: AsRef<str>>(
         .chain(extra.iter().map(ResourceLocationBuf::as_str))
         .collect();
     let mut builder = Builder::new(&names)?;
+    let vanilla_blocks = blocks.len();
+    let mut extra_files: FxHashMap<ResourceLocationBuf, BlockDefinitionFile> = FxHashMap::default();
     let mut count = 0;
     for (path, bytes) in files {
-        count += 1;
         if bytes.is_empty() {
             return Err(LoadError::Empty { path });
         }
@@ -512,32 +513,45 @@ pub fn build_block_definitions_with_extra<S: AsRef<str>>(
                 path: path.clone(),
                 source,
             })?;
+        let Some(&id) = builder.ids.get(&file.block.description.identifier) else {
+            continue;
+        };
+        if id.index() >= vanilla_blocks {
+            let identifier = file.block.description.identifier.clone();
+            if extra_files.insert(identifier.clone(), file).is_some() {
+                return Err(LoadError::Block {
+                    block: identifier.as_str().to_owned(),
+                    source: BlockError::DuplicateBlock,
+                });
+            }
+            continue;
+        }
+        count += 1;
         let block = file.block.description.identifier.as_str().to_owned();
         builder
             .add(file)
             .map_err(|source| LoadError::Block { block, source })?;
     }
-    let vanilla_blocks = blocks.len();
-    let vanilla_states = builder.states.len();
     for (offset, identifier) in extra.iter().enumerate() {
         let block = identifier.as_str().to_owned();
-        let overflow = || LoadError::Block {
-            block: block.clone(),
-            source: BlockError::StateSpace {
-                base: u16::MAX,
-                states: 1,
-            },
+        let file = match extra_files.remove(identifier) {
+            Some(file) => file,
+            None => {
+                let overflow = || LoadError::Block {
+                    block: block.clone(),
+                    source: BlockError::StateSpace {
+                        base: u16::MAX,
+                        states: 1,
+                    },
+                };
+                let protocol_id =
+                    u16::try_from(vanilla_blocks.saturating_add(offset)).map_err(|_| overflow())?;
+                let state_id = u16::try_from(builder.states.len()).map_err(|_| overflow())?;
+                default_extra_block(identifier.clone(), protocol_id, state_id)
+            }
         };
-        let protocol_id =
-            u16::try_from(vanilla_blocks.saturating_add(offset)).map_err(|_| overflow())?;
-        let state_id =
-            u16::try_from(vanilla_states.saturating_add(offset)).map_err(|_| overflow())?;
         builder
-            .add(default_extra_block(
-                identifier.clone(),
-                protocol_id,
-                state_id,
-            ))
+            .add(file)
             .map_err(|source| LoadError::Block { block, source })?;
         count += 1;
     }

@@ -77,6 +77,7 @@ pub async fn join_bot(
             view_distance,
             holds_vanilla_pack: false,
             online: mcrs_minecraft_network::join::OnlineLogin::default(),
+            login_query_handler: None,
         },
     )
     .await?;

@@ -46,6 +46,7 @@ impl Plugin for HeadlessClientPlugin {
                     self.packs.vanilla.clone(),
                 )),
                 defer_definitions: false,
+                ..Default::default()
             }),
         ))
         .insert_resource(RequestedViewDistance(self.join.view_distance));

@@ -9,7 +9,9 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Populated;
 use mcrs_minecraft_core::VERSION;
 use mcrs_minecraft_network::JoinError;
-use mcrs_minecraft_network::join::{AccessToken, Configuration, Join, Joined, OnlineLogin};
+use mcrs_minecraft_network::join::{
+    AccessToken, Configuration, Join, Joined, LoginQueryHandler, OnlineLogin,
+};
 use mcrs_minecraft_network::packet_io::PacketIo;
 use mcrs_minecraft_profile::offline_player_uuid;
 use mcrs_minecraft_protocol::ConnectionState;
@@ -27,6 +29,9 @@ use tokio::sync::oneshot;
 pub type ServerAddress = SocketAddr;
 #[cfg(target_family = "wasm")]
 pub type ServerAddress = mcrs_minecraft_network::browser::WebTransportTarget;
+
+#[derive(Resource, Clone)]
+pub struct ClientLoginQueryHandler(pub LoginQueryHandler);
 
 #[derive(Resource, Clone, Debug)]
 pub struct ClientAccount {
@@ -82,6 +87,7 @@ pub(crate) fn start_joins(
     mut requests: MessageReader<JoinRequest>,
     holds_vanilla: Option<Res<HoldsVanillaPack>>,
     account: Option<Res<ClientAccount>>,
+    login_query_handler: Option<Res<ClientLoginQueryHandler>>,
     #[cfg(not(target_family = "wasm"))] runtime: Res<ClientRuntime>,
     pending: Query<Entity, With<PendingJoin>>,
     mut commands: Commands,
@@ -120,6 +126,7 @@ pub(crate) fn start_joins(
                 access_token: account.map(|account| account.access_token.clone()),
                 ..OnlineLogin::default()
             },
+            login_query_handler: login_query_handler.map(|handler| handler.0.clone()),
         };
         let (send, joined) = oneshot::channel();
         let joining = async move {

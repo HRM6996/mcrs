@@ -60,6 +60,7 @@ fn join_input(address: SocketAddr, protocol_version: i32, online: OnlineLogin) -
         view_distance: 8,
         holds_vanilla_pack: false,
         online,
+        login_query_handler: None,
     }
 }
 

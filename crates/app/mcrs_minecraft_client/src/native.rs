@@ -286,6 +286,7 @@ pub fn run() -> AppExit {
                 FileAssetReader::get_base_path().join(&assets),
                 data_pack.clone(),
             )),
+            ..default()
         })
         .set(ClientChatPlugin {
             command_history: knobs

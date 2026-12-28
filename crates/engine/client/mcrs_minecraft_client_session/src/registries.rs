@@ -17,7 +17,8 @@ use mcrs_minecraft_client_connection::{
 use mcrs_minecraft_datapack::{DirectoryPacks, PackSource, read_vanilla};
 use mcrs_minecraft_engine_item::ItemPlugin;
 use mcrs_minecraft_engine_registries::{
-    BlockLoadError, WorldClockPlugin, load_block_definitions, load_item_definitions, load_items,
+    BlockLoadError, WorldClockPlugin, load_block_definitions_with_extra,
+    load_item_definitions_with_extra, load_items_with_extra,
 };
 use mcrs_minecraft_environment::Timeline;
 use mcrs_minecraft_environment::{ClockTimeMarkers, WorldClocks};
@@ -37,7 +38,7 @@ use mcrs_minecraft_protocol::{ConnectionState, Packet};
 use mcrs_minecraft_protocol_clientbound::clientbound::ClientboundUpdateTags;
 use mcrs_minecraft_registries::{CurrentRegistries, Diagnostics, Registries, RegistriesBuilder};
 use mcrs_minecraft_registry_receive::{Received, receive};
-use mcrs_minecraft_resource::EnabledFeatures;
+use mcrs_minecraft_resource::{EnabledFeatures, ResourceLocationBuf};
 
 use crate::collision_tables::{ClientPhysicsTables, build_collision_tables};
 use crate::joined_game::{JoinedGamePlugin, PlayPhase};
@@ -95,10 +96,15 @@ pub(crate) struct BakedItemTable {
     pub(crate) table: ItemTable,
 }
 
+#[derive(Resource, Default, Clone)]
+struct ExtraRegistryItems(Vec<ResourceLocationBuf>);
+
 #[derive(Default)]
 pub struct ClientRegistriesPlugin {
     pub local_corpus: Option<DirectoryPacks>,
     pub defer_definitions: bool,
+    pub extra_blocks: Vec<ResourceLocationBuf>,
+    pub extra_items: Vec<ResourceLocationBuf>,
 }
 
 #[derive(Resource)]
@@ -156,14 +162,16 @@ impl Plugin for ClientRegistriesPlugin {
     fn finish(&self, app: &mut App) {
         let assets = app.world().resource::<AssetServer>().clone();
         check_corpus_version(&assets).unwrap_or_else(|error| refuse(&error));
+        let extra_blocks = self.extra_blocks.clone();
         if self.defer_definitions {
-            app.insert_resource(PendingBlocks(
-                AsyncComputeTaskPool::get().spawn(async move { load_block_definitions(&assets) }),
-            ));
+            app.insert_resource(PendingBlocks(AsyncComputeTaskPool::get().spawn(
+                async move { load_block_definitions_with_extra(&assets, &extra_blocks) },
+            )));
         } else {
-            let loaded = load_block_definitions(&assets);
+            let loaded = load_block_definitions_with_extra(&assets, &extra_blocks);
             app.insert_resource(adopt(loaded));
         }
+        app.insert_resource(ExtraRegistryItems(self.extra_items.clone()));
         if let Some(corpus) = &self.local_corpus {
             app.insert_resource(LocalCorpus(corpus.clone()));
         }
@@ -212,7 +220,7 @@ pub fn load_registries(
 
 fn install(
     (registries, _): (Registries, Diagnostics),
-    (assets, blocks): (&AssetServer, &Blocks),
+    (assets, blocks, extra_items): (&AssetServer, &Blocks, &[ResourceLocationBuf]),
     (cache, current): (&ItemTableCache, Option<&ItemTable>),
     mut commands: Commands<'_, '_>,
 ) -> Result<(), ReceiveError> {
@@ -223,9 +231,11 @@ fn install(
         .filter(|baked| baked.inputs == inputs)
         .map(|baked| baked.table);
     let LoadedItems { definitions, table } = match reused {
-        Some(table) => load_item_definitions(assets, &registries, &table, blocks)
-            .map(|definitions| LoadedItems { definitions, table }),
-        None => load_items(assets, &registries, blocks),
+        Some(table) => {
+            load_item_definitions_with_extra(assets, &registries, &table, blocks, extra_items)
+                .map(|definitions| LoadedItems { definitions, table })
+        }
+        None => load_items_with_extra(assets, &registries, blocks, extra_items),
     }
     .map_err(ReceiveError::Items)?;
     info!(
@@ -250,6 +260,7 @@ fn load_server_registries(
     corpus: Option<Res<LocalCorpus>>,
     assets: Res<AssetServer>,
     blocks: Res<Blocks>,
+    extra_items: Option<Res<ExtraRegistryItems>>,
     (cache, current): (Res<ItemTableCache>, Option<Res<ItemTable>>),
     mut commands: Commands,
 ) {
@@ -268,10 +279,11 @@ fn load_server_registries(
             return;
         }
     };
+    let extra = extra_items.as_deref().map_or(&[][..], |items| &items.0);
     let installed = load_registries(&configuration, corpus.as_deref()).and_then(|loaded| {
         install(
             loaded,
-            (&assets, &blocks),
+            (&assets, &blocks, extra),
             (&cache, current.as_deref()),
             commands.reborrow(),
         )
@@ -298,6 +310,7 @@ fn replace_server_tags(
     corpus: Option<Res<LocalCorpus>>,
     assets: Res<AssetServer>,
     blocks: Res<Blocks>,
+    extra_items: Option<Res<ExtraRegistryItems>>,
     (cache, current): (Res<ItemTableCache>, Option<Res<ItemTable>>),
     mut commands: Commands,
 ) {
@@ -317,10 +330,11 @@ fn replace_server_tags(
     };
     last.received
         .replace_members(received_tags(update.registries));
+    let extra = extra_items.as_deref().map_or(&[][..], |items| &items.0);
     let installed = load_registries(&last, corpus.as_deref()).and_then(|loaded| {
         install(
             loaded,
-            (&assets, &blocks),
+            (&assets, &blocks, extra),
             (&cache, current.as_deref()),
             commands.reborrow(),
         )
@@ -452,7 +466,7 @@ mod tests {
                       mut commands: Commands| {
                     install(
                         (registries.clone(), Diagnostics::default()),
-                        (&assets, &blocks),
+                        (&assets, &blocks, &[]),
                         (&cache, current.as_deref()),
                         commands.reborrow(),
                     )

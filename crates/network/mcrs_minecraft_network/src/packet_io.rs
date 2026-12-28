@@ -1523,6 +1523,11 @@ impl<T: FrameTransform> RawConnection<T> {
     }
 
     #[must_use]
+    pub fn protocol_version(&self) -> i32 {
+        self.profile.protocol()
+    }
+
+    #[must_use]
     pub fn peer(&self) -> Peer {
         self.peer
     }

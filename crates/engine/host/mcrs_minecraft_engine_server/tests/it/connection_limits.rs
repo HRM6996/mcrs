@@ -44,6 +44,7 @@ async fn join_from(
             view_distance: 2,
             holds_vanilla_pack: false,
             online: mcrs_minecraft_network::join::OnlineLogin::default(),
+            login_query_handler: None,
         },
     )
     .await;

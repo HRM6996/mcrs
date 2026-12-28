@@ -106,6 +106,7 @@ fn request(
             join_call,
             ..OnlineLogin::default()
         },
+        login_query_handler: None,
     }
 }
 
@@ -230,6 +231,7 @@ fn login_cfg_002_the_owner_of_an_online_server_joins_without_an_account_and_a_gu
                     view_distance: 2,
                     holds_vanilla_pack: false,
                     online: OnlineLogin::default(),
+                    login_query_handler: None,
                 },
             )
             .await;

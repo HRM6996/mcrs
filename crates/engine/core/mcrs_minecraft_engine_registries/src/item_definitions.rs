@@ -3,8 +3,10 @@ use bevy_asset::io::AssetSourceId;
 use mcrs_minecraft_assets::asset::{CorpusReadError, read_json_corpus};
 use mcrs_minecraft_block::definition::BlockDefinitions;
 use mcrs_minecraft_item::ItemDefinitions;
-use mcrs_minecraft_item::definition::{CORPUS_DIRECTORY, FORMAT_VERSION};
-use mcrs_minecraft_item_registries::item_definitions::{ItemCorpusError, from_files};
+use mcrs_minecraft_item::definition::CORPUS_DIRECTORY;
+use mcrs_minecraft_item_registries::item_definitions::{
+    ItemCorpusError, corpus_with_extra, from_files,
+};
 use mcrs_minecraft_item_registries::loaded_items::{
     LoadedItems, LoadedItemsError, items_from_files,
 };
@@ -50,12 +52,18 @@ pub fn load_item_definitions(
     table: &ItemTable,
     blocks: &BlockDefinitions,
 ) -> Result<ItemDefinitions, ItemLoadError> {
-    Ok(from_files(
-        read_corpus(asset_server)?,
-        registries,
-        table,
-        blocks,
-    )?)
+    load_item_definitions_with_extra(asset_server, registries, table, blocks, &[])
+}
+
+pub fn load_item_definitions_with_extra(
+    asset_server: &AssetServer,
+    registries: &Registries,
+    table: &ItemTable,
+    blocks: &BlockDefinitions,
+    extra_items: &[ResourceLocationBuf],
+) -> Result<ItemDefinitions, ItemLoadError> {
+    let corpus = corpus_with_extra(read_corpus(asset_server)?, registries, extra_items)?;
+    Ok(from_files(corpus, registries, table, blocks)?)
 }
 
 pub fn load_items(
@@ -72,20 +80,6 @@ pub fn load_items_with_extra(
     blocks: &BlockDefinitions,
     extra_items: &[ResourceLocationBuf],
 ) -> Result<LoadedItems, ItemLoadError> {
-    let mut corpus = read_corpus(asset_server)?;
-    let base = corpus.len();
-    for (offset, identifier) in extra_items.iter().enumerate() {
-        let id = u16::try_from(base.saturating_add(offset))
-            .map_err(|_| ItemLoadError::ItemIdMismatch { id: u16::MAX })?;
-        corpus.push(extra_item_file(identifier, id));
-    }
+    let corpus = corpus_with_extra(read_corpus(asset_server)?, registries, extra_items)?;
     Ok(items_from_files(corpus, registries, blocks)?)
-}
-
-fn extra_item_file(identifier: &ResourceLocationBuf, protocol_id: u16) -> (String, Vec<u8>) {
-    let name = identifier.as_str();
-    let body = format!(
-        "{{\"format_version\":\"{FORMAT_VERSION}\",\"minecraft:item\":{{\"description\":{{\"identifier\":\"{name}\",\"protocol_id\":{protocol_id}}},\"components\":{{\"minecraft:max_stack_size\":64}}}}}}"
-    );
-    (format!("{name}.json"), body.into_bytes())
 }

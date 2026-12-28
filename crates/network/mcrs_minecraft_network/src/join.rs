@@ -30,10 +30,11 @@ use mcrs_minecraft_protocol::handshake::ServerboundHandshake;
 use mcrs_minecraft_protocol::login::GameProfile;
 use mcrs_minecraft_protocol::login::{
     ClientboundApplyOptions, ClientboundKey, ClientboundLoginDisconnect, ClientboundLoginFinished,
-    LoginCompression, OptionFlags,
+    CustomQuery, LoginCompression, OptionFlags,
 };
 use mcrs_minecraft_protocol::login::{
-    ServerboundHello, ServerboundKey, ServerboundLoginAcknowledged, ServerboundOptionsApplied,
+    ServerboundCustomQueryAnswer, ServerboundHello, ServerboundKey, ServerboundLoginAcknowledged,
+    ServerboundOptionsApplied,
 };
 use mcrs_minecraft_protocol::login_26_3;
 use mcrs_minecraft_protocol::uuid::Uuid;
@@ -48,9 +49,11 @@ use mcrs_minecraft_session::{DEFAULT_JOIN_URL, JoinRequest, SessionCall};
 #[cfg(target_family = "wasm")]
 use mcrs_minecraft_session::{NotCompleted, classify_join};
 use mcrs_minecraft_text::Text;
+use mcrs_minecraft_wire::RawBytes;
 use rand::Rng;
 use std::fmt;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tracing::{info, warn};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -108,7 +111,9 @@ impl Default for OnlineLogin {
     }
 }
 
-#[derive(Clone, Debug)]
+pub type LoginQueryHandler = Arc<dyn Fn(&str, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
+
+#[derive(Clone)]
 pub struct Join {
     pub server_address: String,
     pub server_port: u16,
@@ -119,6 +124,25 @@ pub struct Join {
     pub view_distance: u8,
     pub holds_vanilla_pack: bool,
     pub online: OnlineLogin,
+    pub login_query_handler: Option<LoginQueryHandler>,
+}
+
+impl fmt::Debug for Join {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Join")
+            .field("server_address", &self.server_address)
+            .field("server_port", &self.server_port)
+            .field("remote_addr", &self.remote_addr)
+            .field("username", &self.username)
+            .field("profile_id", &self.profile_id)
+            .field("protocol_version", &self.protocol_version)
+            .field("view_distance", &self.view_distance)
+            .field("holds_vanilla_pack", &self.holds_vanilla_pack)
+            .field("online", &self.online)
+            .field("login_query_handler", &self.login_query_handler.is_some())
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,6 +266,17 @@ pub async fn log_in<S: ByteStream>(
                     keys = Some(x25519_key_exchange(io, join, endpoint, &body).await?);
                 }
             }
+        } else if id == CustomQuery::ID {
+            let query = decode_body::<CustomQuery>(&body)?;
+            let response = join
+                .login_query_handler
+                .as_ref()
+                .and_then(|handler| handler(query.channel.as_str(), query.data.0.0));
+            io.send_packet(&ServerboundCustomQueryAnswer {
+                message_id: query.message_id,
+                payload: response.as_deref().map(|bytes| Bounded(RawBytes(bytes))),
+            })
+            .await?;
         } else if id == ClientboundApplyOptions::ID && switch_mode == SwitchMode::Acknowledged {
             let options = decode_body::<ClientboundApplyOptions>(&body)?.options;
             io.apply_options(options, &ServerboundOptionsApplied, keys.as_ref())
@@ -637,6 +672,7 @@ mod tests {
                     view_distance: 8,
                     holds_vanilla_pack: false,
                     online: OnlineLogin::default(),
+                    login_query_handler: None,
                 },
             )
             .await

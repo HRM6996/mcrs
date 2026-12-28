@@ -11,7 +11,8 @@ pub use block_definitions::{
 };
 pub use install_registries::{NoBlockTags, copy_registries, install_registries};
 pub use item_definitions::{
-    ItemLoadError, load_item_definitions, load_items, load_items_with_extra,
+    ItemLoadError, load_item_definitions, load_item_definitions_with_extra, load_items,
+    load_items_with_extra,
 };
 pub use registry_load_plugin::{RegistryLoadPlugin, transition_to_playing};
 pub use selected_packs::SelectedPacks;
