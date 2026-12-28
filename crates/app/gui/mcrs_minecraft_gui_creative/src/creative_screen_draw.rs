@@ -47,6 +47,7 @@ use mcrs_minecraft_gui_slots::ShownDragPreview;
 pub struct CreativeLayer;
 
 pub(crate) const ENTRY_SIZE: i32 = 16;
+const CREATIVE_WIDTH: i32 = 195;
 const DESTROY_SLOT_KEY: &str = "inventory.binSlot";
 const DISABLED_COLOR: u32 = 0xFFA0_A0A0;
 

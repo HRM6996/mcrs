@@ -260,13 +260,8 @@ fn restamp(mut stored: StoredColumn, handed: HandedTicks, now: GameTick) -> Stor
         reason = "runs only on a save request, and each snapshot moves into the column store"
     )
 )]
-<<<<<<< HEAD
 #[cfg_attr(mcrs_lint, mcrs::alloc_sites(7))]
 pub(crate) fn save_loaded_columns(
-=======
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(11))]
-pub(crate) fn save_dirty_loaded_columns(
->>>>>>> 31e1d327 (feat(columns): expose CustomBlockEntity for Anvil persistence)
     dims: Query<(&ColumnLoading, &ColumnIndex)>,
     columns: Query<&ColumnSections>,
     snapshots: ColumnSnapshots,
@@ -323,67 +318,11 @@ pub(crate) fn save_dirty_loaded_columns(
     commands.remove_resource::<SaveRequest>();
 }
 
-<<<<<<< HEAD
 fn has_unsaved(column: &ColumnSections, marks: &Query<SectionMarks>) -> bool {
     column.iter().any(|lookup| {
         matches!(lookup, SectionLookup::Loaded(section)
             if marks.get(section).is_ok_and(|(_, _, edits)| *edits == SectionEdits::Unsaved))
     })
-=======
-fn dirty_sections(column: &ColumnSections, unsaved: impl Fn(Entity) -> bool) -> Vec<Entity> {
-    column
-        .iter()
-        .filter_map(|lookup| match lookup {
-            SectionLookup::Loaded(section) if unsaved(section) => Some(section),
-            _ => None,
-        })
-        .collect()
-}
-
-#[cfg_attr(
-    mcrs_lint,
-    expect(
-        mcrs::alloc_in_tick,
-        reason = "runs only on a save request, and each snapshot moves into the column store"
-    )
-)]
-#[cfg_attr(mcrs_lint, mcrs::alloc_sites(10))]
-pub(crate) fn save_all_loaded_columns(
-    dims: Query<(&ColumnLoading, &ColumnIndex)>,
-    columns: Query<&ColumnSections>,
-    snapshots: ColumnSnapshots,
-    mut store: ResMut<ColumnStoreLink>,
-    mut scheduled: Option<ResMut<ScheduledTicks>>,
-    time: Res<GameTime>,
-    mut commands: Commands,
-    request: Option<Res<SaveRequest>>,
-    mut edits: Query<&mut SectionEdits>,
-) {
-    if request.as_deref() != Some(&SaveRequest::All) {
-        return;
-    }
-    let now = GameTick(time.0);
-    for (loading, index) in &dims {
-        for column in loading.loaded_columns() {
-            let Some(slot) = index.get(&column) else {
-                continue;
-            };
-            let Some(rows) = columns.get(slot.entity).ok().and_then(section_rows) else {
-                continue;
-            };
-            let taken = scheduled
-                .as_deref_mut()
-                .map(|scheduled| scheduled.take_column(column, rows, now));
-            if let Some(stored) = snapshots.take_unlit(slot.entity) {
-                store.put(column, restamp(stored, taken, now));
-            }
-        }
-    }
-    for mut edits in &mut edits {
-        edits.set_if_neq(SectionEdits::Saved);
-    }
-    commands.remove_resource::<SaveRequest>();
->>>>>>> 31e1d327 (feat(columns): expose CustomBlockEntity for Anvil persistence)
 }
 
 fn origin(column: &ColumnSections, marks: &Query<SectionMarks>) -> Option<Origin> {

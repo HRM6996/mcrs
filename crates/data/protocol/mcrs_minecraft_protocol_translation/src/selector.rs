@@ -60,8 +60,8 @@ impl Selector {
 
     #[must_use]
     pub fn with_extra_block_states(mut self, count: u32) -> Self {
-        self.settings.extra_block_states = count;
-        Self::from(self.settings)
+        self.template.settings = self.template.settings.with_extra_block_states(count);
+        self
     }
 
     #[must_use]

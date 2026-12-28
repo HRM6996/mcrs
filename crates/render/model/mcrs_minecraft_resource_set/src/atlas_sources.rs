@@ -1003,11 +1003,7 @@ mod tests {
         ] {
             let mut notices = Vec::new();
             let atlases = Atlases::load(&stacked(&definitions), &mut notices);
-<<<<<<< HEAD
-            assert_eq!(atlases.0[1].atlas.sources.len(), 2);
-=======
-            assert_eq!(atlases.model[1].sources.len(), 2);
->>>>>>> fdc47e7b (feat(gui): draw atlas object glyphs in GUI text)
+            assert_eq!(atlases.model[1].atlas.sources.len(), 2);
             assert_eq!(
                 notices,
                 [AtlasNotice::BrokenPalette {

@@ -90,12 +90,10 @@ impl Plugin for ClientEntityPlugin {
                         .after(MotionPass),
                     project_simulated_positions
                         .after(LocalPlayerTick)
-                        .after(BodySet::PacketRequests)
                         .before(ClientEntityTick)
                         .in_set(ClientEntityMotion),
                     project_simulated_positions
                         .after(remove_spent_entities)
-                        .after(BodySet::Requests)
                         .in_set(ClientEntityMotion),
                 ),
             )

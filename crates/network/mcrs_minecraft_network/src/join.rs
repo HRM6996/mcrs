@@ -268,10 +268,11 @@ pub async fn log_in<S: ByteStream>(
             }
         } else if id == CustomQuery::ID {
             let query = decode_body::<CustomQuery>(&body)?;
+            let channel = query.channel.to_string();
             let response = join
                 .login_query_handler
                 .as_ref()
-                .and_then(|handler| handler(query.channel.as_str(), query.data.0.0));
+                .and_then(|handler| handler(&channel, query.data.0.0));
             io.send_packet(&ServerboundCustomQueryAnswer {
                 message_id: query.message_id,
                 payload: response.as_deref().map(|bytes| Bounded(RawBytes(bytes))),

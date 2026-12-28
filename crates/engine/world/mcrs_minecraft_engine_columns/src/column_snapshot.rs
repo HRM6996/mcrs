@@ -8,8 +8,7 @@ use mcrs_minecraft_chunk::voxel_palette::BiomePalette;
 use mcrs_minecraft_chunk::{BlockLight, SkyLight};
 use mcrs_minecraft_engine_dimension::InDimension;
 use mcrs_minecraft_engine_section::{
-    BlockEntity, BlockEntityPos, ColumnSections, SectionBlockEntities, SectionIndex, SectionLookup,
-    SectionStage,
+    BlockEntity, ColumnSections, SectionBlockEntities, SectionIndex, SectionLookup, SectionStage,
 };
 use mcrs_minecraft_heightmap::{
     ColumnHeightmapSet, MotionHeightmap, NoLeavesHeightmap, SolidHeightmap, SurfaceHeightmap,
@@ -17,8 +16,7 @@ use mcrs_minecraft_heightmap::{
 use mcrs_voxel::SectionPos;
 
 use crate::stored_column::{
-    BlockEntityPos, ColumnRecord, ColumnStructures, CustomBlockEntity, RawBlockEntities,
-    SavedLight,
+    BlockEntityPos, ColumnRecord, ColumnStructures, CustomBlockEntity, RawBlockEntities, SavedLight,
 };
 
 type ColumnContent = (
