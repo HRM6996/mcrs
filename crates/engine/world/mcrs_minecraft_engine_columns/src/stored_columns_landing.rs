@@ -1,5 +1,4 @@
 use core::time::Duration;
-use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageReader;
@@ -358,28 +357,6 @@ fn ticking(simulation: Option<&SectionSimulation>, pos: SectionPos) -> Ticking {
         Ticking::RandomTicked
     } else {
         Ticking::Static
-    }
-}
-
-fn spawn_raw_block_entities(
-    mut commands: Commands<'_, '_>,
-    sections: &[Entity],
-    positions: &Query<&SectionPos>,
-    unknown: Vec<NbtCompound>,
-) {
-    let mut by_row: BTreeMap<i32, Vec<_>> = BTreeMap::new();
-    for entry in unknown {
-        if let Some(y) = entry.get_int("y") {
-            by_row.entry(y >> SectionPos::BITS).or_default().push(entry);
-        }
-    }
-    for &section in sections {
-        let Ok(&pos) = positions.get(section) else {
-            continue;
-        };
-        if let Some(raw) = by_row.remove(&pos.y) {
-            commands.entity(section).try_insert(RawBlockEntities(raw));
-        }
     }
 }
 
